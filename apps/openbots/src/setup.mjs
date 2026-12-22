@@ -60,7 +60,6 @@ import { setUpExecutor } from "./executorCli.mjs";
 import { defaultServiceRefusal, detectKind, serviceWords } from "./service.mjs";
 import { wslAlwaysOnWords, wslFoundText, wslRefusal } from "./wsl.mjs";
 import { hostEnvFile, mergeServiceEnv, readServiceEnv, serviceEnvChanges, serviceEnvFile, servicePath, writeServiceEnv } from "./serviceEnv.mjs";
-import { instanceBusy, onlyAdds } from "./control/providerPickup.mjs";
 import { readOwnerProviderNames, withoutStaleProviderEnvironment } from "./control/sandboxProviderEnv.mjs";
 import { MAC_DEV_TOOLS_MISSING, macDeveloperTools } from "./macDevTools.mjs";
 import { serverBotsAuth } from "./statusBlockers.mjs";
@@ -834,10 +833,9 @@ export async function appsStep(paths, { dev = false, check = false, noApps = fal
  * writes the Bots' config dir and settings (`POST /v1/bots-provider/ensure`), then the `claude-bots`
  * instance is registered with the server through the adapter's script client (T3 validates it;
  * skipped when the server's settings already hold exactly it), then the server's own probe says
- * whether the Bots are signed in. The server ends every reply of an instance it rewrites, so a second
- * setup follows the launcher's own rule (providerPickup.mjs `onlyAdds`): a write that only adds, while
- * one of the Bots' chats has a turn or background work, is left to the launcher, which writes it once
- * they are quiet (PICKUP_HOLD_MAX_MS at most). Anything taken away or changed is written now. The
+ * whether the Bots are signed in. The server ends every reply of an instance it rewrites, so an
+ * update the launcher holds until the Bots' replies are done (the ensure's `instanceWaits`:
+ * providerPickup.mjs `waits`, the one rule) is left to the launcher. Anything else is written now. The
  * owner's own variables on the instance stay. `{ configDir, signedIn, authLabel, problem }`.
  */
 export async function setUpBots(ctx, paths, { changes, refresh = false, probe = true, waitMs = ctx.probeWaitMs ?? PROBE_WAIT_MS }) {
@@ -866,13 +864,7 @@ export async function setUpBots(ctx, paths, { changes, refresh = false, probe = 
       const { withT3Script } = await (ctx.loadScriptClient ?? loadScriptClient)();
       const options = { url: ctx.t3Url, token: session.token };
       const wanted = kit.botsInstanceEnvironment(kept, environment);
-      // A credential's stored value is empty here: the same name counts as the same value, as above.
-      const current = stored.map((entry) => (entry?.sensitive === true && !entry.value ? { ...entry, value: environment.find((each) => each.name === entry.name)?.value ?? "" } : entry));
-      const held =
-        !configured &&
-        inPlace &&
-        onlyAdds(current, wanted, new Set((owner ?? []).map((entry) => entry.name))) &&
-        instanceBusy(await withT3Script(options, (t3) => t3.listThreads).then((threads) => ({ threads: new Map(threads.map((thread) => [thread.id, thread])) }), () => null), kit.BOTS_PROVIDER_INSTANCE_ID) === true;
+      const held = !configured && inPlace && info.instanceWaits === true;
       if (!configured && !held) {
         await withT3Script(options, (t3) => t3.upsertProviderInstance(kit.BOTS_PROVIDER_INSTANCE_ID, kit.botsProviderInstanceConfig(info.configDir, wanted, true)));
         changes.push("Bots' instance");

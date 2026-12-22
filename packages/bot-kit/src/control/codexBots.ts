@@ -29,6 +29,8 @@ export interface CodexBotsInfo {
   readonly launchArgs: string;
   /** The instance's managed T3 `environment` entries (PATH, the home pointers, the host's extra environment, TMPDIR). */
   readonly providerEnvironment: ReadonlyArray<CodexBotsEnvironmentEntry>;
+  /** An ensure's answer only, as BotsProviderInfo's: the launcher writes this instance's environment once its replies are done. */
+  readonly instanceWaits?: boolean;
   /**
    * A dev launcher's `--with-codex`: false when it keeps codex-bots off, so Set up registers the
    * instance off instead of turning real Codex on; null in prod or from an older launcher.
@@ -131,6 +133,7 @@ export function normalizeCodexBotsInfo(raw: unknown): CodexBotsInfo {
     providerEnvironment: (Array.isArray(value.providerEnvironment) ? value.providerEnvironment : [])
       .filter((entry): entry is { name: string; value: string } => isRecord(entry) && typeof entry.name === "string" && typeof entry.value === "string")
       .map((entry) => ({ name: entry.name, value: entry.value })),
+    instanceWaits: value.instanceWaits === true,
     devWithCodex: typeof value.devWithCodex === "boolean" ? value.devWithCodex : null,
     codex: codex === null ? null : { path: str(codex.path), realpath: str(codex.realpath), wrapper: codex.wrapper === true },
     native: (() => {
