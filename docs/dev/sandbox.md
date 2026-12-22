@@ -144,12 +144,16 @@ shell script, its `cd <folder> &&` after that. The card is the right place for t
   tools folder, the home or a folder above it as its working folder does run in the next `bwrap`. With
   the root-owned copy in place that is the root-owned copy.
 
-What is left is that last case. There is no root fix for it: the PATH can't keep Codex from its bundled
-`bwrap`, and a second copy would need a folder that shares no parent but `/` with the first, which
-OpenBots has nowhere on every computer without `sudo`. What it would give a Bot is small: the flaw
-needs a planted link where `bwrap` makes a mount point, and a Codex Bot's shell could make no link
-anywhere tried (its folder, `/tmp`, its temp folder, the home: all read-only), nor can a patch make one.
-A link already there for another reason is not ruled out.
+What is left is that last case. A second layer for it exists and is not there: a `bwrap` that refuses,
+right after OpenBots' tools on the PATH, in a folder that shares no parent but `/` with them. Tried in
+`/run/user/<uid>` and in `/tmp`, it stopped the command with the home, or the folder above it, as the
+working folder, and Codex did not go on to its bundled one. It would be OpenBots' first file outside its
+own folders, `/run/user/<uid>` is not on every computer and is emptied when the person signs out, and
+anyone on the computer can write in `/tmp`; and it would hold only for a client that already answers
+cards without OpenBots' checks. What the case would give a Bot is small: the flaw needs a planted link
+where `bwrap` makes a mount point, and a Codex Bot's shell could make no link anywhere tried (its folder,
+`/tmp`, its temp folder, the home: all read-only), nor has a patch a way to say one. A link already there
+for another reason is not ruled out.
 
 The same card must judge a patch by the files Codex writes (`patchOf`, `patchOperations`): it is read
 only in the forms Codex itself takes as a patch, from `cmd` alone, with file lines trimmed as Codex
