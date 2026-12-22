@@ -124,15 +124,51 @@ type Page = Awaited<ReturnType<typeof chrome.newPage>>;
 /** What has the focus, for a failure's words: its test id, else its tag. */
 const FOCUSED = `(document.activeElement?.dataset?.testid ?? document.activeElement?.tagName ?? "nothing")`;
 /**
- * A pointer press at the element's middle. What is at that point must be the element (or inside it):
- * else the press says what covers it, rather than landing on something else and leaving the next
- * wait to time out without saying why ("app-added", the key form's error: 3 of 80 on runners).
+ * A pointer press at the element's middle. First the element is scrolled to the middle and its box
+ * must be the same on two animation frames in a row: right after the viewport goes back from 390 to
+ * 1440 the page may still be laying out, and a press read from a box that then moves gets its
+ * mousedown on the element and its mouseup on whatever is there next, so no click (measured: down on
+ * the MCP pill, up and click on main-pane). What is at that point must be the element (or inside it):
+ * else the press says what covers it. After the release the click must have reached the element:
+ * else the press fails by name with where its down, up and click landed, instead of the next wait
+ * timing out without saying why ("app-added", the key form's error on runners).
  */
 async function press(page: Page, selector: string) {
-  const box = (await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; el.scrollIntoView({ block: "center" }); const r = el.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2; const hit = document.elementFromPoint(x, y); return { x, y, hits: hit !== null && (hit === el || el.contains(hit)), top: hit ? (hit.dataset?.testid ?? hit.tagName) + (hit.closest("[data-testid]") ? " in " + hit.closest("[data-testid]").dataset.testid : "") : "nothing" }; })()`)) as { x: number; y: number; hits: boolean; top: string } | null;
+  const box = (await page.evaluate(`(async () => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return null;
+    el.scrollIntoView({ block: "center" });
+    const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    const at = () => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(","); };
+    let last = at();
+    let frames = 0;
+    for (const started = performance.now(); performance.now() - started < 5000; ) {
+      await frame();
+      frames += 1;
+      const now = at();
+      if (now === last) break;
+      last = now;
+    }
+    const r = el.getBoundingClientRect();
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    const hit = document.elementFromPoint(x, y);
+    const name = (node) => node ? (node.dataset?.testid ?? node.tagName) + (node.closest?.("[data-testid]") ? " in " + node.closest("[data-testid]").dataset.testid : "") : "nothing";
+    // What the press's own events reach, read after the release (a new document has none: no check).
+    const seen = (window.__pressSeen = { down: null, up: null, click: null, onElement: false });
+    for (const type of ["mousedown", "mouseup", "click"]) document.addEventListener(type, (event) => { const key = type === "mousedown" ? "down" : type === "mouseup" ? "up" : "click"; seen[key] = name(event.target); if (type === "click") seen.onElement = el.contains(event.target); }, { capture: true, once: true });
+    return { x, y, frames, hits: hit !== null && (hit === el || el.contains(hit)), top: name(hit) };
+  })()`)) as { x: number; y: number; frames: number; hits: boolean; top: string } | null;
   if (box === null) throw new Error(`no element ${selector}`);
   if (!box.hits) throw new Error(`a press on ${selector} would land on ${box.top} (at ${Math.round(box.x)},${Math.round(box.y)})`);
   for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "left", clickCount: 1 });
+  type Landed = { down: string | null; up: string | null; click: string | null; onElement: boolean } | null;
+  const read = async () => JSON.parse((await page.evaluate(`JSON.stringify(window.__pressSeen ?? null)`).catch(() => "null")) as string) as Landed;
+  let landed = await read();
+  if (landed !== null && !landed.onElement) {
+    await sleep(300);
+    landed = await read();
+  }
+  if (landed !== null && !landed.onElement) throw new Error(`a press on ${selector} did not click it (at ${Math.round(box.x)},${Math.round(box.y)}, still after ${box.frames} frames): mousedown on ${landed.down ?? "nothing"}, mouseup on ${landed.up ?? "nothing"}, click on ${landed.click ?? "nothing"}`);
 }
 /** Types `text` into the field as the keyboard does; the field must then hold it (else: where the focus went). */
 async function typeInto(page: Page, selector: string, text: string) {
