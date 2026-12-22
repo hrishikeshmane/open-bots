@@ -4,7 +4,7 @@
 //   const hand = await phoneHand(page);
 //   await hand.tap("[data-testid=composer-send]", "Send");
 //   await hand.type("[data-testid=composer-input]", "Composer", "Hello");   // taps the field, the keyboard comes up
-//   hand.taps      each press: { what, swipes (to bring it on screen), x, y, width, height, hit, wide, tall, moved }
+//   hand.taps      each press: { what, swipes (to bring it on screen), x, y, width, height, hit, wide, tall (a 40 px reach), moved }
 //   hand.jumps     each layout shift nobody pressed for (Chrome's own layout-shift entries, input's excluded)
 //   hand.screens   each look(): the phone audit's findings and what the keyboard covers
 //
@@ -96,7 +96,9 @@ export async function phoneHand(page) {
       const name = ${NAME};
       const own = (x, y) => { const at = document.elementFromPoint(x, y); return at !== null && (el === at || el.contains(at) || el.matches("[data-testid=composer-input]") && at.contains(el) && at.closest("[data-testid=composer]") !== null); };
       const x = r.x + r.width / 2, y = r.y + r.height / 2;
-      return { x: Math.round(x), y: Math.round(y), width: Math.round(r.width), height: Math.round(r.height), hit: own(x, y), wide: own(x - 20, y) && own(x + 20, y), tall: own(x, y - 20) && own(x, y + 20), under: name(document.elementFromPoint(x, y)) };
+      // How far a finger may land along one line through the middle and still press it (the audit's 40 px, wherever they lie).
+      const reach = (dx, dy) => { let px = 0; for (const way of [-1, 1]) for (let step = 1; step <= 40 && own(x + dx * way * step, y + dy * way * step); step += 1) px += 1; return px; };
+      return { x: Math.round(x), y: Math.round(y), width: Math.round(r.width), height: Math.round(r.height), hit: own(x, y), wide: reach(1, 0) >= 40, tall: reach(0, 1) >= 40, under: name(document.elementFromPoint(x, y)) };
     })()`;
     let spot = null;
     for (let last = "", tries = 0; tries < 40; tries += 1) {
