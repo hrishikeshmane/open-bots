@@ -16,6 +16,7 @@ import { computerRunsHere } from "./computer/box.mjs";
 import { createComputerHost } from "./computer/host.mjs";
 import { testAllowFromEnv } from "./computer/proxy.mjs";
 import { createProviderSync } from "./control/providerPickup.mjs";
+import { stopEnsures } from "./control/botsSettingsThread.mjs";
 import { startControlServer } from "./control/server.mjs";
 import { cleanEnv } from "./env.mjs";
 import { freeBytes } from "./diskSpace.mjs";
@@ -217,11 +218,13 @@ function closeAll(exitCode) {
       process.exit(exitCode);
     }
   };
-  // Once the server is gone and the revoke has finished; 10 s at most for both.
-  const finish = () => void Promise.resolve(revoked).finally(done);
+  // Once the server is gone and the revoke has finished, 10 s at most for both; and always once the
+  // Bots' settings pass under way has ended (never cut in the middle: botsSettingsThread.mjs).
+  const written = stopEnsures();
+  const finish = () => void Promise.allSettled([revoked, written]).finally(done);
   setTimeout(() => {
     child?.kill("SIGKILL");
-    done();
+    void written.finally(done);
   }, 10_000).unref();
   if (child === null) return finish();
   child.once("exit", finish);

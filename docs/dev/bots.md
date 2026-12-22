@@ -258,7 +258,7 @@ its path; about 1.2 KB a Bot per spelling with short paths, measured 3.2 KB with
   and group chat seats) are still the number it recorded (`control/lockdownRecount.mjs`, a listing
   that writes nothing); when not (folders removed by hand), it runs the same ensure an in-app delete
   runs, once, off any request, and waits at least five times that ensure's own time before it looks
-  again (an ensure at this size holds the launcher's thread for seconds). It changes when the ensure
+  again (an ensure at this size works for seconds, in a worker thread). It changes when the ensure
   runs, never what it writes: `test/lockdownRecount.test.mjs` compares the bytes after a lift with a
   restart's on the same disk, and a host still over stays locked. A Bot folder's own `.claude/settings.json` gets
   the same treatment (`botFolderSettings.mjs folderLockdown`), and one found over 2 MiB (Claude
@@ -268,6 +268,26 @@ its path; about 1.2 KB a Bot per spelling with short paths, measured 3.2 KB with
   `verify:bots-offline` (size-lock): a host just past the bound, a real session offered no tool
   whose forced Bash, Read and Write never run; control, the full file written: Claude ignores it and
   the shell reads another Bot's memory.
+
+## Where an ensure runs: a worker thread, never the launcher's own
+
+An ensure is one synchronous pass, 7 s at 1,200 Bot folders and 15 s when it writes the lock-down at
+1,500 (measured). On the launcher's one thread every permission check, page and pairing ticket waited
+that long; a pairing ticket gives up after 10 s. So in the launcher the whole pass runs in a worker
+thread (`botsSettingsThread.mjs`, started per ensure from `botsSettingsWorker.mjs`) while the
+launcher's thread holds the lock. What keeps it the same pass:
+- One ensure of an install at a time, in the order asked for (`inTurn`).
+- Whatever makes or removes a folder the pass writes into waits for a pass that is writing (`settingsSettled`: a
+  Bot's delete, a group chat's seats).
+- A stop of the launcher waits for the pass under way and starts no other (`stopEnsures`): cut
+  between the settings and the record of what the launcher wrote, the next start would keep the cut
+  pass's rules as the person's own.
+- With no worker (no memory for it), the pass runs on the launcher's thread as before and the log
+  says so: the settings are always written.
+
+A CLI command still runs the pass on its own thread (`ensureBotsSettings`): it has nothing else to
+answer. `scripts/qa/launcher-silence.ts` measures the longest silence; `test/botsSettingsThread.test.mjs`
+holds the order, the bytes, the stop and the fallback.
 
 ## What each ensure costs, and a layout that would not grow with the square of the Bots
 

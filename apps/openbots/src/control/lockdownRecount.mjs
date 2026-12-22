@@ -6,11 +6,11 @@
 // ensure runs, never what it writes or what lifts the lock-down (the ensure lifts it only when what
 // it would write fits; a host still over stays locked).
 //
-// Cost: an ensure holds the launcher's one thread for seconds at this size (4.5 to 6.7 s for an
-// unchanged ensure at 400 Bots, more past it), so it never runs on a timer by itself: the look is
+// Cost: an ensure works for seconds at this size (4.5 to 6.7 s for an unchanged ensure at 400 Bots,
+// more past it), in a worker thread, so it never runs on a timer by itself: the look is
 // a listing of the Bots folder and the rooms (what the ensure lists first), and the ensure runs
 // once per change. The next look waits at least RECOUNT_GAP_FACTOR times as long as the last
-// ensure took, so folders that keep changing hold the thread at most a sixth of the time.
+// ensure took, so folders that keep changing keep it busy at most a sixth of the time.
 import { botFolderScan } from "./bots.mjs";
 import { readState, settingsSizeOf } from "./botsSettingsState.mjs";
 import { roomSeatFolders } from "./roomSeats.mjs";

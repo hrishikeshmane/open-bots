@@ -112,7 +112,7 @@ import { botsProviderRoutes } from "./botsProviderApi.mjs";
 
 /** codex-bots' config is ensured again this often while the launcher runs (new credentials get denied). */
 export const CODEX_ENSURE_EVERY_MS = 12 * 60 * 1000;
-import { ensureBotsSettings, ensureBotsSettingsWhenFree } from "./botsSettings.mjs";
+import { ensureBotsSettingsWhenFree, settingsBusy } from "./botsSettings.mjs";
 import { createLockdownRecount, RECOUNT_EVERY_MS } from "./lockdownRecount.mjs";
 import { T3_ALLOWED_TOOLS } from "./botsPolicy.mjs";
 import { createT3Guard, ensureGuardToken, GUARD_SCOPES, guardBearer, MAX_HOOK_INPUT_BYTES, NONCE_HEADER, probeT3Guard, signVerdict, t3GuardInstall } from "./t3Guard/api.mjs";
@@ -477,11 +477,16 @@ export async function startControlServer({
   const guardRecheck = ensureOnStart
     ? createGuardRecheck({
         check: guardProbe,
-        ensure: (verdict) => {
+        ensure: async (verdict) => {
           // Stopped with this API (its close): only a Bots provider still there is written.
-          // Tried once, in the turn the check resolved in: a lock another process holds throws, and
-          // the check and this ensure come again later (the guarded tools stay as they are).
-          if (fs.existsSync(paths.claudeBotsDir)) ensureBotsSettings(paths, { t3GuardProbe: verdict, lockTimeoutMs: 0 });
+          if (!fs.existsSync(paths.claudeBotsDir)) return verdict;
+          // Behind another ensure of this launcher's, whose own check may say otherwise by then: checked again.
+          const behind = settingsBusy(paths);
+          let written = verdict;
+          // Tried once: a lock another process holds throws, and the check and this ensure come again
+          // later (the guarded tools stay as they are).
+          await ensureBotsSettingsWhenFree(paths, { waitMs: 0, prepare: async () => ({ t3GuardProbe: (written = behind ? await guardProbe() : verdict) }) });
+          return written;
         },
         afterMs: guardRecheckAfterMs,
         onError,

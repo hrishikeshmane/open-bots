@@ -727,6 +727,18 @@ function cachedTrial(kind, file, sha256, fn, { now = Date.now, sleep = sleepSync
   return problem;
 }
 
+/**
+ * What this thread has learned about the sandbox tools (each trial's answer, version and hash, keyed
+ * by the binary's identity), to hand to another thread of this process: a trial starts a process
+ * and waits for it, so the launcher's thread takes the answers the ensure's thread already has.
+ */
+export const sandboxFacts = {
+  read: () => ({ trials: new Map(trials), versions: new Map(versions), hashes: new Map(hashes) }),
+  adopt(facts) {
+    for (const [mine, theirs] of [[trials, facts?.trials], [versions, facts?.versions], [hashes, facts?.hashes]]) for (const [key, value] of theirs ?? []) mine.set(key, value);
+  },
+};
+
 /** A scratch dir for one trial, short enough for a unix socket path (108 bytes), removed by the caller. */
 function trialDir(prefix, tmpdir) {
   const base = tmpdir.length <= 60 ? tmpdir : "/tmp";

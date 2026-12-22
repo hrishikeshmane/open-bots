@@ -13,7 +13,7 @@
 //   GET|PUT /v1/bots/:botId/memory/<path>              a memory file (MEMORY.md, USER.md, memory/**/*.md): never
 //                                                      through a symlink, atomic, If-Match on its revision
 import * as Bots from "./bots.mjs";
-import { assertRoomForBot, awaitSettingsWritable, settingsLockBusy } from "./botsSettings.mjs";
+import { assertRoomForBot, awaitSettingsWritable, settingsLockBusy, settingsSettled } from "./botsSettings.mjs";
 import { uncoveredBotFolders } from "./botsSettingsState.mjs";
 import * as Memory from "./memory.mjs";
 import { assertDeviceStateChange } from "./stateScope.mjs";
@@ -65,6 +65,8 @@ export function botsRoutes({ paths, readJson, finishBotDelete, removeBotRecord, 
       return afterFolderChange(Bots.createBotFolder(paths, params.bot));
     }],
     ["DELETE", ["v1", "bots", ":bot", "folder"], async (_request, params) => {
+      // Never under an ensure that is writing into the folder.
+      await settingsSettled(paths);
       // The threads come from the stored state, which goes right after the folder.
       const threads = Bots.botThreadIds(paths, params.bot);
       // The sessions this sweep finds the Bot's: a later sweep takes their transcripts again even
