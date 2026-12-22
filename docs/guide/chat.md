@@ -133,7 +133,12 @@ last row, opens a field for your own answer.
   closes with a notice, "Answered elsewhere first": the chat shows what was decided.
 - **Drafts.** Emails and posts show as drafts with where they go: **Send**, **Edit** (tell the
   Bot what to change) and **Discard** (under **⋯**). A new, outside or look-alike recipient needs
-  a tap first, and **View full request** shows everything the call would send.
+  a tap first, and **View full request** shows everything the call would send. When a call carries
+  something its card doesn't show (a second version of the text, an attachment), the card says what
+  and you open the full request before **Send** works.
+- **Nothing hidden.** Characters that don't show are spelled out on a card, like `⟦U+200B⟧`. When a
+  link leads a file somewhere else than its path says, the card adds "A link in this path leads to"
+  and the real place.
 - **Without a card:** read-only work (listing files, reading its own folder, reading your granted
   apps) at every level, and whatever else the Bot's level runs. Every command shows in the work log
   ("Worked for 12s ›"), and a request its level allowed says so in the chat.

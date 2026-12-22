@@ -5,6 +5,7 @@
  */
 import { approvalDetail, type ApprovalToolLink } from "@open-bots/t3-adapter/policy";
 import type { ChatItem } from "@open-bots/t3-adapter/types";
+import { visibleText } from "../bots/hidden.ts";
 import { shownApprovalTarget } from "./approvals.ts";
 import { connectorActionLabel, connectorTool } from "./connectors.ts";
 import { computerConfirmSummary, isComputerConfirmApproval } from "./computer.ts";
@@ -28,11 +29,11 @@ export function approvalOutcomeDetail(connector: ReturnType<typeof connectorTool
   }
   if (tool?.kind === "file_change") {
     const first = tool.paths[0] ?? tool.fileName;
-    return `Edit ${baseName(first)}${tool.paths.length > 1 ? ` +${tool.paths.length - 1}` : ""}`;
+    return `Edit ${visibleText(baseName(first))}${tool.paths.length > 1 ? ` +${tool.paths.length - 1}` : ""}`;
   }
   const found = approvalDetail({ prompt }, link);
   // Credentials masked, as the card showed it (research 29 #11).
-  const shown = found ? { ...found, text: shownApprovalTarget(found.text).text } : null;
+  const shown = found ? { ...found, text: shownApprovalTarget(found.text, { prose: tool?.kind === "tool" }).text } : null;
   return shown ? (shown.isCommand ? `Run ${shown.text}` : shown.text) : null;
 }
 
@@ -41,7 +42,7 @@ export function editedDetail(files: ReadonlyArray<string>, link: ApprovalToolLin
   const tool = link?.tool ?? null;
   const names = files.length > 0 ? files : tool?.kind === "file_change" ? (tool.paths.length > 0 ? tool.paths : [tool.fileName]) : [];
   if (names.length === 0) return "Edited a file";
-  return `Edited ${baseName(names[0]!)}${names.length > 1 ? ` +${names.length - 1}` : ""}`;
+  return `Edited ${visibleText(baseName(names[0]!))}${names.length > 1 ? ` +${names.length - 1}` : ""}`;
 }
 
 /** Whether a tool call went through: completed without a failed output (true), ended otherwise (false), or still runs (null). */

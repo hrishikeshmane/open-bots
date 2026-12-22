@@ -349,6 +349,12 @@ version with rough edges.
   every Bot down instead: a Bot can still answer you, but can't use its tools, and the app and
   setup say "Too many Bots to keep apart". Delete Bots or group chats you no longer use and your
   Bots work again by themselves.
+- **A card shows what the Bot's call really does.** Characters that don't show, or that turn text
+  around, are spelled out (`⟦U+202E⟧`). A file name with a line break in it stays one line. When a
+  link leads a file somewhere else, the card names the real place. A long web address is shown
+  whole, and so is a long draft, which scrolls. When a send carries more than its card shows (a
+  second version of the text, an attachment), you read the full request before **Send** works. A
+  delete or a payment in an app shows everything it was given.
 - **On a Mac, a Bot in a group chat can't read your other Bots' memory.** Its shell could read
   their `MEMORY.md` and `USER.md` there; on Linux it never could.
 

@@ -53,6 +53,8 @@ export interface RuleOffer {
   readonly note: string | null;
   /** Why not, when not offered. */
   readonly reason: string | null;
+  /** An edit card's file is really here: a link leads its path somewhere else than it reads. Null when it reads as it is. */
+  readonly leadsTo?: string | null;
 }
 
 /** Who closed a card, when the launcher knows: the away decliner, a saved rule, `openbots answer`. */
@@ -128,7 +130,7 @@ export function rulesCalls({ call }: Transport) {
         const result = await call("POST", `/v1/bots/${encodeURIComponent(botId)}/rules/check`, { json: card });
         if (!result.ok) return result;
         const value = record(result.value);
-        return { ok: true, value: { offered: value.offered === true && typeof value.exact === "string", kind: typeof value.kind === "string" ? value.kind : null, summary: typeof value.summary === "string" ? value.summary : null, exact: typeof value.exact === "string" ? value.exact : null, next: value.next === true, saved: value.next === true && value.saved === true, tool: typeof value.tool === "string" ? value.tool : null, note: typeof value.note === "string" ? value.note : null, reason: typeof value.reason === "string" ? value.reason : null } };
+        return { ok: true, value: { offered: value.offered === true && typeof value.exact === "string", kind: typeof value.kind === "string" ? value.kind : null, summary: typeof value.summary === "string" ? value.summary : null, exact: typeof value.exact === "string" ? value.exact : null, next: value.next === true, saved: value.next === true && value.saved === true, tool: typeof value.tool === "string" ? value.tool : null, note: typeof value.note === "string" ? value.note : null, reason: typeof value.reason === "string" ? value.reason : null, ...(typeof value.leadsTo === "string" ? { leadsTo: value.leadsTo } : {}) } };
       },
       /**
        * "Always allow": the rule from the card, and Allow once for the card. `exact`: the bytes the

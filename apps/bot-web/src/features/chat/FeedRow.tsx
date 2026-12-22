@@ -3,7 +3,7 @@
  * cards, drafts, the worked fold and its steps), and what a card's buttons do. Feed.tsx scrolls
  * and windows these; the decisions dock and a group chat's dock draw the same rows.
  */
-import { alwaysAllowLabel, assessDestination, folderRelativeTarget, isPlaceholderLabel, memoryEditLine, waitingSince, waitingSinceChangesAt, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
+import { alwaysAllowLabel, assessDraftCard, folderRelativeTarget, isPlaceholderLabel, memoryEditLine, waitingSince, waitingSinceChangesAt, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
 import { RULE_DAILY_CAP, visibleRuleBytes } from "@open-bots/bot-kit/control";
 import { DraftCard, ApprovalCard, NextTimeOffer, PlanCard, QuestionCard, SecretCard } from "@open-bots/bot-ui/chat/Cards";
 import { ContextBoundary, DayCaption, EventChip, PeerCaption, OutcomeLine, StepList, WorkedToggle, type BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
@@ -158,10 +158,10 @@ function ruleOfferFor(offers: ChatController["ruleOffers"] | undefined, requestI
   };
 }
 
-/** A draft's destination with its flags (bot-kit `assessDestination`): the account it goes out as and where the Bot sent before. */
+/** A draft's destination with its flags (bot-kit `assessDraftCard`): the account it goes out as and where the Bot sent before. */
 export function assessDraft(row: DraftFeedRow, drafts: DraftDestinationContext | null): DestinationView {
   const account = drafts?.accountFor(row.draft.app.slug) ?? null;
-  return assessDestination(row.draft.destination, row.draft.app, { account: account?.account ?? null, accounts: account?.accounts ?? 0, known: drafts?.known ?? null });
+  return assessDraftCard(row.draft, { account: account?.account ?? null, accounts: account?.accounts ?? 0, known: drafts?.known ?? null });
 }
 
 /** What Send or Discard on a draft runs (its card, or a batch's row): the answer, then a send's destination becomes known. */
@@ -195,7 +195,7 @@ export function respondToApproval(controller: Pick<RowController, "respond" | "a
   return controller.respond(row.approval.requestId, decision, { toolName: row.toolName, connector: row.connector });
 }
 
-/** A draft card with its destination assessed (bot-kit `assessDestination`). */
+/** A draft card with its destination assessed (bot-kit `assessDraftCard`). */
 function DraftRow(props: {
   readonly row: DraftFeedRow;
   readonly bot: BotIdentity;
@@ -380,6 +380,7 @@ export const FeedRowView = memo(function FeedRowView(props: {
           <PendingApproval
             memoryScope={props.actions.chatScope ?? null}
             alwaysAllow={ruleOfferFor(props.ruleOffers, row.approval.requestId, () => controller.alwaysAllow(row.approval.requestId), bot.name)}
+            leadsTo={props.ruleOffers?.get(row.approval.requestId)?.leadsTo}
             fullFailed={row.toolItemId !== null && fullFetch.get(row.toolItemId) === "failed"}
             loadingFull={row.needsFullInput && row.toolItemId !== null && fullFetch.get(row.toolItemId) === "loading"}
             onRespond={(decision) => respondToApproval(controller, row, decision)}
@@ -403,6 +404,7 @@ export const FeedRowView = memo(function FeedRowView(props: {
             loadingFull={row.needsFullInput && row.toolItemId !== null && fullFetch.get(row.toolItemId) === "loading"}
             onRetryFull={row.toolItemId ? () => controller.retryFullInput(row.toolItemId!) : undefined}
             alwaysAllow={ruleOfferFor(props.ruleOffers, row.approval.requestId, () => controller.alwaysAllow(row.approval.requestId), bot.name)}
+            leadsTo={props.ruleOffers?.get(row.approval.requestId)?.leadsTo}
             onRespond={(decision) => respondToApproval(controller, row, decision)}
             row={shown}
           />

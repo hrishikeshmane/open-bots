@@ -179,6 +179,22 @@ describe("the docked approval: why it asks (Tots item 4)", () => {
   });
 });
 
+describe("the docked approval says where a link leads and what doesn't show", () => {
+  it("names the real place of an edit through a link, beside the path the Bot gave", async () => {
+    const { host } = await render({ leadsTo: "/srv/shared/n\u202edm.exe" });
+    expect(host.querySelector("[data-testid=approval-target]")!.textContent).toBe("notes/today.md");
+    expect(host.querySelector("[data-testid=approval-leads-to]")!.textContent).toBe("A link in this path leads to /srv/shared/n⟦U+202E⟧dm.exe");
+    await act(async () => root?.unmount());
+    host.remove();
+    const plain = await render();
+    expect(plain.host.querySelector("[data-testid=approval-leads-to]")).toBeNull();
+  });
+  it("spells out a hidden character in the target", async () => {
+    const { host } = await render({ row: { ...ROW, detail: "AG\u200bENTS.md" } as ApprovalRow });
+    expect(host.querySelector("[data-testid=approval-target]")!.textContent).toBe("AG⟦U+200B⟧ENTS.md");
+  });
+});
+
 describe("the docked approval's command (research 29 #11, T3 #26255 and #22566)", () => {
   const command = Array.from({ length: 30 }, (_, line) => `printf 'step ${line}: ${"x".repeat(60)}\\n' >> notes/log.md`).join(" &&\n");
   it("shows the whole command, selectable, scrolling after ~8 lines instead of being cut", async () => {

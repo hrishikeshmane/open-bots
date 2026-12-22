@@ -5,11 +5,12 @@
 import type { ChatToolInput } from "@open-bots/t3-adapter/types";
 
 import { classifyConnectorTool, connectorTool, type ConnectorApp, type ConnectorCatalog } from "./connectors.ts";
-import { extractDestination, rawMessageHeaders, type DraftDestination } from "./destination.ts";
+import { visibleText } from "../bots/hidden.ts";
+import { assessDestination, extractDestination, parseRawMessage, rawMessageHeaders, type DestinationContext, type DestinationView, type DraftDestination } from "./destination.ts";
 
 export interface OutboundDraft {
   readonly app: ConnectorApp;
-  /** "email" when it has a subject or the app is a mail app, "message" for chat posts. */
+  /** "email" in a mail app, or in an unknown app for a subject sent to an address; "message" for chat posts. */
   readonly kind: "email" | "message" | "generic";
   /**
    * Card title: "New email", "Post in #team-ops?", "Send this?". The card's chip names the app, so
@@ -29,22 +30,53 @@ export interface OutboundDraft {
    * yet: `assessDestination` adds the account, the flags and the Send label.
    */
   readonly destination: DraftDestination;
+  /**
+   * What the call also carries that none of the above shows: a second text (`html` beside `body`,
+   * Slack `blocks`), files, an encoded message. Named as the call names it; empty when the card shows it all.
+   */
+  readonly unshown: ReadonlyArray<string>;
 }
 
 const TO_KEYS = ["to", "recipient", "recipients", "channel", "channel_name", "channelId", "channel_id", "conversation", "email", "phone", "user", "chat_id"];
 const SUBJECT_KEYS = ["subject", "title"];
 const BODY_KEYS = ["body", "text", "message", "content", "markdown", "html", "description", "comment"];
 
-function field(input: Readonly<Record<string, unknown>>, keys: ReadonlyArray<string>): string | null {
+function found(input: Readonly<Record<string, unknown>>, keys: ReadonlyArray<string>): { readonly key: string; readonly text: string } | null {
   for (const key of keys) {
     const value = input[key];
-    if (typeof value === "string" && value.trim()) return value.trim();
+    if (typeof value === "string" && value.trim()) return { key, text: value.trim() };
     if (Array.isArray(value)) {
       const parts = value.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0);
-      if (parts.length > 0) return parts.join(", ");
+      if (parts.length > 0) return { key, text: parts.join(", ") };
     }
   }
   return null;
+}
+const field = (input: Readonly<Record<string, unknown>>, keys: ReadonlyArray<string>) => found(input, keys)?.text ?? null;
+
+/** Arguments that carry something people will see or get: any spelling of a text, a file, a layout. */
+const CARRIES = /html|body|text|message|content|markdown|mrkdwn|block|attach|file|embed|media|image|photo|video|audio|document|subject|title|headline|summary|description|comment|caption|note|payload|template|raw|snippet|poll|location|metadata/;
+/** Arguments that only say how or which: an id, a type, a switch's name. */
+const NAMES_ONLY = /(?:ids?|types?|formats?|mode|encoding|count|size|ts|language|locale|version|key)$/;
+/** An unknown argument with this much text is something the card must not leave out. */
+const LONG_TEXT = 80;
+
+const hasText = (value: unknown, depth = 0): boolean =>
+  typeof value === "string" ? value.trim() !== "" : typeof value !== "object" || value === null || depth > 12 ? depth > 12 : Object.values(value).some((entry) => hasText(entry, depth + 1));
+const longText = (value: unknown, depth = 0): boolean =>
+  typeof value === "string" ? value.trim().length > LONG_TEXT || /\S\s*[\r\n]\s*\S/.test(value) : typeof value !== "object" || value === null || depth > 12 ? depth > 12 : Object.values(value).some((entry) => longText(entry, depth + 1));
+
+/** The arguments the card doesn't show (`unshown`): `shown` are the ones it does, `texts` what it says. */
+function unshownArguments(values: Readonly<Record<string, unknown>>, shown: ReadonlySet<string>, texts: ReadonlyArray<string | null>): ReadonlyArray<string> {
+  return Object.entries(values)
+    .filter(([key, value]) => {
+      if (shown.has(key) || !hasText(value)) return false;
+      if (typeof value === "string" && texts.includes(value.trim())) return false;
+      const name = key.toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (NAMES_ONLY.test(name) && typeof value === "string" && !/\s/.test(value.trim()) && value.length <= LONG_TEXT) return false;
+      return CARRIES.test(name) || longText(value);
+    })
+    .map(([key]) => visibleText(key));
 }
 
 /** "Lilet Park" from "Lilet Park <lilet.park@northwind.example>", for the card's To line. */
@@ -72,12 +104,23 @@ export function presentOutboundDraft(toolName: string | null | undefined, input:
   const destination = extractDestination(tool, input);
   // Gmail's own send takes the whole message (`raw`): its headers say who and what.
   const raw = typeof values.raw === "string" ? rawMessageHeaders(values.raw) : null;
+  const rawText = typeof values.raw === "string" ? (parseRawMessage(values.raw)?.text ?? null) : null;
   const to = field(values, TO_KEYS) ?? raw?.to ?? (destination.recipients.filter((recipient) => recipient.field === "to").map((recipient) => recipient.address).join(", ") || null);
-  const subject = field(values, SUBJECT_KEYS) ?? raw?.subject ?? null;
-  const body = field(values, BODY_KEYS);
-  const kind = tool.app.kind === "email" || subject !== null ? "email" : tool.app.kind === "chat" ? "message" : "generic";
+  // A calendar event is named by its `summary`.
+  const subjectField = found(values, tool.app.kind === "calendar" ? ["summary", ...SUBJECT_KEYS] : SUBJECT_KEYS);
+  const bodyField = found(values, BODY_KEYS);
+  const written = { subject: subjectField?.text ?? raw?.subject ?? null, body: bodyField?.text ?? (rawText?.trim() || null) };
+  // Shown with what doesn't show spelled out: the card must never read as another message.
+  const subject = written.subject === null ? null : visibleText(written.subject, { prose: true });
+  const body = written.body === null ? null : visibleText(written.body, { prose: true });
+  // A title alone is no email: an issue and an event have one too.
+  const kind = tool.app.kind === "email" ? "email" : tool.app.kind === "chat" ? "message" : tool.app.kind === "other" && subject !== null && destination.kind === "email" ? "email" : "generic";
+  const shownKeys = new Set([subjectField?.key, bodyField?.key, ...(bodyField === null && rawText !== null && (subjectField === null || raw?.subject === subjectField.text) ? ["raw"] : [])].filter((key) => key !== undefined));
+  // A post's card has no subject line.
+  if (kind === "message" && subjectField !== null) shownKeys.delete(subjectField.key);
+  const unshown = unshownArguments(values, shownKeys, [kind === "message" ? null : written.subject, written.body]);
   if (kind === "email") {
-    return { app: tool.app, kind, title: "New email", subtitle: "Nothing sends until you approve", to, subject, body, sendLabel: "Send", destination };
+    return { app: tool.app, kind, title: "New email", subtitle: "Nothing sends until you approve", to, subject, body, sendLabel: "Send", destination, unshown };
   }
   if (kind === "message") {
     // Where it goes as the API will address it: the id while a name beside it is only the Bot's word.
@@ -93,6 +136,7 @@ export function presentOutboundDraft(toolName: string | null | undefined, input:
       body,
       sendLabel: "Post",
       destination,
+      unshown,
     };
   }
   return {
@@ -105,7 +149,18 @@ export function presentOutboundDraft(toolName: string | null | undefined, input:
     body,
     sendLabel: "Send",
     destination,
+    unshown,
   };
+}
+
+/**
+ * A draft assessed for its card: where it goes (`assessDestination`), and the full request to read
+ * first when the call carries more than the card shows.
+ */
+export function assessDraftCard(draft: Pick<OutboundDraft, "destination" | "app" | "unshown">, context: DestinationContext = {}): DestinationView {
+  const view = assessDestination(draft.destination, draft.app, context);
+  if (draft.unshown.length === 0 || view.status === "truncated") return view;
+  return { ...view, needsReview: true, review: [`It also carries what this card doesn't show: ${draft.unshown.join(", ")}`, ...view.review] };
 }
 
 /** True when the input is the wire's preview and the full item must be fetched (`thread.getItem`). */

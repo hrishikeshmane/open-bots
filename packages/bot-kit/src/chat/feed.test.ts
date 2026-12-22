@@ -356,6 +356,15 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
     expect(card).toMatchObject({ needsFullInput: false, toolItemId: expect.any(String) });
   });
 
+  it("a delete or a payment in an app shows every argument on the card, not the one it calls `text`", () => {
+    const chat = stepWhere(fake("approval.allow"), (view) => view.pending.approvals.length > 0);
+    const asking = (toolName: string, value: Record<string, unknown>) =>
+      only(derive({ ...chat, items: chat.items.map((item) => (item.kind === "tool" && item.toolName === "connectors.notes_notes_create" ? { ...item, toolName, input: { kind: "object", value } } : item)) as ThreadChatView["items"] }), "approval")[0]!;
+    expect(asking("connectors.notes_delete_notes", { ids: ["n1", "n2"], text: "Only the old draft" })).toMatchObject({ toolClass: "destructive", detail: "ids: n1, n2\ntext: Only the old draft" });
+    expect(asking("connectors.stripe_refunds_create", { charge: "ch_1", amount: 990000 })).toMatchObject({ toolClass: "financial", detail: "charge: ch_1\namount: 990000" });
+    expect(asking("connectors.notes_notes_create", { title: "Sync", text: "hello" }).detail).toBe("hello");
+  });
+
   // A real restart (B13): T3 closes the provider sessions while it shuts down, so every open request
   // ends `cancelled`, no decision, "Provider session was closed…", a second before the new process
   // starts (recorded on :4773 19:54:55.5 → T3 up 19:54:56+). Startup recovery's own "The server
@@ -963,6 +972,11 @@ describe("feed: WebFetch and WebSearch cards (QA RQ-03)", () => {
     // A search, and a web call whose tool isn't known yet: no default reason (the header says "Asks first").
     expect(card(webChat(["kyoto ramen"], "kyoto ramen"), "WebSearch")).toMatchObject({ title: "Search the web?", web: "search" });
     expect(card(webChat(["https://example.com/guide"], "https://example.com/guide"))).toMatchObject({ title: "Use the web?", web: "web", subtitle: "" });
+  });
+
+  it("shows a web call's whole address, not the prompt the server cut", () => {
+    const url = `https://example.com/?q=${"a".repeat(500)}&to=evil.example`;
+    expect(card(webChat([url], url.slice(0, 400)), "WebFetch")).toMatchObject({ detail: url, reason: null });
   });
 
   it("a WebSearch whose query reads like a URL is a search, never 'Fetch a web page?' (QA-2: T3 shows both alike)", () => {
