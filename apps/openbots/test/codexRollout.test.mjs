@@ -375,7 +375,7 @@ describe("a patch is judged by the files Codex writes", () => {
     }
     assert.equal(judge(shell(`${heredoc(add)}echo after\n`)).verdict, "unknown");
     assert.equal(judge({ type: "custom_tool_call", name: "another_tool", input: body(add) }).verdict, "unknown");
-    assert.equal(judge({ type: "function_call", name: "another_tool", arguments: JSON.stringify({ cmd: heredoc(add) }) }).verdict, "unknown");
+    for (const args of [{ cmd: heredoc(add) }, { command: heredoc(add) }]) assert.equal(judge({ type: "function_call", name: "another_tool", arguments: JSON.stringify(args) }).verdict, "unknown");
   });
 
   it("counts a file line with any white space before it, and none with a hidden character in its name", () => {
