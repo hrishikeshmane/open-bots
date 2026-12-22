@@ -7,7 +7,7 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import { isLockedDownCheck, LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY, LOCKED_DOWN_TITLE } from "@open-bots/bot-kit/bots";
-import { botsClaudeNeed, firstSentence, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, setupScreen, wizardTitle, type ReadinessCheck } from "@open-bots/bot-kit/readiness";
+import { botsClaudeNeed, firstSentence, isRefusedBwrapSummary, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, setupScreen, wizardTitle, type ReadinessCheck } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
@@ -38,6 +38,7 @@ const STATE_DIR_GUIDE = "https://github.com/hrishikeshmane/open-bots/blob/main/d
 
 /** The guide's AppArmor section: what the one sudo step changes and how to undo it. */
 const APPARMOR_GUIDE = "https://github.com/hrishikeshmane/open-bots/blob/main/docs/guide/troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox";
+const OLD_BWRAP_GUIDE = "https://github.com/hrishikeshmane/open-bots/blob/main/docs/guide/troubleshooting.md#the-sandbox-tool-claude-code-runs-has-a-known-flaw";
 
 /** How long "Connected" stays before the chat opens: long enough to read, short enough not to wait. */
 const CONNECTED_HOLD_MS = 1200;
@@ -65,6 +66,10 @@ const FIX_WORDS: Readonly<Record<string, { readonly title: string; readonly line
         ? "Your computer's AppArmor blocks the sandbox they run in. Run this on it once, then openbots setup, and this page moves on by itself. It lets only OpenBots' own sandbox tool through."
         : check.summary === SANDBOX_FOLDER_TOO_LONG_SUMMARY
           ? `The folder OpenBots keeps its data in is too deep for the sandbox they run in. ${firstSentence(check.hint).replaceAll("`", "")}`
+          : isRefusedBwrapSummary(check.summary)
+            ? check.commands.length > 0
+              ? "Your computer's own sandbox tool is too old, or doesn't say its version. Run this on it once, then openbots setup, and this page moves on by itself. It puts OpenBots' own copy ahead and changes nothing else."
+              : `Your computer's own sandbox tool is too old, or doesn't say its version. ${firstSentence(check.hint).replaceAll("`", "")}`
           : "A tool your Bots need to run commands safely is missing on your computer. Run this on it once, and this page moves on by itself.",
   },
 };
@@ -241,6 +246,10 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
       {check.id === "sandbox" && check.summary === SANDBOX_APPARMOR_SUMMARY ? (
         <a className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14" data-testid="setup-fix-guide" href={APPARMOR_GUIDE} rel="noreferrer" target="_blank">
           What this changes, and how to undo it
+        </a>
+      ) : check.id === "sandbox" && isRefusedBwrapSummary(check.summary) ? (
+        <a className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14" data-testid="setup-fix-guide" href={OLD_BWRAP_GUIDE} rel="noreferrer" target="_blank">
+          Why, what this changes, and how to undo it
         </a>
       ) : toDelete !== null ? (
         <DeleteUnusedBotLink look="button" slug={toDelete} testId="setup-fix-delete" />

@@ -270,6 +270,11 @@ launcher, in this order:
    launcher without `--with-claude`/`--with-codex`);
 3. asks T3 to probe the instances whose CLI changed.
 
+The same look asks which bwrap Claude Code would run on the Bots' PATH (sandbox.md "Which bwrap
+Claude Code runs"): when that became one OpenBots does not take, step 1 runs (the settings then
+deny the shell) before step 2; when it stopped being one, the ensure that gives the shell back runs
+only after step 2 went through.
+
 T3 ends every turn of an instance it rewrites ("The provider event stream closed unexpectedly",
 even for an unchanged entry). So step 2 holds ONE kind of update while that instance is busy (the
 launcher's live view of the server, the rules answerer's shell, shows a chat on it with a run or

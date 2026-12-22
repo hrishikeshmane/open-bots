@@ -21,7 +21,7 @@ import { mcpWarnings, planWarning, plural, settingsWarnings } from "./warnings.t
 import { serverLinksCheck } from "./serverLinks.ts";
 import { setAsideCheck } from "./setAside.ts";
 import { mcpServerLabel } from "./mcpOptIns.ts";
-import { SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY } from "./runBlocker.ts";
+import { NESTED_USERNS_GUIDE, NESTED_USERNS_MARK, OLD_BWRAP_MARK, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_NESTED_USERNS_SUMMARY, SANDBOX_OLD_BWRAP_SUMMARY, SANDBOX_UNREAD_BWRAP_SUMMARY, UNREAD_BWRAP_MARK } from "./runBlocker.ts";
 import { LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "../bots/capacity.ts";
 
 // ---------------------------------------------------------------- checklist
@@ -344,6 +344,11 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
   const seatbelt = seatbeltFailed(info);
   // The launcher's botTmpTooLong line (sandbox.mjs): the folder's path is too long for the sandbox's
   // sockets (Linux) or Claude's temp folder (macOS), and it names the setting to change.
+  const nested = [...(info?.sandbox.missing ?? []), ...warnings].some((entry) => entry.includes(NESTED_USERNS_MARK));
+  const onlyNested = nested && (info?.sandbox.missing ?? []).every((entry) => entry.includes(NESTED_USERNS_MARK));
+  // The launcher's oldClaudeBwrapProblem: the bwrap Claude Code would run is one OpenBots does not take.
+  const oldBwrap = (info?.sandbox.missing ?? []).find((entry) => entry.includes(OLD_BWRAP_MARK)) ?? null;
+  const nestedHint = `Claude Code runs each command through a stage of its own inside the sandbox that needs a user namespace with capabilities, and this computer's AppArmor withholds them, so every command fails. Nothing runs unsandboxed. What works and what doesn't: ${NESTED_USERNS_GUIDE}.`;
   const tooLong = (info?.sandbox.missing ?? []).find((entry) => /\bis too long for (?:the sandbox's sockets|Claude's sandbox)\b/u.test(entry)) ?? null;
   switch (sandboxState(info)) {
     case "unknown":
@@ -357,6 +362,10 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
         ...(info === null ? {} : { hint: "Update OpenBots on your computer." }),
       });
     case "sandboxed":
+      if (nested) {
+        // Claude Code refuses every command itself here: said, without stopping Bots that still answer and use their apps.
+        return check({ ...base, status: "warning", action: null, summary: SANDBOX_NESTED_USERNS_SUMMARY, hint: `${nestedHint} ${warnings.join(" ")}` });
+      }
       if (warnings.length > 0) {
         // A bwrap older than 0.12.0 (CVE-2026-87766) that still runs: say so, never block.
         return check({ ...base, status: "warning", action: null, summary: "On and required. Bots' commands run in the sandbox.", hint: warnings.join(" ") });
@@ -381,13 +390,29 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
           hint: `Set ${setting} to a shorter folder in your home, then run \`${cli} setup\` again. ${tooLong}`,
         });
       }
+      // What blocks first, each with its step; the refused stage only when it is all that is left
+      // (the same order as setup, status and `tools status`: sandbox.mjs nestedUsernsRefused).
+      if (oldBwrap !== null && info?.sandbox.fix?.id !== "apparmor") {
+        const step = info?.sandbox.fix ?? null;
+        return check({
+          ...base,
+          status: "error",
+          blocking: true,
+          summary: oldBwrap.includes(UNREAD_BWRAP_MARK) ? SANDBOX_UNREAD_BWRAP_SUMMARY : SANDBOX_OLD_BWRAP_SUMMARY,
+          hint:
+            step === null
+              ? `Update this computer's bubblewrap package to 0.12.0 or newer, or remove it so OpenBots' own build runs, then run \`${cli} setup\`. ${missing}`
+              : `Run this once on the computer your Bots live on. It puts OpenBots' own pinned sandbox tool ahead of that one and changes nothing else. This moves on by itself after \`${cli} setup\`. To undo it: ${step.undo}`,
+          commands: step === null ? [] : [step.command, `${cli} setup`],
+        });
+      }
       if (flawed) {
         // The launcher's recorded bwrap is older than 0.12.0 and nothing newer is on the server.
         return check({
           ...base,
           status: "error",
           blocking: true,
-          summary: "Bots can't start: your sandbox tool has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).",
+          summary: missing.includes(UNREAD_BWRAP_MARK) ? "Bots can't run commands: your sandbox tool doesn't say its version, so it may have a known flaw (CVE-2026-87766)." : "Bots can't start: your sandbox tool has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).",
           hint: `Run this on the computer your Bots live on: it puts OpenBots' prebuilt bubblewrap (0.12 or newer) and socat in place, checked against their pinned sha256, no root needed. This moves on by itself once they work. ${missing}`,
           commands: [`${cli} tools install`],
         });
@@ -403,12 +428,23 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
           commands: [info.sandbox.fix.command, `${cli} setup`],
         });
       }
+      if (onlyNested) {
+        // Claude Code's seccomp stage is refused inside the sandbox: no tool or step of OpenBots' fixes it.
+        return check({
+          ...base,
+          status: "error",
+          blocking: true,
+          summary: SANDBOX_NESTED_USERNS_SUMMARY,
+          hint: `${nestedHint} ${missing}`,
+          commands: [],
+        });
+      }
       if (seatbelt) {
         return check({
           ...base,
           status: "error",
           blocking: true,
-          summary: `Bots can't start: macOS's sandbox failed its check (${missing}).`,
+          summary: `Bots can't run commands: macOS's sandbox failed its check (${missing}).`,
           hint: "OpenBots may be running inside another sandbox. Start it from a plain Terminal or its service; this moves on by itself once the check passes.",
         });
       }
@@ -417,7 +453,8 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
         status: "error",
         blocking: true,
         // Under 25 words with the command to copy (QA v0.4 design note: it was 70); the guide has the rest.
-        summary: `Bots can't start: the sandbox needs ${missing}.`,
+        // Claude Code refuses to start only where a tool is absent; with one that doesn't work it starts and each command fails.
+        summary: (info?.sandbox.missing ?? []).some((entry) => entry === "bwrap" || entry === "socat") ? `Bots can't start: the sandbox needs ${missing}.` : `Bots can't run commands: the sandbox isn't ready (${missing}).`,
         hint: "Run this on the server (no root), or install them from your distro. Guide: docs/guide/sandbox-without-root.md.",
         commands: [`${cli} tools install`, "sudo apt install bubblewrap socat"],
       });
@@ -523,7 +560,7 @@ export function executorCheck(input: Pick<ReadinessInput, "executor" | "cli">, i
     // The remedy that fits: settings that escape the sandbox, a sandbox installed but optional, or missing tools.
     const escapes = info.connectors.escapes ?? [];
     const optionalOnly = info.sandbox.available && !info.sandbox.required;
-    const reason = escapes.length > 0 ? "the sandbox has exceptions" : optionalOnly ? "the sandbox is not required" : "Bash runs without the sandbox";
+    const reason = escapes.length > 0 ? "the sandbox has exceptions" : optionalOnly ? "the sandbox is not required" : info.sandbox.required ? "the sandbox isn't ready" : "Bash runs without the sandbox";
     const remedy =
       escapes.length > 0
         ? `Remove ${escapes.join(", ")} from the bots settings.json (they run commands outside the sandbox)`
@@ -531,7 +568,9 @@ export function executorCheck(input: Pick<ReadinessInput, "executor" | "cli">, i
           ? "Set the sandbox back to required (Settings › Computer › Sandbox and tools)"
           : seatbeltFailed(info)
             ? "Start OpenBots from a plain Terminal or its service, where macOS's sandbox passes its check"
-            : `Install ${info.sandbox.missing.join(" and ") || "bubblewrap and socat"} on the computer your Bots live on`;
+            : info.sandbox.missing.every((entry) => entry === "bwrap" || entry === "socat")
+              ? `Install ${info.sandbox.missing.join(" and ") || "bubblewrap and socat"} on the computer your Bots live on`
+              : "Do what the Sandbox row says (Settings › Computer › Sandbox and tools)";
     return check({
       ...base,
       status: "warning",
@@ -724,7 +763,7 @@ export type { CheckStatus, ExecutorProbe, PushProbe, ReadinessAction, ReadinessC
 export { mcpWarnings, planWarning, settingsWarnings } from "./warnings.ts";
 export { serverLinksHomeNotice, SERVER_LINKS_HOME_AFTER, SERVER_LINKS_PIN_FAILING_HOME_MS } from "./serverLinks.ts";
 export { ALWAYS_ALLOWED_MCP_SERVERS, mcpServerLabel, parseMcpServerNames, reviewOptIns, type OptInReview } from "./mcpOptIns.ts";
-export { botRunBlocker, firstSentence, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_TOOLS_STATUS } from "./runBlocker.ts";
+export { botRunBlocker, firstSentence, isRefusedBwrapSummary, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_NESTED_USERNS_SUMMARY, SANDBOX_OLD_BWRAP_SUMMARY, SANDBOX_TOOLS_STATUS, SANDBOX_UNREAD_BWRAP_SUMMARY } from "./runBlocker.ts";
 export { SAFETY_CHECK_IDS } from "./safetyChecks.ts";
 export { explainRunFailure, matchesBlocker, trackBlockerSince, type RunBlocker } from "./runFailure.ts";
 export { CODEX_VERIFY_COMMAND, codexBotBlocker, codexReadinessChecks, codexReadinessWarnings, codexRunBlocker, codexWarningsOf, type CodexReadinessInput } from "./codex.ts";

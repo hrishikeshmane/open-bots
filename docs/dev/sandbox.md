@@ -12,7 +12,7 @@ command is `apps/openbots/src/toolsCli.mjs`; the guide for people is
 
 `botsPath` builds the Bots' PATH from nothing, in this order:
 
-1. `/usr/local/libexec/openbots` (`ROOT_TOOLS_DIR`), the AppArmor step's folder, only when
+1. `/usr/local/libexec/openbots` (`ROOT_TOOLS_DIR`), the folder setup's step with sudo makes, only when
    `checkRootToolsDir` passes: root's, writable by nobody else, `bwrap` and `socat` regular files
    (no symlinks) hashing to this release's pin (`prebuiltTools.mjs` `PREBUILT_SANDBOX_TOOLS`).
    Another release's copies are left off, and setup asks for the step again.
@@ -24,13 +24,128 @@ Whatever is found is then tried (`bwrapTrial`, `socatTrial`): the trial must see
 a command in pid, mount, net and user namespaces of its own, a hidden path hidden and a write to
 the read-only root refused. A tool that only prints the right answers fails.
 
+The trial also asks the one thing Claude Code's sandbox needs inside bwrap: every Bash command
+starts through Claude's seccomp stage (its `apply-seccomp`, PID 1 of the sandbox), which makes a
+user namespace of its own and needs its capabilities there to set the filter that keeps the command
+from making more. So the trial runs `unshare -U true` and then `unshare -Ur true` inside: a
+namespace made but its capabilities refused is `NESTED_USERNS_REFUSED`, a WARNING (`sandboxSupport`
+keeps the sandbox on: Claude refuses each command itself, so nothing runs unsandboxed, and the Bots
+still answer and use their apps; setup, `openbots status` and the Sandbox row say every command
+fails, and why); none made at all passes (Claude's stage goes on without one, measured with a user namespace capped at one);
+no `unshare` is not judged. Measured on GitHub's runners: refused under Ubuntu 26.04's own profile
+for `/usr/bin/bwrap` (`bwrap-userns-restrict`, children as `unpriv_bwrap`) and under the AppArmor
+step's `openbots-sandboxed`, where every sandboxed command then failed
+"apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted …)".
+
+## Which bwrap Claude Code runs
+
+Claude Code 2.1.352 and later run the first `bwrap` in a folder root owns on their PATH ahead of
+the first one on it when that one is in the person's folders (2.1.345 ran the first one). Measured
+with every bwrap process recorded on GitHub's runners: OpenBots' tools dir first and
+`/usr/bin/bwrap` after it, 2.1.352 ran `/usr/bin/bwrap`; the AppArmor step's
+`/usr/local/libexec/openbots` first, it ran that; no root-owned bwrap, the tools dir's.
+`claudeBwrap` names that binary for the Bots' PATH, and `sandboxSupport` tries it too when it is
+another one (`openbots tools status`: "Claude Code runs … ahead of it").
+
+It is not OpenBots' pinned build, so `refusedBwrap` judges it: OpenBots' own bytes are known by
+their sha256 wherever they are (the tools dir, the root-owned folder) and never asked; a build the
+person recorded counts with the version kept beside its hash; anything else is asked
+(`bwrap --version`). Older than the floor, or no version to read, it is refused:
+
+- `sandboxSupport` answers `available: false` with `oldClaudeBwrapProblem` and `refusedBwrap`.
+- The Bots' settings deny `Bash` and `PowerShell` by name while the sandbox is required
+  (`botsPolicy.mjs` `SHELL_TOOLS`, `botsRules.mjs`). This is what stops a command: Claude's own check
+  finds such a bwrap usable, so without the deny the session starts and the command runs in it,
+  whatever setup says (measured on a 24.04 runner with Ubuntu's 0.9.0). The Bots still answer. As a
+  session starts Claude Code still tries that bwrap with `/bin/true` and the whole disk bound in
+  place, before any command and with nothing for a Bot to plant.
+- The provider pickup looks every 30 seconds: a package update, the step or its undo changes the
+  answer, and it writes the settings again. It shuts the shell before it moves the Bots' PATH. The
+  shell comes back only when both the PATH built now and the one the server's own settings hold for
+  the Bots are right (`refusedOnServerPath`, asked by every write of the Bots' settings, not only
+  the pickup's). So between an old bubblewrap appearing and the next look, up to 30 seconds, a
+  command can still run in it.
+- A conversation already open takes the deny up within seconds: Claude Code watches its settings
+  file (`verify:bots-offline` (e-refused-live)). A PATH change ends its process, and the next message
+  starts it again. `scripts/qa/refused-bwrap-e2e.ts` shows both through the real server.
+
+What reads the answer, and what each does with it. Only the first and the last three stop a command:
+
+| Reader | What it does when the sandbox isn't ready |
+| --- | --- |
+| The Bots' settings (`managedRules`) | deny the shell for a refused bwrap; anything else is left to Claude Code (below) |
+| `connectorSandboxPolicy` | pauses apps that send, change or delete; reads go on in a read-only grant |
+| The rules answerer (`ruleContext`) | saved command rules answer no card; the card waits for a person |
+| Setup, `openbots status`, `tools status`, the Sandbox row, the setup screen | words, and an exit code; they stop nothing |
+| `botRunBlocker` | words on a run that failed anyway; it never holds a message back |
+| Routines, events, handoffs, channels, group chats | don't read it: each starts a session on `claude-bots`, with those same settings (a seat adds denies of its own, never removes one) |
+| Codex Bots | their own trial (`codexSandboxTrial`), of the bwrap on their PATH; the app refuses to send while it fails |
+| A Bot's browser (`findSandboxTools`) | runs only in OpenBots' recorded or carried bwrap, else doesn't start |
+| Claude Code itself (2.1.352, measured) | no `bwrap` or no `socat`: refuses to start. One that fails, or a temp folder too long: starts, answers, and refuses every command |
+
+Codex (0.166.0, measured) runs the first `bwrap` on its PATH, whoever owns it, else its bundled one.
+OpenBots' recorded tools come first there, so a Codex Bot runs OpenBots' build even with an old one
+of the distribution's installed. Without recorded tools (arm64, where OpenBots carries none) it runs
+the distribution's, whatever its version: nothing refuses that one for Codex Bots.
+
+One order everywhere, for setup, `openbots status`, `tools status`, the Sandbox row, the setup
+screen and a refused run: what blocks and can be fixed first (the old bwrap, with its step), the
+refused stage (`NESTED_USERNS_REFUSED`) only when it is what is left (`nestedUsernsRefused`). On
+Ubuntu 26.04 both are true at once, and fixing the first ends the second: Ubuntu's profile is for
+`/usr/bin/bwrap` alone.
+
+Nothing a Bot's instance can set makes 2.1.352 choose OpenBots' own copy in the person's folder:
+`sandbox.bwrapPath` is read from managed settings only, and with `CLAUDE_CODE_MANAGED_SETTINGS_PATH`
+naming a folder of the person's that sets it, 2.1.352 still ran `/usr/bin/bwrap` (measured on a
+24.04 runner with Ubuntu's 0.9.0; that variable would also replace the machine's own policy folder).
+Only a root-owned copy ahead of it, or removing the distribution's package, does.
+
+## The copy step (`--copy-only`)
+
+`sandboxFix` offers `apparmor-setup.sh --copy-only` (id `root-copy`) when a refused bwrap is all that
+is wrong, on Linux x64, with AppArmor's user-namespace restriction off or no AppArmor at all: the
+same pinned copies in the same root-owned folder, checked against the same sha256, and no profile.
+Nothing there holds the copy back, and a profile would (`openbots-sandboxed` withholds the
+capabilities Claude's stage needs), so it takes out one this script wrote before. It loosens nothing:
+no setting changes, the distribution's bwrap stays for whatever else uses it, and `--remove` takes
+the copies away. With the restriction ON it is not offered: AppArmor would refuse a copy without a
+profile, and the AppArmor step below is the one that applies. The `ubuntu-stock` workflow's second
+job runs it on Ubuntu 24.04 (0.9.0) and 26.04 (0.11.1): refused before, a real Claude Code command in
+the copy after, refused again after the undo.
+
 ## The version floor
 
 `BWRAP_MIN_VERSION` is 0.12.0: older bubblewrap has CVE-2026-87766 (files bwrap creates while it
 sets a sandbox up can follow a symlink out of it, and a Bot plants symlinks in its own folder). A
-recorded bwrap below it is refused; a system one is a warning only, because distributions patch
-old versions. Ubuntu 24.04 shows why that warning stays: `bubblewrap 0.9.0-1ubuntu0.2` patched the
+recorded bwrap below it is refused, and so is any other bwrap below it, or that doesn't say its
+version, that Claude Code would run for the Bots' commands (above). A distribution may patch an old
+version, and the version alone can't tell: Ubuntu 24.04's `bubblewrap 0.9.0-1ubuntu0.2` patched the
 CVE and `0ubuntu0.3` dropped the patch again (a Flatpak regression, LP: #2167621).
+
+What the distributions ship (their public package indexes, read 2026-12-22; source or binary
+package version, updates included):
+
+| Release | bubblewrap | Under 0.12.0 |
+| --- | --- | --- |
+| Debian 11 (oldoldstable) | 0.4.1-3 | yes |
+| Debian 12 (oldstable) | 0.8.0-2+deb12u1 | yes |
+| Debian 13 (stable) | 0.12.0-1~deb13u1 | no |
+| Debian testing and unstable | 0.13.1-1 | no |
+| Ubuntu 20.04 | 0.4.0-1ubuntu4.1 | yes |
+| Ubuntu 22.04 | 0.6.1-1ubuntu0.3 | yes |
+| Ubuntu 24.04 | 0.9.0-1ubuntu0.3 | yes |
+| Ubuntu 26.04 | 0.11.1-1ubuntu0.3 | yes |
+| Ubuntu "stonking" | 0.12.0-1 | no |
+| Ubuntu "tenacious" | 0.13.1-1 | no |
+| Fedora 44 | 0.12.0-1.fc44 | no |
+| Fedora 45 | 0.12.0-1.fc45, seen in updates-testing only | not confirmed for its stable repository |
+| Fedora rawhide | 0.13.1-1.fc46 | no |
+| Fedora 42 and 43 | the index gave no answer | not confirmed |
+| Arch | 0.13.1-1 | no |
+
+Not confirmed either: which release numbers "stonking" and "tenacious" are, and whether any of the
+versions under the floor carries the fix as a patch (they are refused all the same). It matters only
+where the package is installed.
 
 ## AppArmor's user-namespace rule (Ubuntu 23.10 and later)
 
@@ -52,6 +167,13 @@ denies every capability. bwrap then fails with "setting up uid map: Permission d
 
 The launcher's own trial does not connect to a socket from inside, so only the workflow's relay
 check catches the fourth row (follow-up: a trial that does).
+
+The last row is what the step installs, and it is not enough for Claude Code: the capabilities it
+withholds are the ones Claude's seccomp stage needs inside the sandbox (above), so with the
+restriction on every Bot's command still fails after the step (bots-offline 124 of 164 on stock
+24.04 with Claude Code 2.1.345 and 2.1.352, 123 of 163 on 26.04). Setup and status now say so. Giving
+the stage those capabilities means giving them to a program at a path the person can write (the
+`claude` binary), which is the restriction turned off for them: not done.
 
 So the step (`src/control/apparmor/apparmor-setup.sh`, run by the person with `sudo`) installs the
 profile of the second-to-last row, for OpenBots' pinned bwrap copied into the root-owned `ROOT_TOOLS_DIR`. Rules it
