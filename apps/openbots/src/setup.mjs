@@ -122,9 +122,10 @@ export { newerVersion };
  * Setup's "Bots' commands" line when the sandbox doesn't work after setup tried OpenBots' own
  * tools: the one step with sudo when that fixes it (sandbox.mjs sandboxFix; under AppArmor the distro's
  * packages don't help there: Ubuntu 24.04's bwrap is refused too, and lacks the CVE-2026-87766
- * fix), else the distro's packages, else the guide. `full`: the reasons too (`--verbose`).
+ * fix), else the distro's packages, else OpenBots' own copies again (they say what fails), then the guide;
+ * `prebuilt` false: there are none for this computer, so the guide alone. `full`: the reasons too (`--verbose`).
  */
-export function sandboxSetupLine({ support, why = null, release = {}, full = false, has }) {
+export function sandboxSetupLine({ support, why = null, release = {}, full = false, has, prebuilt = true }) {
   // Nothing else blocks and Claude Code's own stage is refused inside the sandbox: no package or step of OpenBots' fixes it.
   if (nestedUsernsRefused(support)) return `can't run here: ${NESTED_USERNS_LINE}${full ? ` (${[...support.missing, ...(support.warnings ?? [])].join(", ")})` : ""}`;
   const detail = why ?? support.missing.join(", ");
@@ -139,7 +140,7 @@ export function sandboxSetupLine({ support, why = null, release = {}, full = fal
   // only updating or removing it helps (after the AppArmor step above, the step's own copy runs instead).
   if (old) return `can't run safely here yet: ${old}, then \`openbots setup\` again`;
   const command = sandboxPackagesCommand(release, ...(has ? [has] : []));
-  return `can't run safely here yet: ${command === null ? `see ${SANDBOX_GUIDE_URL}` : `run \`${command.join(" ")}\``}, then \`openbots setup\` again${full ? ` (${detail})` : ""}`;
+  return `can't run safely here yet: ${command !== null ? `run \`${command.join(" ")}\`` : prebuilt ? `run \`openbots tools install\` (if it says they can't run here, see ${SANDBOX_GUIDE_URL})` : `see ${SANDBOX_GUIDE_URL}`}, then \`openbots setup\` again${full ? ` (${detail})` : ""}`;
 }
 
 /** The no-root sandbox guide, as an address a person can open (a repo path means nothing outside a checkout). */
@@ -469,13 +470,17 @@ async function setupSteps(ctx, { out, liveRow }) {
   } else {
     let support = botsSandboxSupport(paths);
     let why = null;
+    let prebuilt = true;
     if (!support.available && !check) {
       live(SAFETY, "getting the tools they run with");
       try {
         const result = await ensureSandboxTools(layout, { from: values["tools-from"] ?? null });
         if (result.action === "installed") changes.push("sandbox tools");
         if (result.action === "trial-failed") why = result.problem;
-        if (result.action === "unsupported") why = UNSUPPORTED();
+        if (result.action === "unsupported") {
+          why = UNSUPPORTED();
+          prebuilt = false;
+        }
       } catch (error) {
         why = String(error?.message ?? error);
       }
@@ -485,7 +490,7 @@ async function setupSteps(ctx, { out, liveRow }) {
     else if (support.available) ok("Sandbox", `bubblewrap and socat passed the sandbox check${support.binaries?.bwrap ? ` (${short(path.dirname(support.binaries.bwrap))})` : ""}`, false);
     else {
       sandboxReady = false;
-      warn(SAFETY, sandboxSetupLine({ support, why, release, full }));
+      warn(SAFETY, sandboxSetupLine({ support, why, release, full, prebuilt }));
     }
   }
 
@@ -659,7 +664,8 @@ async function setupSteps(ctx, { out, liveRow }) {
       }
       // Off (asked, Settings' "no", or not a real install): how to keep it on. No manager or a failure: its row said it.
       const offLine = serviceKind === null && service.kind === null && alwaysOn.rows.length === 0;
-      print(`Next time: ${cli} open${offLine ? `. It runs until this computer restarts: ${cli} service install keeps it on.` : ""}`);
+      if (offLine) print(`It runs until this computer restarts. To keep it on: ${cli} service install`);
+      print(`Next time: ${cli} open`);
     }
   }
   // `--url tailscale`: the flow ends on the phone's URL, a terminal QR code and the pairing code.

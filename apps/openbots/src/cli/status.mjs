@@ -140,8 +140,9 @@ export async function status(cli) {
     else show(cli.recordedPorts === null ? `not running: this install hasn't started yet (${cli.values.verbose === true ? `it will use ${portsLine}` : notRunningWhere}; state ${cli.layout.root})` : `not running (${notRunningWhere}; state ${cli.layout.root})`);
     stoppedDiskLine(cli, show);
   }
-  // Apps on an old glibc run with OpenBots' own system libraries (executorCompat.mjs): said plainly.
-  const appsLine = managedAppsLine(cli.layout);
+  // Apps on an old glibc run with OpenBots' own system libraries (executorCompat.mjs): nothing for a
+  // person to do about it, so only with --verbose. Apps that don't run are a blocker above.
+  const appsLine = cli.values.verbose === true ? managedAppsLine(cli.layout) : null;
   if (!cli.values.json) {
     if (appsLine) show(appsLine);
     // Channels and always-on are setup's to make: nothing to say before it ran.

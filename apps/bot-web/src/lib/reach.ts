@@ -282,6 +282,18 @@ export function useReachCause(): string | null {
   );
 }
 
+/** States in which this page can't be used (not merely connecting). */
+const TROUBLE: ReadonlySet<string> = new Set(["server-down", "blocked", "unauthorized", "offline"]);
+
+/**
+ * What is wrong with the connection in the notice's own words, or null while nothing is: the sidebar's
+ * face (its name for a screen reader, its tooltip) and the computers list say what the notice says.
+ * `health`: the active computer's; its own label stands in where the page knows no cause.
+ */
+export function useTroubleWords(health: { readonly state: string; readonly label: string }): string | null {
+  return useReachCause() ?? (TROUBLE.has(health.state) ? health.label : null);
+}
+
 /**
  * A failed message's line: the cause the page knows when its connection was what failed (the
  * adapter's "OpenBots' server is not connected."), the failure's own words otherwise. Null (the

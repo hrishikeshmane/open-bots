@@ -353,8 +353,8 @@ What it does, in order:
    setup never waits for it. Setup says something about apps only when they couldn't start; then
    apps start the next time OpenBots starts, or now with `openbots executor start`. Executor needs
    glibc 2.35: on an older Linux (Amazon Linux 2 has 2.26) it runs with OpenBots' own system
-   libraries ([Older Linux](#older-linux-glibc-older-than-228)), and `openbots status` says "apps:
-   running with OpenBots' own system libraries". Where even that can't run (musl, such as Alpine)
+   libraries ([Older Linux](#older-linux-glibc-older-than-228)), and `openbots status --verbose` says
+   so. Where even that can't run (musl, such as Alpine)
    apps are skipped. `--no-apps` turns apps off for scripts and CI: nothing downloads, and OpenBots
    leaves them off until you turn them on. `--executor-port N` picks its port (default 4312).
 6. **Always on.** Setup keeps OpenBots running after a restart: it installs a user service

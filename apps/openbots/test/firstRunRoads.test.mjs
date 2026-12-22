@@ -245,6 +245,26 @@ async function setupOnStandIns(over = () => ({})) {
   return { result, lines };
 }
 
+describe("setup's last words", () => {
+  const ending = async (over = {}) => {
+    const { lines } = await setupOnStandIns((bringUp) => ({
+      startServer: async () => (bringUp(), true),
+      values: { "bin-dir": "/nowhere/bin", "no-apps": true },
+      pairing: async () => ({ opened: true }),
+      ...over,
+    }));
+    return lines.slice(lines.findIndex((line) => line.startsWith("OpenBots is open in your browser")) + 1);
+  };
+
+  it("always on off: what that means and the command that keeps it on, then what to type next time, a line each", async () => {
+    assert.deepEqual(await ending(), ["It runs until this computer restarts. To keep it on: openbots service install", "Next time: openbots open"]);
+  });
+
+  it("always on already: only what to type next time", async () => {
+    assert.deepEqual(await ending({ service: { status: () => ({ kind: "systemd-user", installed: true, problems: [], name: "openbots" }), install: async () => ({ changed: false, kind: "systemd-user", name: "openbots", linger: [] }) } }), ["Next time: openbots open"]);
+  });
+});
+
 describe("setup on a Mac without Apple's command line tools", () => {
   /** One setup as on a Mac (process.platform), short state dir, every Mac tool stood in or refused. */
   const onMac = async (devTools) => {

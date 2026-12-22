@@ -9,7 +9,7 @@ import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const state = { phone: false, form: "open" as "open" | "rail", signedOut: true, apps: 1, featuredConnected: false, path: "/", paired: true };
+const state = { phone: false, form: "open" as "open" | "rail", signedOut: true, apps: 1, featuredConnected: false, path: "/", paired: true, health: { state: "connected", label: "Connected" } };
 const ready = <A,>(value: A) => ({ status: "ready" as const, value, at: 0 });
 const gmail = () => ({ id: "app_g", slug: "gmail", name: "Gmail", state: "connected", status: state.signedOut ? "signed_out" : "connected", requirements: [], accounts: [], tools: [], filtered: [], classes: {} });
 
@@ -27,7 +27,7 @@ vi.mock("./usePlan", () => ({ usePlan: () => ({ meter: { account: { plan: "Max" 
 vi.mock("../../connection/control", async (importOriginal) => ({ ...(await importOriginal<object>()), useIsPhoneCredential: () => state.phone }));
 vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop", sidebarForm: state.form, pathname: state.path }) }));
 vi.mock("../connection/health", () => ({
-  useActiveServer: () => (state.paired ? { environment: { environmentId: "env", label: "my-laptop", httpBaseUrl: "http://127.0.0.1:4773" }, health: { state: "connected", label: "Connected" } } : { environment: null, health: { state: "none", label: "Not connected" } }),
+  useActiveServer: () => (state.paired ? { environment: { environmentId: "env", label: "my-laptop", httpBaseUrl: "http://127.0.0.1:4773" }, health: state.health } : { environment: null, health: { state: "none", label: "Not connected" } }),
   shortHostLabel: (label: string) => label,
   hostInitials: () => "ML",
 }));
@@ -42,6 +42,7 @@ vi.mock("../onboarding/useReadiness", () => ({ useReadiness: () => ({ report: { 
 
 const { AccountFooterRow } = await import("./AccountEntry");
 const { AccountSheetButton } = await import("./AccountSheet");
+const { publishReachCause, reachCause } = await import("../../lib/reach");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
@@ -52,7 +53,8 @@ afterEach(async () => {
   root = null;
   host = null;
   opened.length = 0;
-  Object.assign(state, { phone: false, form: "open", signedOut: true, apps: 1, featuredConnected: false, path: "/", paired: true });
+  Object.assign(state, { phone: false, form: "open", signedOut: true, apps: 1, featuredConnected: false, path: "/", paired: true, health: { state: "connected", label: "Connected" } });
+  publishReachCause(null);
   document.body.innerHTML = "";
 });
 async function render(element: ReactElement = createElement(AccountFooterRow)) {
@@ -99,6 +101,41 @@ describe("the owner row with an app a Bot uses signed out", () => {
     state.form = "rail";
     view = await render();
     expect(view.querySelector("[data-testid=apps-attention-dot]")).toBeNull();
+  });
+});
+
+describe("the owner's face while OpenBots can't be reached", () => {
+  const SERVER_DOWN = { state: "server-down", label: "OpenBots' server isn't answering" };
+  const said = (view: HTMLElement) => {
+    const button = view.querySelector("[data-testid=account-button]")!;
+    return { name: button.getAttribute("aria-label"), tooltip: button.getAttribute("title"), status: view.querySelector("[data-testid=connection-status]")!.textContent };
+  };
+
+  it("says the notice's own words: to a screen reader, in its tooltip and in its status, wide or as a rail", async () => {
+    const stopped = reachCause("computer-unreachable", true)!;
+    for (const form of ["open", "rail"] as const) {
+      Object.assign(state, { form, signedOut: false, health: SERVER_DOWN });
+      const view = await render();
+      // Until the page knows the cause, the connection's own words, which are the notice's for that state.
+      expect(SERVER_DOWN.label).toBe(reachCause("server-down", false));
+      expect(said(view)).toEqual({ name: `Account: Ada Lovelace, ${SERVER_DOWN.label}`, tooltip: SERVER_DOWN.label, status: SERVER_DOWN.label });
+      await act(async () => publishReachCause(stopped));
+      expect(said(view)).toEqual({ name: `Account: Ada Lovelace, ${stopped}`, tooltip: stopped, status: stopped });
+      await act(async () => root?.unmount());
+      host?.remove();
+      publishReachCause(null);
+    }
+  });
+
+  it("says nothing of it while connected, or only connecting", async () => {
+    state.signedOut = false;
+    for (const health of [{ state: "connected", label: "Connected" }, { state: "connecting", label: "Connecting…" }]) {
+      state.health = health;
+      const view = await render();
+      expect(said(view)).toEqual({ name: "Account: Ada Lovelace", tooltip: "Ada Lovelace", status: health.label });
+      await act(async () => root?.unmount());
+      host?.remove();
+    }
   });
 });
 

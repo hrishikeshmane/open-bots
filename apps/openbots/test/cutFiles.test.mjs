@@ -160,7 +160,7 @@ for (const dev of [false, true]) {
       // Said once, naming both files, with the word and its next step.
       assert.equal(said.split("\n").filter((line) => line.includes(aside)).length, 1, said);
       assert.ok(said.includes(cli.settingsFile), said);
-      assert.ok(said.includes(`SETTINGS_SET_ASIDE: ${STATUS_WORDS.SETTINGS_SET_ASIDE}`), said);
+      assert.ok(said.includes(`[openbots] ${STATUS_WORDS.SETTINGS_SET_ASIDE} (SETTINGS_SET_ASIDE)\n`), said);
       // The next start reads its own file: nothing more is set aside, nothing said.
       assert.equal(stderrOf(() => write(cli)), "");
       assert.deepEqual(asides(cli.settingsFile), [path.basename(aside)]);

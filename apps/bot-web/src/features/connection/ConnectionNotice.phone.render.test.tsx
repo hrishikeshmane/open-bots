@@ -63,7 +63,7 @@ describe("the connection notice off this computer while OpenBots stops", () => {
     state.stopping = true;
     await step(0, "server-down", true);
     const said = await step(NOTICE_SETTLE_MS, "server-down", true);
-    expect(said).toBe("server-down: my-laptop is unreachable");
+    expect(said).toBe("server-down: OpenBots' server isn't answering");
     expect(said).not.toMatch(/this computer/);
   });
 });

@@ -271,6 +271,8 @@ export function NewBotForm(props: { readonly template: BotTemplate | undefined }
   // The creation intro (bot-kit intro.ts); Settings › New Bots sets the default.
   const [skipIntro, setSkipIntro] = useState(() => !prefs.newBotIntro);
   const [saving, setSaving] = useState(false);
+  // The slug being made: it joins the list before this page is left, and is no other Bot with the name.
+  const [making, setMaking] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   // A refusal for room: its words get the link to a Bot to delete (./DeleteUnusedBotLink).
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -309,6 +311,7 @@ export function NewBotForm(props: { readonly template: BotTemplate | undefined }
           driver: providers.driverOf(draft.model.instanceId),
         },
       });
+      setMaking(plan.slug);
       const result = await createBot({ environmentId: directory.environmentId, control, plan, intro: !skipIntro });
       if (!result.ok) {
         setError(result.error);
@@ -362,7 +365,7 @@ export function NewBotForm(props: { readonly template: BotTemplate | undefined }
             />
           </FormSection>
         }
-        nameHint={sameNameHint(botsNamed(draft.name, directory.records))}
+        nameHint={sameNameHint(botsNamed(draft.name, directory.records, making))}
         onChange={update}
         provenModels={providers.proven}
         providers={providers.choices}
