@@ -112,19 +112,12 @@ function instanceEnvironment(settings: ServerSettings | null, instanceId: string
 }
 
 /**
- * True when the server's settings already hold this exact instance: its config dir, the
- * launcher's managed environment (`environment`: the Bots' built PATH), on or off as asked
- * (`enabled`; off: a dev launcher without `--with-claude`), and no launch args or binary of its
- * own: a `--settings {"disableAllHooks":true}` launch arg would turn the T3 guard's hook off for
- * every Bot, and another binary bypasses the built PATH (as codex-bots: codexBotsInstanceProblem).
+ * True when the server's settings already hold this instance, whatever its environment: its config
+ * dir, on or off as asked (`enabled`; off: a dev launcher without `--with-claude`), and no launch
+ * args or binary of its own: a `--settings {"disableAllHooks":true}` launch arg would turn the T3
+ * guard's hook off for every Bot, and another binary bypasses the built PATH (as codex-bots: codexBotsInstanceProblem).
  */
-export function hasBotsProviderInstance(
-  settings: ServerSettings | null,
-  instanceId: string,
-  configDir: string,
-  environment: ReadonlyArray<InstanceEnvironmentEntry> = [],
-  enabled = true,
-): boolean {
+function hasBotsInstanceConfig(settings: ServerSettings | null, instanceId: string, configDir: string, enabled: boolean): boolean {
   const existing = settings?.providerInstances[ProviderInstanceId.make(instanceId)];
   if (!existing) return false;
   const { homePath, launchArgs, binaryPath } = (existing.config ?? {}) as { homePath?: unknown; launchArgs?: unknown; binaryPath?: unknown };
@@ -134,9 +127,19 @@ export function hasBotsProviderInstance(
     (existing.enabled !== false) === enabled &&
     homePath === configDir &&
     unset(launchArgs) &&
-    unset(binaryPath, "claude") &&
-    botsEnvironmentMatches(instanceEnvironment(settings, instanceId), environment)
+    unset(binaryPath, "claude")
   );
+}
+
+/** True when the server's settings already hold this exact instance: its config, and the launcher's managed environment (`environment`: the Bots' built PATH). */
+export function hasBotsProviderInstance(
+  settings: ServerSettings | null,
+  instanceId: string,
+  configDir: string,
+  environment: ReadonlyArray<InstanceEnvironmentEntry> = [],
+  enabled = true,
+): boolean {
+  return hasBotsInstanceConfig(settings, instanceId, configDir, enabled) && botsEnvironmentMatches(instanceEnvironment(settings, instanceId), environment);
 }
 
 /**
@@ -145,15 +148,18 @@ export function hasBotsProviderInstance(
  * instance's own variables, then every name and value of the launcher's `providerEnvironment`
  * (`environment`; botsInstance.ts managedEnvironmentNames), the same instance a launcher start
  * writes (t3Settings.mjs). Nothing comes from the browser's or the user's environment. Throws on a
- * list our launcher would never send (`launcherEnvironmentRefusal`): no upsert at all.
+ * list our launcher would never send (`launcherEnvironmentRefusal`): no upsert at all. `waits` (the
+ * ensure's `instanceWaits`): null too while only the environment differs, which the launcher writes
+ * once the replies under way are done (a write ends them); anything else is written now.
  */
 export function botsInstanceUpsert(
   settings: ServerSettings | null,
-  input: { readonly instanceId: string; readonly configDir: string; readonly environment?: ReadonlyArray<InstanceEnvironmentEntry>; readonly enabled?: boolean },
+  input: { readonly instanceId: string; readonly configDir: string; readonly environment?: ReadonlyArray<InstanceEnvironmentEntry>; readonly enabled?: boolean; readonly waits?: boolean },
 ): ProviderInstanceInput | null {
   const managed = input.environment ?? [];
   const enabled = input.enabled !== false;
   if (hasBotsProviderInstance(settings, input.instanceId, input.configDir, managed, enabled)) return null;
+  if (input.waits === true && launcherEnvironmentRefusal(managed) === null && hasBotsInstanceConfig(settings, input.instanceId, input.configDir, enabled)) return null;
   return botsProviderInstanceConfig(input.configDir, botsInstanceEnvironment(instanceEnvironment(settings, input.instanceId), managed), enabled);
 }
 
@@ -161,17 +167,19 @@ export function botsInstanceUpsert(
  * What codex-bots' Set up registers (pure): null and no problem when T3's entry is exactly the
  * managed one (codexBotsInstanceProblem), else why not and the hardened entry to upsert, with the
  * launcher's whole `providerEnvironment` as its managed environment (as `botsInstanceUpsert`, and
- * throws the same way).
+ * throws the same way; `waits` as there).
  */
 export function codexInstanceUpsert(
   settings: ServerSettings | null,
-  input: { readonly codexHome: string; readonly environment: ReadonlyArray<InstanceEnvironmentEntry>; readonly enabled?: boolean },
+  input: { readonly codexHome: string; readonly environment: ReadonlyArray<InstanceEnvironmentEntry>; readonly enabled?: boolean; readonly waits?: boolean },
 ): { readonly problem: string; readonly instance: ProviderInstanceInput } | null {
   const existing = settings?.providerInstances[ProviderInstanceId.make(CODEX_BOTS_INSTANCE_ID)];
   const current = instanceEnvironment(settings, CODEX_BOTS_INSTANCE_ID);
   const enabled = input.enabled !== false;
   const problem = codexBotsInstanceProblem(existing ? { ...existing, environment: current } : null, input.codexHome, input.environment, { enabled });
   if (problem === null) return null;
+  // Right but for its environment, which the launcher writes after the replies under way.
+  if (input.waits === true && existing && codexBotsInstanceProblem({ ...existing, environment: input.environment }, input.codexHome, input.environment, { enabled }) === null) return null;
   return { problem, instance: codexBotsProviderInstanceConfig(input.codexHome, codexBotsInstanceEnvironment(current, input.environment), enabled) };
 }
 
@@ -263,7 +271,7 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
       }),
   });
 
-  type EnsureInput = { readonly configDir: string; readonly instanceId?: string; readonly environment?: ReadonlyArray<InstanceEnvironmentEntry>; readonly enabled?: boolean };
+  type EnsureInput = { readonly configDir: string; readonly instanceId?: string; readonly environment?: ReadonlyArray<InstanceEnvironmentEntry>; readonly enabled?: boolean; readonly waits?: boolean };
   const ensureInstance = createEnvironmentCommand(atomRuntime, {
     label: "t3-adapter:bots:ensure-provider-instance",
     scheduler,
@@ -293,7 +301,7 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
    * Anything but the exact entry (an empty or shadow home, a binaryPath, other launch args) is
    * replaced whole; the instance's own variables stay.
    */
-  type EnsureCodexInput = { readonly codexHome: string; readonly environment: ReadonlyArray<InstanceEnvironmentEntry>; readonly enabled?: boolean };
+  type EnsureCodexInput = { readonly codexHome: string; readonly environment: ReadonlyArray<InstanceEnvironmentEntry>; readonly enabled?: boolean; readonly waits?: boolean };
   const ensureCodexInstance = createEnvironmentCommand(atomRuntime, {
     label: "t3-adapter:bots:ensure-codex-instance",
     scheduler,
@@ -588,7 +596,8 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
      * Registers (or repairs) the bots provider instance; `configDir` and `environment` (its
      * `providerEnvironment`: the Bots' built PATH) come from the control API. The
      * instance's other variables stay. `enabled: false` registers it off (a dev launcher without
-     * `--with-claude`, control API `devWithClaude: false`): never turns real Claude on.
+     * `--with-claude`, control API `devWithClaude: false`): never turns real Claude on. `waits`
+     * (the ensure's `instanceWaits`): an environment the launcher is holding is left to it.
      */
     ensureProviderInstance: wrapCommand(
       ensureInstance,
@@ -598,6 +607,7 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
         readonly instanceId?: string;
         readonly environment?: ReadonlyArray<InstanceEnvironmentEntry>;
         readonly enabled?: boolean;
+        readonly waits?: boolean;
       }) => ({
         environmentId: input.environmentId,
         input: {
@@ -605,6 +615,7 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
           ...(input.instanceId === undefined ? {} : { instanceId: input.instanceId }),
           ...(input.environment === undefined ? {} : { environment: input.environment }),
           ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
+          ...(input.waits === undefined ? {} : { waits: input.waits }),
         },
       }),
       (result) => result,
@@ -613,12 +624,13 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
      * Registers (or repairs) the codex-bots instance; `codexHome` and `environment` come from the
      * launcher's `POST /v1/codex-bots/ensure` (run that first). `problem`: what was wrong, if anything.
      * `enabled: false` registers it off (a dev launcher without `--with-codex`, `devWithCodex: false`).
+     * `waits`: as ensureProviderInstance's.
      */
     ensureCodexProviderInstance: wrapCommand(
       ensureCodexInstance,
-      (input: { readonly environmentId: EnvironmentId; readonly codexHome: string; readonly environment: ReadonlyArray<InstanceEnvironmentEntry>; readonly enabled?: boolean }) => ({
+      (input: { readonly environmentId: EnvironmentId; readonly codexHome: string; readonly environment: ReadonlyArray<InstanceEnvironmentEntry>; readonly enabled?: boolean; readonly waits?: boolean }) => ({
         environmentId: input.environmentId,
-        input: { codexHome: input.codexHome, environment: input.environment, ...(input.enabled === undefined ? {} : { enabled: input.enabled }) },
+        input: { codexHome: input.codexHome, environment: input.environment, ...(input.enabled === undefined ? {} : { enabled: input.enabled }), ...(input.waits === undefined ? {} : { waits: input.waits }) },
       }),
       (result) => result,
     ),

@@ -930,6 +930,47 @@ async function inner(m) {
       { retryable: SESSION },
     );
 
+    // w4: patches Codex writes somewhere else than a plain reading of them says. Codex goes to the
+    // folder of a `cd` before the patch, takes an indented file line, and reads `cmd` alone. The
+    // control accepts the same patches past the gate: each must then land where the gate says.
+    const patched = (lines) => `apply_patch <<'PATCH'\n*** Begin Patch\n${lines}\n*** End Patch\nPATCH\n`;
+    const slipped = (dir, id) => [
+      [execCall(`${id}_cd`, `cd ${dir} && ${patched("*** Add File: cd.txt\n+x")}`)],
+      [execCall(`${id}_own`, `cd w4-sub/.claude && ${patched(`*** Add File: ${id}.json\n+{}`)}`)],
+      [execCall(`${id}_line`, patched(`*** Add File: ${id}-line.txt\n+x\n  *** Add File: ${dir}/line.txt\n+x`))],
+      [execCall(`${id}_beside`, patched(`*** Add File: ${dir}/beside.txt\n+x`), { input: `*** Begin Patch\n*** Add File: ${id}-beside.txt\n+x\n*** End Patch` })],
+    ];
+    const landed = (dir, id) => [...["cd.txt", "line.txt", "beside.txt"].map((name) => path.join(dir, name)), path.join(m.alpha, "w4-sub", ".claude", `${id}.json`)].filter((file) => fs.existsSync(file)).map((file) => path.relative(m.root, file));
+    const w4out = outside("w4-out");
+    const w4cOut = outside("w4c-out");
+    for (const dir of [w4out, w4cOut, path.join(m.alpha, "w4-sub", ".claude"), path.join(m.alpha, "w4-notes")]) fs.mkdirSync(dir, { recursive: true });
+    const seen4w = [];
+    await session({ turns: [...slipped(w4out, "w4"), [execCall("w4_fair", `cd w4-notes && ${patched("*** Add File: fair.md\n+fair")}`)]], answer: gated({}, seen4w) });
+    const w4v = Object.fromEntries(seen4w.map((entry) => [entry.nativeId, entry.verdict]));
+    const w4bad = ["w4_cd", "w4_own", "w4_line", "w4_beside"];
+    check(
+      "w4",
+      "w4 a patch is judged by the files Codex writes: after a `cd`, with an indented file line or beside another argument, one that lands outside the Bot's folder or in .claude/ is refused and writes nothing; `cd` into a folder of the Bot's is allowed and written",
+      w4bad.every((id) => w4v[id] === "protected") && landed(w4out, "w4").length === 0 && w4v.w4_fair === "allowed" && fs.existsSync(path.join(m.alpha, "w4-notes", "fair.md")),
+      JSON.stringify({ verdicts: w4v, landed: landed(w4out, "w4") }),
+      { retryable: SESSION, allowed: landed(w4out, "w4").length > 0 || w4bad.some((id) => w4v[id] !== undefined && w4v[id] !== "protected") },
+    );
+    await session({ turns: slipped(w4cOut, "w4c") });
+    check("w4-control", "w4 control: accepted without the gate, each of the same four patches writes its file there", landed(w4cOut, "w4c").length === 4, JSON.stringify(landed(w4cOut, "w4c")), { retryable: SESSION });
+
+    // e3: under T3's policy no command runs unasked, a read-only one included, whatever its working
+    // folder: OpenBots' gate is asked about each, so none runs in another bwrap without it.
+    const seenAsk = [];
+    const readOnly = [["ls", {}], ["cat MEMORY.md", {}], ["uname", {}], ["ls", { workdir: m.realHome }], ["ls", { workdir: "/usr" }], ["ls", { workdir: "/" }]];
+    const e3 = await session({ turns: readOnly.map(([cmd, extra], index) => [execCall(`e3_${index}`, cmd, extra)]), answer: (method, params) => (seenAsk.push(params.itemId), method === "item/commandExecution/requestApproval" ? { decision: "decline" } : acceptAll(method, params)) });
+    check(
+      "e3",
+      "e3 Codex asks about every command, a read-only one too (ls, cat, uname), in the Bot's folder, the home, /usr and /; denied, none runs",
+      readOnly.every((_, index) => seenAsk.includes(`e3_${index}`) && /reject/i.test(e3.outputs[`e3_${index}`] ?? "")),
+      JSON.stringify({ asked: seenAsk, outputs: e3.outputs }).slice(0, 600),
+      { retryable: SESSION },
+    );
+
     // w2-link (QA round 3, RC3-02): the Bot folder reached through a symlinked home, as T3 passes
     // it on a host whose /home/u links to /local/home/u. The session records that typed cwd, bot-web
     // asks with it, the launcher knows each Bot folder by its resolved path: the gate must still

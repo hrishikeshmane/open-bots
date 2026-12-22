@@ -1,13 +1,15 @@
 /**
- * A deep link's row (./sections `settingsTarget`): once it renders (its section may still be
- * loading), scroll it into the Settings page, focus it and light it up (settings.css). Instant:
- * Settings often opens from the keyboard (the palette), and the ring is what says "here". While
- * the page above it is still filling in (a cold link), it is kept in view until the reader scrolls.
+ * A deep link's row (./sections `settingsTarget`): once it renders, scroll it into the Settings
+ * page, focus it and light it up (settings.css). Instant: Settings often opens from the keyboard
+ * (the palette), and the ring is what says "here". A row can wait on the launcher's answer for as
+ * long as that takes (the Sandbox fold, everything under Push), and one already drawn is pushed
+ * down by what is drawn above it later. So it is looked for, then kept in view, with no time limit,
+ * until the reader does something (a scroll, a tap, a key) or leaves: after that nothing moves
+ * under them and their focus is not taken.
  */
 import { useEffect } from "react";
 
-const WAIT_MS = 2_000;
-const SETTLE_MS = 2_500;
+const READER = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
 function scrollTo(element: HTMLElement, scroller: HTMLElement): void {
   const tall = element.offsetHeight > scroller.clientHeight * 0.6;
@@ -27,45 +29,50 @@ function light(element: HTMLElement): void {
   element.addEventListener("animationend", done);
 }
 
-/** Find the row (waiting up to WAIT_MS for it to render), bring it into view and light it; returns a stop. */
+/** The one reveal under way: a newer one, or Settings closing, ends it. */
+let stopCurrent = () => {};
+
+/** Find the row (waiting for it to render, and again if another element takes its place), bring it into view, light it, and keep it there; returns a stop. */
 export function revealRow(row: string): () => void {
-  const started = performance.now();
-  let frame = 0;
-  let stop = () => {};
+  stopCurrent();
+  let landed: HTMLElement | null = null;
+  const follow = new ResizeObserver(() => {
+    const scroller = landed?.closest<HTMLElement>("[data-settings-scroll]") ?? null;
+    if (landed !== null && scroller !== null) scrollTo(landed, scroller);
+  });
   const look = () => {
     const element = document.getElementById(row);
     const scroller = element?.closest<HTMLElement>("[data-settings-scroll]") ?? null;
-    if (element === null || scroller === null) {
-      if (performance.now() - started < WAIT_MS) frame = requestAnimationFrame(look);
-      return;
-    }
+    if (element === null || scroller === null || element === landed) return;
+    landed = element;
+    follow.disconnect();
     scrollTo(element, scroller);
     element.focus({ preventScroll: true });
     light(element);
-    // Rows above it that load late push it down: follow it until they settle or the reader scrolls.
     const content = scroller.firstElementChild;
-    const follow = new ResizeObserver(() => {
-      // The row itself may have been drawn again (its loading state, then its data).
-      const current = document.getElementById(row);
-      if (current !== null) scrollTo(current, scroller);
-    });
     if (content !== null) follow.observe(content);
-    const timer = window.setTimeout(() => stop(), SETTLE_MS);
-    const reader = { passive: true } as const;
-    stop = () => {
-      follow.disconnect();
-      window.clearTimeout(timer);
-      for (const type of ["wheel", "touchstart", "pointerdown", "keydown"] as const) scroller.removeEventListener(type, stop);
-    };
-    for (const type of ["wheel", "touchstart", "pointerdown", "keydown"] as const) scroller.addEventListener(type, stop, reader);
   };
-  frame = requestAnimationFrame(look);
-  return () => {
+  const drawn = new MutationObserver(look);
+  const stop = () => {
     cancelAnimationFrame(frame);
-    stop();
+    drawn.disconnect();
+    follow.disconnect();
+    for (const type of READER) document.removeEventListener(type, stop, true);
   };
+  const frame = requestAnimationFrame(() => {
+    drawn.observe(document.body, { childList: true, subtree: true });
+    look();
+  });
+  for (const type of READER) document.addEventListener(type, stop, { capture: true, passive: true });
+  stopCurrent = stop;
+  return stop;
 }
 
 export function useRevealRow(row: string | null): void {
-  useEffect(() => (row === null ? undefined : revealRow(row)), [row]);
+  useEffect(() => {
+    if (row === null) return;
+    revealRow(row);
+    // Whichever is under way: Settings' search can have started the same row again.
+    return () => stopCurrent();
+  }, [row]);
 }

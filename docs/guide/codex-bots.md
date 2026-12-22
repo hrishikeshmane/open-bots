@@ -54,7 +54,10 @@ The limits, by design ([docs/hld/codex-bots.md](../hld/codex-bots.md)):
 - **A read-only shell.** Commands run in Codex's sandbox, which can't write files or reach the
   network. Writes go through file changes (patches), each on a card. A command card whose command
   would write says it will likely fail. A command that asks to leave the sandbox is Deny only.
-- **Every command and every file change asks**, whatever the Bot's permission level. Cards offer
+- **Every command and every file change asks**, whatever the Bot's permission level, `ls` and `cat`
+  included. A card OpenBots can't check fully is Deny only: a file change outside the Bot's folder or
+  written in a way OpenBots can't read, or a command in a folder that would make Codex use another
+  sandbox tool than OpenBots' own. Cards offer
   only **Allow once** until
   the offline checks (step 3) have passed on this machine's Codex. Then **Allow this
   session** appears for the calls that can have it. The **Codex approvals** check (open the Codex row
