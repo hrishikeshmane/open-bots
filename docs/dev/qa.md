@@ -35,8 +35,8 @@ fail](#checks-that-sometimes-fail).
 | `claude-refused-e2e.ts` | `--only claude-refused` | A Claude Bot's sign-in refused mid-chat: the card, its Sign in, what `openbots status`, the setup row and Settings' Claude row say while it is refused and after signing in again, Try again once (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 4 min (load 4-67), 23 checks |
 | `claude-routine-signed-out-e2e.ts` | `--only claude-routine-signed-out` | A routine due while signed out fails once, nothing reruns by itself, Try again runs the routine (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3 min (load 8-10), 16 checks |
 | `claude-stale-session-e2e.ts` | `--only claude-stale-session` | A stale Claude session recovers (stub model) | the suite | 34 s (load 6-6, suite) |
-| `codex-bots-stub-e2e.ts` | `--only codex-bots-stub` | Codex Bots' approval gate (stub model); skips (exit 2) when the dev root's Codex stamp names another Codex, or (as the two below) when the Codex found is older than the server's own and refuses codex-bots' config | the suite | 2 min (load 6-11, suite) |
-| `codex-computer-e2e.ts` | `--only codex-computer` | A Codex Bot's computer (stub model); skips (exit 2) when the Codex found is older than the server's own (`SERVER_CODEX_VERSION`) and refuses codex-bots' config.toml | the suite | 27 s (load 6-6, suite) |
+| `codex-bots-stub-e2e.ts` | `--only codex-bots-stub` | Codex Bots' approval gate (stub model); a computer without the offline suite's stamp for this Codex gets a stand-in in the run's own throwaway state; skips (exit 2), as the two below, when the only Codex found is older than the server's own and refuses codex-bots' config | the suite | 2 min (load 6-11, suite) |
+| `codex-computer-e2e.ts` | `--only codex-computer` | A Codex Bot's computer (stub model); skips (exit 2) when the only Codex found is older than the server's own (`SERVER_CODEX_VERSION`) and refuses codex-bots' config.toml | the suite | 27 s (load 6-6, suite) |
 | `codex-honesty-e2e.ts` | `--only codex-honesty` | A Codex Bot says what it did (stub model); the same skip | the suite | 69 s (load 6-8, suite) |
 | `cache-bfcache-e2e.ts` | `--only cache-bfcache` | The cold-start cache after a page left while it was still opening it (a full Chrome: skips, exit 2, with only the headless shell) | the suite | 94 s (load 12-7, suite) |
 | `cold-cache-e2e.ts` | `--only cold-cache` | The cold-start cache | the suite | 2 min (load 6-10, suite) |
@@ -69,7 +69,7 @@ fail](#checks-that-sometimes-fail).
 | `lost-answer-e2e.ts` | `--only lost-answer` | An answer lost with the page is sent again | the suite | 69 s (load 5-4, suite) |
 | `missed-run-e2e.ts` | `--only missed-run` | A missed routine run | the suite | 14 min (load 4-1, suite) |
 | `model-picker-e2e.ts` | `--only model-picker` | The model picker | the suite | 63 s (load 4-4, suite) |
-| `new-chat-live-e2e.ts` | `--only new-chat-live` | A new chat's first reply shows live (`--codex`: on real Codex; skips, exit 2, when the Codex found is older than Codex Bots need, `SERVER_CODEX_VERSION`) | the suite | 29 s (load 4-5, suite) |
+| `new-chat-live-e2e.ts` | `--only new-chat-live` | A new chat's first reply shows live (`--codex`: on real Codex; skips, exit 2, when the only Codex found is older than Codex Bots need, `SERVER_CODEX_VERSION`) | the suite | 29 s (load 4-5, suite) |
 | `no-terminal-e2e.ts` | `--only no-terminal` | The no-terminal paths | the suite | 57 s (load 4-5, suite) |
 | `persona-refresh-e2e.ts` | `--only persona-refresh` | A persona or memory edit reaches the next turn | the suite | 2 min (load 5-6, suite) |
 | `phone-loop-e2e.ts` | `--only phone-loop` | The installable app and Web Push | the suite | 5 min (load 5-5, suite) |
@@ -1246,7 +1246,10 @@ own result stays what its checks said). The folder is then removed.
 
 Output: one line per script as it ends (`PASS`, `FAIL` with its first failures, `SKIP` for exit 2,
 "this host lacks something", or `TIMEOUT`, with seconds and the host load at start and end), the whole
-table again at the end, and `DIR/results.md` and `results.json`. `DIR/<script>.log` is the script's
+table again at the end, and `DIR/results.md` and `results.json`. The last lines name every skipped script
+with its own reason, for a skip is no result; one that failed checks before it decided to skip reads
+`AFTER N FAILED CHECKS`: read its log, a defect can hide behind the reason. The Codex a script runs is
+`$OPEN_BOTS_CODEX_NATIVE`, else the first on PATH new enough for Codex Bots (`findNativeCodex`). `DIR/<script>.log` is the script's
 output, `DIR/<script>/` its screenshots. It exits 1 on any fail, timeout or scratch left. A timeout at a host load
 far above the core count is not a result: rerun it (`--rerun`). `t3-dedicated-home` reads the real home
 and the owner's own sign-ins, so it runs only with `--with-real-home`.
@@ -1260,7 +1263,9 @@ required check. To count a check that fails now and then on clean runners, dispa
 and `repeat` N: each of the four runners runs those scripts N times in a row, one at a time, and
 uploads each run's results under `e2e-part-K/run-<i>/` (`gh workflow run e2e-nightly.yml --ref
 <branch> -f part=e2e -f only=<script> -f repeat=5` counts it 20 times). Each runner first runs `openbots tools install` (OpenBots' pinned sandbox tools, as a
-person's setup does) and lifts Ubuntu's user-namespace restriction (a throwaway runner). Each runner uploads `e2e-part-K`: results.md and only the failing scripts' logs and
+person's setup does), lifts Ubuntu's user-namespace restriction (a throwaway runner), and installs
+Claude Code (on PATH) and the pinned server's Codex (named in `OPEN_BOTS_CODEX_NATIVE`, not on PATH), so
+the scripts that need them run there. Each runner uploads `e2e-part-K`: results.md and only the failing scripts' logs and
 screenshots, through `scripts/qa/e2e-artifacts.mjs`, which masks every pairing link, bearer and
 credential shape and refuses to upload when one is left (the artifacts are public). A check that
 is not yet stable on a runner can be quarantined in `scripts/qa/e2eQuarantine.mjs` with its script,
