@@ -254,9 +254,9 @@ setuid. Installed with no sudo and no system package, under `~/opne-bots-dev/too
   `openbots setup`. Without `--from` the source is the copy the package carries
   (`apps/openbots/sandbox-tools/linux-x64/`, committed, checked against the pin by `npm run pack`
   and again on install), so neither needs a download (v0.4 QA bug 2). A recorded bwrap below 0.12.0 fails `checkToolsBin` ("Your
-  sandbox tool has a known flaw; run `openbots tools install`"): Bots don't start on it unless the
-  system's own bwrap is 0.12.0 or newer (then they use that, with a warning); a system bwrap below
-  0.12.0 is a readiness warning only (distributions backport fixes). No download host yet (`url:
+  sandbox tool has a known flaw; run `openbots tools install`"), so it is off the Bots' PATH: with no other bwrap Claude Code refuses to start, unless the
+  system's own bwrap is 0.12.0 or newer (then they use that, with a warning). A system bwrap below
+  0.12.0 is refused too where the Bots' commands would run in it (docs/dev/sandbox.md). No download host yet (`url:
   null`). Measured on this host (2026-10-17): 29 s a container build, three builds byte-identical
   (bwrap e6761302…, 149,928 bytes; socat f88ac9b8…, 597,240 bytes); both trials pass; `npm run
   verify:bots-offline -- --tools <the installed dir>` 96/96 on Claude 2.1.296; and in containers

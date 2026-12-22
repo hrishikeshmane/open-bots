@@ -32,7 +32,7 @@ import type { ChatItem, ThreadChatView } from "../../packages/t3-adapter/src/typ
 // @ts-ignore: plain JS helper
 import { reapProcessesUnder } from "../lib/codexOffline.mjs";
 // @ts-ignore: plain JS helper
-import { devRootHostEnv, seedScratchCodexStamp } from "../lib/privateStack.mjs";
+import { devRootHostEnv, recordCarriedTools, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -58,6 +58,8 @@ const scratchRoot = path.join(realHome, "opne-bots-dev", "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "codex-live-")));
 fs.chmodSync(scratch, 0o700);
+// OpenBots' own bwrap, as on an install: Codex Bots are stopped on Codex's bundled one.
+recordCarriedTools(path.join(scratch, "tools"));
 const env: Record<string, string | undefined> = { ...process.env, ...(devRootHostEnv() as Record<string, string>), OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_WEB_PORT: values["web-port"]! };
 delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_HOME;
 delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_HOME;

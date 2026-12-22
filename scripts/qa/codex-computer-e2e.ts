@@ -28,6 +28,8 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 // @ts-ignore: plain JS helpers
 import { findNativeCodex, freePort, oldCodexGap, reapProcessesUnder, requestTools, startResponsesStub } from "../lib/codexOffline.mjs";
+// @ts-ignore: plain JS helpers
+import { recordCarriedTools } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -51,6 +53,8 @@ const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "codex-computer-e2e-")));
 fs.chmodSync(scratch, 0o700);
+// OpenBots' own bwrap, as on an install: Codex Bots are stopped on Codex's bundled one.
+recordCarriedTools(path.join(scratch, "tools"));
 const env: Record<string, string | undefined> = {
   ...process.env,
   PATH: `${path.dirname(native.bin)}${path.delimiter}${process.env.PATH ?? ""}`,

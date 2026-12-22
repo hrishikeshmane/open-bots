@@ -14,7 +14,12 @@
 //   4. the Bots' settings again when the bwrap Claude Code would run their commands in became one
 //      OpenBots takes, or stopped being one (a package update, the sandbox step with sudo or its
 //      undo): they deny the shell meanwhile (botsRules.mjs). Denied before 2; opened only once the
-//      server's own settings have the PATH it is right for (refusedOnServerPath).
+//      server's own settings have the PATH it is right for (refusedOnServerPath);
+//   5. the same for Codex, all before 2: codex-bots ensured when the bwrap Codex would run becomes
+//      one OpenBots refuses or stops being one (codexBotsConfig.mjs, "the stop"). The stop changes the
+//      instance's PATH, so 2 then ends the Codex that is running, or lets one start again.
+// Shutting the shell and putting the stop in don't wait for the server's settings: while they can't
+// be read, the PATH built now is enough to refuse on.
 // T3 is only written through its own RPC (`sync`, a short session the supervisor mints and revokes).
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -23,7 +28,7 @@ import { importKit } from "../kit.mjs";
 import { loadScriptClient } from "../limits/kit.mjs";
 import { mintWithT3CliAsync, revokeWithT3CliAsync } from "../limits/t3.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
-import { codexProviderEnvironment } from "./codexBotsConfig.mjs";
+import { codexProviderEnvironment, codexRefusedNow, codexStopDir, codexStopped } from "./codexBotsConfig.mjs";
 import { botsLauncherPlan, botsPath, cliInstallDirs, cliSearchPath, findOnPath, refusedClaudeBwrap, refusedOnServerPath, sandboxToolsBin } from "./sandbox.mjs";
 import { readOptions, readState } from "./botsSettingsState.mjs";
 import { isProviderEnvName, readOwnerProviderNames, withoutStaleProviderEnvironment, writeOwnerProviderNames } from "./sandboxProviderEnv.mjs";
@@ -162,7 +167,7 @@ function asStored(current, wanted, sent) {
  * denies first); `sync({ upserts, refresh })`: T3's RPC (createProviderSync). A failed sync is
  * tried again on the next look.
  */
-export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null, busy = () => null, now = Date.now, holdMaxMs = PICKUP_HOLD_MAX_MS, platform = process.platform, refusedBwrap = null }) {
+export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null, busy = () => null, now = Date.now, holdMaxMs = PICKUP_HOLD_MAX_MS, platform = process.platform, refusedBwrap = null, refusedCodexBwrap = null }) {
   const home = paths.homes?.[0];
   let last = null;
   /**
@@ -176,8 +181,15 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     const state = readState(paths.controlDir).managed;
     if (platform !== "linux" || state?.lockdown === true || readOptions(paths.controlDir).sandbox !== "required") return { must: false, is: false };
     const toolsBin = sandboxToolsBin(paths);
-    const refused = refusedBwrap ? refusedBwrap() : (refusedClaudeBwrap(botsPath({ env, toolsBin, home, installDirs: fixedDirs ?? cliInstallDirs() })) ?? refusedOnServerPath(settings, { toolsBin }));
+    const { versionOf, pins } = paths.sandboxTrials ?? {};
+    const refused = refusedBwrap ? refusedBwrap() : (refusedClaudeBwrap(botsPath({ env, toolsBin, home, installDirs: fixedDirs ?? cliInstallDirs() }), { versionOf, pins }) ?? refusedOnServerPath(settings, { toolsBin, versionOf, pins }));
     return { must: refused !== null, is: state?.shellDenied === true };
+  };
+  /** The same for Codex: whether its stop must stand, and whether it does. */
+  const stop = (settings) => {
+    if (platform !== "linux") return { must: false, is: false };
+    const refused = refusedCodexBwrap ? refusedCodexBwrap() : codexRefusedNow(paths, { env, platform, settings, installDirs: fixedDirs ?? cliInstallDirs() });
+    return { must: refused !== null, is: codexStopped(paths) };
   };
   const sent = new Map();
   /** Instance id -> when its update was first held for a reply (epoch ms). */
@@ -211,6 +223,9 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     const listed = instances[upsert.instanceId]?.environment;
     const cli = PICKUP_CLIS.find((entry) => entry.instanceId === upsert.instanceId)?.command;
     const current = Array.isArray(listed) ? asStored(listed, managed[cli] ?? [], sent) : [];
+    // Out of Codex's stop the PATH grows at its end too, but no reply can be running on the stop's
+    // folder alone (its `codex` refuses): a turn seen there is one that is failing, and keeps nobody waiting.
+    if (cli === "codex" && current.find((entry) => entry?.name === "PATH")?.value === codexStopDir(paths)) return false;
     const since = heldSince.get(upsert.instanceId) ?? null;
     // Only claude-bots carries the owner's variables (codex-bots: none may be added while it waits).
     const ownerNames = new Set(cli === "claude" ? (plan.owner ?? []) : []);
@@ -225,12 +240,20 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     const found = { claude: signatures.claude !== null, codex: signatures.codex !== null };
     // Unreadable (T3 mid-write, or not started yet): look again next time rather than take it for empty.
     const settings = readT3Settings(paths.t3SettingsFile);
-    if (settings === null) return null;
-    const instances = settings.providerInstances ?? {};
     // Settings and denies before T3 runs anything from a new place: claude-bots' on a change (or before it is registered), codex-bots' config before it is.
     const before = shell(settings);
-    if (found.claude && (changed.claude || !instances["claude-bots"] || (before.must && !before.is))) await ensureBots();
-    if (found.codex && (changed.codex || !instances["codex-bots"])) await ensureCodex();
+    const shut = before.must && !before.is;
+    const codexBefore = stop(settings);
+    const halt = codexBefore.must && !codexBefore.is;
+    const release = codexBefore.is && !codexBefore.must;
+    if (settings === null) {
+      if (found.claude && shut) await ensureBots();
+      if (found.codex && halt) await ensureCodex();
+      return null;
+    }
+    const instances = settings.providerInstances ?? {};
+    if (found.claude && (changed.claude || !instances["claude-bots"] || shut)) await ensureBots();
+    if (found.codex && (changed.codex || !instances["codex-bots"] || halt || release)) await ensureCodex();
     const { plan, managed, upserts } = await planFrom(settings, { found, installDirs });
     // An update that only adds waits while the instance's replies run (it would end them); each look
     // plans it again from what is wanted then, so the newest is written, once, when they are quiet.
@@ -294,6 +317,7 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     /**
      * Whether a look now would hold `instanceId`'s update for its replies: then the looks write it,
      * and the instance's other writers (Set up in the web app, `openbots setup`) leave it to them.
+     * Never for codex-bots while Codex must be stopped.
      * Asking writes and holds nothing. False when no look will come, or what is there can't be read.
      */
     async waits(instanceId) {
@@ -301,6 +325,9 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
       try {
         const settings = readT3Settings(paths.t3SettingsFile);
         if (settings === null) return false;
+        // Codex must be stopped and isn't yet: the look that stops it writes at once. (The Bots' shell is
+        // shut in their settings file, by the look or the ensure itself, never through the instance.)
+        if (instanceId === "codex-bots" && stop(settings).must) return false;
         const planned = await planFrom(settings, { found: { claude: false, codex: false }, installDirs: fixedDirs ?? cliInstallDirs() });
         const upsert = planned.upserts.find((each) => each.instanceId === instanceId);
         return upsert !== undefined && waitsForReplies(upsert, { instances: settings.providerInstances ?? {}, ...planned });

@@ -29,7 +29,7 @@ function machine({ sandboxExit = 0 } = {}) {
   const state = path.join(home, "dev");
   fs.mkdirSync(state, { recursive: true });
   const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } });
-  const paths = controlPaths(layout, { home, env: { PATH: "/usr/bin:/bin" } });
+  const paths = { ...controlPaths(layout, { home, env: { PATH: "/usr/bin:/bin" } }), sandboxTrials: { versionOf: () => "bubblewrap 0.13.1" } };
   for (const bot of ["alpha", "beta"]) {
     fs.mkdirSync(path.join(layout.projectsDir, bot), { recursive: true });
     fs.writeFileSync(path.join(layout.projectsDir, bot, "bot.json"), "{}");
@@ -55,6 +55,8 @@ exit 0
 `,
     { mode: 0o755 },
   );
+  // A bwrap OpenBots takes: on Codex's own bundled one there is no trial (refusedCodexBwrap.test.mjs).
+  fs.writeFileSync(path.join(bin, "bwrap"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   let timer = null;
   return {
     paths,

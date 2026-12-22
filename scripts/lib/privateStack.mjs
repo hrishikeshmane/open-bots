@@ -7,11 +7,12 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
-import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+import { REPO_ROOT, resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { readHostEnv } from "../../apps/openbots/src/serviceEnv.mjs";
 // @ts-ignore: plain JS launcher modules
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
 import { seedCodexVerifyStamp } from "../../apps/openbots/src/control/codexVerify.mjs";
+import { recordTools } from "../../apps/openbots/src/toolsCli.mjs";
 import { findNativeCodex } from "./codexOffline.mjs";
 
 /** The dev root's layout, whatever `$OPEN_BOTS_DEV_DIR` a caller's environment names. */
@@ -36,6 +37,26 @@ export function seedScratchCodexStamp(scratch, env = process.env, { home = os.ho
   if (native === null) return { seeded: false, reason: "no native Codex found", binary: null };
   const result = seedCodexVerifyStamp(controlPaths(devRoot(env, home)).controlDir, path.join(scratch, "control"), native.bin);
   return { ...result, binary: native.bin };
+}
+
+/** The checkout's own pinned build for this computer (`apps/openbots/sandbox-tools/linux-<arch>`), or null (no build for it: Linux arm64). */
+export const carriedToolsDir = ({ platform = process.platform, arch = process.arch } = {}) => {
+  const dir = path.join(REPO_ROOT, "apps/openbots/sandbox-tools", `${platform}-${arch}`);
+  return fs.existsSync(path.join(dir, "bwrap")) ? dir : null;
+};
+
+/**
+ * Records the checkout's own bwrap and socat in `<scratch>/tools`, as `openbots tools install` does:
+ * a stack that runs Codex Bots needs one OpenBots takes, for Codex's bundled one stops them
+ * (codexBotsConfig.mjs, "the stop"). False where there is none to record: the computer's own then runs.
+ */
+export function recordCarriedTools(toolsDir) {
+  const from = carriedToolsDir();
+  if (from === null || fs.existsSync(path.join(toolsDir, "sandbox-tools.json"))) return false;
+  recordTools(toolsDir, { bwrap: path.join(from, "bwrap"), socat: path.join(from, "socat") });
+  // The person's to remove again, as a scratch stack must be.
+  fs.chmodSync(path.join(toolsDir, "bin"), 0o755);
+  return true;
 }
 
 /**

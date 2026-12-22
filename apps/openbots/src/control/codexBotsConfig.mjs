@@ -29,8 +29,9 @@ import { joinEntries, renderToml, splitToml, tomlString } from "./codexToml.mjs"
 import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyCommand, codexVerifyStatus, installedCodexVersion, installedCodexVersionAsync, recordedCodexTooOld } from "./codexVerify.mjs";
 import { executorDenyPaths } from "./executor.mjs";
 import { ensureRoot, isPlaceholder, readManaged, removeManaged, writeManaged, writeManagedAsync } from "./fsguard.mjs";
-import { botsPath, findOnPath, homePointers, sandboxToolsBin } from "./sandbox.mjs";
+import { botsPath, findOnPath, homePointers, refusedCodexBwrap, refusedCodexBwrapProblem, refusedRecordedBwrap, sandboxToolsBin } from "./sandbox.mjs";
 import { providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
+import { readT3Settings } from "../t3Settings.mjs";
 import { codexComputerServer, computerRoot, ensureComputerRoot } from "../computer/enable.mjs";
 import { COMPUTER_SERVER } from "../computer/tools.mjs";
 
@@ -692,7 +693,7 @@ function readState(controlDir) {
   }
 }
 
-/** Trial answers per Codex binary and config: `{ problem, at }` (a success is kept; a failure briefly). */
+/** Trial answers per Codex binary, config and bwrap: `{ problem, at }` (a success is kept; a failure briefly). */
 const trials = new Map();
 
 /**
@@ -700,7 +701,7 @@ const trials = new Map();
  * lasting reason ("Can't bind mount / on /", FOUNDATION §5a: 2 of about 30 commands), and a cached
  * failure kept Codex Bots blocked until the launcher restarted. So a failed run is tried again
  * after a short wait, a failure is remembered only for `failureTtlMs`, and `fresh` (Re-check)
- * always runs it again. A success is cached per binary and config, as before.
+ * always runs it again. A success is cached per binary, config and bwrap.
  */
 export const SANDBOX_TRIAL = Object.freeze({ attempts: 3, backoffMs: Object.freeze([300, 1000]), failureTtlMs: 60_000 });
 
@@ -715,7 +716,7 @@ const sleepAsync = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const spawnAnswer = (file, args, options) => childAnswer(file, args, options);
 
 /** The trial's cache key and the answer it may reuse (`{ key }`, plus `problem` when one stands), or `{ problem }` when there is no binary to try. */
-function trialLookup({ codex, configHash, fresh, now, policy }) {
+function trialLookup({ codex, configHash, pathValue, fresh, now, policy }) {
   if (codex === null) return { problem: "no `codex` on the server's PATH" };
   let stat;
   try {
@@ -723,10 +724,22 @@ function trialLookup({ codex, configHash, fresh, now, policy }) {
   } catch (error) {
     return { problem: `cannot stat ${codex.realpath}: ${error.code ?? error.message}` };
   }
-  const key = `${codex.realpath}\0${stat.ino}:${stat.size}:${stat.mtimeMs}\0${configHash}`;
+  const key = `${codex.realpath}\0${stat.ino}:${stat.size}:${stat.mtimeMs}\0${configHash}\0${bwrapIdentity(pathValue)}`;
   const cached = trials.get(key);
   if (cached !== undefined && (cached.problem === null || (!fresh && now() - cached.at < policy.failureTtlMs))) return { key, problem: cached.problem };
   return { key };
+}
+
+/** The bwrap a trial on `pathValue` runs in (path, inode, size, mtime): another one is another trial. */
+function bwrapIdentity(pathValue) {
+  const file = findOnPath("bwrap", pathValue);
+  if (file === null) return "bundled";
+  try {
+    const stat = fs.statSync(file);
+    return `${file}:${stat.ino}:${stat.size}:${stat.mtimeMs}`;
+  } catch {
+    return file;
+  }
 }
 
 const remember = (key, problem, now) => {
@@ -741,7 +754,7 @@ const remember = (key, problem, now) => {
  * (the last attempt's reason). See SANDBOX_TRIAL for retries and what is cached.
  */
 export function codexSandboxTrial({ codex, codexHome, pathValue, home = os.homedir(), configHash = "", extraEnv = {}, run = spawnSync, fresh = false, now = Date.now, sleep = sleepSync, policy = SANDBOX_TRIAL }) {
-  const found = trialLookup({ codex, configHash, fresh, now, policy });
+  const found = trialLookup({ codex, configHash, pathValue, fresh, now, policy });
   if (found.key === undefined || "problem" in found) return found.problem;
   let problem = null;
   for (let attempt = 0; attempt < Math.max(1, policy.attempts); attempt += 1) {
@@ -763,7 +776,7 @@ export function codexSandboxTrial({ codex, codexHome, pathValue, home = os.homed
  * its 300 and 1,000 ms waits) held every Bot's permission check, once per new Bot.
  */
 export async function codexSandboxTrialAsync({ codex, codexHome, pathValue, home = os.homedir(), configHash = "", extraEnv = {}, run = spawnAnswer, fresh = false, now = Date.now, sleep = sleepAsync, policy = SANDBOX_TRIAL }) {
-  const found = trialLookup({ codex, configHash, fresh, now, policy });
+  const found = trialLookup({ codex, configHash, pathValue, fresh, now, policy });
   if (found.key === undefined || "problem" in found) return found.problem;
   let problem = null;
   for (let attempt = 0; attempt < Math.max(1, policy.attempts); attempt += 1) {
@@ -820,11 +833,111 @@ export function codexBotsPath({ env = process.env, toolsBin = null, ...rest } = 
   return { ...built, entries, value: entries.map((entry) => entry.dir).join(path.delimiter) };
 }
 
+// ------------------------------------------------------------------------ the stop
+//
+// While the bwrap Codex would run for a Codex Bot is one OpenBots does not take (sandbox.mjs
+// refusedCodexBwrap), no Codex Bot runs, whatever started the turn: the app, a routine, an event, a
+// handoff, a channel. Only the app reads the sandbox check before it sends, and turning Codex's shell
+// tool off leaves `apply_patch` and `view_image`, which run in the same bwrap (measured on 0.166.0).
+// So the stop is a folder of the launcher's own, first on the instance's PATH, in two layers:
+//   - a `bwrap` that refuses: Codex looks it up for each command, so it holds at once in a
+//     conversation already open. Not enough alone: Codex passes over a bwrap that is under the
+//     command's own working folder, which the model names (measured);
+//   - a `codex` that refuses, and a PATH that is this folder alone (codexPathValue): the pickup
+//     writes that to the server, which ends the Codex running then, and no other one starts.
+// Nothing falls back to no sandbox: the managed profile denies reads, and with denied reads Codex
+// never runs anything outside its sandbox.
+
+const STOP_DIR = "codex-stop";
+/** `<control>/codex-stop`: first on the codex-bots PATH; the Bots can neither read nor write the control dir. */
+export const codexStopDir = (paths) => path.join(paths.controlDir, STOP_DIR);
+/** The words that mark a Codex run the stop held. */
+export const CODEX_STOP_MARK = "OpenBots stopped this Codex Bot";
+// Codex takes a bwrap whose --help names what it needs, else its bundled one: all of 0.13.1's.
+const STOP_HELP =
+  "--help --version --args --argv0 --level-prefix --unshare-all --share-net --unshare-user --unshare-user-try --unshare-ipc --unshare-pid --unshare-net --unshare-uts --unshare-cgroup --unshare-cgroup-try --userns --userns2 --disable-userns --assert-userns-disabled --pidns --uid --gid --hostname --chdir --clearenv --setenv --unsetenv --lock-file --sync-fd --bind --bind-try --dev-bind --dev-bind-try --ro-bind --ro-bind-try --bind-fd --ro-bind-fd --remount-ro --overlay-src --overlay --tmp-overlay --ro-overlay --exec-label --file-label --proc --dev --tmpfs --mqueue --dir --file --bind-data --ro-bind-data --symlink --seccomp --add-seccomp-fd --block-fd --userns-block-fd --info-fd --json-status-fd --new-session --die-with-parent --as-pid-1 --cap-add --cap-drop --perms --size --chmod --not-a-security-boundary";
+
+/** The stop's program (`bwrap` and `codex` alike) for `problem` (refusedCodexBwrapProblem). */
+const stopScript = (problem) => {
+  const words = `${CODEX_STOP_MARK}: ${problem}`.replace(/[\r\n]+/gu, " ").replaceAll("'", `'\\''`);
+  return `#!/bin/sh\n# Written by OpenBots while no bubblewrap here is fit to run a Codex Bot's commands; gone once one is.\ncase "$1" in --help) echo '${STOP_HELP}'; exit 0 ;; esac\nprintf '%s\\n' '${words}' >&2\nexit 1\n`;
+};
+
+/** The stop's two programs. `codex` goes in first and comes out last: it says whether the stop is in place. */
+const STOP_FILES = Object.freeze(["codex", "bwrap"]);
+
+/** Whether the stop is in place. */
+export const codexStopped = (paths) => typeof paths.controlDir === "string" && fs.existsSync(path.join(codexStopDir(paths), "codex"));
+
+/** Puts the stop in place for `refused`, or takes it away (null). Writes only a change. */
+export function writeCodexStop(paths, refused, options = {}) {
+  ensureRoot(paths.controlDir);
+  if (refused === null) {
+    for (const name of [...STOP_FILES].reverse()) removeManaged(paths.controlDir, [STOP_DIR, name]);
+    return;
+  }
+  const text = stopScript(refusedCodexBwrapProblem(refused, options));
+  for (const name of STOP_FILES) if (readText(paths.controlDir, [STOP_DIR, name]) !== text) writeManaged(paths.controlDir, [STOP_DIR, name], text, { mode: 0o700 });
+}
+
+/**
+ * The bwrap Codex would run for the Codex Bots when OpenBots does not take it, else null: on the PATH
+ * built now (`built`, codexBotsPath), and on the one the server itself holds for codex-bots, which is
+ * what a session gets until the pickup writes the new one (the stop's folder alone runs no Codex, so
+ * nothing in it is refused). Linux only (macOS: Seatbelt).
+ */
+export function codexRefused(paths, built, { platform = process.platform, settings = readT3Settings(paths.t3SettingsFile) } = {}) {
+  if (platform !== "linux") return null;
+  const { versionOf, arch, pins } = paths.sandboxTrials ?? {};
+  const options = { toolsBin: built.toolsBin, versionOf, arch, pins };
+  const now = refusedCodexBwrap(built.value, options);
+  // A recorded one that is too old is off the PATH already (checkToolsBin), and nothing else is there: it is the one to name.
+  if (now?.bundled && built.toolsOutdated) return refusedRecordedBwrap(sandboxToolsBin(paths)) ?? now;
+  if (now !== null) return now;
+  const environment = settings?.providerInstances?.[CODEX_BOTS_INSTANCE_ID]?.environment;
+  const held = Array.isArray(environment) ? environment.find((entry) => entry?.name === "PATH")?.value : null;
+  if (typeof held !== "string" || held === "") return null;
+  const rest = held.split(path.delimiter).filter((dir) => dir !== codexStopDir(paths));
+  return rest.length === 0 ? null : refusedCodexBwrap(rest.join(path.delimiter), options);
+}
+
+/** `built` as the instance gets it: on Linux the stop's folder first, and that folder alone while the stop is in place. */
+export const codexPathValue = (paths, built, { platform = process.platform } = {}) => {
+  if (platform !== "linux" || typeof paths.controlDir !== "string") return built.value;
+  return codexStopped(paths) ? codexStopDir(paths) : [codexStopDir(paths), built.value].join(path.delimiter);
+};
+
+/** The PATH the launcher builds for the codex-bots instance, the stop's folder aside. */
+const builtFor = (paths, env, rest = {}) => codexBotsPath({ env, toolsBin: sandboxToolsBin(paths), ...(typeof paths.homes?.[0] === "string" ? { home: paths.homes[0] } : {}), ...rest });
+
+/**
+ * Whether a call in `workdir` makes Codex pass over the bwrap it runs here. Codex takes none that is
+ * under the command's own working folder, `/` aside, and goes on to the next one on its PATH and then
+ * to its bundled one (measured on 0.166.0), so a working folder above OpenBots' tools would run the
+ * command in a bubblewrap OpenBots does not take. The model names that folder; the gate refuses it.
+ */
+export function workdirHidesBwrap(paths, workdir, { env = process.env, platform = process.platform } = {}) {
+  if (platform !== "linux") return false;
+  const file = findOnPath("bwrap", builtFor(paths, env).value);
+  const dir = canonicalPath(workdir);
+  return file !== null && dir !== path.parse(dir).root && [path.join(canonicalPath(path.dirname(file)), "bwrap"), canonicalPath(file)].some((each) => within(each, dir));
+}
+
+/** codexRefused for the PATH as built now: what the pickup compares with `codexStopped` on every look. */
+export const codexRefusedNow = (paths, { env = process.env, platform = process.platform, settings, installDirs } = {}) =>
+  codexRefused(paths, builtFor(paths, env, installDirs === undefined ? {} : { installDirs }), { platform, ...(settings === undefined ? {} : { settings }) });
+
+/** The stop as it must be before the server starts, on the PATH this start writes to its settings. */
+export function syncCodexStop(paths, { env = process.env, platform = process.platform } = {}) {
+  const { arch, pins } = paths.sandboxTrials ?? {};
+  writeCodexStop(paths, codexRefusedNow(paths, { env, platform, settings: null }), { arch, pins });
+}
+
 /** The codex-bots T3 instance `environment` the launcher manages: built PATH plus the host's extra environment. */
 export function codexProviderEnvironment(paths, { env = process.env, installDirs } = {}) {
-  const built = codexBotsPath({ env, toolsBin: sandboxToolsBin(paths), ...(typeof paths.homes?.[0] === "string" ? { home: paths.homes[0] } : {}), ...(installDirs === undefined ? {} : { installDirs }) });
+  const built = builtFor(paths, env, installDirs === undefined ? {} : { installDirs });
   return [
-    ...(built.value === "" ? [] : [{ name: "PATH", value: built.value }]),
+    ...(built.value === "" ? [] : [{ name: "PATH", value: codexPathValue(paths, built) }]),
     ...providerExtraEnvironment(env),
     // With the dedicated $HOME (FOUNDATION §11h): where the user's AWS profiles and tools are, by env only.
     ...homePointers({ env, home: paths.homes?.[0], serverHome: paths.serverHome }),
@@ -922,7 +1035,7 @@ function prepareCodex(paths, { env, trial, freshTrial }) {
   }
   fs.chmodSync(paths.codexZdotdir, 0o555);
 
-  const built = codexBotsPath({ env, toolsBin: sandboxToolsBin(paths), ...(typeof paths.homes?.[0] === "string" ? { home: paths.homes[0] } : {}) });
+  const built = builtFor(paths, env);
   problems.push(...built.problems.map((problem) => problem.replace("cannot start Bot sessions", "cannot start Codex Bot sessions")));
   problems.push(...built.toolsProblems.map((problem) => `sandbox tools changed: ${problem}`));
   const codex = resolveCodex(built.value, { env, ...(typeof paths.serverHome === "string" ? { home: paths.serverHome } : {}) });
@@ -986,13 +1099,19 @@ function prepareTail(paths, { env, trial, freshTrial, now, state, problems, buil
 
   // `trial: false` (the periodic ensure) keeps the last trial's answer, unless it was a failure:
   // that one is tried again (RC3-04). `freshTrial` (Re-check) runs it even if one just failed.
-  const runTrial = trial || freshTrial || (isRecord(state.sandbox) && state.sandbox.available === false);
-  const trialInput = { codex, codexHome: paths.codexBotsDir, pathValue: built.value, home: paths.homes?.[0], configHash: sha256(rendered.text), fresh: freshTrial, extraEnv: Object.fromEntries(providerExtraEnvironment(env).map(({ name, value }) => [name, value])) };
-  return { env, now, state, problems, codex, codexVersion, denies, botFolders, plants, hostSkills, managed, rendered, runTrial, trialInput };
+  // None while the bwrap Codex would run is refused: that is the answer, and the stop is in place.
+  const refused = codexRefused(paths, built);
+  const { arch, pins } = paths.sandboxTrials ?? {};
+  writeCodexStop(paths, refused, { arch, pins });
+  const refusedProblem = refused === null ? null : refusedCodexBwrapProblem(refused, { arch, pins });
+  const runTrial = refused === null && (trial || freshTrial || (isRecord(state.sandbox) && state.sandbox.available === false));
+  const trialInput = { codex, codexHome: paths.codexBotsDir, pathValue: codexPathValue(paths, built), home: paths.homes?.[0], configHash: sha256(rendered.text), fresh: freshTrial, extraEnv: Object.fromEntries(providerExtraEnvironment(env).map(({ name, value }) => [name, value])) };
+  return { env, now, state, problems, codex, codexVersion, denies, botFolders, plants, hostSkills, managed, rendered, runTrial, trialInput, refusedProblem };
 }
 
-/** Everything an ensure does after its sandbox trial (`sandboxProblem`: its answer, null when none ran or it passed). */
-function ensureFinish(paths, { env, now, state, problems, codex, codexVersion, denies, botFolders, plants, hostSkills, managed, rendered, runTrial }, sandboxProblem) {
+/** Everything an ensure does after its sandbox trial (`trialProblem`: its answer, null when none ran or it passed). */
+function ensureFinish(paths, { env, now, state, problems, codex, codexVersion, denies, botFolders, plants, hostSkills, managed, rendered, runTrial, refusedProblem }, trialProblem) {
+  const sandboxProblem = refusedProblem ?? trialProblem;
   let finalText = rendered.text;
   if (runTrial && codex?.wrapper) {
     // The trial ran through the wrapper, which may rewrite config.toml: render it again.
@@ -1017,7 +1136,7 @@ function ensureFinish(paths, { env, now, state, problems, codex, codexVersion, d
         codex,
         codexVersion,
         // Without a trial (the periodic ensure, the last one fine) the last trial's answer stands.
-        sandbox: runTrial ? { available: sandboxProblem === null, problem: sandboxProblem, at: now } : isRecord(state.sandbox) ? state.sandbox : { available: null, problem: null },
+        sandbox: runTrial || refusedProblem !== null ? { available: sandboxProblem === null, problem: sandboxProblem, at: now, ...(refusedProblem === null ? {} : { refused: true }) } : isRecord(state.sandbox) ? state.sandbox : { available: null, problem: null },
         lastEnsure: { problems, at: now },
       },
       null,
@@ -1053,6 +1172,12 @@ function codexNativeReport(codex, env) {
 export function codexBotsTooOld(paths) {
   const state = readState(paths.controlDir);
   return isRecord(state.codex) ? recordedCodexTooOld(state.codexVersion) : null;
+}
+
+/** Why every Codex Bot is stopped right now, as the last ensure said it, or null: for `openbots status` (reads only). */
+export function codexBotsStopped(paths) {
+  const { sandbox } = readState(paths.controlDir);
+  return codexStopped(paths) && isRecord(sandbox) && sandbox.refused === true && typeof sandbox.problem === "string" ? sandbox.problem : null;
 }
 
 export function codexBotsInfo(paths, { env = process.env } = {}) {

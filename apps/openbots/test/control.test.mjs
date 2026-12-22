@@ -874,11 +874,13 @@ describe("control API", () => {
       const pathDir = path.join(machine.root, "codex-after-bin");
       fs.mkdirSync(pathDir, { recursive: true });
       fs.writeFileSync(path.join(pathDir, "codex"), "#!/bin/sh\necho 'codex-cli 0.177.4'\n", { mode: 0o755 });
+      // A bwrap OpenBots takes: on Codex's own bundled one there is no trial to hold (refusedCodexBwrap.test.mjs).
+      fs.writeFileSync(path.join(pathDir, "bwrap"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
       let trialStarted;
       const started = new Promise((resolve) => (trialStarted = resolve));
       let release;
       const held = new Promise((resolve) => (release = resolve));
-      const ensure = ensureCodexBotsConfigAsync(machine.paths, {
+      const ensure = ensureCodexBotsConfigAsync({ ...machine.paths, sandboxTrials: { versionOf: () => "bubblewrap 0.13.1" } }, {
         env: { PATH: `${pathDir}:/usr/bin:/bin` },
         freshTrial: true,
         versionRun: () => ({ status: 0, stdout: "codex-cli 0.177.4\n", stderr: "" }),

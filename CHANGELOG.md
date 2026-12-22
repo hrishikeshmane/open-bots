@@ -58,6 +58,9 @@ version with rough edges.
 - **An old `bubblewrap` of your Linux's own no longer runs your Bots' commands.** Claude Code runs it
   ahead of OpenBots' build, and versions before 0.12.0 have a known flaw. Your Bots' commands are
   refused until it is fixed, and setup prints the one `sudo` step that puts OpenBots' own copy first.
+- **Codex Bots are held to the same rule.** On Linux, Codex Bots stop, wherever they were started from,
+  while Codex would run their commands in a `bubblewrap` older than 0.12.0. That includes the one Codex
+  brings with it. The app and `openbots status` say which file it is and what fixes it.
 - **A Mac without Apple's command line tools.** `openbots setup`, `openbots status` and the app say
   that a Bot's `git` and `python3` can't run, and to run `xcode-select --install` once. No
   `openbots` command opens Apple's install dialog any more.

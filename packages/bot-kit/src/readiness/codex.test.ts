@@ -83,6 +83,13 @@ describe("codexReadinessChecks", () => {
     expect(byId(checks)["codex-sandbox"]).toMatchObject({ status: "error" });
     expect(codexRunBlocker(checks)).toMatchObject({ checkId: "codex-sandbox" });
   });
+  it("says every Codex Bot is stopped, with the launcher's words, when the sandbox tool Codex would run is refused", () => {
+    const problem = "/usr/bin/bwrap is 0.9.0, older than 0.12.0, and Codex would run it for the Bots' commands: update this computer's bubblewrap package";
+    const checks = codexReadinessChecks(input({ probe: { state: "ok", info: info({ sandbox: { available: false, problem, refused: true } }) } }));
+    expect(byId(checks)["codex-sandbox"]).toMatchObject({ status: "error", summary: `Codex Bots are stopped: ${problem}.` });
+    expect(byId(checks)["codex-sandbox"]!.hint).not.toMatch(/user namespaces/);
+    expect(codexRunBlocker(checks)?.message).toContain("/usr/bin/bwrap is 0.9.0");
+  });
   it("says Allow once only, and how to fix it, while the offline checks haven't passed on the installed Codex (FI-04)", () => {
     const unverified = byId(codexReadinessChecks(input({ probe: { state: "ok", info: info({ verified: {} }) } })))["codex-approvals"]!;
     expect(unverified).toMatchObject({ status: "warning", blocking: false, commands: [CODEX_VERIFY_COMMAND] });

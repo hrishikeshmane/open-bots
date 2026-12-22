@@ -261,7 +261,7 @@ describe("provider pickup while a Bot replies (a rewrite of an instance ends its
   const env = { PATH: "/usr/bin:/bin", OPEN_BOTS_CLAUDE_SETTINGS: ownerSettings };
   const harness = (state) => {
     const syncs = [];
-    const pickup = createProviderPickup({ paths, env: state.env ?? env, installDirs: [".local/bin"], everyMs: state.everyMs ?? 0, ensureBots: () => {}, ensureCodex: () => {}, sync: async (plan) => void syncs.push(plan), busy: (instanceId) => (instanceId === "claude-bots" ? state.busy : (state.codexBusy ?? false)), now: () => state.clock, holdMaxMs: 10_000, platform: state.platform ?? "linux" });
+    const pickup = createProviderPickup({ paths, env: state.env ?? env, installDirs: [".local/bin"], everyMs: state.everyMs ?? 0, ensureBots: () => {}, ensureCodex: () => {}, sync: async (plan) => void syncs.push(plan), busy: (instanceId) => (instanceId === "claude-bots" ? state.busy : (state.codexBusy ?? false)), now: () => state.clock, holdMaxMs: 10_000, refusedCodexBwrap: () => null, platform: state.platform ?? "linux" });
     return { pickup, syncs, bots: () => syncs.flatMap((plan) => plan.upserts).filter((upsert) => upsert.instanceId === "claude-bots") };
   };
   const valueOf = (upsert, name) => upsert.instance.environment.find((entry) => entry.name === name)?.value;
@@ -451,6 +451,45 @@ describe("provider pickup while a Bot replies (a rewrite of an instance ends its
       if (nodeWas === undefined) delete process.env.OPEN_BOTS_NODE;
       else process.env.OPEN_BOTS_NODE = nodeWas;
     }
+  });
+
+  it("waits() says no, and why in the log, when it can't tell; unreadable settings are no failure", async () => {
+    owner({});
+    const state = { busy: false, clock: 0 };
+    await settled(state);
+    owner({ AWS_REGION: "eu-west-1" });
+    const said = [];
+    const pickup = createProviderPickup({ paths, env, installDirs: [".local/bin"], everyMs: 3_600_000, ensureBots: () => {}, ensureCodex: () => {}, sync: async () => {}, log: (line) => said.push(line), busy: () => { throw new Error("the view broke"); } });
+    pickup.start();
+    try {
+      assert.equal(await pickup.waits("claude-bots"), false);
+      assert.deepEqual(said, ["providers: the view broke"]);
+      fs.writeFileSync(paths.t3SettingsFile, "{");
+      assert.equal(await pickup.waits("claude-bots"), false);
+      assert.equal(said.length, 1);
+    } finally {
+      pickup.stop();
+    }
+  });
+
+  it("stopped before its first look, it never looks", async () => {
+    owner({});
+    writeSettings({});
+    const { pickup, syncs } = harness({ busy: false, clock: 0, everyMs: 20 });
+    pickup.start();
+    pickup.stop();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(syncs, []);
+  });
+
+  it("a registration is never held, even one that carries no variable at all", async () => {
+    owner({});
+    writeSettings({});
+    const syncs = [];
+    const bare = { ...kits, bots: { ...kits.bots, botsInstanceEnvironment: () => [] } };
+    const pickup = createProviderPickup({ paths, env, kits: bare, installDirs: [".local/bin"], everyMs: 0, ensureBots: () => {}, ensureCodex: () => {}, sync: async (plan) => void syncs.push(plan), busy: () => true });
+    await pickup.tick();
+    assert.deepEqual(syncs.flatMap((plan) => plan.upserts.map((upsert) => upsert.instanceId)), ["claude-bots"]);
   });
 
   it("never holds the first registration, nor an update while the launcher can't see the server", async () => {

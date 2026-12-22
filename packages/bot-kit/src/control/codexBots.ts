@@ -62,8 +62,12 @@ export interface CodexBotsInfo {
     /** The command that stamps this computer's Codex (the launcher's: an install's names its folder), or null from an older launcher. */
     readonly command: string | null;
   };
-  /** Codex's own sandbox with the generated profile (`codex sandbox … true`, no model): null while untried. */
-  readonly sandbox: { readonly available: boolean | null; readonly problem: string | null };
+  /**
+   * Codex's own sandbox with the generated profile (`codex sandbox … true`, no model): null while
+   * untried. `refused`: the bubblewrap Codex would run is one OpenBots does not take, so the launcher
+   * stops every Codex Bot, whatever starts it, until that changes.
+   */
+  readonly sandbox: { readonly available: boolean | null; readonly problem: string | null; readonly refused?: boolean };
   readonly readDenies: ReadonlyArray<string>;
   readonly hiddenSkills: number;
   /** Bot folders holding what Codex would load (`.codex/`, `.agents/`, AGENTS.override.md, `.git`): those Bots cannot run on Codex. */
@@ -162,6 +166,7 @@ export function normalizeCodexBotsInfo(raw: unknown): CodexBotsInfo {
     sandbox: {
       available: typeof sandbox.available === "boolean" ? sandbox.available : null,
       problem: typeof sandbox.problem === "string" ? sandbox.problem : null,
+      ...(sandbox.refused === true ? { refused: true } : {}),
     },
     readDenies: strs(value.readDenies),
     hiddenSkills: typeof value.hiddenSkills === "number" ? value.hiddenSkills : 0,

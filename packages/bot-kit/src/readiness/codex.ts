@@ -118,7 +118,18 @@ export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<
 
   if (info === null || info.sandbox.available === null) out.push(check({ ...sandbox, status: "unknown", summary: "Not tried yet: Set up runs `codex sandbox` once (no model call)." , action: "ensure-codex-bots" }));
   else if (info.sandbox.available) out.push(check({ ...sandbox, status: "ok", summary: "Codex runs Bot commands in bubblewrap: host secrets unreadable, no network." }));
-  else {
+  else if (info.sandbox.refused === true) {
+    // The launcher's words name the file, its version and what fixes it (sandbox.mjs refusedCodexBwrapProblem).
+    out.push(
+      check({
+        ...sandbox,
+        status: "error",
+        summary: `Codex Bots are stopped: ${info.sandbox.problem ?? "the sandbox tool Codex would run has a known flaw"}.`,
+        hint: "Until then no Codex Bot runs a command or changes a file, in the app, routines, handoffs or channels. OpenBots looks again every 30 seconds and lets them go by itself. Claude Bots are checked on their own.",
+        action: "refresh-codex-bots",
+      }),
+    );
+  } else {
     out.push(
       check({
         ...sandbox,

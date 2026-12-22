@@ -14,7 +14,7 @@ import * as path from "node:path";
 
 import { canonicalPath, foldName } from "../paths.mjs";
 import { PERSONA_FILES, PROTECTED_DIRS } from "./botsPolicy.mjs";
-import { CODEX_FOLDER_PLANTS } from "./codexBotsConfig.mjs";
+import { CODEX_FOLDER_PLANTS, workdirHidesBwrap } from "./codexBotsConfig.mjs";
 
 export const ROLLOUT_LIMITS = Object.freeze({
   /** Files looked at per lookup, newest first, modified within `recentMs`. */
@@ -363,7 +363,7 @@ export function preparePatchParents(targets, folder) {
  * running there (the rollout's cwd), so a call id from another Bot's session, or any session that
  * is not a Bot's, answers `unknown` (security review: bind the lookup to the asking session).
  */
-export function codexApprovalCheck(paths, { callId, kind, folder, prepare = false }, { botFolders = [], now, limits } = {}) {
+export function codexApprovalCheck(paths, { callId, kind, folder, prepare = false }, { botFolders = [], now, limits, hidesBwrap = (dir) => workdirHidesBwrap(paths, dir) } = {}) {
   if (typeof callId !== "string" || !CALL_ID.test(callId)) return { verdict: "unknown", reason: "not a call id OpenBots can look up" };
   if (kind !== "file-change" && kind !== "command") return { verdict: "unknown", reason: `Codex Bots never approve a ${String(kind)} request` };
   // One spelling throughout (RC3-02): the asking folder, the Bot folders and the session's cwd, canonical.
@@ -375,6 +375,11 @@ export function codexApprovalCheck(paths, { callId, kind, folder, prepare = fals
     const cwd = typeof found.cwd === "string" && path.isAbsolute(found.cwd) ? canonicalPath(found.cwd) : null;
     if (cwd === null) return { verdict: "unknown", reason: "the session's folder is not known", ...(kind === "file-change" ? { paths: [] } : {}) };
     if (cwd !== asking) return { verdict: "unknown", reason: "the call comes from another session, not the asking Bot's", ...(kind === "file-change" ? { paths: [] } : {}) };
+  }
+  // A working folder that makes Codex pass over the bwrap it runs here: the call would run in another one.
+  const workdir = found === null ? undefined : parseArguments(found.payload)?.workdir;
+  if (typeof workdir === "string" && hidesBwrap(path.resolve(found.cwd, workdir))) {
+    return { verdict: "unknown", reason: `its working folder ${workdir} holds this computer's sandbox tool, which Codex then passes over`, ...(kind === "file-change" ? { paths: [] } : {}) };
   }
   if (kind === "file-change") {
     const verdict = classifyFileChange(found, { botFolders: [asking] });

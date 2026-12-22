@@ -36,6 +36,8 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { findNativeCodex, freePort, oldCodexGap, reapProcessesUnder, startResponsesStub } from "../lib/codexOffline.mjs";
 // @ts-ignore: plain JS helpers
 import { runBrowser } from "../lib/browserRun.mjs";
+// @ts-ignore: plain JS helpers
+import { recordCarriedTools } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -67,6 +69,8 @@ const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "codex-honesty-")));
 fs.chmodSync(scratch, 0o700);
+// OpenBots' own bwrap, as on an install: Codex Bots are stopped on Codex's bundled one.
+recordCarriedTools(path.join(scratch, "tools"));
 const real = values.real === true;
 // The native Codex first on the server's PATH: the launcher resolves it, not a wrapper (a real run
 // keeps the PATH: the wrapper's provider is the host's sign-in).
