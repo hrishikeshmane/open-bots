@@ -128,7 +128,32 @@ bubblewrap appearing and the next look a command can still run in it, as with Cl
 OpenBots looks before the server starts. It ends by itself the same way.
 
 While all is well the working folder still matters: a card for a call whose working folder holds the
-`bwrap` Codex would run can only be denied (`workdirHidesBwrap`), because Codex would run it in another.
+`bwrap` Codex would run can only be denied (`workdirHidesBwrap`), because Codex would run it in another
+(the next one on the PATH, or its bundled one). The folder is the call's `workdir` and, for a patch in a
+shell script, its `cd <folder> &&` after that. The card is the right place for this, and enough
+(0.166.0, native Codex and a stub model):
+
+- No command runs without a card. Under the chat server's policy ("untrusted") Codex asks about `ls` and
+  `cat` too, in every working folder tried (the Bot's, the state root, the tools folder, the home, the
+  folder above it, `/usr`, `/usr/local`, `/`), with and without the root-owned copy. Its source has no
+  list of commands it runs unasked. `verify:codex-bots-offline` checks it (e3).
+- `view_image` raises no card, and always ran in the first `bwrap`, wherever the image was and whatever
+  `workdir` was passed: its sandbox uses the session's folder. So does the read of a file before a
+  patch's card.
+- Accepted past OpenBots' gate (another client of the server could), a command with the state root, the
+  tools folder, the home or a folder above it as its working folder does run in the next `bwrap`. With
+  the root-owned copy in place that is the root-owned copy.
+
+What is left is that last case. There is no root fix for it: the PATH can't keep Codex from its bundled
+`bwrap`, and a second copy would need a folder that shares no parent but `/` with the first, which
+OpenBots has nowhere on every computer without `sudo`. What it would give a Bot is small: the flaw
+needs a planted link where `bwrap` makes a mount point, and a Codex Bot's shell could make no link
+anywhere tried (its folder, `/tmp`, its temp folder, the home: all read-only), nor can a patch make one.
+A link already there for another reason is not ruled out.
+
+The same card must judge a patch by the files Codex writes (`patchOf`, `patchOperations`): it is read
+only in the forms Codex itself takes as a patch, from `cmd` alone, with file lines trimmed as Codex
+trims them. Any other form is "unknown", so Deny only.
 
 `node scripts/qa/refused-codex-bwrap-e2e.ts --codex <native binary>` tries every road before, during
 (also after a restart) and after; `--without-stop` is the run that shows what the check alone holds.

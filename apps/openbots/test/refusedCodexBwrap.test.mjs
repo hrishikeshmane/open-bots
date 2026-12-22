@@ -204,15 +204,21 @@ describe("Codex Bots while Codex would run a refused bwrap", linux, () => {
     const sessions = path.join(paths.codexBotsDir, "sessions", ...day);
     fs.mkdirSync(sessions, { recursive: true });
     fs.mkdirSync(bot, { recursive: true });
+    const patch = (dir) => `cd ${dir} && apply_patch <<'P'\n*** Begin Patch\n*** Add File: ${bot}/x.md\n+x\n*** End Patch\nP\n`;
     const call = (id, args) => ({ type: "response_item", payload: { type: "function_call", name: "exec_command", call_id: id, arguments: JSON.stringify(args) } });
-    fs.writeFileSync(path.join(sessions, "rollout-1.jsonl"), [{ type: "session_meta", payload: { cwd: bot } }, call("plain", { cmd: "ls" }), call("inside", { cmd: "ls", workdir: "notes" }), call("above", { cmd: "ls", workdir: "../.." })].map((line) => `${JSON.stringify(line)}\n`).join(""));
+    fs.writeFileSync(path.join(sessions, "rollout-1.jsonl"), [{ type: "session_meta", payload: { cwd: bot } }, call("plain", { cmd: "ls" }), call("inside", { cmd: "ls", workdir: "notes" }), call("above", { cmd: "ls", workdir: "../.." }), call("patch", { cmd: patch(m.home) }), call("fair", { cmd: patch("notes") }), call("looks", { cmd: `${patch("/")}true\nP`, workdir: "../.." })].map((line) => `${JSON.stringify(line)}\n`).join(""));
     const asked = [];
-    const verdict = (callId) => codexApprovalCheck(paths, { callId, kind: "command", folder: bot }, { botFolders: [bot], hidesBwrap: (dir) => (asked.push(dir), dir === m.home) });
+    const verdict = (callId, kind = "command") => codexApprovalCheck(paths, { callId, kind, folder: bot }, { botFolders: [bot], hidesBwrap: (dir) => (asked.push(dir), dir === m.home) });
     assert.equal(verdict("plain").verdict, "sandboxed");
     assert.equal(verdict("inside").verdict, "sandboxed");
     assert.equal(verdict("above").verdict, "unknown");
     assert.match(verdict("above").reason, /its working folder \.\.\/\.\. holds this computer's sandbox tool/);
     assert.deepEqual(asked.slice(0, 2), [path.join(bot, "notes"), m.home]);
+    // The folder a patch goes to first counts too (its files are in the Bot's folder here), and the
+    // call's own when the script only looks like a patch: Codex runs that one as a command.
+    assert.match(verdict("patch", "file-change").reason, /holds this computer's sandbox tool/);
+    assert.equal(verdict("fair", "file-change").verdict, "allowed");
+    assert.match(verdict("looks").reason, /holds this computer's sandbox tool/);
     assert.ok(codexApprovalCheck.toString().includes("workdirHidesBwrap(paths, dir)"), "asked of this computer when nothing stands in");
   });
 
