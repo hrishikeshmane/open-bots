@@ -88,4 +88,30 @@ describe("findNativeCodex (the Codex the offline suite runs and stamps)", () => 
     assert.equal(findNativeCodex({ explicit, env, pathValue: path.join(prefix, "bin"), version, say: (line) => said.push(line) }).bin, explicit);
     assert.deepEqual(said, []);
   });
+
+  it("unnamed: an old Codex first on PATH never hides a new enough one, plain or behind a later wrapper", () => {
+    const root = scratch();
+    const old = path.dirname(elf(path.join(root, "first", "0.144.3", "codex")));
+    const prefix = path.join(root, ".tools");
+    const dispatcher = elf(path.join(prefix, "tools", "manager", "1.0", "dispatch"));
+    fs.mkdirSync(path.join(prefix, "bin"));
+    fs.symlinkSync(dispatcher, path.join(prefix, "bin", "codex"));
+    const managed = elf(path.join(prefix, "tools", "codex", "0.170.0", "codex"));
+    const plain = path.dirname(elf(path.join(root, "last", "0.180.0", "codex")));
+    const said = [];
+    const find = (dirs, extra = {}) => findNativeCodex({ env: envFor(root, extra), pathValue: dirs.join(path.delimiter), version, say: (line) => said.push(line) });
+    assert.deepEqual(find([old, path.join(prefix, "bin"), plain]), { bin: managed, version: "0.170.0", wrapper: path.join(old, "codex") });
+    assert.equal(said.length, 1);
+    assert.match(said[0], /^\[openbots\] Codex: using 0\.170\.0 \(.*\); 0\.144\.3 comes first on PATH but is older than Codex Bots need \(\d+\.\d+\.\d+\)$/);
+    assert.equal(find([old, plain]).version, "0.180.0");
+    // PATH's order still decides between new enough ones, with nothing said.
+    said.length = 0;
+    assert.equal(find([plain, path.join(prefix, "bin")]).version, "0.180.0");
+    // Only old ones: the first of them, so the caller can say which Codex is too old.
+    const older = path.dirname(elf(path.join(root, "second", "0.150.0", "codex")));
+    assert.equal(find([old, older]).version, "0.144.3");
+    assert.deepEqual(said, []);
+    // The setting is a choice: an old one named there is the one run.
+    assert.equal(find([plain], { OPEN_BOTS_CODEX_NATIVE: path.join(old, "codex") }).version, "0.144.3");
+  });
 });

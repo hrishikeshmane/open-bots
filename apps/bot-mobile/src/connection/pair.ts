@@ -10,7 +10,7 @@
  * Each host is saved apart (the adapter's catalog keeps every server; the launcher token is per server),
  * so the owner can pair several computers and switch between them.
  */
-import { claimDevice, makeControlClient, redeemPairingTicket, type DeviceClaim } from "@open-bots/bot-kit/control";
+import { claimDevice, makeControlClient, redeemPairingTicket, signOutPhone, type DeviceClaim, type PhoneSignOut } from "@open-bots/bot-kit/control";
 import { humanizeConnectionError } from "@open-bots/bot-kit/readiness";
 import { reservedServerReason } from "@open-bots/t3-adapter";
 import { Platform } from "react-native";
@@ -138,10 +138,21 @@ export function renewDeviceIfDue(environmentId: string, now: number = Date.now()
   return work;
 }
 
-/** Forgets a host on this phone: a device signs itself out first (best effort), then the server goes. */
-export async function forgetHost(environmentId: string): Promise<void> {
-  const control = launcherControl(environmentId);
-  if (control?.device === true) await controlClientFor(environmentId)?.devices.signOut().catch(() => undefined);
+/** Whether forgetting a host can sign this phone out of it too: a phone with its own key there. */
+export const signsOutOf = (environmentId: string): boolean => launcherControl(environmentId)?.device === true;
+
+/**
+ * Forgets a host on this phone. A phone signs itself out there first; when the computer didn't confirm
+ * that, nothing is forgotten (its key is what trying again needs) and the answer says why, unless
+ * `anyway`: the owner was told it may stay signed in there.
+ */
+export async function forgetHost(environmentId: string, { anyway = false }: { readonly anyway?: boolean } = {}): Promise<PhoneSignOut> {
+  const client = signsOutOf(environmentId) && !anyway ? controlClientFor(environmentId) : null;
+  if (client !== null) {
+    const signedOut = await signOutPhone(client.devices.signOut, (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    if (!signedOut.told) return signedOut;
+  }
   setLauncherControl(environmentId, null);
   await runCommand(t3.servers.remove, environmentId as never);
+  return { told: true };
 }

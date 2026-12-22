@@ -18,7 +18,7 @@ export interface AskedCard {
 /** Who the launcher's records say answered the card ("level:important", "rule", "away", "terminal"), or null. */
 export function settledBy({ state, botId, threadId, requestId }: AskedCard): string | null {
   const paths = controlPaths(resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } }), { env: {} });
-  const use = levelUses(paths, botId, { threadId }).find((entry: { requestId: string }) => entry.requestId === requestId);
+  const use = levelUses(paths, botId, { threadId }).find((entry) => entry.requestId === requestId);
   return use?.ruleId ?? closerOf(paths, botId, requestId);
 }
 

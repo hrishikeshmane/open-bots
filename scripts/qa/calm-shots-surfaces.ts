@@ -18,24 +18,25 @@ import { CHIEF, EXPENSE, INBOX, RESEARCH, TRACKER, TRAVEL } from "./calm-shots-s
 function holdIncoming() {
   const Native = window.WebSocket;
   let holding = false;
-  const held = [];
+  const held: Array<() => void> = [];
+  const released = new WeakSet<Event>();
   class HeldWebSocket extends Native {
-    constructor(...args) {
+    constructor(...args: ConstructorParameters<typeof WebSocket>) {
       super(...args);
       // The first listener, so it runs before the app's own (and its onmessage).
       super.addEventListener("message", (event) => {
-        if (!holding || event.calmShotsReleased) return;
+        if (!holding || released.has(event)) return;
         event.stopImmediatePropagation();
         held.push(() => {
           const again = new MessageEvent("message", { data: event.data, origin: event.origin, lastEventId: event.lastEventId });
-          again.calmShotsReleased = true;
+          released.add(again);
           this.dispatchEvent(again);
         });
       });
     }
   }
   window.WebSocket = HeldWebSocket;
-  window.__calmShotsHeld = {
+  Object.assign(window, { __calmShotsHeld: {
     hold: () => {
       holding = true;
     },
@@ -45,7 +46,7 @@ function holdIncoming() {
       for (const deliver of held.splice(0)) deliver();
       return count;
     },
-  };
+  } });
 }
 
 type Surface = {

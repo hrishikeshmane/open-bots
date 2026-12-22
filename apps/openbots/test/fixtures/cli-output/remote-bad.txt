@@ -3,4 +3,4 @@ exit 1
 --- stdout
 --- stderr
 [openbots] error: remote takes enable, status, check or off, not "go"
-[openbots] USAGE: Run `openbots --help` for the commands and options.
+[openbots] Run `openbots --help` for the commands and options. (USAGE)

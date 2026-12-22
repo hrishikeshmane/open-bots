@@ -74,7 +74,7 @@ describe("pair on an install that never started", () => {
     const result = spawnSync(process.execPath, [BIN, "pair", "--json"], { encoding: "utf8", env });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /isn't set up on this computer yet\n/);
-    assert.match(result.stderr, /SERVER_MISSING: Run `openbots setup`/);
+    assert.match(result.stderr, /\[openbots\] Run `openbots setup`[^\n]* \(SERVER_MISSING\)$/m);
     assert.equal(result.stdout, "");
   });
 });

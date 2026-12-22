@@ -37,7 +37,6 @@ import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
-// @ts-ignore: plain JS helpers
 import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
 import { seedSandboxTools } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";

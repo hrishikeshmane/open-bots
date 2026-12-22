@@ -79,16 +79,16 @@ fs.mkdirSync(shotsDir, { recursive: true });
 
 /** A toast on screen (T3's: top-right, a phone across the top) against the dock, the composer and the chat header's controls (the title and the panel toggle). */
 function toastPlacement() {
-  const box = (element) => (element ? element.getBoundingClientRect() : null);
-  const overlaps = (a, b) => a !== null && b !== null && !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
-  const round = (r) => (r ? [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)] : null);
+  const box = (element: Element | null) => (element ? element.getBoundingClientRect() : null);
+  const overlaps = (a: DOMRect | null, b: DOMRect | null) => a !== null && b !== null && !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+  const round = (r: { left: number; top: number; right: number; bottom: number } | null): [left: number, top: number, right: number, bottom: number] | null => (r ? [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)] : null);
   const toast = box(document.querySelector("[data-slot=toast-viewport] > [data-position]"));
   const dock = box(document.querySelector("[data-testid=decision-dock]"));
   const composer = box(document.querySelector("[data-testid=composer]"));
   // The header's controls: on a desktop the Bot's pill (it toggles the panel) and its chats ⌄, on a
   // phone the floating Back, title and panel toggle.
-  const visible = (element) => !!element && element.checkVisibility() && element.getBoundingClientRect().width > 1;
-  const controls = [...document.querySelectorAll("[data-testid=chat-title], [data-testid=chat-pill-toggle], [data-testid=details-toggle], [data-testid=chat-back]")].filter(visible).map(box);
+  const visible = (element: Element) => element.checkVisibility() && element.getBoundingClientRect().width > 1;
+  const controls = [...document.querySelectorAll("[data-testid=chat-title], [data-testid=chat-pill-toggle], [data-testid=details-toggle], [data-testid=chat-back]")].filter(visible).map((element) => element.getBoundingClientRect());
   const pill = controls.length === 0 ? null : { left: Math.min(...controls.map((r) => r.left)), top: Math.min(...controls.map((r) => r.top)), right: Math.max(...controls.map((r) => r.right)), bottom: Math.max(...controls.map((r) => r.bottom)) };
   return {
     text: document.querySelector("[data-slot=toast-viewport] [data-slot=toast-title]")?.textContent ?? null,
@@ -103,23 +103,23 @@ function toastPlacement() {
 
 /** What the checks read about the dock, the feed and the composer. */
 function dockState() {
-  const q = (selector) => document.querySelector(selector);
-  const all = (selector, scope = document) => [...scope.querySelectorAll(selector)];
-  const vis = (element) => !!element && element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getBoundingClientRect().width > 1 && element.getBoundingClientRect().height > 1;
+  const q = <E extends HTMLElement>(selector: string) => document.querySelector<E>(selector);
+  const all = (selector: string, scope: ParentNode = document) => [...scope.querySelectorAll<HTMLElement>(selector)];
+  const vis = (element: Element | null | undefined): element is Element => !!element && element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getBoundingClientRect().width > 1 && element.getBoundingClientRect().height > 1;
   // In view: inside the viewport and below the phone header's solid part (it floats over the chat).
   const phoneHeader = q("[data-testid=chat-phone-header]");
   const top = phoneHeader ? phoneHeader.getBoundingClientRect().bottom - 18 : 0;
-  const inView = (element) => {
+  const inView = (element: Element | null) => {
     if (!vis(element)) return false;
     const box = element.getBoundingClientRect();
     return box.top >= top && box.bottom <= innerHeight + 1 && box.left >= 0 && box.right <= innerWidth + 1;
   };
-  const text = (element) => (element?.innerText ?? element?.textContent ?? "").replace(/\s+/g, " ").trim();
-  const inMenu = (element) => !!element.closest("[role=menu], [data-slot=menu-popup]");
-  const buttons = (scope, selector) => all(selector, scope).map((element) => ({ text: text(element), visible: vis(element), inView: inView(element), inMenu: inMenu(element), disabled: element.matches(':disabled'), tone: element.getAttribute("data-tone") }));
+  const text = (element: HTMLElement | null) => (element?.innerText ?? element?.textContent ?? "").replace(/\s+/g, " ").trim();
+  const inMenu = (element: Element) => !!element.closest("[role=menu], [data-slot=menu-popup]");
+  const buttons = (scope: ParentNode, selector: string) => all(selector, scope).map((element) => ({ text: text(element), visible: vis(element), inView: inView(element), inMenu: inMenu(element), disabled: element.matches(':disabled'), tone: element.getAttribute("data-tone") }));
   const dock = q("[data-testid=decision-dock]");
   const feed = q("[data-testid=chat-feed]");
-  const input = q("[data-testid=composer-input]");
+  const input = q<HTMLTextAreaElement>("[data-testid=composer-input]");
   return {
     path: location.pathname,
     // The composer and the docked card against the viewport (QA MVP: Stop's 44px hit area, an unpositioned
@@ -139,7 +139,7 @@ function dockState() {
     })(),
     dock: dock ? { count: Number(dock.getAttribute("data-count")), inView: inView(dock) } : null,
     cards: all("[data-testid=decision-dock] [data-dock-item]").map((item) => {
-      const target = item.querySelector("[data-testid=approval-target]");
+      const target = item.querySelector<HTMLElement>("[data-testid=approval-target]");
       return {
         kind: item.getAttribute("data-dock-item"),
         key: item.getAttribute("data-row-key"),
@@ -160,7 +160,7 @@ function dockState() {
     }),
     // The rest are said in words above the one card (research 29 WP4: T3 deleted the peeking stack).
     also: vis(q("[data-testid=dock-also-waiting]")) ? text(q("[data-testid=dock-also-waiting-text]")) : null,
-    alsoShow: vis(q("[data-testid=dock-also-waiting-show]")) ? { inView: inView(q("[data-testid=dock-also-waiting-show]")), height: Math.round(q("[data-testid=dock-also-waiting]").getBoundingClientRect().height) } : null,
+    alsoShow: vis(q("[data-testid=dock-also-waiting-show]")) ? { inView: inView(q("[data-testid=dock-also-waiting-show]")), height: Math.round(q("[data-testid=dock-also-waiting]")!.getBoundingClientRect().height) } : null,
     stackParts: all("[data-slot=composer-banner-peek], [data-composer-banner-stack-expanded-items]").length,
     // Decisions never sit (or fold) in the feed while they wait.
     feedDecisions: feed ? all("[data-testid=approval-card], [data-testid=question-card], [data-testid=draft-card], [data-testid=secret-card]", feed).length + all("[data-testid=handoff-card]", feed).filter((card) => card.querySelector("[data-action=send]")).length : null,
@@ -193,17 +193,17 @@ function dockState() {
 
 /** The batch cards in the dock (research 25 §5 #8): rows, their targets and results, the two buttons. */
 function batchState() {
-  const all = (selector, scope = document) => [...scope.querySelectorAll(selector)];
-  const vis = (element) => !!element && element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getBoundingClientRect().width > 1 && element.getBoundingClientRect().height > 1;
+  const all = (selector: string, scope: ParentNode = document) => [...scope.querySelectorAll<HTMLElement>(selector)];
+  const vis = (element: Element | null | undefined): element is Element => !!element && element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getBoundingClientRect().width > 1 && element.getBoundingClientRect().height > 1;
   const phoneHeader = document.querySelector("[data-testid=chat-phone-header]");
   const top = phoneHeader ? phoneHeader.getBoundingClientRect().bottom - 18 : 0;
-  const inView = (element) => {
+  const inView = (element: Element | null) => {
     if (!vis(element)) return false;
     const box = element.getBoundingClientRect();
     return box.top >= top && box.bottom <= innerHeight + 1 && box.left >= 0 && box.right <= innerWidth + 1;
   };
-  const text = (element) => (element?.innerText ?? element?.textContent ?? "").replace(/\s+/g, " ").trim();
-  const button = (element) => (element ? { text: text(element), inView: inView(element), inMenu: !!element.closest("[role=menu], [data-slot=menu-popup]"), disabled: element.matches(":disabled") } : null);
+  const text = (element: HTMLElement | null) => (element?.innerText ?? element?.textContent ?? "").replace(/\s+/g, " ").trim();
+  const button = (element: HTMLElement | null) => (element ? { text: text(element), inView: inView(element), inMenu: !!element.closest("[role=menu], [data-slot=menu-popup]"), disabled: element.matches(":disabled") } : null);
   const dock = document.querySelector("[data-testid=decision-dock]");
   const feed = document.querySelector("[data-testid=chat-feed]");
   return {

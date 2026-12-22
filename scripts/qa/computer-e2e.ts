@@ -58,13 +58,10 @@ import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/pla
 import { COMPUTER_OFF_STEP, computerStepText } from "../../packages/bot-kit/src/chat/computer.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
-// @ts-ignore: plain JS
 import { maskGateTokens } from "../../apps/openbots/src/computer/gates.mjs";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
-// @ts-ignore: plain JS helpers
 import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
-// @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -636,7 +633,7 @@ try {
   const framesNow = () => page.evaluate(`Number(document.querySelector('${SCREEN}')?.dataset.frames ?? 0)`) as Promise<number>;
   check("panel: it paints a frame of it", await waitTrue(page, `Number(document.querySelector('${SCREEN}')?.dataset.frames ?? 0) > 0`, 20_000), await framesNow());
   const firstFrameAt = Date.now();
-  check("panel: it says who has it, with Take over", (await page.evaluate(`document.querySelector('${TAB} [data-testid=computer-status]')?.textContent`)) !== null && (await page.evaluate(`!!document.querySelector('${TAB} [data-testid=computer-take]')`)) === true);
+  check("panel: it says who has it, with Take over", (await page.evaluate(`document.querySelector('${TAB} [data-testid=computer-status]')?.textContent?.trim() ?? ''`)) !== "" && (await page.evaluate(`!!document.querySelector('${TAB} [data-testid=computer-take]')`)) === true);
   // Frames flow (review G2 R1): the owner takes the browser from the tab and moves it between the
   // fixture's pages (a new picture each time), so the counts below measure real frames. The page's own
   // frame polls are counted from its resource timings (`…/computer/frame?after=N`): one loop asks each `after` once.

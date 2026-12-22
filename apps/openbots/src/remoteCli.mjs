@@ -22,8 +22,10 @@ import { CHALLENGE_PATH, proofMatches } from "./control/challenge.mjs";
 import { controlPaths } from "./control/config.mjs";
 import { createDevices } from "./control/devices.mjs";
 import { createControlCall } from "./controlCall.mjs";
+import { endSignIns } from "./endSignIns.mjs";
 import { recordedExecutorPort } from "./control/executor.mjs";
 import { DEFAULT_REMOTE_PORTS, NEVER_MAPPED_PORTS, ONE_ORIGIN_PORTS, readRemote, remoteState, remoteUrls, turnRemoteOff, updateRemote } from "./remote/config.mjs";
+import { deviceCredentialsIn } from "./remote/deviceSessions.mjs";
 import { authorityOf, GATE_DEFAULT_PORT } from "./remote/gate.mjs";
 import { terminalQr } from "./remote/qr.mjs";
 import { ROUTER_DEFAULT_PORT } from "./remote/router.mjs";
@@ -199,7 +201,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * The commands. `ctx`: { layout, ports: { t3, web, control }, values, say, die, running: () =>
- * boolean (this install's supervisor is up), ownEnvironmentId: () => string | null }. The
+ * boolean (this install's supervisor is up), ownEnvironmentId: () => string | null, serverCli:
+ * (args) => stdout (the server's own CLI; throws; `devices --revoke` only) }. The
  * supervisor runs `turnOn` for the web app's switch (POST /v1/remote/on) in process, so it also
  * passes `token()` (its own), `listeners()` (its gate's and router's status, as GET /v1/remote
  * has them), `bin` (its tailscale command) and two hooks: `progress(phase)` ("tailscale", "serve",
@@ -632,20 +635,48 @@ export function createRemoteCli(ctx) {
     await url({ enable: false });
   }
 
+  /**
+   * After the launcher signed these phones out: whatever sign-in or unused pairing of theirs the
+   * server still has is ended, and asked about again. The ids of the phones it still names.
+   */
+  function stillSignedIn(ids) {
+    if (ids.length === 0) return [];
+    const read = (kind) => {
+      const raw = ctx.serverCli(["auth", kind, "list", "--json"]);
+      return JSON.parse(raw.slice(raw.search(/[[{]/)));
+    };
+    // Pairings first: one used between the two answers is then a session in the second.
+    const list = () => {
+      const pairings = read("pairing");
+      return deviceCredentialsIn(read("session"), pairings).filter((credential) => ids.includes(credential.deviceId));
+    };
+    return [...new Set(endSignIns({ list, end: (credential) => ctx.serverCli(["auth", credential.kind, "revoke", credential.id]) }).map((credential) => credential.deviceId))];
+  }
+
+  /** What a phone's revoke says, from the server's answer; `named`: "revoked dev_…", "revoked 2 phone(s)"; `pushes`: "its pushes". */
+  function sayRevoked(named, ids, pushes) {
+    let left;
+    try {
+      left = stillSignedIn(ids);
+    } catch (error) {
+      die(`${named}: signed out of the launcher, but maybe not of the server: ${error?.message ?? error}. OpenBots tries again by itself for 5 minutes and at every start; \`${cli} sessions\` lists what is left`, error?.word ?? "SERVER_COMMAND_FAILED");
+    }
+    if (left.length > 0) die(`${named}: signed out of the launcher, but the server still has a sign-in of ${left.join(", ")}. OpenBots tries again by itself for 5 minutes and at every start; \`${cli} sessions\` lists it, and \`${cli} sessions --revoke <id>\` ends it`, "SERVER_COMMAND_FAILED");
+    say(`${named}: signed out of the launcher and the server, ${pushes} stopped`);
+  }
+
   async function devices() {
     if (values["revoke-all"]) {
       const result = await api("DELETE", "/v1/devices");
-      say(`revoked ${result.revoked.length} phone(s): signed out of the launcher and the server, their pushes stopped`);
-      for (const entry of result.revoked) if (entry.sessionsProblem) say(`  ${entry.id}: its server session wasn't revoked (${entry.sessionsProblem}); \`${cli} sessions\` lists it`);
+      sayRevoked(`revoked ${result.revoked.length} phone(s)`, result.revoked.map((entry) => entry.id), "their pushes");
       return;
     }
     if (values.revoke) {
       // A phone id nobody paired: the CLI's own words and next step, not the app's "reload".
-      const result = await call.apiTry("DELETE", `/v1/devices/${encodeURIComponent(values.revoke)}`).catch((error) =>
+      await call.apiTry("DELETE", `/v1/devices/${encodeURIComponent(values.revoke)}`).catch((error) =>
         error?.word === "NOT_FOUND" ? die(`no paired phone has the id ${JSON.stringify(String(values.revoke))}: \`${cli} devices\` lists them`, "NO_SUCH_SESSION") : die(error?.message ?? String(error), error?.word ?? "INTERNAL"),
       );
-      say(`revoked ${values.revoke}: signed out of the launcher${result.sessionsProblem ? "" : " and the server"}, its pushes stopped`);
-      if (result.sessionsProblem) say(`  its server session wasn't revoked (${result.sessionsProblem}); \`${cli} sessions\` lists it`);
+      sayRevoked(`revoked ${values.revoke}`, [values.revoke], "its pushes");
       return;
     }
     const listed = ctx.running() ? (await api("GET", "/v1/devices")).devices : fs.existsSync(controlDir) ? createDevices({ controlDir }).list() : [];

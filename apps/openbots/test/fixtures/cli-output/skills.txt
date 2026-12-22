@@ -3,4 +3,4 @@ exit 1
 --- stdout
 --- stderr
 [openbots] error: skills takes install --to <dir> [--dry-run] [--force], not ""
-[openbots] USAGE: Run `openbots --help` for the commands and options.
+[openbots] Run `openbots --help` for the commands and options. (USAGE)

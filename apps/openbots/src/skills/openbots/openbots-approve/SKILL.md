@@ -47,7 +47,7 @@ decide.
 5. Say what happened in one line ("declined Ana's card ...").
 
 ## When it refuses
-The command prints a status word on stderr, then the next step:
+The command prints the next step on stderr, with a status word in brackets at its end:
 - `NEEDS_USER_APPROVAL`: you ran allow without `--user-approved`. Nothing was
   sent. Ask the person; don't add the flag unless they said yes.
 - `NO_SUCH_CARD`: it was answered already, or the id is wrong. Re-read.

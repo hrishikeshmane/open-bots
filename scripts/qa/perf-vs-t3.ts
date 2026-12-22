@@ -46,6 +46,9 @@
 //             once per run, the same 30 s with no page open (the stack alone).
 //   start     (once per run, not per build) `openbots stop`, then `openbots start`: the command's
 //             own time, the server process start to its first answer, the control API's first answer.
+//   walk      (only when named; needs a seed with perf.ts --chats N) 20 taps on 20 different Bots' rows,
+//             each until that chat's last message is in view, no chat opened before; then the JS heap
+//             and DOM nodes after a forced GC, against the page before the first tap.
 //   memory    --memory-ms of use (switching chats, opening Settings, typing), then JS heap and DOM
 //             nodes after a forced GC.
 import { execFileSync } from "node:child_process";
@@ -106,7 +109,7 @@ const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
 const controlUrl = `http://127.0.0.1:${values["control-port"]}`;
 
 type Seeded = { readonly slug: string; readonly threadId: string; readonly marker: string; readonly turns: number };
-type Seed = { readonly environmentId: string; readonly bots: Record<"short" | "mid" | "long", Seeded>; readonly fillers: number };
+type Seed = { readonly environmentId: string; readonly bots: Record<"short" | "mid" | "long", Seeded>; readonly fillers: number; readonly homes?: ReadonlyArray<Seeded>; readonly sides?: ReadonlyArray<Seeded> };
 const seedFile = path.join(state, "perf-seed.json");
 if (!fs.existsSync(seedFile)) throw new Error(`no seed at ${seedFile}: run \`node scripts/qa/perf.ts --bots 30 --only load --runs 1 --profiles fast --state ${state}\` once`);
 const seed = JSON.parse(fs.readFileSync(seedFile, "utf8")) as Seed;
@@ -275,6 +278,29 @@ async function timed(page: Page, app: App, marks: Record<string, string>, act: s
 }
 
 const openChat = (page: Page, app: App, bot: Seeded) => timed(page, app, { shown: lastMessageShown(app, bot.marker) }, `${app.row(bot)}.click()`);
+
+/**
+ * Opens every seeded chat, untimed, until each opens at its newest message: a chat never read opens
+ * at its "New" line instead, and every row here waits for the newest one (a person's history is
+ * mostly read). Opening one marks it read a moment later, so a chat is looked at again until it
+ * holds. The cold loads clear what this leaves in the browser; what is read stays read.
+ */
+async function readEveryChat(page: Page, app: App) {
+  await navigate(page, `${app.origin}${app.chatPath(seed.bots.short)}`);
+  // The sidebar's rows come a moment after the shell.
+  await page.evaluate(`window.__perf.watch(${JSON.stringify({ rows: `${app.sidebarRows}.length >= ${BOTS}` })}, { quietMs: 300, timeoutMs: 60000, since: 0 })`);
+  let unread = [seed.bots.mid, seed.bots.long, ...(seed.homes ?? []), seed.bots.short];
+  for (let pass = 0; pass < 4 && unread.length > 0; pass += 1) {
+    const left: Array<Seeded> = [];
+    for (const bot of unread) {
+      await page.evaluate(`(${app.row(bot)}.click(), 0)`);
+      const seen = JSON.parse(await page.evaluate(`window.__perf.watch(${JSON.stringify({ shown: lastMessageShown(app, bot.marker) })}, { quietMs: 200, timeoutMs: 3000, since: performance.now() })`)) as Watched;
+      if (seen.timedOut) left.push(bot);
+    }
+    unread = left;
+  }
+  if (unread.length > 0) throw new Error(`${app.label}: ${unread.length} chats never opened at their newest message (${unread[0]!.slug} first)`);
+}
 
 async function openChatPage(page: Page, app: App, bot: Seeded) {
   await navigate(page, `${app.origin}${app.chatPath(bot)}`);
@@ -630,6 +656,31 @@ async function stackIdle(): Promise<Flat> {
   return { "idle, no page open: server CPU (ms per s)": cpu.server, "idle, no page open: rest of the launcher CPU (ms per s)": cpu.launcher };
 }
 
+const WALK = 20;
+async function walkScenario(page: Page, app: App): Promise<Flat> {
+  const homes = seed.homes ?? [];
+  if (homes.length < WALK) throw new Error(`the walk needs ${WALK} Bots with a history: run \`node scripts/qa/perf.ts --bots 30 --chats 200 --only load --runs 1 --profiles fast --state ${state}\` once`);
+  await openChatPage(page, app, seed.bots.short);
+  const before = await afterGc(page);
+  const times: Array<number> = [];
+  let longest = 0;
+  for (const bot of homes.slice(0, WALK)) {
+    const seen = await openChat(page, app, bot);
+    times.push(seen.marks.shown ?? Number.NaN);
+    longest = Math.max(longest, seen.longestTask);
+  }
+  const after = await afterGc(page);
+  const sorted = times.toSorted((a, b) => a - b);
+  return {
+    [`walk, ${WALK} different chats: a switch, median (ms)`]: sorted[WALK / 2]!,
+    [`walk, ${WALK} different chats: a switch, slowest (ms)`]: sorted.at(-1)!,
+    [`walk, ${WALK} different chats: longest main-thread task (ms)`]: longest,
+    [`walk, ${WALK} different chats: JS heap after (MB)`]: after.heapMB,
+    [`walk, ${WALK} different chats: JS heap growth (MB)`]: after.heapMB - before.heapMB,
+    [`walk, ${WALK} different chats: DOM nodes after`]: after.nodes,
+  };
+}
+
 async function memoryScenario(page: Page, app: App): Promise<Flat> {
   const { short, mid, long } = seed.bots;
   await openChatPage(page, app, mid);
@@ -677,7 +728,7 @@ const add = (label: string, flat: Flat) => {
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => process.exit(130));
 const loadNow = () => os.loadavg().map(round);
 const loadStart = loadNow();
-say(`load average at the start: ${loadStart.join(" / ")} (${os.cpus().length} cores); ${BOTS} Bots`);
+say(`load average at the start: ${loadStart.join(" / ")} (${os.cpus().length} cores); ${BOTS} Bots, ${BOTS + (seed.sides?.length ?? 0)} chats`);
 
 const servers: Array<{ close: () => void }> = [];
 const browsers: Array<{ app: App; chrome: Awaited<ReturnType<typeof launchChrome>>; page: Page }> = [];
@@ -702,6 +753,7 @@ try {
     await page.goto(app.pair(link));
     await page.waitFor(app.ready, { timeout: 60_000 });
     await sleep(1500);
+    await readEveryChat(page, app);
     await page.goto("about:blank");
   }
   for (let run = 0; run < runs; run += 1) {
@@ -719,6 +771,7 @@ try {
       if (only.has("load")) add(app.label, await loadScenario(page, app));
       if (only.has("routes")) add(app.label, await routesScenario(page, app));
       if (only.has("switch")) add(app.label, await switchScenario(page, app));
+      if (only.has("walk")) add(app.label, await walkScenario(page, app));
       if (only.has("settings")) add(app.label, await settingsScenario(page, app));
       if (only.has("panel") && app !== reference) add(app.label, await panelScenario(page, app));
       if (only.has("sidebar")) add(app.label, await sidebarScenario(page, app));
@@ -767,7 +820,7 @@ for (const [label, table] of collected) {
 const loadEnd = loadNow();
 fs.mkdirSync(path.resolve(values.out!), { recursive: true });
 const file = path.join(path.resolve(values.out!), "perf-vs-t3.json");
-fs.writeFileSync(file, `${JSON.stringify({ when: new Date().toISOString(), runs, bots: BOTS, host: { cores: os.cpus().length, loadStart, loadEnd }, errors, report }, null, 2)}\n`);
+fs.writeFileSync(file, `${JSON.stringify({ when: new Date().toISOString(), runs, bots: BOTS, chats: BOTS + (seed.sides?.length ?? 0), host: { cores: os.cpus().length, loadStart, loadEnd }, errors, report }, null, 2)}\n`);
 const cell = (stat: Stat | undefined) => (stat === undefined ? "" : `${round(stat.median)} (${round(stat.min)}–${round(stat.max)})`);
 const labels = apps.map((app) => app.label);
 say(`\nmedian of ${runs} (range); load average ${loadStart.join(" / ")} at the start, ${loadEnd.join(" / ")} at the end`);

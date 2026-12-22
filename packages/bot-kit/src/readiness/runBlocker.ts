@@ -60,10 +60,10 @@ const RUN_BLOCKERS = ["sandbox", "bots-instance", "bots-login", "mcp"];
 
 /**
  * The launcher's status word and next step for missing sandbox tools, as `openbots` prints them
- * (`[openbots] TOOLS_MISSING: …`, apps/openbots/src/statusWords.mjs; docs/guide/troubleshooting.md
+ * (`[openbots] … (TOOLS_MISSING)`, apps/openbots/src/statusWords.mjs; docs/guide/troubleshooting.md
  * "Status words"): the chat says the same thing as the launcher (H7). A test holds it to the launcher's.
  */
-export const SANDBOX_TOOLS_STATUS = "TOOLS_MISSING: Install bubblewrap and socat, or run `openbots tools install` (docs/guide/sandbox-without-root.md).";
+export const SANDBOX_TOOLS_STATUS = "Install bubblewrap and socat, or run `openbots tools install` (docs/guide/sandbox-without-root.md). (TOOLS_MISSING)";
 
 /**
  * The readiness blocker that stops Bot sessions on the bots instance, if any; the sandbox first:

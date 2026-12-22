@@ -5,8 +5,10 @@ import { browserLauncher, openInBrowser } from "../browser.mjs";
 import { browserSessionLabel, createBrowsers } from "../control/browsers.mjs";
 import { challengeControl } from "../control/challenge.mjs";
 import { controlPaths, controlUrl } from "../control/config.mjs";
+import { createDevices } from "../control/devices.mjs";
 import { forgetPairingOrigins, launcherWebPort, pairingControlParams } from "../control/launcher.mjs";
 import { readControlToken } from "../control/token.mjs";
+import { endSignIns } from "../endSignIns.mjs";
 import { cleanEnv } from "../env.mjs";
 import { checkListener } from "../listener.mjs";
 import { homeShort } from "../paths.mjs";
@@ -170,7 +172,7 @@ export async function deliverPairing(cli, { explicit = false } = {}) {
   await verifyPairTargets(cli);
   const { link } = await mintPairingLink(cli);
   if (await openInBrowser(link, launcher)) {
-    cli.say(`opened a one-time pairing link in your ${launcher.windows ? "Windows " : ""}browser; another browser: \`${spelled} pair\` prints one`);
+    cli.say(`opened in your ${launcher.windows ? "Windows " : ""}browser, signed in; for another browser, \`${spelled} pair\` prints a sign-in link`);
     return;
   }
   cli.say(`could not start ${launcher.command}; open this link in a browser here:`);
@@ -280,24 +282,58 @@ export function revokeSession(cli, sessionId) {
  * works with the server stopped.
  */
 export function sessions(cli) {
-  const listed = () => {
+  const listed = (options) => {
     // A server that never started has paired nothing (and no home to run its CLI in).
     if (neverStarted(cli)) return [];
-    const raw = t3Cli(cli, ["auth", "session", "list", "--json"]);
+    const raw = t3Cli(cli, ["auth", "session", "list", "--json"], options);
     return pairedSessions(JSON.parse(raw.slice(raw.search(/[[{]/))));
   };
   const spelled = cli.layout.dev ? "npm run openbots --" : "openbots";
-  if (cli.values.revoke) {
-    const phone = listed().find((session) => session.sessionId === cli.values.revoke && session.phone);
-    if (phone) cli.die(`session ${cli.values.revoke} is phone ${phone.phone}'s: \`${spelled} devices --revoke ${phone.phone}\` signs it out of the launcher and the server, and stops its pushes`, "NO_SUCH_SESSION");
-    if (!listed().some((session) => session.sessionId === cli.values.revoke)) {
-      cli.die(`no paired browser has session ${cli.values.revoke}: \`${spelled} sessions\` lists them (the launcher's own sessions are never revoked here)`, "NO_SUCH_SESSION");
+  const id = cli.values.revoke;
+  if (id) {
+    const all = listed();
+    const { controlDir } = controlPaths(cli.layout);
+    const target = all.find((session) => session.sessionId === id);
+    if (target === undefined) cli.die(`no paired browser has session ${id}: \`${spelled} sessions\` lists them (the launcher's own sessions are never revoked here)`, "NO_SUCH_SESSION");
+    // A phone still paired is signed out with its key and its pushes; one that isn't any more has only this session left to end.
+    if (target.phone && fs.existsSync(controlDir) && createDevices({ controlDir }).get(target.phone) !== null) {
+      cli.die(`session ${id} is phone ${target.phone}'s: \`${spelled} devices --revoke ${target.phone}\` signs it out of the launcher and the server, and stops its pushes`, "NO_SUCH_SESSION");
     }
-    const browser = listed().find((session) => session.sessionId === cli.values.revoke)?.browser ?? null;
-    revokeSession(cli, cli.values.revoke);
-    // Its own launcher token too (control/browsers.mjs; the running launcher reads the file on every call).
-    if (browser !== null) createBrowsers({ controlDir: controlPaths(cli.layout).controlDir }).revoke(browser);
-    cli.say(`revoked session ${cli.values.revoke}: that browser is signed out (pair it again to use it)`);
+    const browser = target.browser ?? null;
+    // Its launcher key first (control/browsers.mjs; the running launcher reads the file on every
+    // call): with it, the browser could make itself a new link while its session is being ended.
+    let keyProblem = null;
+    if (browser !== null) {
+      try {
+        createBrowsers({ controlDir }).revoke(browser);
+      } catch (error) {
+        // Its session is ended all the same.
+        keyProblem = error?.message ?? String(error);
+      }
+    }
+    const isTarget = (session) => session.sessionId === id || (browser !== null && session.browser === browser);
+    // A link made for that browser and not used yet would sign it in again.
+    const openLinks = () => {
+      if (browser === null) return [];
+      const raw = t3Cli(cli, ["auth", "pairing", "list", "--json"], { throws: true });
+      return JSON.parse(raw.slice(raw.search(/[[{]/))).filter((link) => link.label === browserSessionLabel(browser)).map((link) => ({ kind: "pairing", id: link.id }));
+    };
+    const signIns = (found) => found.filter(isTarget).map((session) => ({ kind: "session", id: session.sessionId }));
+    const keyWords = keyProblem === null ? "" : ` That browser's key to OpenBots on this computer still works (${keyProblem}): sign it out in the app too, Settings › Computer › Manage devices.`;
+    let left;
+    try {
+      // Links before sessions: one used between the two answers is then a session in the second.
+      const list = () => {
+        const links = openLinks();
+        return [...links, ...signIns(listed({ throws: true }))];
+      };
+      left = endSignIns({ list, end: (one) => t3Cli(cli, ["auth", one.kind, "revoke", one.id], { throws: true }) }, signIns(all));
+    } catch (error) {
+      cli.die(`session ${id} may still be signed in: ${error.message}${keyWords}`, error.word ?? "SERVER_COMMAND_FAILED");
+    }
+    if (left.length > 0) cli.die(`session ${id}'s ${target.phone ? "phone" : "browser"} is still signed in: the server was told to end it and still lists ${left.map((one) => (one.kind === "session" ? `session ${one.id}` : "a link made for it")).join(", ")}. Run this again.${keyWords}`, "SERVER_COMMAND_FAILED");
+    if (keyProblem !== null) cli.die(`session ${id} is ended, but that browser isn't signed out.${keyWords}`, "INTERNAL");
+    cli.say(`revoked session ${id}: that ${target.phone ? "phone" : "browser"} is signed out (pair it again to use it)`);
     return;
   }
   const paired = listed();

@@ -477,6 +477,92 @@ describe("the worker's memory of chats (soak)", () => {
   });
 });
 
+describe("a long history (hundreds of side chats)", () => {
+  const side = (index) => ({ kind: "thread", thread: { id: `side-${index}`, projectId: "project-b", activeRunId: null, latestRunId: `run-${index}`, latestUserMessageAt: new Date(1_800_000_000_000 + index).toISOString(), pendingRuntimeRequest: null } });
+
+  it("reads the Bots' files once for all of them, not once a chat, and still reads a home chat's block among them", async () => {
+    const m = machine();
+    const t3 = fakeT3();
+    let listed = 0;
+    const worker = await workerOn(m, t3, { listHandoffBots: (...args) => ((listed += 1), handoffBots(...args)) });
+    try {
+      await worker.tick();
+      for (let index = 0; index < 100; index += 1) t3.push(side(index));
+      t3.ownerRun("thread-a", { reply: block(TASK) });
+      for (let index = 100; index < 200; index += 1) t3.push(side(index));
+      listed = 0;
+      const read = [];
+      const threadChat = t3.lookups.threadChat;
+      t3.lookups.threadChat = (id) => (read.push(id), threadChat(id));
+      await worker.tick();
+      assert.ok(listed <= 4, `the Bots were listed ${listed} times for 200 side chats and one home chat`);
+      // The sender's, for its blocks; the receiver's home chat, for its model. Never a side chat.
+      assert.deepEqual([...new Set(read)].sort(), ["thread-a", "thread-b"]);
+      assert.equal(records(m)[0]?.state, "awaiting-owner");
+      // Each is remembered: nothing is looked at again.
+      assert.ok(worker.remembered().scanned >= 200, JSON.stringify(worker.remembered()));
+      listed = 0;
+      await worker.tick();
+      assert.equal(listed, 0);
+      // A new finished run in one of them is a new look, at that one.
+      t3.push({ kind: "thread", thread: { ...side(7).thread, latestRunId: "run-7b" } });
+      await worker.tick();
+      assert.equal(listed, 1);
+    } finally {
+      worker.stop();
+    }
+  });
+
+  it("while the Bots can't be listed no chat is given up: each is looked at once they can", async () => {
+    const m = machine();
+    const t3 = fakeT3();
+    let broken = false;
+    const worker = await workerOn(m, t3, {
+      listHandoffBots: (...args) => {
+        if (broken) throw new Error("EMFILE: too many open files");
+        return handoffBots(...args);
+      },
+    });
+    try {
+      await worker.tick();
+      broken = true;
+      t3.push(side(1));
+      t3.ownerRun("thread-a", { reply: block(TASK) });
+      await worker.tick();
+      assert.equal(records(m).length, 0);
+      broken = false;
+      await worker.tick();
+      assert.equal(records(m)[0]?.state, "awaiting-owner");
+    } finally {
+      worker.stop();
+    }
+  });
+
+  it("while the ledger can't be read, each look lists the Bots once, not once a chat", async () => {
+    const m = machine();
+    const t3 = fakeT3();
+    let listed = 0;
+    const worker = await workerOn(m, t3, { listHandoffBots: (...args) => ((listed += 1), handoffBots(...args)) });
+    try {
+      t3.ownerRun("thread-a", { reply: block(TASK) });
+      await worker.tick();
+      fs.chmodSync(path.join(m.paths.handoffsDir, "ledger.json"), 0o644);
+      for (let index = 0; index < 200; index += 1) t3.push(side(index));
+      const run = t3.ownerRun("thread-a", { reply: "Done." });
+      listed = 0;
+      await worker.tick();
+      assert.ok(listed <= 1, `the Bots were listed ${listed} times in one look`);
+      assert.ok((await worker.automaticRuns("research-analyst")).some((counted) => counted.runId === run.id), "the home chat's new run still counts");
+      // The ledger reads again: the chats kept for it are looked at.
+      fs.chmodSync(path.join(m.paths.handoffsDir, "ledger.json"), 0o600);
+      await worker.tick();
+      assert.ok(worker.remembered().scanned >= 200, JSON.stringify(worker.remembered()));
+    } finally {
+      worker.stop();
+    }
+  });
+});
+
 describe("the worker", () => {
   it("takes a block from a finished reply, once; Send once delivers it as T3's fresh-context send; every answer waits for the owner", async () => {
     const m = machine();

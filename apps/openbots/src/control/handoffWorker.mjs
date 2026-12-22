@@ -250,7 +250,7 @@ export function createHandoffWorker({
       // A room seat's chat is the room host's (R5a): never read here.
       if (isSeatThread(thread.id)) continue;
       // A finished run in a chat: look at it (only home chats of Bots get read).
-      const signature = `${thread.latestRunId ?? ""}|${thread.activeRunId ?? ""}`;
+      const signature = signatureOf(thread);
       if (thread.activeRunId === null && scanned.get(thread.id) !== signature) toScan.add(thread.id);
       // A new message, though the chat works (it waits in the queue): read it while it is in view.
       const messaged = thread.latestUserMessageAt ?? null;
@@ -333,13 +333,32 @@ export function createHandoffWorker({
     if (highest !== null) marks.set(threadId, highest);
   }
 
+  const signatureOf = (thread) => `${thread?.latestRunId ?? ""}|${thread?.activeRunId ?? ""}`;
+
+  /**
+   * Looked at and done: the chats to read that are no Bot's home chat (side chats, a routine's), by one
+   * listing of the Bots for all of them. Listing reads every Bot's files, in one block: once a chat, a
+   * start on 200 chats kept the launcher from answering anything for 2 s. No call between the listing
+   * and the marks, so a chat is judged by the Bots as they are then.
+   */
+  function passSideChats() {
+    if (toScan.size === 0) return;
+    const bots = botsNow();
+    for (const threadId of [...toScan]) {
+      const thread = threads.get(threadId);
+      if (thread !== undefined && homeOf(threadId, bots) !== null) continue;
+      toScan.delete(threadId);
+      if (thread !== undefined) scanned.set(threadId, signatureOf(thread));
+    }
+  }
+
   /** Reads one Bot's home chat for new blocks, and records them. */
   async function scan(threadId) {
     const thread = threads.get(threadId);
     if (thread === undefined || lookups === null) return;
     const bots = botsNow();
     const sender = homeOf(threadId, bots);
-    const signature = `${thread.latestRunId ?? ""}|${thread.activeRunId ?? ""}`;
+    const signature = signatureOf(thread);
     if (sender === null) {
       scanned.set(threadId, signature);
       return;
@@ -903,10 +922,11 @@ export function createHandoffWorker({
       problem = read.reason;
       // The cap fails closed too: every new run of a Bot chat counts as automatic work until the
       // ledger reads again (its chats stay to be scanned then).
+      const bots = toScan.size === 0 ? [] : botsNow();
       for (const threadId of [...toScan]) {
         const thread = threads.get(threadId);
-        const sender = homeOf(threadId, botsNow());
-        const signature = `${thread?.latestRunId ?? ""}|${thread?.activeRunId ?? ""}`;
+        const sender = homeOf(threadId, bots);
+        const signature = signatureOf(thread);
         if (thread === undefined || sender === null || countedBroken.get(threadId) === signature) continue;
         try {
           noteRuns(threadId, await lookups.threadChat(threadId), sender, null);
@@ -918,7 +938,15 @@ export function createHandoffWorker({
       return;
     }
     problem = null;
-    for (const threadId of [...toScan]) {
+    let listed = true;
+    try {
+      passSideChats();
+    } catch (error) {
+      // The Bots can't be listed: no chat can be judged, so each waits for the next look.
+      listed = false;
+      log(`handoffs: couldn't list the Bots: ${error?.message ?? error}`);
+    }
+    for (const threadId of listed ? [...toScan] : []) {
       toScan.delete(threadId);
       try {
         await scan(threadId);

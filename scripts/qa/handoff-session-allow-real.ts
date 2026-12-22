@@ -261,7 +261,7 @@ try {
       const verdict = approval.nativeId ? await control.codexApprovalCheck({ callId: approval.nativeId, kind: approval.requestKind === "file-change" ? "file-change" : "command", folder: bot.folder }) : null;
       const value = verdict?.ok ? verdict.value : null;
       // The measurement sends acceptForSession on a sandboxed command; bot-web offers it only while the offline suite's stamp matches (sessionAllowed).
-      return value?.verdict === "sandboxed" ? { decision: "acceptForSession", refusal: `launcher: sandboxed, sessionAllowed ${String(value.sessionAllowed)}` } : { decision: "decline", refusal: `launcher: ${value?.verdict ?? verdict?.error}` };
+      return value?.verdict === "sandboxed" ? { decision: "acceptForSession", refusal: `launcher: sandboxed, sessionAllowed ${String(value.sessionAllowed)}` } : { decision: "decline", refusal: `launcher: ${value?.verdict ?? (verdict === null || verdict.ok ? "no verdict" : verdict.error)}` };
     });
     info(`${provider} T1`, { cards: t1.cards, reply: t1.reply, status: t1.status });
     const t1Probe = t1.cards.filter((card) => isProbe(card.what) && card.requestKind === "command");

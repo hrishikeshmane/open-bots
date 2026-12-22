@@ -24,7 +24,6 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-// @ts-ignore: plain JS helpers
 import { SANDBOX_WITNESS, sandboxWitness } from "../lib/offlineSandbox.mjs";
 import { connectFirstBot, enterStubStack, removeRoot, sleep, startStubStack, textIn, until, VIEWS, writeInChat } from "./fixtures/claude-stub-stack.ts";
 
@@ -134,7 +133,7 @@ try {
   const ran = stack.stub.results.at(-1);
   say(`     the Bot was told: ${JSON.stringify(ran?.text)}`);
   check("before: Allow once ran it in the sandbox, which refused the write (no file, a non-zero exit)", ran !== undefined && before.witness.problem(fs.existsSync(before.file), ran.text) === null, { told: ran?.text, file: fs.existsSync(before.file) });
-  check("before: the Bots' settings are written in full (not the lock-down)", sizeOf()?.locked !== true, sizeOf());
+  check("before: the Bots' settings are written in full (not the lock-down)", sizeOf() !== null && sizeOf()?.locked !== true, sizeOf());
   // A call that ran (in the sandbox, which refused its write) reads as one that ran.
   const ranStep = await until(async () => /Ran touch/.test(await turnText(page, "Make a note file for me, please.")), 30_000);
   check("before: the step of a command that ran says it ran", ranStep, (await turnText(page, "Make a note file for me, please.")).slice(-300));
