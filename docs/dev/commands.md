@@ -88,12 +88,12 @@ Each `check-*.mjs` also runs alone (`node scripts/check-layers.mjs`) and exits 1
 
 No workflow runs these:
 
-- What needs a real model or a person's account: the `*-real.ts` scripts, `verify:bots-permissions`, `verify:rooms-isolation`, `verify:handoff-real`.
-- The e2e scripts `e2e-all.mjs --list` marks "not run", bar the package, WSL and systemd ones, which have workflows of their own.
+- What needs a real model or a person's account: the `*-real.ts` scripts, `codex-bots-live-cards.ts`, `prompt-eval.ts`, `verify:bots-permissions`, `verify:rooms-isolation`, `verify:handoff-real`.
+- The e2e scripts `e2e-all.mjs --list` marks "not run", bar the package and WSL ones, which have workflows of their own; `t3-dedicated-home-e2e.ts`, which reads the real home; and the scripts [QA](qa.md) runs by hand (`card-race.ts`, `bots-lifecycle.ts`).
 - Measurements and screenshots (`perf*`, `soak*`, `frame-budget.mjs`, the `*-screens.ts` and `*-shots.ts` other than `calm-shots.ts`): read by a person.
 - `packages/connectors-mcp`'s `integration` and `scripts/qa/executor-shapes-real.mjs`: they need a real Executor.
 - A typecheck of `scripts/**/*.ts`: Node runs them with their types stripped, and they have no tsconfig.
-- The launcher tests behind `OPEN_BOTS_E2E=1`.
+- The launcher tests behind `OPEN_BOTS_E2E=1` (`test/cli.test.mjs`). They need work first: they start a server the tests' scratch home doesn't have, and stop at `SERVER_MISSING`.
 
 ### `node scripts/scan-private.mjs [--release]`
 
