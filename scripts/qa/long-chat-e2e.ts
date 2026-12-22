@@ -185,7 +185,7 @@ function judge(tag: string, seen: Map<string, unknown>) {
   const withButton = (opened?.folds ?? []).filter((fold) => (fold.more ?? []).length > 0);
   const others = (opened?.folds ?? []).filter((fold) => (fold.more ?? []).length === 0);
   check(`${tag}: the short run's fold (tools) is open with its steps and has no more-steps`, withButton.length === 1 && others.some((fold) => fold.expanded === "true" && (fold.rows ?? 0) >= 5), opened?.folds);
-  const loaded = seen.get("loaded") as { states: Array<string>; more: number; longRows: number | null; toasts: Array<string> } | undefined;
+  const loaded = seen.get("loaded") as { states: Array<string>; more: number; longRows: number | null; folds: Array<Fold>; toasts: Array<string> } | undefined;
   check(`${tag}: the tap shows loading first`, (loaded?.states ?? []).some((state) => state.startsWith("loading|") && state.includes("Loading")), loaded?.states);
   check(`${tag}: then the button goes`, loaded?.more === 0 && loaded.states.at(-1) === "gone", loaded && { more: loaded.more, states: loaded.states });
   check(`${tag}: then the long run's fold holds every step (>= ${LONG_STEPS} rows)`, (loaded?.longRows ?? 0) >= LONG_STEPS, loaded?.longRows);

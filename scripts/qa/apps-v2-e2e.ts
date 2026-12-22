@@ -31,15 +31,10 @@ import { parseArgs } from "node:util";
 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS modules
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
-// @ts-ignore
 import { writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
-// @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
-// @ts-ignore
 import { launchChrome } from "./cdp.mjs";
-// @ts-ignore
 import { startFakeExecutorHttp } from "./fake-executor-http.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -393,7 +388,8 @@ try {
   check("grid: the sections follow the pills' order, each capped at 4", sectionIds.length >= 4 && pillIds.every((id, index) => index === 0 || sectionIds.indexOf(id) === -1 || sectionIds.indexOf(id) > sectionIds.indexOf(pillIds[index - 1]!)) && ((await page.evaluate(`Math.max(...[...document.querySelectorAll("[data-testid=apps-section]")].map((el) => el.querySelectorAll("[data-testid=app-card]").length))`)) as number) <= 4, { sectionIds, pillIds });
   const dialogHeight = async () => (await page.evaluate(`Math.round(document.querySelector("[data-testid=connect-apps-dialog]")?.getBoundingClientRect().height ?? -1)`)) as number;
   const viewAll = (await page.evaluate(`document.querySelector("[data-testid=apps-section]:has([data-testid=apps-view-all])")?.dataset.section ?? null`)) as string | null;
-  if (viewAll !== null) {
+  if (viewAll === null) check("grid: View all picks its category's pill and lists it whole", false, "no section offers View all");
+  else {
     await press(page, `[data-testid=apps-section][data-section=${viewAll}] [data-testid=apps-view-all]`);
     await sleep(300);
     check("grid: View all picks its category's pill and lists it whole", (await page.evaluate(`document.querySelector("[data-testid=apps-chip][data-group=${viewAll}]")?.hasAttribute("data-pressed") && document.querySelectorAll("[data-testid=apps-all] [data-testid=app-card]").length > 4`)) as boolean, viewAll);

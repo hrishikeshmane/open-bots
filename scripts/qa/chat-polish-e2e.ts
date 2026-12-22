@@ -499,8 +499,8 @@ try {
   const [r = 0, g = 0, b = 0] = rgb(seen.get("bubble-color"));
   check("by default your bubble takes the Bot's color (Accent: Bot color; a red Bot: a red tint)", r > g + 8 && r > b + 8, seen.get("bubble-color"));
   check("Settings › Appearance › Your messages: Gray is saved as accent neutral", seen.get("pref") === "neutral", seen.get("pref"));
-  const [pr = 0, pg = 0, pb = 0] = rgb(seen.get("bubble-neutral"));
-  check("…and with it your bubble is the neutral gray", Math.max(pr, pg, pb) - Math.min(pr, pg, pb) <= 3, seen.get("bubble-neutral"));
+  const neutral = rgb(seen.get("bubble-neutral"));
+  check("…and with it your bubble is the neutral gray", neutral.length === 3 && Math.max(...neutral) - Math.min(...neutral) <= 3, seen.get("bubble-neutral"));
   check("a phone shows no hover toolbar", seen.get("phone-toolbar") === 0, seen.get("phone-toolbar"));
   const sheet = seen.get("sheet") as { time: string | null; picks: Array<number>; rows: Array<[string, number]>; text: string } | null | undefined;
   check("a long press opens the sheet with the time, six reactions, Reply, Copy, Copy link and Select text", sheet !== null && sheet !== undefined && /\d{1,2}:\d{2}/u.test(sheet.time ?? "") && sheet.picks.length === 6 && JSON.stringify(sheet.rows.map((row) => row[0]).filter((label) => label !== "Read aloud")) === JSON.stringify(["Reply", "Copy", "Copy link", "Select text"]), sheet);
@@ -515,7 +515,7 @@ try {
   const linked = seen.get("linked") as { id: string | null; first: string | null; ring: boolean; inView: boolean; hash: string; path: string } | undefined;
   const stays = (seen.get("linked-stays") as Array<[number, number, number | null]> | undefined) ?? [];
   check("…and it stays in view while the chat settles (2.5 s)", stays.length >= 20 && stays.every(([, inView]) => inView === 1), { samples: stays.length, out: stays.filter(([, inView]) => inView !== 1).slice(0, 8) });
-  check("the link opens the chat at that reply, rung and marked data-linked", linked?.id === copyLink?.id && linked?.first === copyLink?.id && linked.ring === true && linked.inView === true && linked.path === `/bots/${slug}`, linked);
+  check("the link opens the chat at that reply, rung and marked data-linked", linked !== undefined && linked.id === copyLink?.id && linked.first === copyLink?.id && linked.ring === true && linked.inView === true && linked.path === `/bots/${slug}`, linked);
   const later = seen.get("linked-later") as { inView: boolean; hash: string } | undefined;
   check("…the #message= hash is gone (a reload doesn't jump again), and the reply (its top) stays in view", linked?.hash === "" && later?.hash === "" && later.inView === true, { linked: linked?.hash, later });
   const missing = seen.get("link-missing") as { text: string | null; hash: string } | undefined;

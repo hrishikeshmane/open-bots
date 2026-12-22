@@ -31,11 +31,8 @@ import { CODEX_BOTS_INSTANCE_ID, CODEX_OUTSIDE_SANDBOX, CODEX_STDIN, type CodexA
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { checkCodexApproval } from "../../packages/t3-adapter/src/thread.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
-// @ts-ignore: plain JS helpers
 import { execCall, findNativeCodex, oldCodexGap, patchCall, reapProcessesUnder, startResponsesStub, freePort } from "../lib/codexOffline.mjs";
-// @ts-ignore: plain JS helpers
 import { runBrowser } from "../lib/browserRun.mjs";
-// @ts-ignore: plain JS helpers
 import { recordCarriedTools, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
 

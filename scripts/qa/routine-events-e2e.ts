@@ -44,15 +44,10 @@ import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/pla
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { READ_TOOLS } from "../../packages/bot-kit/src/events/reads.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS modules
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
-// @ts-ignore
 import { writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
-// @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
-// @ts-ignore
 import { launchChrome } from "./cdp.mjs";
-// @ts-ignore
 import { startFakeExecutorHttp } from "./fake-executor-http.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -113,7 +108,7 @@ export async function startEventsStack(options: EventsStackOptions) {
   const keyFile = path.join(scratch, "fake-executor.key");
   fs.writeFileSync(keyFile, KEY, { mode: 0o600 });
   const fake = await startFakeExecutorHttp({ key: KEY, allowHttpOrigins: [web] });
-  const github = fake.connect("github", "octo@example.com") as { id: string; slug: string; name: string };
+  const github = fake.connect("github", "octo@example.com");
   const env: Record<string, string | undefined> = {
     ...process.env,
     ...options.env,

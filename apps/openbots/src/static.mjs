@@ -389,7 +389,7 @@ export function createStaticHandler({ root, config, serviceWorker = false, remot
   };
 }
 
-export function startStaticServer({ root, host, port, config, serviceWorker = false, remote, onError = () => {} }) {
+export function startStaticServer({ root, host, port, config, serviceWorker = false, remote = undefined, onError = () => {} }) {
   const server = http.createServer(guard(createStaticHandler({ root, config, serviceWorker, ...(remote ? { remote } : {}), allowedHosts: () => LOOPBACK_HOST }), onError));
   // Malformed requests and dropped sockets are logged, never thrown.
   server.on("clientError", (error, socket) => {

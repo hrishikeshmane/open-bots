@@ -29,7 +29,6 @@ import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/pla
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS helper
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -79,7 +78,7 @@ type Chrome = { newPage: (options: Record<string, unknown>) => Promise<Page>; cl
 
 let exitCode = 0;
 let chrome: Chrome | null = null;
-let lastPage: Page | null = null;
+let lastPage = null as Page | null;
 try {
   openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
   const t3Url = `http://127.0.0.1:${values["t3-port"]}`;

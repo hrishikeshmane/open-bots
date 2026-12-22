@@ -58,11 +58,8 @@ import { parseArgs } from "node:util";
 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS helpers
 import { CALM_SHOTS_OPTIONS, calmShotsEnv } from "../lib/calmShots.mjs";
-// @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
-// @ts-ignore: plain JS helpers
 import { IPHONE_INSETS, phoneAudit } from "./phoneAudit.mjs";
 import { auditPage, countAtoms, probeSelfCheck, tasteRules } from "./calm-shots-audit.ts";
 import type { Page } from "./calm-shots-audit.ts";
@@ -225,7 +222,8 @@ const until = async <A>(label: string, read: () => Promise<A>, ok: (value: A) =>
 
 // ---- the run -----------------------------------------------------------------------------------
 
-let chrome: { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void } | null = null;
+type Chrome = { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void };
+let chrome = null as Chrome | null;
 let up = false;
 let exitCode = 0;
 try {
@@ -250,7 +248,7 @@ try {
   await sleep(1500);
 
   // ---- shots ---------------------------------------------------------------------------------
-  chrome = (await launchChrome()) as typeof chrome;
+  chrome = (await launchChrome()) as Chrome;
   const desk = await chrome!.newPage({ width: 1440, height: 900, dark: true });
   /** The browser's default text size (--text-size), as its settings set it: what rem and the body follow. */
   const textSized = async (page: Page) => {
@@ -374,7 +372,7 @@ try {
           } catch (error) {
             notes.push(`count failed: ${errorText(error)}`);
           }
-          record(name, status, { url: surface.path, waitedFor: found ?? undefined });
+          record(name, status, { url: surface.path, ...(found === null ? {} : { waitedFor: found }) });
           say(`shot ${status === "ok" ? "ok  " : "WARN"} ${surface.name}-${size}-${name}${notes.length ? ` (${notes.join("; ")})` : ""}`);
         }
         await surface.after?.();

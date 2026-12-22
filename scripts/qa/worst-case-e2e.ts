@@ -42,7 +42,6 @@ import { parseArgs } from "node:util";
 import { BOT_COLORS, botStateJson, draftFromTemplate, newBotState, planNewBot } from "../../packages/bot-kit/src/bots/index.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");

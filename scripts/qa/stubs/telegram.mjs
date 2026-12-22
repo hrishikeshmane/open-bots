@@ -248,6 +248,7 @@ export async function startTelegramStub({ botToken, username = "openbots_test_bo
     refuseHtml(times = 1) {
       refuseHtml += times;
     },
+    /** @param {{ name: string, content: string | Buffer, mime?: string, size?: number }} file `size`: what the stub claims, when not the real one */
     addFile({ name: fileName, content, mime = "application/octet-stream", size }) {
       const bytes = Buffer.isBuffer(content) ? content : Buffer.from(String(content));
       const id = `F${crypto.randomBytes(6).toString("hex")}`;

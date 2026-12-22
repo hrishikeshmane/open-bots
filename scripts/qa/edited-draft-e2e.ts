@@ -35,11 +35,8 @@ import { parseArgs } from "node:util";
 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS launcher modules
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
-// @ts-ignore
 import { holdFakeExecutor, installFakeFixture, writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
-// @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -331,7 +328,7 @@ const main = async () => {
     const sent = editedOnce(recorder, "send", EDITED, { to: LILET.to, subject: LILET.subject, userId: "me" });
     check("the fake app received the EDITED text exactly once, the destination as the Bot wrote it", sent.ok, sent.detail);
     const audit = await control.connectorAudit(slug, 20);
-    const lines = audit.ok ? (audit.value.entries as ReadonlyArray<Record<string, unknown>>) : [];
+    const lines = audit.ok ? audit.value.entries.map((entry): Record<string, unknown> => ({ ...entry })) : [];
     const outcomeLine = lines.find((line) => line.tool === "gmail_users_messages_send" && line.result === "ok");
     check("the audit records both hashes (what went, and the Bot's original)", typeof outcomeLine?.editedFrom === "string" && outcomeLine.editedFrom !== outcomeLine.inputHash, outcomeLine);
     check("the edit was taken: nothing left for the launcher to hand out", !fs.existsSync(path.join(paths.connectorsDir, slug, "edits")) || fs.readdirSync(path.join(paths.connectorsDir, slug, "edits")).length === 0);

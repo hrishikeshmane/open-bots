@@ -23,11 +23,8 @@ import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/pla
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS helpers
 import { codexOlderThan, findNativeCodex, freePort, reapProcessesUnder, SERVER_CODEX_VERSION, startResponsesStub } from "../lib/codexOffline.mjs";
-// @ts-ignore: plain JS helpers
 import { runBrowser } from "../lib/browserRun.mjs";
-// @ts-ignore: plain JS helpers
 import { recordCarriedTools } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
 

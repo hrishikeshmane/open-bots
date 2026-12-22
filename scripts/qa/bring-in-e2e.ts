@@ -38,9 +38,7 @@ import { parseArgs } from "node:util";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { noteLine } from "../../packages/bot-kit/src/importer/plan.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS helpers
 import { FAKE, makeImportHomes } from "../lib/importFixtures.mjs";
-// @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -225,7 +223,8 @@ async function shoot(page: Page, name: string, expected: string) {
   check(`shots: the ${name} at 1440×900 and 390×844, light and dark, each showing the ${name}`, held.length === 0, held);
 }
 
-let chrome: { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void } | null = null;
+type Chrome = { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void };
+let chrome = null as Chrome | null;
 let page: Page | null = null;
 try {
   if (values.shots) fs.mkdirSync(values.shots, { recursive: true });
@@ -261,7 +260,7 @@ try {
   check("no fixture credential (or never-read marker) in the scan response", leaks(scanJson).length === 0, leaks(scanJson));
 
   // 1. Pairing lands on OpenBot's chat; OpenBot is made then.
-  chrome = (await launchChrome()) as typeof chrome;
+  chrome = (await launchChrome()) as Chrome;
   page = await chrome!.newPage({ width: 1440, height: 900 });
   const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", ports.web))?.[0];
   if (!link) throw new Error("no pairing link");

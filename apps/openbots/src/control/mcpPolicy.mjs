@@ -339,7 +339,12 @@ function plainDir(dir) {
   }
 }
 
-/** `{ key: "<project dir>/<file>.jsonl", file, size, mtimeMs }` for every transcript in the config dir; no symlinks. */
+/**
+ * `{ key: "<project dir>/<file>.jsonl", file, size, mtimeMs }` for every transcript in the config dir; no symlinks.
+ *
+ * @param {string} configDir
+ * @param {{ cwds?: ReadonlyArray<string> | null }} [options] `cwds`: only these folders' transcripts
+ */
 export function listTranscripts(configDir, { cwds = null } = {}) {
   const projects = path.join(configDir, "projects");
   if (!plainDir(projects)) return [];

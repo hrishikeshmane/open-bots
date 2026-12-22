@@ -33,7 +33,6 @@ import { findTemplate } from "../../packages/bot-kit/src/bots/templates.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { searchSettings, SETTINGS_ROWS, settingsTarget } from "../../apps/bot-web/src/features/settings/sections.ts";
-// @ts-ignore: plain JS helpers
 import { launchChrome, socketCensus } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -125,7 +124,8 @@ type Page = {
 };
 
 const SLUG = "inbox-triage";
-let chrome: { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void } | null = null;
+type Chrome = { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void };
+let chrome = null as Chrome | null;
 
 let up = false;
 let exitCode = 0;
@@ -163,7 +163,7 @@ try {
   say("seeded: Inbox Triage with a few replies");
 
   // ---- the browser ------------------------------------------------------------------------------
-  chrome = (await launchChrome()) as typeof chrome;
+  chrome = (await launchChrome()) as Chrome;
   const desk = await chrome!.newPage({ width: 1440, height: 900, dark: true });
   const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", ports.web))?.[0];
   if (!link) throw new Error("no pairing link");
