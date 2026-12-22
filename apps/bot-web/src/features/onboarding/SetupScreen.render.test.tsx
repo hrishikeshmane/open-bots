@@ -287,6 +287,26 @@ describe("the one setup screen", () => {
     expect(guide?.textContent).toBe("What this changes, and how to undo it");
   });
 
+  it("this computer's own sandbox tool is too old: the one sudo step, what it changes, and the guide's section one tap away", async () => {
+    const before = status.current;
+    status.current = { ...status.current, installed: true, authenticated: true, authStatus: "authenticated" };
+    onTestFinished(() => void (status.current = before));
+    const step = "sudo sh ~/.openbots/app/current/src/control/apparmor/apparmor-setup.sh";
+    const old = "bwrap (/usr/bin/bwrap is 0.11.1, older than 0.12.0, which fixed CVE-2026-87766, and Claude Code runs it for the Bots' commands ahead of OpenBots' own build: update this computer's bubblewrap package to 0.12.0 or newer, or remove it)";
+    info = normalizeBotsProviderInfo({
+      instanceId: "claude-bots",
+      loginCommand: "claude",
+      settingsPresent: true,
+      sandbox: { available: false, missing: [old], required: true, reported: true, fix: { id: "root-copy", command: `${step} --copy-only`, undo: `${step} --remove`, why: "old" } },
+    });
+    const screen = await openSetup();
+    const fix = screen.querySelector("[data-testid=setup-fix]")?.textContent ?? "";
+    expect(fix).toContain(`${step} --copy-only`);
+    expect(fix).toContain("Your computer's own sandbox tool is too old, or doesn't say its version. Run this on it once");
+    expect(fix).not.toMatch(/tools install|apt|AppArmor/);
+    expect(screen.querySelector<HTMLAnchorElement>("[data-testid=setup-fix-guide]")?.href).toMatch(/troubleshooting\.md#the-sandbox-tool-claude-code-runs-has-a-known-flaw$/);
+  });
+
   it("shows the download's real progress", async () => {
     status.current = { ...status.current, installed: false };
     launcher.current = normalizeClaudeSetup({ installed: false, install: { phase: "downloading", receivedBytes: 41_000_000, totalBytes: 402_000_000 } });

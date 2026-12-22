@@ -8,6 +8,9 @@
 #      bwrap, and no other program, may set up its sandbox; every command it starts (your Bots')
 #      runs with no capabilities, as Ubuntu's own unprivileged_userns rule gives any program.
 # The restriction stays on for everything else; no setting changes. Undo: sudo sh <this file> --remove
+# With --copy-only it does the first alone: for a Linux where nothing keeps that copy from making its
+# sandbox, but whose own bwrap is older than 0.12.0 (CVE-2026-87766) and would run in its place.
+# No profile is written, and one this script wrote before is taken out: it would hold the copy back.
 # The pins equal apps/openbots/src/prebuiltTools.mjs PREBUILT_SANDBOX_TOOLS.x64 (a test checks).
 set -eu
 
@@ -24,25 +27,37 @@ die() {
 
 [ "$(id -u)" -eq 0 ] || die "run it with sudo: sudo sh $0"
 
-if [ "${1:-}" = "--remove" ]; then
+remove_profile() {
   if [ -f "$PROFILE" ]; then
     apparmor_parser -R "$PROFILE" 2>/dev/null || :
     rm -f "$PROFILE"
   fi
+}
+
+copy_only=no
+if [ "${1:-}" = "--remove" ]; then
+  remove_profile
   rm -f "$DIR/bwrap" "$DIR/socat" "$DIR/.bwrap.new" "$DIR/.socat.new"
   rmdir "$DIR" 2>/dev/null || :
   say "removed $DIR and the AppArmor profile openbots-bwrap"
   exit 0
 fi
-[ "$#" -eq 0 ] || die "usage: sudo sh $0 [--remove]"
+if [ "${1:-}" = "--copy-only" ]; then
+  copy_only=yes
+  shift
+fi
+[ "$#" -eq 0 ] || die "usage: sudo sh $0 [--copy-only | --remove]"
 
 [ "$(uname -s) $(uname -m)" = "Linux x86_64" ] || die "OpenBots' prebuilt sandbox tools are for Linux x64 only: see docs/guide/sandbox-without-root.md"
-command -v apparmor_parser >/dev/null 2>&1 || die "this computer has no apparmor_parser, so it does not need this step"
-[ -d /etc/apparmor.d ] || die "this computer has no /etc/apparmor.d, so it does not need this step"
+if [ "$copy_only" = no ]; then
+  command -v apparmor_parser >/dev/null 2>&1 || die "this computer has no apparmor_parser, so it does not need this step"
+  [ -d /etc/apparmor.d ] || die "this computer has no /etc/apparmor.d, so it does not need this step"
+fi
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 tools="$here/../../../sandbox-tools/linux-x64"
 
+umask 022
 install -d -o root -g root -m 0755 "$DIR"
 for tool in bwrap socat; do
   install -o root -g root -m 0755 "$tools/$tool" "$DIR/.$tool.new"
@@ -58,7 +73,12 @@ done
 mv -f "$DIR/.bwrap.new" "$DIR/bwrap"
 mv -f "$DIR/.socat.new" "$DIR/socat"
 
-umask 022
+if [ "$copy_only" = yes ]; then
+  remove_profile
+  say "done: OpenBots' own sandbox tool is in $DIR, ahead of this computer's. Now run: openbots setup"
+  exit 0
+fi
+
 cat > "$PROFILE.new" <<'PROFILE_END'
 # OpenBots' sandbox tool, written by OpenBots' apparmor-setup.sh (undo: sudo sh apparmor-setup.sh --remove).
 # bwrap in /usr/local/libexec/openbots (root's, pinned by sha256) may set up its sandbox. What it
