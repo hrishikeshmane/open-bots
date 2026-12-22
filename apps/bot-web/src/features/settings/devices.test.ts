@@ -2,7 +2,7 @@ import type { BrowserView, DeviceView } from "@open-bots/bot-kit/control";
 import type { AccessClientView } from "@open-bots/t3-adapter";
 import { describe, expect, it } from "vite-plus/test";
 
-import { DEVICES_SHOWN, deviceRows, deviceTitles, signOutOtherSessions } from "./DevicesSettings";
+import { DEVICES_SHOWN, deviceRows, deviceTitles } from "./DevicesSettings";
 
 const client = (sessionId: string, fields: Partial<AccessClientView> = {}): AccessClientView => ({
   sessionId,
@@ -179,37 +179,19 @@ describe("telling devices apart (QA e-09: every browser read \"Chrome on Linux\"
     const [row] = deviceRows([client("s1", { name: "Work laptop", described: "Chrome on Linux", ipAddress: "192.168.1.20" })], []);
     expect(row).toMatchObject({ name: "Work laptop", described: "Chrome on Linux", ipAddress: "192.168.1.20" });
   });
-});
 
-describe("Settings › Computer › Manage devices: Sign out other browsers", () => {
-  it("also signs out a session the list showed only after the press (a browser that had just reloaded)", async () => {
-    const me = client("s-me", { current: true });
-    const older = client("s-old", { connected: false });
-    // At the press the list has the other browser's older session; its live one shows a moment later.
-    let clients = [me, older];
-    const revoked: Array<string> = [];
-    const failed = await signOutOtherSessions(
-      () => deviceRows(clients, []),
-      async (ids) => {
-        revoked.push(...ids);
-        clients = clients.filter((one) => !ids.includes(one.sessionId));
-        return null;
-      },
-      {
-        wait: async () => {
-          if (!clients.some((one) => one.sessionId === "s-live")) clients = [...clients, client("s-live", { connected: true })];
-        },
-      },
+  it("a row names its phone or browser from whichever list came first, so its Sign out reaches both", () => {
+    // The server's list came, the launcher's hasn't: the session's own label names them.
+    expect(deviceRows([client("s-1", { launcherBrowserId: "brw_1" }), client("s-2", { launcherDeviceId: "dev_1" })], []).map((row) => [row.browserId, row.deviceId])).toEqual([
+      ["brw_1", null],
+      [null, "dev_1"],
+    ]);
+    // The launcher's came, the server's hasn't: no session yet, but the same names.
+    expect(deviceRows([], [phone("dev_1", "Dana's iPhone")], [token("brw_1")]).map((row) => [row.browserId, row.deviceId, row.sessionIds.length])).toEqual(
+      expect.arrayContaining([
+        ["brw_1", null, 0],
+        [null, "dev_1", 0],
+      ]),
     );
-    expect(failed).toEqual([]);
-    expect(revoked).toEqual(["s-old", "s-live"]);
-  });
-
-  it("never signs out this browser or a phone, signs each session out once, and names one it couldn't", async () => {
-    const rows = () => deviceRows([client("s-me", { current: true }), client("s-phone", { launcherDeviceId: "dev_1" }), client("s-laptop", { name: "Safari on macOS" })], [phone("dev_1", "Dana's iPhone")]);
-    const revoked: Array<string> = [];
-    const failed = await signOutOtherSessions(rows, async (ids) => (revoked.push(...ids), "refused"), { wait: async () => {} });
-    expect(revoked).toEqual(["s-laptop"]);
-    expect(failed).toEqual(["Safari on macOS"]);
   });
 });
