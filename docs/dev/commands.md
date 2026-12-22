@@ -16,7 +16,7 @@ Submodule checkout + overlay mount + filtered pnpm install + the pinned server (
 
 ### `npm run setup:mobile`
 
-Installs the opt-in packages too (`apps/bot-mobile`'s Expo/React Native toolchain, from T3's lockfile; ~2 min the first time). Until then `typecheck`/`test` skip it and say so. The app's own commands: apps/bot-mobile/README.md.
+Installs the opt-in packages too (`apps/bot-mobile`'s Expo/React Native toolchain, from T3's lockfile; ~2 min the first time). Until then `typecheck`/`test` skip it and say so. It also puts the C sources of the phone's code parsers in place for a native build, each download checked against a sha256 in `scripts/phone-parsers/pins.json` (`scripts/lib/phoneParsers.mjs`); the library's own install script, which fetches them unchecked, never runs. The app's own commands: apps/bot-mobile/README.md.
 
 ### `npm run dev`
 

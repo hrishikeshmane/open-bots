@@ -39,6 +39,7 @@ import {
   runPnpm,
   t3Root,
 } from "./lib/common.mjs";
+import { restorePhoneParsers } from "./lib/phoneParsers.mjs";
 
 const MARKER = ".open-bots-overlay";
 /** Entries of our packages that are never mounted (build output, caches, the reverse link). */
@@ -283,6 +284,7 @@ export async function install({ attempts = 3, optIn = false } = {}) {
   }
   const stale = dropStaleTestCaches();
   if (stale.length > 0) log(`vendor/t3code moved since the last install: dropped ${stale.length} test cache(s) of the old commit`);
+  await restorePhoneParsers();
   log("install done; vendor/t3code is clean");
 }
 

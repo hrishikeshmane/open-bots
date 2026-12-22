@@ -20,6 +20,16 @@ npx expo run:ios --device <simulator udid>   # pods + the dev client build (long
 npx expo start --dev-client              # Metro, for later runs
 ```
 
+What a build downloads, and what checks it:
+
+- `npm run setup:mobile`: npm packages, against T3's lockfile; the code parsers' C sources (npm and
+  GitHub), against `scripts/phone-parsers/pins.json`.
+- `pod install`: React Native, its dependencies and Hermes prebuilt, from repo.reactnative.dev or Maven
+  Central by version, checked only against the sha1 the same site gives; ZXingObjC (the QR scanner)
+  from CocoaPods, by version. No digest of ours.
+- An Android build: Gradle from services.gradle.org and libraries from Google's Maven, Maven Central
+  and JitPack (expo-blur's BlurView), by version. No digest of ours.
+
 Typecheck and tests: `node scripts/ws.mjs typecheck @open-bots/bot-mobile`, `node scripts/ws.mjs test @open-bots/bot-mobile`
 (pure modules under `src/lib` and `src/avatar`). After a change to the avatars in `packages/bot-ui`,
 run `node scripts/sync-avatar-art.mjs` here (docs/dev/avatars.md "On the phone").
