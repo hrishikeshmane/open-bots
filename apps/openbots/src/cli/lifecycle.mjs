@@ -23,7 +23,7 @@ import { createServerGuard } from "../serverGuard.mjs";
 import { markStopped, stopMarked } from "../service.mjs";
 import { leftWords, settleGroup } from "../processGroup.mjs";
 import { createServiceCli } from "../serviceCli.mjs";
-import { nextStep } from "../statusWords.mjs";
+import { stepLine } from "../statusWords.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../t3Settings.mjs";
 import { wslInfo, wslRefusal } from "../wsl.mjs";
 import { chooseFirstStartPorts, currentServerLog, descriptor, devViteHolds, fileSize, locked, managedService, NOT_SET_UP, notSetUp, readFrom, readPid, readState, refuseConflictingPorts, remoteCli, runningNow, serverCommand, serviceRecord, setAsideVariables, sleep, stateLine, supervisorAlive } from "./context.mjs";
@@ -122,7 +122,7 @@ export function writeT3Settings(cli, { keepAwake = keepAwakeWorks, now = new Dat
       const short = (file) => homeShort(file, cli.layout.userHome);
       const notice = { word: "SETTINGS_SET_ASIDE", text: `the server's settings (${short(cli.settingsFile)}) couldn't be read: it was cut off or isn't JSON. OpenBots moved it to ${short(aside)} and started the server on its defaults, so set your Bots up again in the app.` };
       // Said even while setup keeps the start quiet, and on stderr (a `--json` stdout stays clean).
-      process.stderr.write(cli.cliWords(`[openbots] ${notice.text}\n[openbots] ${notice.word}: ${nextStep(notice.word)}\n`));
+      process.stderr.write(cli.cliWords(`[openbots] ${notice.text}\n${stepLine(notice.word)}\n`));
     } else if (error.code !== "ENOENT" && !cli.layout.dev) {
       // A file there that can't be read at all (its permissions, a folder): T3 must not start on
       // its defaults, which run codex and claudeAgent on ~/.codex and ~/.claude.

@@ -32,11 +32,8 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { lightestModel } from "../../packages/bot-kit/src/prefs/index.ts";
 import { CODEX_BOTS_INSTANCE_ID } from "../../packages/t3-adapter/src/codexBots.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS helpers
 import { findNativeCodex, freePort, oldCodexGap, reapProcessesUnder, startResponsesStub } from "../lib/codexOffline.mjs";
-// @ts-ignore: plain JS helpers
 import { runBrowser } from "../lib/browserRun.mjs";
-// @ts-ignore: plain JS helpers
 import { recordCarriedTools } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
 

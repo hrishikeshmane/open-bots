@@ -28,9 +28,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
-// @ts-ignore: plain JS helpers
 import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
-// @ts-ignore: plain JS helpers
 import { sandboxToolsSource, seedSandboxTools } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
 

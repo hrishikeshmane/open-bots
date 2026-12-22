@@ -35,9 +35,9 @@ export function cli(args, env) {
  * the managed Executor, downloads its release archive from the network and starts its sidecar, a
  * detached process (its own group) that writes into the state folder. (Measured: 10 of 10 starts
  * did so; a runner's firstStartPorts run then met its scratch folder still being written to at exit.)
- * `auth`: code for the stand-in's `auth …` commands, before its own answer (it ends the process itself).
+ * `auth`: the source of a CommonJS program that answers the server's `auth …` commands instead.
  */
-export function plantStandInServer(state, { auth = "" } = {}) {
+export function plantStandInServer(state, { auth = null } = {}) {
   const controlDir = path.join(state, "control");
   fs.mkdirSync(controlDir, { recursive: true, mode: 0o700 });
   writeAppsOff({ controlDir }, "the launcher's tests (test/standInServer.mjs)");
@@ -50,8 +50,8 @@ export function plantStandInServer(state, { auth = "" } = {}) {
   console.log(${JSON.stringify(t3Version())});
   process.exit(0);
 }
+if (process.argv[2] === "auth" && ${auth !== null}) return require(${JSON.stringify(path.join(pkgDir, "stand-in-auth.cjs"))});
 if (process.argv[2] === "auth") {
-  ${auth}
   // A first start's pairing link (auth pairing create --json).
   console.log(JSON.stringify({ credential: "stand-in-pairing-code" }));
   process.exit(0);
@@ -69,6 +69,7 @@ http.createServer((request, response) => {
 }).listen(port, "127.0.0.1");
 `,
   );
+  if (auth !== null) fs.writeFileSync(path.join(pkgDir, "stand-in-auth.cjs"), auth);
   fs.writeFileSync(path.join(pkgDir, "t3"), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} "$@"\n`, { mode: 0o755 });
   const pin = readPin();
   installRuntime({ layout: { runtimeDir: path.join(state, "runtime") }, pkgDir, version: t3Version(pin), compat: false, glibc: null, sha256: serverArchivePin(pin).sha256 });

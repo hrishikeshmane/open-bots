@@ -12,8 +12,9 @@ test("pair --json's line gives the link and the web app's origin", () => {
 });
 
 test("a stopped install is told apart from other failures", () => {
-  assert.equal(failureWord("[openbots] error: the server does not answer\n[openbots] SERVER_NOT_RUNNING: start it\n"), "SERVER_NOT_RUNNING");
+  assert.equal(failureWord("[openbots] error: the server does not answer\n[openbots] Start OpenBots: `openbots start` (`openbots status` says what is up). (SERVER_NOT_RUNNING)\n"), "SERVER_NOT_RUNNING");
   assert.equal(failureWord("something else"), null);
+  assert.equal(failureWord("[openbots] error: the disk is full (DISK_FULL)\n"), null, "only the line after the error carries the word");
 });
 
 test("a dev build runs this checkout's launcher on the dev stack; a packaged app runs its own copy", () => {
@@ -35,7 +36,7 @@ test("a packaged app starts the way a service does, with what setup saved; a dev
 test("a setup that stops says its status word too, so the app can say what to do", async () => {
   const { runSetup } = await import("../src/launcher.mjs");
   // A stand-in launcher: setup's header, then the CLI's two failure lines on stderr.
-  const script = 'echo "OpenBots 9.9.9"; echo "[openbots] error: Port 4773 (the server; pid 7, python3) is in use by another program." >&2; echo "[openbots] PORT_BUSY: Stop the program the message names." >&2; exit 1';
+  const script = 'echo "OpenBots 9.9.9"; echo "[openbots] error: Port 4773 (the server; pid 7, python3) is in use by another program." >&2; echo "[openbots] Stop the program the message names. (PORT_BUSY)" >&2; exit 1';
   const failed = await runSetup({ command: "/bin/sh", args: ["-c", script, "sh"], env: {} }, ["setup"]);
   assert.deepEqual([failed.ok, failed.word, failed.message], [false, "PORT_BUSY", "Port 4773 (the server; pid 7, python3) is in use by another program."]);
   const fine = await runSetup({ command: "/bin/sh", args: ["-c", "echo ok", "sh"], env: {} }, ["setup"]);

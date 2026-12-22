@@ -81,7 +81,7 @@ While it runs, the adapter watches its manifest (one `stat` per call): once the 
 1. `tools/list` builds the catalog (allowlist, management-app block, classification, overrides, ceilings, names) and caches it for 60 s. The first tool is always `connectors_status`.
 2. `tools/call <name>` goes through these checks in order:
    1. **Unknown name.** The call fails with JSON-RPC `-32602`, and is still audited.
-   2. **Covered by the rules.** The tool and its app must be in the manifest (reads included). Otherwise the call fails with `rules_stale`.
+   2. **Covered by the rules.** The tool and its app must be in the manifest (reads included), and the tool may not do more now than the class it has there: what answers a card (the Bot's permission level) goes by that class. Otherwise the call fails with `rules_stale`.
    3. **Interactive, non-read.** The manifest must say `ask`, **and** the installed Claude settings must have `mcp__connectors__<tool>` (or `mcp__connectors__*`) on `permissions.ask`. The settings are re-read on every call: `.claude/settings.json`, `.claude/settings.local.json`, and any `--claude-settings` file. Otherwise the call fails with `rules_stale`.
    4. **Unattended (v1.1), non-read.** The call returns a `proposal`. It is refused if no proposals file is set, above 64 KiB, or after 25 proposals per session.
    5. **Account pin (`slug@account`).** The pin is re-checked against a fresh listing.

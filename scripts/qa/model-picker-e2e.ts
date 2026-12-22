@@ -108,12 +108,14 @@ type Page = {
   waitFor: (selector: string | (() => unknown), options?: { timeout?: number }) => Promise<unknown>;
   evaluate: (expression: string) => Promise<unknown>;
   send: (method: string, params?: Record<string, unknown>) => Promise<unknown>;
+  click: (selector: string) => Promise<void>;
   screenshot: (file: string) => Promise<string>;
   consoleErrors: Array<string>;
   close: () => Promise<void>;
 };
 
-let chrome: { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void } | null = null;
+type Chrome = { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void };
+let chrome = null as Chrome | null;
 let up = false;
 let exitCode = 0;
 try {
@@ -162,7 +164,7 @@ try {
     return value ? `${value.providerInstanceId}/${value.model}` : null;
   };
 
-  chrome = (await launchChrome()) as typeof chrome;
+  chrome = (await launchChrome()) as Chrome;
   const pairLink = () => {
     const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", ports.web))?.[0];
     if (!link) throw new Error("no pairing link");

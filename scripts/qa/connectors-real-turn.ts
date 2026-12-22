@@ -28,21 +28,13 @@ import { presentOutboundDraft } from "../../packages/bot-kit/src/chat/drafts.ts"
 import { startMockApi } from "../../packages/connectors-mcp/integration/mock-api.ts";
 import { BOT_RUNTIME_MODE, BOTS_PROVIDER_INSTANCE_ID, botsProviderInstanceConfig, cheapestClaudeModel } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { TERMINAL_RUN_STATUSES, withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS launcher modules
 import { ensureBotsSettings, readOptions, spellings } from "../../apps/openbots/src/control/botsSettings.mjs";
-// @ts-ignore
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
-// @ts-ignore
 import { forgetHeads } from "../../apps/openbots/src/control/auditChain.mjs";
-// @ts-ignore
 import { executorDirs, holdFakeExecutor, installFakeFixture, removeExecutorConfig, writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
-// @ts-ignore
 import { listTranscripts } from "../../apps/openbots/src/control/mcpPolicy.mjs";
-// @ts-ignore
 import { startControlServer } from "../../apps/openbots/src/control/server.mjs";
-// @ts-ignore
 import { readControlToken } from "../../apps/openbots/src/control/token.mjs";
-// @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { removeState } from "./removeState.mjs";
 

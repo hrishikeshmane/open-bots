@@ -1,0 +1,18 @@
+{
+  // The TypeScript of scripts/: Node runs it with its types stripped, so only this reads them
+  // (scripts/check-scripts-types.mjs). The .mjs helpers are read for their types, never checked.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "allowJs": true,
+    "checkJs": false,
+    "skipLibCheck": true,
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "typeRoots": ["../vendor/t3code/packages/fake-agent/node_modules/@types"],
+    // T3's Effect lints are for code that runs in Effect; these scripts don't.
+    "plugins": []
+  },
+  "include": ["**/*.ts"]
+}

@@ -125,11 +125,11 @@ describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", ()
     }
     const option = cli(["--bogus"]);
     assert.equal(option.status, 1);
-    assert.match(option.stderr, /error: unknown option --bogus\n[^\n]*USAGE: Run `openbots --help`/);
+    assert.match(option.stderr, /error: unknown option --bogus\n\[openbots\] Run `openbots --help`[^\n]* \(USAGE\)\n$/);
     assert.doesNotMatch(option.stderr, /at parseArgs|node:internal|ERR_PARSE_ARGS/);
     const command = cli(["frobnicate"], { OPEN_BOTS_HOME: prod() });
     assert.equal(command.status, 1);
-    assert.match(command.stderr, /error: unknown command "frobnicate"\n[^\n]*USAGE: Run `openbots --help`/);
+    assert.match(command.stderr, /error: unknown command "frobnicate"\n\[openbots\] Run `openbots --help`[^\n]* \(USAGE\)\n$/);
   });
 
   it("gives each command its own few lines of help, however it is asked", () => {
@@ -164,14 +164,14 @@ describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", ()
       assert.equal(result.stderr.split("\n").filter(Boolean).length, 2, `${args.join(" ")}: one error line and one word line: ${result.stderr}`);
       return result.stderr;
     };
-    assert.match(said(["strat"]), /unknown command "strat": did you mean `openbots start`\?\n.*USAGE: /);
+    assert.match(said(["strat"]), /unknown command "strat": did you mean `openbots start`\?\n.* \(USAGE\)\n$/);
     assert.match(said(["statsu"]), /did you mean `openbots status`\?/);
     assert.match(said(["status", "--prot", "4773"]), /error: unknown option --prot: did you mean --port\?\n/);
     assert.doesNotMatch(said(["status", "--prot", "4773"]), /positional|place it at the end/);
     assert.match(said(["logs", "-5"]), /unknown option -5: a number goes without the dash \(`openbots logs 5`\)/);
     assert.match(said(["status", "--port"]), /--port needs a value/);
     // A flag's bad value is the command's mistake, not a setting's.
-    for (const value of ["99999", "abc"]) assert.match(said(["status", "--port", value]), new RegExp(`--port is not a port: "${value}"\n.*USAGE: `));
+    for (const value of ["99999", "abc"]) assert.match(said(["status", "--port", value]), new RegExp(`--port is not a port: "${value}"\n.* \\(USAGE\\)\n$`));
     // Words a command doesn't take are refused, never ignored.
     for (const args of [["stop", "now"], ["status", "extra"], ["pair", "extra"], ["routines", "run", "r1", "r2"]]) {
       assert.ok(said(args).includes(`\`openbots ${args[0]}\` doesn't take "${args.at(-1)}" (\`openbots ${args[0]} --help\``), args.join(" "));
@@ -620,13 +620,13 @@ describe("pair, status and token never hand a secret to a listener that isn't th
 });
 
 describe("status words: every failure says one word and its next step, never a stack (research 28 §5 item 6)", () => {
-  const word = (stderr) => /^\[openbots\] ([A-Z_]+): /m.exec(stderr)?.[1] ?? null;
+  const word = (stderr) => /^\[openbots\] (?!error: ).* \(([A-Z_]+)\)$/m.exec(stderr)?.[1] ?? null;
 
   it("names the word on the line after the error, for usage, isolation and a restart with nothing to restart", () => {
     const state = path.join(scratchDir("openbots-cli-"), "state");
     const env = { OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "" };
     const unknown = cli(["frobnicate"], env);
-    assert.match(unknown.stderr, /^\[openbots\] error: unknown command "frobnicate"[^\n]*\n\[openbots\] USAGE: Run `openbots --help`/);
+    assert.match(unknown.stderr, /^\[openbots\] error: unknown command "frobnicate"[^\n]*\n\[openbots\] Run `openbots --help`[^\n]* \(USAGE\)\n$/);
     assert.equal(word(cli(["--bogus"], env).stderr), "USAGE");
     assert.equal(word(cli(["status", "--dev", "--port", "3773"]).stderr), "NOT_ISOLATED");
     // An empty state folder is an install setup never finished: what needs OpenBots running says setup.
@@ -705,12 +705,12 @@ describe("openbots token on an install that was never started", () => {
       const result = cli(args, env);
       assert.equal(result.status, 1, args.join(" "));
       assert.equal(result.stdout, "", args.join(" "));
-      assert.match(result.stderr, /error: OpenBots isn't set up on this computer yet\n\[openbots\] SERVER_MISSING: Run `openbots setup`/, args.join(" "));
+      assert.match(result.stderr, /error: OpenBots isn't set up on this computer yet\n\[openbots\] Run `openbots setup`[^\n]* \(SERVER_MISSING\)\n$/, args.join(" "));
       assert.doesNotMatch(result.stderr, /ENOENT|spawnSync|auth session|SERVER_COMMAND_FAILED/, args.join(" "));
     }
     const revoke = cli(["token", "--revoke", "abc"], env);
     assert.equal(revoke.status, 1);
-    assert.match(revoke.stderr, /error: no session abc: this install \(.*\) hasn't started yet[\s\S]*NO_SUCH_SESSION: /);
+    assert.match(revoke.stderr, /error: no session abc: this install \(.*\) hasn't started yet[\s\S]* \(NO_SUCH_SESSION\)\n$/);
     assert.doesNotMatch(revoke.stderr, /ENOENT|spawnSync|auth session/);
     const prune = cli(["token", "--prune"], env);
     assert.equal(prune.status, 0, prune.stderr);
@@ -733,7 +733,7 @@ describe("openbots token checks --ttl and --scope itself", () => {
       const result = cli(args, env);
       assert.equal(result.status, 1, args.join(" "));
       assert.match(result.stderr, why, args.join(" "));
-      assert.match(result.stderr, /\n\[openbots\] USAGE: /, args.join(" "));
+      assert.match(result.stderr, / \(USAGE\)\n$/, args.join(" "));
       assert.doesNotMatch(result.stderr, /SERVER_COMMAND_FAILED|SERVER_NOT_RUNNING|auth session|--verbose/, args.join(" "));
     }
   });
@@ -746,7 +746,7 @@ describe("openbots restart on an install that was never started (fresh-install r
     for (const args of [["restart"], ["restart", "--port", "4893", "--web-port", "5293", "--control-port", "4894"]]) {
       const result = cli(args, env);
       assert.equal(result.status, 1, args.join(" "));
-      assert.match(result.stderr, /error: OpenBots isn't set up on this computer yet\n\[openbots\] SERVER_MISSING: Run `openbots setup`/);
+      assert.match(result.stderr, /error: OpenBots isn't set up on this computer yet\n\[openbots\] Run `openbots setup`[^\n]* \(SERVER_MISSING\)\n$/);
       assert.equal(fs.existsSync(path.join(state, "run", "supervisor.pid")), false, "nothing started");
       assert.equal(fs.existsSync(path.join(state, "run", "ports.json")), false, "no ports recorded");
     }
@@ -833,7 +833,7 @@ describe("openbots uses the ports its last start recorded (fresh-install QA FI-0
       assert.ok(asked >= 2, `the start waited on the running stack's server (asked ${asked} times)`);
       assert.doesNotMatch(result.stderr, /PORT_CONFLICT/);
       assert.match(result.stderr, new RegExp(`error: OpenBots is already running here \\(supervisor pid ${standIn.pid}\\), but its server doesn't answer; its log is ~/`));
-      assert.match(result.stderr, /SERVER_UNHEALTHY: Read `npm run openbots -- logs`/, "the next step names the command this checkout has");
+      assert.match(result.stderr, /\[openbots\] Read `npm run openbots -- logs`[^\n]* \(SERVER_UNHEALTHY\)\n$/, "the next step names the command this checkout has");
     } finally {
       standIn.kill();
       server.close();
@@ -887,7 +887,7 @@ describe("openbots start with a port another program holds (fix/cli-polish)", ()
         assert.ok(Date.now() - began < 15_000, `${flag}: failed fast (${Date.now() - began} ms)`);
         // Linux's /proc and macOS's netstat say who holds it.
         const who = linux || process.platform === "darwin" ? `; pid ${process.pid}, node[^)]*` : "";
-        assert.match(result.stderr, new RegExp(`^\\[openbots\\] error: Port ${held.port} \\(the ${label}${who}\\) is in use by another program\\. ${CHOICES}\\n\\[openbots\\] PORT_BUSY: [^\\n]+\\n$`), flag);
+        assert.match(result.stderr, new RegExp(`^\\[openbots\\] error: Port ${held.port} \\(the ${label}${who}\\) is in use by another program\\. ${CHOICES}\\n\\[openbots\\] [^\\n]+ \\(PORT_BUSY\\)\\n$`), flag);
         assert.doesNotMatch(result.stdout + result.stderr, /\bt3\b|did not become healthy/i, flag);
         for (const file of ["supervisor.pid", "supervisor.json", "ports.json", "state.json"]) assert.equal(fs.existsSync(path.join(state, "run", file)), false, `${flag}: no ${file}`);
         assert.equal(fs.existsSync(path.join(state, "runtime")), false, `${flag}: no server runtime copied`);
@@ -919,7 +919,7 @@ describe("openbots start with a port another program holds (fix/cli-polish)", ()
       const result = await cliAsync(["restart", "--no-web"], { ...clear, OPEN_BOTS_HOME: state });
       assert.equal(result.status, 1, result.stdout + result.stderr);
       assert.match(result.stdout, /^\[openbots\] OpenBots stopped$/m);
-      assert.match(result.stderr, new RegExp(`Port ${held.port} \\(the server[;)].*is in use by another program\\. ${CHOICES} This install was stopped by the restart and is not running now: \`openbots start\` starts it again on the ports it had\\.\\n\\[openbots\\] PORT_BUSY: [^\\n]+\\n$`));
+      assert.match(result.stderr, new RegExp(`Port ${held.port} \\(the server[;)].*is in use by another program\\. ${CHOICES} This install was stopped by the restart and is not running now: \`openbots start\` starts it again on the ports it had\\.\\n\\[openbots\\] [^\\n]+ \\(PORT_BUSY\\)\\n$`));
       assert.deepEqual(JSON.parse(fs.readFileSync(path.join(runDir, "ports.json"), "utf8")), recorded);
     } finally {
       standIn.kill("SIGKILL");
@@ -1020,7 +1020,7 @@ describe("the CLI's output says the server, never its engine's name (fix/cli-pol
     const state = path.join(scratchDir("openbots-cli-"), "state");
     const result = cli(["status"], { ...clear, OPEN_BOTS_HOME: state, OPEN_BOTS_SERVER_HOME: path.join(state, "a"), OPEN_BOTS_T3_HOME: path.join(state, "b") });
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /^\[openbots\] error: OPEN_BOTS_SERVER_HOME=.*\/a and OPEN_BOTS_T3_HOME=.*\/b disagree; OPEN_BOTS_T3_HOME is its older name: unset one of them\n\[openbots\] BAD_SETTING: [^\n]+\n$/);
+    assert.match(result.stderr, /^\[openbots\] error: OPEN_BOTS_SERVER_HOME=.*\/a and OPEN_BOTS_T3_HOME=.*\/b disagree; OPEN_BOTS_T3_HOME is its older name: unset one of them\n\[openbots\] [^\n]+ \(BAD_SETTING\)\n$/);
     fs.rmSync(path.dirname(state), { recursive: true, force: true });
   });
 
@@ -1041,7 +1041,7 @@ describe("the CLI's output says the server, never its engine's name (fix/cli-pol
         const result = cli(args, { ...clear, [variable]: root });
         assert.equal(result.status, 1, root);
         assert.equal(result.stderr.split("\n")[0], `[openbots] error: can't use ${root} as OpenBots' folder: ${why}. Pick a folder you own with ${variable}.`);
-        assert.match(result.stderr, /^\[openbots\] BAD_SETTING: /m);
+        assert.match(result.stderr, /^\[openbots\] [^\n]+ \(BAD_SETTING\)$/m);
         assert.doesNotMatch(result.stderr, /INTERNAL|EACCES|ENOTDIR|open an issue/);
       }
     }
@@ -1055,7 +1055,7 @@ describe("the CLI's output says the server, never its engine's name (fix/cli-pol
     for (const [variable, args] of [["OPEN_BOTS_HOME", ["status"]], ["OPEN_BOTS_DEV_DIR", ["--dev", "status"]]]) {
       const result = spawnSync(process.execPath, [BIN, ...args], { cwd: scratch, encoding: "utf8", env: { ...shellEnv(), ...clear, [variable]: "relative-state" } });
       assert.equal(result.status, 1);
-      assert.match(result.stderr, new RegExp(`^\\[openbots\\] error: ${variable} is "relative-state", a relative path: set it to a full path \\(one that starts with /\\)\\.\\n\\[openbots\\] BAD_SETTING: `));
+      assert.match(result.stderr, new RegExp(`^\\[openbots\\] error: ${variable} is "relative-state", a relative path: set it to a full path \\(one that starts with /\\)\\.\\n\\[openbots\\] [^\\n]+ \\(BAD_SETTING\\)\\n$`));
     }
     assert.deepEqual(fs.readdirSync(scratch), []);
     fs.rmSync(scratch, { recursive: true, force: true });
@@ -1097,7 +1097,7 @@ describe("what pair, open and the dev stack's hints say when nothing runs", () =
     for (const args of [["pair"], ["open", "--print"]]) {
       const result = cli(args, env);
       assert.equal(result.status, 1, args.join(" "));
-      assert.match(result.stderr, /error: this install isn't running \(it was stopped\)\n\[openbots\] SERVER_NOT_RUNNING: Start OpenBots: `openbots start`/, args.join(" "));
+      assert.match(result.stderr, /error: this install isn't running \(it was stopped\)\n\[openbots\] Start OpenBots: `openbots start`[^\n]* \(SERVER_NOT_RUNNING\)\n$/, args.join(" "));
       assert.doesNotMatch(result.stderr, /drop --port/, args.join(" "));
     }
     fs.rmSync(path.dirname(state), { recursive: true, force: true });

@@ -48,7 +48,6 @@ import { withQuote } from "../../packages/bot-kit/src/chat/messageActions.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-expect-error plain JS helper
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
 

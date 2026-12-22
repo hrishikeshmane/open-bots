@@ -209,6 +209,29 @@ test("stale rules: a non-read tool not on the installed ask list is refused (new
   assert.equal(ok.isError, false);
 });
 
+test("stale rules: a tool that does more now than the class its rules were made with is refused, on the ask list or not", async () => {
+  const backend = new FakeBackend(fixture());
+  /** The rules as made while `appTool` looked like a `cls` tool. */
+  const madeAs = (appTool: string, cls: "read" | "write" | "destructive") =>
+    gateFor(backend, ALL_APPS, "interactive", {
+      edit: (catalog) => ({ ...catalog, tools: catalog.tools.map((t) => (t.appTool === appTool ? { ...t, classification: { ...t.classification, class: cls } } : t)) }),
+    });
+  for (const [name, appTool] of [
+    ["gmail_users_messages_send", "users.messages.send"],
+    ["notes_delete_notes", "deleteNotes"],
+    ["stripe_refunds_create", "refunds.create"],
+  ] as const) {
+    const { gateway, backend: b2, audit } = await setup(ALL_APPS, "interactive", { rulesGate: await madeAs(appTool, "write") });
+    const result = await gateway.callTool(name, { id: "n1" });
+    assert.equal(code(result), "rules_stale", name);
+    assert.equal(b2.calls.length, 0, name);
+    assert.equal(audit.entries.at(-1)?.decision, "refused", name);
+  }
+  // One that does less now than its rules say still asked for more: it goes.
+  const { gateway } = await setup(ALL_APPS, "interactive", { rulesGate: await madeAs("notes.create", "destructive") });
+  assert.equal((await gateway.callTool("notes_notes_create", { text: "x" })).isError, false);
+});
+
 test("an interactive gateway never runs non-read tools under an unattended (allow-all) manifest entry", async () => {
   const backend = new FakeBackend(fixture());
   const unattendedGate = await gateFor(backend, ALL_APPS, "unattended");

@@ -341,7 +341,7 @@ async function goneBeforeAnyoneLooks(state: string, dir: string): Promise<void> 
     }
     check("gone: the old session is refused from the server's first answer on", answers.length === 100 && answers.every((taken) => !taken), { answers: answers.length, taken: answers.filter(Boolean).length });
     const next = await until("a new launcher session", () => { const now = held(); return now?.token !== undefined && now.token !== old && now; }, 60_000).catch(() => null);
-    check("gone: the launcher goes on with a new one, which the server takes", next !== null && next !== false && (await takes(next.token ?? "")) === true);
+    check("gone: the launcher goes on with a new one, which the server takes", next !== null && (await takes(next.token ?? "")) === true);
     const said = log().slice(before).split("\n").filter((line) => /could not be revoked|before its old session/.test(line));
     check("gone: the log says nothing about it", said.length === 0, said);
   } finally {

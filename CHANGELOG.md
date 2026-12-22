@@ -353,6 +353,10 @@ version with rough edges.
   every Bot down instead: a Bot can still answer you, but can't use its tools, and the app and
   setup say "Too many Bots to keep apart". Delete Bots or group chats you no longer use and your
   Bots work again by themselves.
+- **An app's action that starts doing more is stopped.** When a connected app changes one of its
+  actions, so that what only changed something now sends, deletes or pays, the action no longer
+  goes through on the old setting. The Bot says the app's rules need making again, and nothing is
+  sent.
 - **On a Mac, a Bot in a group chat can't read your other Bots' memory.** Its shell could read
   their `MEMORY.md` and `USER.md` there; on Linux it never could.
 

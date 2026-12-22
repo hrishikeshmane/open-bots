@@ -17,7 +17,7 @@ export interface RunBlocker {
   readonly message: string;
   /**
    * For the card's Details: the launcher's status word and next step for it, as `openbots status`
-   * and the troubleshooting guide say them ("TOOLS_MISSING: Install bubblewrap and socat, …"), or
+   * and the troubleshooting guide say them ("Install bubblewrap and socat, … (TOOLS_MISSING)"), or
    * null / absent.
    */
   readonly details?: string | null;

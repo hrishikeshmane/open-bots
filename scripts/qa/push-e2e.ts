@@ -112,7 +112,7 @@ let projectId: string | null = null;
 let threadId: string | null = null;
 let routineId: string | null = null;
 const extraRoutines: Array<string> = [];
-let worker: ChildProcess | null = null;
+let worker = null as ChildProcess | null;
 const workerLog = path.join(scratch, "worker.log");
 
 /** The private stack's server: the only process the worker sends its bearer to. */

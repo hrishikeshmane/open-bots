@@ -285,7 +285,8 @@ try {
   const link2 = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
   if (!link2) throw new Error("no second pairing link");
   const after = before.error ? ({ error: "not run: the first browser run failed" } as Report) : browse("build-after-stop", stepsAfterStop(link2));
-  const built: Report = { error: before.error ?? after.error, evals: [...(before.evals ?? []), ...(after.evals ?? [])], console: [...(before.console ?? []), ...(after.console ?? [])], pageErrors: [...(before.pageErrors ?? []), ...(after.pageErrors ?? [])] };
+  const failure = before.error ?? after.error;
+  const built: Report = { ...(failure === undefined ? {} : { error: failure }), evals: [...(before.evals ?? []), ...(after.evals ?? [])], console: [...(before.console ?? []), ...(after.console ?? [])], pageErrors: [...(before.pageErrors ?? []), ...(after.pageErrors ?? [])] };
   fs.writeFileSync(path.join(out, "console.json"), JSON.stringify({ console: built.console ?? [], pageErrors: built.pageErrors ?? [] }, null, 2));
   check("the browser run on the production build finished", !built.error, built.error);
   check("no page errors", (built.pageErrors ?? []).length === 0, built.pageErrors);
@@ -362,7 +363,7 @@ try {
   check("…and the roster row doesn't need you", stale?.row !== null && stale?.row !== undefined && stale.row !== "needs-you", stale?.row);
   check("no edit that nobody allowed says 'Memory updated'", stale?.chips.some((chip) => chip.includes("Memory updated")) === false, stale?.chips);
   check("the pending row says Writing once the thought ends", at("writing")?.pending?.startsWith("Writing") === true, at("writing")?.pending);
-  check("…and while that later run works, the roster row doesn't need you either", at("writing")?.row !== "needs-you", at("writing")?.row);
+  check("…and while that later run works, the roster row doesn't need you either", typeof at("writing")?.row === "string" && at("writing")?.row !== "needs-you", at("writing")?.row);
   const breaks = at("breaks-desktop")?.replies.at(-1);
   check("single line breaks are kept (1, 2, 3 and the address)", breaks !== undefined && breaks.breaks === 6, breaks);
   const image = (report.evals ?? []).map((value) => (value.startsWith('{"label":"image-send"') ? (JSON.parse(value) as { ok: boolean; error: string | null; attachments: number | null }) : null)).find((value) => value !== null);

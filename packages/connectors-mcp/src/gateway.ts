@@ -26,7 +26,7 @@ import { DEFAULT_PROPOSAL_TTL_MS, makeProposal, type Proposal, type ProposalSink
 import { applyDraftEdit, editInputHash, ownerEditNote, type DraftEdit, type EditSource } from "./edits.ts";
 import { namingServer, qualifiedToolName, STATUS_TOOL } from "./naming.ts";
 import type { InstalledRules } from "./installed-rules.ts";
-import type { AppStatus, BotScope, ConnectorMode, JsonObject, JsonValue, Permission, ToolAnnotations, ToolClass } from "./types.ts";
+import { CLASS_RANK, type AppStatus, type BotScope, type ConnectorMode, type JsonObject, type JsonValue, type Permission, type ToolAnnotations, type ToolClass } from "./types.ts";
 
 /**
  * What the installed permission rules say about each tool of one MCP server entry, from the rules
@@ -369,6 +369,9 @@ export class ConnectorGateway {
     // Every tool, reads included, must come from an app and a tool the rules were generated for.
     if (!this.#o.rulesGate.apps.has(tool.app)) return stale(`the app "${tool.app}" is not covered by this Bot's rules`);
     if (gate === undefined) return stale("this tool is not covered by this Bot's rules");
+    // What answers the card goes by the class in the rules (a level may allow a "write" with nobody asked):
+    // a tool that does more than that now is refused until the rules are made again.
+    if (CLASS_RANK[cls] > CLASS_RANK[gate.class]) return stale(`it is a ${cls} tool now, and the rules were made while it was a ${gate.class} tool`);
     // Whether the CLI makes a human approve this call first: the manifest says so, AND the
     // installed settings still put the tool on the ask list under this server's key.
     const gatedByCli =

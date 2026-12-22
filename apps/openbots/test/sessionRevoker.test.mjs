@@ -107,7 +107,9 @@ async function install(name) {
   plantStandInServer(state, {
     auth: `const fs = require("node:fs"), base = ${JSON.stringify(base)}, log = (line) => fs.appendFileSync(base + "/cli.log", Date.now() + " " + line + "\\n");
   if (process.argv[3] === "session" && process.argv[4] === "issue") { const id = "s" + process.pid; log("issue " + id); console.log(JSON.stringify({ token: "bearer-" + id, sessionId: id, expiresAt: "2099-01-01T00:00:00.000Z" })); process.exit(0); }
-  if (process.argv[3] === "session" && process.argv[4] === "revoke") { const failing = fs.existsSync(base + "/fail"); log((failing ? "refused " : "revoked ") + process.argv[5]); if (failing) console.error("the disk is full"); process.exit(failing ? 1 : 0); }`,
+  if (process.argv[3] === "session" && process.argv[4] === "revoke") { const failing = fs.existsSync(base + "/fail"); log((failing ? "refused " : "revoked ") + process.argv[5]); if (failing) console.error("the disk is full"); process.exit(failing ? 1 : 0); }
+  console.log(JSON.stringify({ credential: "stand-in-pairing-code" }));
+`,
   });
   const ports = await freePorts(2);
   const env = { ...baseEnv(), HOME: path.join(base, "home"), OPEN_BOTS_HOME: state, OPEN_BOTS_DEV_DIR: path.join(base, "dev"), OPEN_BOTS_GLIBC_COMPAT: "0" };

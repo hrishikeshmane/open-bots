@@ -38,9 +38,7 @@ import { quietReply } from "../../packages/bot-kit/src/routines/outcome.ts";
 import { BOTS_PROVIDER_INSTANCE_ID } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { CODEX_BOTS_INSTANCE_ID, type CodexApprovalCheck } from "../../packages/t3-adapter/src/codexBots.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS helper
 import { reapProcessesUnder } from "../lib/codexOffline.mjs";
-// @ts-ignore: plain JS helper
 import { devRootHostEnv, recordCarriedTools, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 import { checkCodexApproval } from "../../packages/t3-adapter/src/thread.ts";
 import type { ChatItem, ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
@@ -649,7 +647,7 @@ try {
     info("turn 5: reply", (lastReply(result.chat) ?? "").slice(0, 600));
   }
   const sources = instructionSources();
-  check("instructions: only the Bot folder's AGENTS.md loads, no skills or apps block", sources.agentsFor.every((where) => where === folderA || where.startsWith(`${folderA}`)) && !sources.skills && !sources.apps, sources);
+  check("instructions: only the Bot folder's AGENTS.md loads, no skills or apps block", sources.agentsFor.length > 0 && sources.agentsFor.every((where) => where === folderA || where.startsWith(`${folderA}/`)) && !sources.skills && !sources.apps, sources);
 
   // ---- turn 6: provider move Claude -> Codex (routine on codex-bots) -> Claude ---------------------
   if (turn("provider move: a Claude Bot's routine runs on codex-bots, then back")) {

@@ -7,7 +7,7 @@
 //
 //   node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports 4883,4894,4889 \
 //     --executor-port 4896 --stub-port 4897 [--scenario healthy|no-cli|signed-out|codex-only|busy-port|no-tools|ssh] \
-//     [--seed-cache] [--rerun] [--keep] [--installer --release-port 4870] [--sealed] [--whole]
+//     [--seed-cache] [--rerun] [--keep] [--installer --release-port 4870] [--sealed] [--whole|--phone]
 //
 // Scenarios (each a fresh HOME):
 //   healthy    Claude Code installed and able to answer; a desktop session (the link is opened)
@@ -36,6 +36,12 @@
 // itself), and `uninstall`, answered as a person who wants it gone. `summary.whole` has each step's
 // seconds, its last line, and the longest wait with nothing said; every command's transcript is kept.
 //
+// --phone walks the same install on a 390x844 touch screen instead, every press a real touch
+// (phoneHand.mjs): pairing to the first reply, a second Bot and its first reply, a file, Settings,
+// Tasks, and back. `summary.phone` has each press (where, how big, what was under the finger), each
+// layout shift nobody pressed for, and the phone audit of every screen; the pictures are 390 only.
+// A press that lands on something else, or a screen the audit has a finding on, fails the run.
+//
 // --service-default measures what a real install does since setup turns the always-on service on by
 // default: OPEN_BOTS_SERVICE_DEFAULT=on with a FAKE service manager first on PATH (fake-systemctl.mjs
 // as `systemctl`: it records every call, runs and stops the unit as systemd would, keeps its state
@@ -57,6 +63,7 @@ import { parseArgs } from "node:util";
 
 import { findNativeClaude } from "../lib/nativeClaude.mjs";
 import { launchChrome } from "./cdp.mjs";
+import { PHONE, phoneHand } from "./phoneHand.mjs";
 import { enterOfflineNamespace, insideOfflineNamespace, sealOfflineNamespace } from "./fixtures/offline-namespace.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -77,9 +84,11 @@ const { values } = parseArgs({
     "service-default": { type: "boolean", default: false },
     sealed: { type: "boolean", default: false },
     whole: { type: "boolean", default: false },
+    phone: { type: "boolean", default: false },
     "stopped-for": { type: "string", default: "8" },
   },
 });
+if (values.phone && values.whole) throw new Error("--phone and --whole are two walks: run them one at a time");
 if (values.sealed) {
   if (!values["seed-cache"]) throw new Error("--sealed needs --seed-cache: nothing can be downloaded in there");
   const refused = enterOfflineNamespace(import.meta.filename);
@@ -336,13 +345,15 @@ const VIEWS = [
   ["1440-dark", 1440, 900, true],
   ["390-light", 390, 844, false],
   ["390-dark", 390, 844, true],
-];
+].filter(([, width]) => !values.phone || width === PHONE.width);
 async function walk(link, then = async () => {}) {
   // Root of its own namespace (--sealed): Chrome's sandbox can't start there, and the namespace is the bound.
   const chrome = await launchChrome(insideOfflineNamespace() ? { args: ["--no-sandbox"] } : {});
   const walked = { screens: [], questions: [], secondsToChat: null, secondsToComposer: null, secondsToReply: null, consoleErrors: [], end: null };
   try {
-    const page = await chrome.newPage({ width: 1440, height: 900 });
+    const page = await chrome.newPage(values.phone ? PHONE : { width: 1440, height: 900 });
+    const hand = values.phone ? await phoneHand(page) : null;
+    if (hand) summary.phone = { taps: hand.taps, jumps: hand.jumps, screens: hand.screens };
     let paused = 0;
     const t0 = Date.now();
     const at = () => Math.round((Date.now() - t0 - paused) / 100) / 10;
@@ -361,6 +372,7 @@ async function walk(link, then = async () => {}) {
       }
       await view(VIEWS[0]);
       await sleep(250);
+      await hand?.look(label);
       paused += Date.now() - began;
     };
     const key = async (name) => {
@@ -410,12 +422,20 @@ async function walk(link, then = async () => {}) {
           // The question is the bubble that holds the field; a person gives their name, and keeps the Bot's.
           const asked = await page.evaluate(`document.querySelector('[data-testid=first-run-field]').closest('[data-testid=first-run]')?.innerText.split('\\n')[0] ?? ''`);
           walked.questions.push({ t: at(), question: asked });
-          if (/call you/.test(asked)) await typeInto("[data-testid=first-run-field]", "Sam");
+          if (hand) await hand.type("[data-testid=first-run-field]", asked, /call you/.test(asked) ? "Sam" : "");
+          else if (/call you/.test(asked)) await typeInto("[data-testid=first-run-field]", "Sam");
           else await page.evaluate(`document.querySelector('[data-testid=first-run-field]').focus()`);
           await key("Enter");
+          await hand?.keyboardAway();
         } else if (state.choices > 0) {
           // One tap on a starter job that needs nothing connected first.
-          await page.click("[data-testid=first-run-job]:not([data-job=inbox]):not([data-job=today]):not([data-job=other])");
+          const job = "[data-testid=first-run-job]:not([data-job=inbox]):not([data-job=today]):not([data-job=other])";
+          if (hand) await hand.tap(job, "a starter job");
+          else await page.click(job);
+        } else if (state.composer && hand) {
+          await hand.type("[data-testid=composer-input]", "the message box", "What can you help me with first?");
+          await hand.tap("[data-testid=composer-send]", "Send");
+          await hand.keyboardAway();
         } else if (state.composer) {
           await typeInto("[data-testid=composer-input]", "What can you help me with first?");
           await key("Enter");
@@ -436,7 +456,7 @@ async function walk(link, then = async () => {}) {
     walked.end ??= "timed out";
     walked.screenText = (await page.evaluate("document.body.innerText").catch(() => "")).slice(0, 3000);
     walked.consoleErrors = page.consoleErrors.slice(0, 20);
-    if (walked.end === "reply") await then({ page, shoot, typeInto, key });
+    if (walked.end === "reply") await then({ page, shoot, typeInto, key, hand });
   } finally {
     await chrome.close();
   }
@@ -497,6 +517,101 @@ async function restOfTheDay({ page, shoot, typeInto }) {
   whole.uninstall = await typedAfter("uninstall", "uninstall", [[/./, "y"]]);
   whole.leftAfterUninstall = fs.existsSync(home) ? fs.readdirSync(home).filter((name) => fs.existsSync(path.join(home, name))) : [];
 }
+/** The rest of the phone's road (--phone), all by touch: a Bot, its first reply, a file, Settings, Tasks, back. */
+async function restByThumb({ page, shoot, hand }) {
+  const replies = () => page.evaluate("document.querySelectorAll('[data-testid=assistant-message]').length");
+  const answered = async (before, label) => {
+    const deadline = Date.now() + 60_000;
+    while ((await replies()) <= before) {
+      if (Date.now() > deadline) throw new Error(`no reply after ${label}`);
+      await sleep(150);
+    }
+    await sleep(900);
+    await shoot(label);
+  };
+  await hand.tap("[data-testid=chat-back]", "Back, from the first chat");
+  await page.waitFor("[data-testid=home-bar]");
+  await shoot("home");
+  await hand.tap("[data-testid=toolbar-new-bot]", "New Bot");
+  await page.waitFor("[data-testid=new-bot]");
+  await shoot("new-bot");
+  await hand.tap("[data-testid=template-blank]", "Start blank");
+  await page.waitFor("[data-testid=bot-name]");
+  await shoot("new-bot-form");
+  await hand.type("[data-testid=bot-name]", "the Bot's name", "Scout");
+  await hand.keyboardAway();
+  await hand.tap("[data-testid=create-bot]", "Create");
+  await page.waitFor("body:not(:has([data-testid=new-bot-form])) [data-testid=composer-input]:not(:disabled)");
+  await sleep(1500);
+  await shoot("new-bot-chat");
+  let before = await replies();
+  await hand.type("[data-testid=composer-input]", "the new Bot's message box", "Hello, what do you do?");
+  await hand.tap("[data-testid=composer-send]", "Send, to the new Bot");
+  await hand.keyboardAway();
+  await answered(before, "new-bot-reply");
+  // A file: the paperclip opens the phone's own picker, which hands the file back.
+  const file = path.join(home, "shopping list.txt");
+  fs.writeFileSync(file, "milk\nbread\n");
+  await page.send("Page.setInterceptFileChooserDialog", { enabled: true });
+  const picker = new Promise((resolve, reject) => {
+    const off = page.on((message) => {
+      if (message.method !== "Page.fileChooserOpened") return;
+      off();
+      resolve(message.params.backendNodeId);
+    });
+    setTimeout(() => reject(new Error("Attach opened no file picker")), 15_000).unref();
+  });
+  picker.catch(() => {});
+  await hand.tap("[data-testid=composer-attach]", "Attach");
+  await page.send("DOM.setFileInputFiles", { files: [file], backendNodeId: await picker });
+  await page.waitFor("[data-testid=composer-attachments]");
+  await sleep(900);
+  await shoot("file-attached");
+  before = await replies();
+  await hand.type("[data-testid=composer-input]", "the message box, with a file", "Read this for me.");
+  await hand.tap("[data-testid=composer-send]", "Send, with a file");
+  await hand.keyboardAway();
+  await answered(before, "file-reply");
+  await hand.tap("[data-testid=chat-back]", "Back, from the new Bot");
+  await page.waitFor("[data-testid=home-bar]");
+  await hand.tap("[data-testid=account-sheet-button]", "Account");
+  await page.waitFor("[data-testid=account-settings]");
+  await shoot("account");
+  await hand.tap("[data-testid=account-settings]", "Settings");
+  await page.waitFor("[data-testid=settings-chips]");
+  await sleep(700);
+  await shoot("settings");
+  for (const [index, name] of [[2, "the second Settings page"], ["last", "the last Settings page"]]) {
+    await hand.tap(`[data-testid=settings-chips] :is(a,button):nth-${index === "last" ? "last-child(1)" : `child(${index})`}`, name);
+    await sleep(500);
+    await shoot(`settings-${index}`);
+  }
+  await hand.tap("[data-testid=app-modal-close]", "Close, on Settings");
+  await page.waitFor("[data-testid=home-bar]");
+  await sleep(500);
+  if (await page.evaluate("document.querySelector('[data-testid=account-sheet-close]') !== null")) await hand.tap("[data-testid=account-sheet-close]", "Close, on Account");
+  await hand.tap("[data-testid=tasks-nav]", "Tasks");
+  await page.waitFor("[data-testid=tasks-page]");
+  await sleep(700);
+  await shoot("tasks");
+  await hand.tap("[data-testid=tasks-page] [aria-label=Back]", "Back, from Tasks");
+  await page.waitFor("[data-testid=home-bar]");
+  await sleep(700);
+  await shoot("home-again");
+  const small = hand.taps.filter((tap) => !tap.wide || !tap.tall);
+  // The audit knows controls only: around the message box the pill it sits in takes the press too, and
+  // each press on the box below is judged with that.
+  const known = ({ rule, what }) => rule === "target" && what.startsWith("textarea[composer-input]");
+  const found = hand.screens.flatMap(({ label, found }) => found.filter((each) => !known(each)).map(({ rule, what }) => `${label}: ${rule} ${what}`));
+  // A line of words that changes and centres itself again scores under this; a row that moves scores far over it.
+  const jumps = hand.jumps.filter((jump) => jump.covered !== undefined || jump.value >= 0.001);
+  for (const [name, wrong] of [["every press had a finger's room around it", small.map((tap) => `${tap.what} ${tap.width}x${tap.height}`)], ["nothing moved by itself", jumps.map((jump) => `after ${jump.after}: ${jump.covered ?? jump.moved.map((each) => each.what).join(", ")}`)], ["the phone audit finds nothing on any screen", found]]) {
+    say(`${wrong.length === 0 ? "ok  " : "FAIL"} ${name}`);
+    for (const each of wrong) say(`       ${each}`);
+    if (wrong.length > 0) failed = true;
+  }
+  say(`presses: ${hand.taps.length}, screens looked at: ${hand.screens.length}`);
+}
 
 // ---- the run ----------------------------------------------------------------------------------
 const summary = { scenario, tarball: path.basename(tarball), seededCache: values["seed-cache"], node: process.version, ports: { server: serverPort, web: webPort, control: controlPort, executor: executorPort } };
@@ -551,7 +666,7 @@ try {
   for (const file of ["transcript.txt", "transcript-timed.txt"]) fs.writeFileSync(path.join(out, file), fs.readFileSync(path.join(out, file), "utf8").replace(/(http\S+?\/pair)\S*/g, "$1…").replace(/(pairing code[^:]*: )\S+/g, "$1…"));
   const link = openedLink ?? printedLink;
   if (link) {
-    summary.app = await walk(link, values.whole ? restOfTheDay : undefined);
+    summary.app = await walk(link, values.whole ? restOfTheDay : values.phone ? restByThumb : undefined);
     say(`app: ${summary.app.screens.length} screen(s), ended: ${summary.app.end}, first reply at ${summary.app.secondsToReply ?? "-"} s`);
   }
   summary.modelRequests = modelRequests;

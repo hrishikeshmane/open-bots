@@ -3,4 +3,4 @@ exit 1
 --- stdout
 --- stderr
 [openbots] error: unknown command "statsu": did you mean `openbots status`?
-[openbots] USAGE: Run `openbots --help` for the commands and options.
+[openbots] Run `openbots --help` for the commands and options. (USAGE)

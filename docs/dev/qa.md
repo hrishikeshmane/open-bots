@@ -136,7 +136,7 @@ fail](#checks-that-sometimes-fail).
 | `custom-api-real.ts` | `node scripts/qa/custom-api-real.ts --t3-port … --control-port … --web-port … --shots DIR` | Add your own API against the pinned real Executor, offline | by hand | 70 s (load 38), all checks pass |
 | `proxy-record.mjs` | `node scripts/qa/proxy-record.mjs --port P --log F.jsonl` (stop it with `kill <pid>`), then `--summary F.jsonl` | What a person's proxy sees: each CONNECT host and bytes; nothing to this computer, no plain request ([Behind a proxy](#behind-a-proxy-proxy-recordmjs)) | by hand | setup + start + tools install: 30 s (load 11), 5 hosts |
 | `executor-shapes-real.mjs` | `node scripts/qa/executor-shapes-real.mjs --port N` | The pinned Executor still answers the shapes OpenBots reads (for `npm run executor:bump`) | by hand | 20 s (load 32), all checks pass |
-| `perf.ts` | `node scripts/qa/perf.ts --label NAME --t3-port … --control-port … --web-port … [--runs 5]` | Load, open, scroll, stream, reconnect timings on the production build; `--only tasks` the Tasks page at many rows, alone, on its own `--state`; `--cpu-profile DIR` a CPU profile of each measured stream and Tasks wheel; `--trace DIR` a DevTools trace of each (read with trace-frames.mjs) | by hand | 11 min (load 25→17), --runs 1 --profiles fast |
+| `perf.ts` | `node scripts/qa/perf.ts --label NAME --t3-port … --control-port … --web-port … [--runs 5] [--bots 30 --chats 200]` | Load, open, scroll, stream, reconnect timings on the production build; `--only tasks` the Tasks page at many rows, alone, on its own `--state`; `--chats N` seeds a long history (N chats over the Bots' own and side chats) for perf-vs-t3; `--cpu-profile DIR` a CPU profile of each measured stream and Tasks wheel; `--trace DIR` a DevTools trace of each (read with trace-frames.mjs) | by hand | 11 min (load 25→17), --runs 1 --profiles fast |
 | `perf-profile.mjs` | `node scripts/qa/perf-profile.mjs FILE.cpuprofile --dist apps/bot-web/dist` | Where a perf.ts CPU profile's time went, by source function | by hand | 1 s (load 17), on perf.ts --cpu-profile |
 | `trace-frames.mjs` | `node scripts/qa/trace-frames.mjs FILE.trace.json [--slow 34]` | A perf.ts `--trace` frame by frame: main-thread time by phase (script, style, layout, paint, composite, gc) for every frame and the slow ones | by hand | 0.2 s (load 8), on a 2,000-row Tasks wheel trace (13 MB) |
 | `frame-budget.mjs` | `node scripts/qa/frame-budget.mjs --web-port W --bot SLUG --seed`, then `--chat … --only …` (stack up) | Long tasks, dropped frames and renders per scenario | by hand | 57 s (load 11), --only load,switch,palette,scroll after --seed (547 s, 24 replies) |
@@ -191,13 +191,14 @@ fail](#checks-that-sometimes-fail).
 | `soak.mjs` | `node scripts/qa/soak.mjs --out DIR --state DIR [--minutes 30]` (ports 7083/7089/7094/7085 by default; give your own) | What grows over hours of ordinary use: processes, the launcher's thread, the page, the state folder, sockets; then a clean stop and a second start ([A soak](#a-soak-what-grows-over-hours)) | by hand | 30 min and 2 h runs, one stack and one Chrome |
 | `soak-heap.mjs` | `node --max-old-space-size=6000 scripts/qa/soak-heap.mjs detached FILE`, `diff A B`, `holders FILE REGEX [--skip REGEX]` | A soak's heap snapshots: detached DOM nodes by tag, what grew between two, and the shortest path that holds a node | by hand | 20 s a snapshot (100 MB) |
 | `bots-settings-bytes.mjs` | `node scripts/qa/bots-settings-bytes.mjs <checkout> <bots> [--shape base\|past-limit\|last-resort\|folder-over] [--keep DIR] [--files DIR]` (`--help`) | The bots settings ensure's time (first run, then two that change nothing) and a hash of every file it writes and each Bot folder's `.git` stand-in, on a scratch host with two home spellings, a group chat, a Bot with its Computer off and three `.git`s as sessions leave them; the shapes add the shared lock-down, the last resort, and a Bot folder's file set aside and its lock-down: two checkouts with the same hash write the same bytes. `--files DIR` writes each run's per-file hashes (`DIR/run-<n>.txt`), so two checkouts compare file by file | by hand | 1 s at 12 Bots, 16 s at 400 (one shape) |
-| `perf-vs-t3.ts` | `node scripts/qa/perf-vs-t3.ts [--runs 3] [--only load,routes,switch,settings,sidebar,typing,idle,start,panel,memory] [--web LABEL=DIR] [--no-reference] [--net MBPS,RTT] [--reduced-motion] [--cpu-profile DIR] [--load-profile DIR] [--typing-trace DIR]` (after `perf.ts --bots 30 --keep-running`) | OpenBots' web app against the server's own reference client, same stack and data; typing on a fixed clock; `panel` and `memory` only when named ([Performance](performance.md)) | by hand | 34 s (load 6), --runs 1 --only load,switch, after a perf.ts seed (327 s) |
+| `perf-vs-t3.ts` | `node scripts/qa/perf-vs-t3.ts [--runs 3] [--only load,routes,switch,walk,settings,sidebar,typing,idle,start,panel,memory] [--web LABEL=DIR] [--no-reference] [--net MBPS,RTT] [--reduced-motion] [--cpu-profile DIR] [--load-profile DIR] [--typing-trace DIR]` (after `perf.ts --bots 30 --keep-running`) | OpenBots' web app against the server's own reference client, same stack and data; typing on a fixed clock; `walk` twenty taps on twenty Bots, then the page's memory; `panel` and `memory` only when named ([Performance](performance.md)) | by hand | 34 s (load 6), --runs 1 --only load,switch, after a perf.ts seed (327 s) |
 | `wsl-e2e.mjs` | `node scripts/qa/wsl-e2e.mjs --tarball T --ports S,W,C --release-port R` (`--not-wsl-ok` on plain Linux) | OpenBots inside WSL 2: install.sh, start, a fake-agent turn, the Windows browser opener | CI (the Windows WSL workflow) | 35 s (load 1), --not-wsl-ok on Linux: steps 2, 3, 5 pass |
 | `wsl-ci.sh` | `sh scripts/qa/wsl-ci.sh <tarball dir> <OUT>` (inside WSL) | Sets up a fresh Ubuntu in WSL and runs wsl-e2e | CI (the Windows WSL workflow) | not run here: only inside WSL |
 | `systemd-e2e.mjs` | `node scripts/qa/systemd-e2e.mjs --on-a-throwaway-runner --tarball T` | Always on under a real systemd user manager: install, restart, stop, uninstall ([Always on](#always-on-against-a-real-systemd-ci-runners-only)) | CI (the always-on workflow); in the suite it always skips (exit 2): it runs only with `--on-a-throwaway-runner` on a GitHub runner | about 4½ min on a runner; it makes a user, so never on a computer you use |
 | `soak-probe.mjs` | run by soak.mjs (a worker thread) | The soak's probe of the launcher's event loop; keeps every answer over 50 ms with its time (`launcherSlow`) for soak-prof's `read` | used by other scripts | runs inside the scripts that use it |
 | `soak-prof.mjs` | `node scripts/qa/soak-prof.mjs attach --pid PID --expect supervisor.mjs --out DIR --minutes 130`, `stop …`, `read --out DIR [--samples FILE]` | A CPU profile of a running launcher for hours, and every block over 50 ms with its stack | by hand | ~15 ms of the launcher's thread a 20 s chunk |
 | `soak-lib.mjs` | imported | The soak's readings and summary, and `profileBlocks` (soak-prof's reading of a CPU profile's blocks) | used by other scripts | runs inside the scripts that use it |
+| `phoneHand.mjs` | imported | Real touches on a 390 page: what is under the finger, what jumps, the keyboard's height | used by other scripts | runs inside first-run-journey `--phone` |
 | `phoneAudit.mjs` | imported | The phone's rules (overflow, targets, input zoom) checked in a page | used by other scripts | runs inside the scripts that use it |
 
 ## Behind a proxy (`proxy-record.mjs`)
@@ -1446,7 +1447,7 @@ rather than lingering; distributions other than the runner's Ubuntu with systemd
 
 ## A newcomer's first run, measured
 
-`node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun] [--installer --release-port N] [--service-default] [--sealed] [--whole [--stopped-for S]]`
+`node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun] [--installer --release-port N] [--service-default] [--sealed] [--whole [--stopped-for S] | --phone]`
 types the README's install command into a real pseudo-terminal in a throwaway `HOME` (so the
 launcher sees a person), answers any `[Y/n]` with Enter, then opens the link setup produced in
 headless Chrome and does what a person would until the first reply. It writes `transcript.txt`,
@@ -1490,6 +1491,12 @@ compare a change the same way on the same machine.
   `uninstall`. `summary.json` `whole` has each command's seconds and its longest silence with the words
   before it, and each page's words. It fails when the page left open says to set up again after the
   start.
+- `--phone` walks the same install on a 390x844 touch screen instead: pairing, the first reply, New
+  Bot, its first reply, a file, Settings, Tasks and back. Every press is a real touch where a finger
+  would land (`scripts/qa/phoneHand.mjs`), and the keyboard takes its height off the screen while a
+  field has the focus. `summary.json` `phone` has each press, each layout shift nobody pressed for,
+  and the phone audit of every screen. It fails on a press with too little room, a shift, or an audit
+  finding. Chrome has no iOS keyboard, no Safari toolbar and no WebKit: those need a real phone.
 
 ## No-terminal QA (connect a browser, remote access without Tailscale, a stopped OpenBots)
 
@@ -1523,8 +1530,9 @@ loopback client) while the second's keeps working. Units: launcher `browserReque
 
 Build bot-web, then
 `node scripts/qa/remote-e2e.ts [--t3-port 4851 --control-port 4852 --web-port 5251 --gate-port 4853 --router-port 4854] [--serve-port 18651 --user-serve-port 18652] [--shots DIR]`
-(about 2 minutes, 73 checks: `openbots url` and its coexistence and Funnel refusals, the router's
-adversarial paths through Serve, the phone flows on one origin under its CSP, `url off` and `stop`
+(about 2 minutes, 78 checks: `openbots url` and its coexistence and Funnel refusals, the router's
+adversarial paths through Serve, the phone flows on one origin under its CSP, Sign out this phone with
+the computer out of reach and then back, `url off` and `stop`
 removing the mapping they made, Settings' switch turning it back on through `POST /v1/remote/on`,
 `start` bringing it back). OFFLINE: a private stack, a fake
 `tailscale` CLI (`scripts/qa/fake-tailscale.mjs`, its state a JSON file; `OPEN_BOTS_TAILSCALE`
