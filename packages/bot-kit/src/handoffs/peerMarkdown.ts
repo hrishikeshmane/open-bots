@@ -153,6 +153,26 @@ function inlineOf(text: string, run: Run, depth: number): ReadonlyArray<PeerInli
     if (buffer !== "") out.push({ kind: "text", text: run(buffer) });
     buffer = "";
   };
+  // The first closing `**` or `_` from a position on, remembered: without it every opener nothing
+  // closes looked through the rest of the text (32,000 characters of them: 3 to 6 s).
+  const known: Partial<Record<string, { readonly from: number; readonly at: number }>> = {};
+  const closing = (char: string, length: number, from: number): number => {
+    const last = known[char];
+    if (last !== undefined && last.from <= from && (last.at === -1 || last.at >= from)) return last.at;
+    let close = -1;
+    for (let scan = from; scan < text.length; ) {
+      const found = text.indexOf(char, scan);
+      if (found === -1) break;
+      const runLength = delimiterRun(text, found, char);
+      if (runLength === length && closes(text, found, length)) {
+        close = found;
+        break;
+      }
+      scan = found + runLength;
+    }
+    known[char] = { from, at: close };
+    return close;
+  };
   let at = 0;
   while (at < text.length) {
     const char = text[at]!;
@@ -181,17 +201,7 @@ function inlineOf(text: string, run: Run, depth: number): ReadonlyArray<PeerInli
       // Bold is `**x**`, italic `_x_`; a single `*`, `__` and longer runs are always as written (security r6).
       const kind = char === "*" && length === 2 ? "strong" : char === "_" && length === 1 ? "em" : null;
       if (kind !== null && depth < PEER_MAX_DEPTH && opens(text, at, length)) {
-        let close = -1;
-        for (let scan = at + length; scan < text.length; ) {
-          const found = text.indexOf(char, scan);
-          if (found === -1) break;
-          const runLength = delimiterRun(text, found, char);
-          if (runLength === length && closes(text, found, length)) {
-            close = found;
-            break;
-          }
-          scan = found + runLength;
-        }
+        const close = closing(char, length, at + length);
         const inner = close === -1 ? "" : text.slice(at + length, close);
         if (close !== -1 && inner !== "" && !inner.includes("\n\n")) {
           flush();
@@ -260,6 +270,19 @@ function startsBlock(line: string): boolean {
   return fenceOf(line) !== null || HEADING.test(line) || QUOTE.test(line) || RULE.test(line) || ITEM.test(line) || LITERAL.test(line);
 }
 
+/** A heading's text without its closing sequence (`Title ##`), read from the end: a long gap in it is walked once. */
+function withoutClosingHashes(text: string): string {
+  const back = (from: number, chars: string) => {
+    let end = from;
+    while (end > 0 && chars.includes(text[end - 1]!)) end -= 1;
+    return end;
+  };
+  const end = back(text.length, " \t");
+  const hashes = back(end, "#");
+  const title = back(hashes, " \t");
+  return hashes < end && (hashes === 0 || title < hashes) ? text.slice(0, title) : text;
+}
+
 function blocksOf(lines: ReadonlyArray<string>, run: Run, depth: number): ReadonlyArray<PeerBlock> {
   const out: Array<PeerBlock> = [];
   let at = 0;
@@ -281,7 +304,7 @@ function blocksOf(lines: ReadonlyArray<string>, run: Run, depth: number): Readon
     const heading = HEADING.exec(line);
     if (heading !== null) {
       // A closing sequence (`## Title ##`) is the heading's syntax too.
-      out.push({ kind: "heading", level: heading[1]!.length, inlines: inlineOf((heading[2] ?? "").replace(/(?:^|[ \t]+)#+[ \t]*$/u, ""), run, 0) });
+      out.push({ kind: "heading", level: heading[1]!.length, inlines: inlineOf(withoutClosingHashes(heading[2] ?? ""), run, 0) });
       at += 1;
       continue;
     }
@@ -318,12 +341,15 @@ function blocksOf(lines: ReadonlyArray<string>, run: Run, depth: number): Readon
         const body = [head[3]!];
         raw.push(lines[at]!);
         const contentIndent = base + head[2]!.length + 1;
+        // The next line with something on it, found once for a run of blank ones.
+        let filled = -1;
         at += 1;
         // Its lines: indented past its marker, blank lines followed by such a line, or a lazy line.
         while (at < lines.length) {
           const next = lines[at]!;
           if (blank(next)) {
-            const later = lines.slice(at + 1).find((candidate) => !blank(candidate));
+            if (filled < at) for (filled = at + 1; filled < lines.length && blank(lines[filled]!); ) filled += 1;
+            const later = lines[filled];
             if (later === undefined || indentOf(later) <= base) break;
             body.push("");
             raw.push(next);
