@@ -52,8 +52,9 @@ reason to answer:
 ### Not held: an edit a person allows while a command runs
 
 A person's Allow goes from the page, the phone or the terminal straight to the server. The launcher
-is not asked, so the edit takes no turn in the folder. A command running in another chat of the Bot
-can then change where the path leads. Measured with Claude Code 2.1.352:
+is not asked, so the edit takes no turn in the folder. Commands that run in another chat of the Bot
+while the card waits can then change where the path leads. Measured with Claude Code 2.1.352, the
+test itself changing the folder in the place of those commands:
 
 | the folder on the path | what the card says | where the file goes |
 | --- | --- | --- |
@@ -71,7 +72,7 @@ What holds then:
   `.claude` were refused.
 - Nothing else holds. The person's other files (`.bashrc`, `.config`, `.local/bin`) and another
   Bot's `MEMORY.md` were written, because the edit tools run outside the sandbox.
-- It takes a command that is still running while the person answers. The deny is not affected.
+- A Deny writes nothing, whatever the path does.
 
 Levels live in `<state>/control/permissions.json` (0600, denied to Bots). The API is
 `GET /v1/permissions` and `PUT /v1/permissions` with `{ defaultLevel }` or `{ bot, level|null }`
