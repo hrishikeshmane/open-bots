@@ -329,6 +329,9 @@ version with rough edges.
   after a click or a tap.
 - **Settings › Models and usage draws the same picture every load**: "Checking…" while it finds
   out, then what is true, never a flash of "Not set up" first.
+- **Small words are easier to read.** Comments and some colours in a code block in a dark chat,
+  "Off" in Models and usage, the shortcuts in the dark palette, and white words on a red button
+  (Remove, Discard) are a little stronger, in the same hues.
 - The app no longer stops on its first screen when the browser blocks site data.
 
 ### Safety and privacy
