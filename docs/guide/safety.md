@@ -244,7 +244,10 @@ The launcher's API needs a key on every call. Who holds one:
 
 So **Sign out others** (Settings › Computer › Manage devices) ends every other browser's and
 phone's key at once, as well as its sign-in to the chat server: from then on they can't reach
-OpenBots at all, not even its settings, until you connect them again with a new link or code. A
+OpenBots at all, not even its settings, until you connect them again with a new link or code. Links
+and codes nobody has used yet stop working too. "Every other device is signed out." is said only
+after your computer has been asked again and names nobody else; otherwise the page says who is still
+signed in, and you press it again. A
 single device's **Sign out** (tap its row: it also says when that device was paired and last seen,
 what it is and the address it signed in from) does the same for that one, and so does
 `openbots sessions --revoke`;

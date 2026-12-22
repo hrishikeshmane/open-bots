@@ -910,6 +910,8 @@ export async function startControlServer({
       onError(error);
       throw new GuardError(503, "OpenBots' server didn't make a pairing for this browser; try again", "pairing_failed");
     }
+    // Sign out others came while the server made the pairing: nobody gets this link.
+    if (!tickets.open(ticket)) throw new GuardError(403, REQUEST_REFUSALS.request_declined, "request_declined");
     return `/pair?host=${encodeURIComponent(browserPairing.serverUrl)}&control=${encodeURIComponent(`http://127.0.0.1:${boundPort}`)}#token=${encodeURIComponent(pairingCode)}&controlTicket=${ticket}`;
   };
 
@@ -1034,6 +1036,8 @@ export async function startControlServer({
           registry.revoke(claimed.device.id);
           throw error;
         }
+        // Signed out while the server made its pairing (that sign-out voids the pairing): it gets nothing.
+        if (registry.get(claimed.device.id) === null) throw new GuardError(401, "This phone was signed out on your computer. Make a new code there to connect it.", "device_gone");
         launcherStream.invalidate(["v1", "devices"]);
         return send(response, 200, { device: claimed.device, controlToken: claimed.token, server: { url: remoteUrls(remote).server, pairingCode: pairing.credential } }, cors);
       }

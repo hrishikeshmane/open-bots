@@ -322,6 +322,42 @@ describe("browser requests on the control API", () => {
     }
   });
 
+  it("Sign out others ends an ask still waiting, one approved and not collected, and one whose link is being made", async () => {
+    const signOutOthers = () => request(port, { method: "DELETE", url: "/v1/browsers", headers: master() });
+    const waitingAsk = await ask();
+    assert.equal((await collect(waitingAsk.json)).status, 202);
+    const approvedAsk = await ask();
+    assert.equal((await collect(approvedAsk.json)).status, 202);
+    assert.equal((await approve(approvedAsk.json.code)).status, 200);
+    assert.equal((await signOutOthers()).status, 200);
+    for (const asked of [waitingAsk, approvedAsk]) {
+      const answer = await collect(asked.json);
+      assert.equal(answer.status, 403);
+      assert.equal(answer.json.code, "request_declined");
+    }
+    clock += 61_000; // the asks a minute
+    const making = await ask();
+    assert.equal((await collect(making.json)).status, 202);
+    assert.equal((await approve(making.json.code)).status, 200);
+    const before = minted.length;
+    let release;
+    mintGate = new Promise((resolve) => (release = resolve));
+    try {
+      const collecting = collect(making.json);
+      while (minted.length === before) await new Promise((resolve) => setTimeout(resolve, 5));
+      assert.equal((await signOutOthers()).status, 200);
+      release();
+      const answer = await collecting;
+      assert.equal(answer.status, 403, "no link for a browser signed out while it was made");
+      assert.equal(answer.json.code, "request_declined");
+      assert.equal(answer.json.link, undefined);
+    } finally {
+      release();
+      mintGate = null;
+      clock += 61_000;
+    }
+  });
+
   it("refuses an ask from another site, without an Origin, as text, through a rebinding Host or over remote access", async () => {
     assert.equal((await ask({ origin: "http://evil.example" })).status, 403, "another site's page");
     const bare = await ask({ "user-agent": "curl/8" });

@@ -72,14 +72,17 @@ export function pairingRoutes({ paths, readJson, tickets, browserRequests, regis
     }],
     ["GET", ["v1", "devices"], () => ({ devices: registry.list(), openCodes: registry.openCodes() })],
     // Browsers on this computer (browsers.mjs): each its own token from a pairing link. The list
-    // (`current`: the caller), "Sign out others" (every browser but the caller, and the old shared
-    // token for good), this browser's own sign-out, and one browser's.
+    // (`current`: the caller), "Sign out others" (every browser but the caller, the old shared
+    // token for good, and every link or ask not used yet), this browser's own sign-out, and one browser's.
     ["GET", ["v1", "browsers"], (_request, _params, context) => {
       assertLocalBrowser(context);
       return { browsers: browserRegistry.list(context.browser?.id ?? null), legacyUntil: browserRegistry.legacyUntil() };
     }],
     ["DELETE", ["v1", "browsers"], (_request, _params, context) => {
       assertLocalBrowser(context);
+      // A link nobody used yet, or an ask not collected yet, would sign another browser in a moment later.
+      tickets.voidAll();
+      browserRequests.voidAll();
       return browserRegistry.revokeOthers(context.browser?.id ?? null);
     }],
     ["DELETE", ["v1", "browsers", "self"], (_request, _params, context) => {
