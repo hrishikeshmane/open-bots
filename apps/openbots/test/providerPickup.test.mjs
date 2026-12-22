@@ -6,8 +6,10 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { controlPaths } from "../src/control/config.mjs";
+import { codexProviderEnvironment } from "../src/control/codexBotsConfig.mjs";
 import { cliSignature, createProviderPickup, instanceBusy, onlyAdds, PICKUP_EVERY_MS, pickupUpserts } from "../src/control/providerPickup.mjs";
 import { STATE_FILE } from "../src/control/botsSettingsState.mjs";
+import { writeOwnerProviderNames } from "../src/control/sandboxProviderEnv.mjs";
 import { importKit } from "../src/kit.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { recordTools } from "../src/toolsCli.mjs";
@@ -259,7 +261,7 @@ describe("provider pickup while a Bot replies (a rewrite of an instance ends its
   const env = { PATH: "/usr/bin:/bin", OPEN_BOTS_CLAUDE_SETTINGS: ownerSettings };
   const harness = (state) => {
     const syncs = [];
-    const pickup = createProviderPickup({ paths, env: state.env ?? env, installDirs: [".local/bin"], everyMs: 0, ensureBots: () => {}, ensureCodex: () => {}, sync: async (plan) => void syncs.push(plan), busy: (instanceId) => (instanceId === "claude-bots" ? state.busy : false), now: () => state.clock, holdMaxMs: 10_000, platform: state.platform ?? "linux" });
+    const pickup = createProviderPickup({ paths, env: state.env ?? env, installDirs: [".local/bin"], everyMs: state.everyMs ?? 0, ensureBots: () => {}, ensureCodex: () => {}, sync: async (plan) => void syncs.push(plan), busy: (instanceId) => (instanceId === "claude-bots" ? state.busy : (state.codexBusy ?? false)), now: () => state.clock, holdMaxMs: 10_000, refusedCodexBwrap: () => null, platform: state.platform ?? "linux" });
     return { pickup, syncs, bots: () => syncs.flatMap((plan) => plan.upserts).filter((upsert) => upsert.instanceId === "claude-bots") };
   };
   const valueOf = (upsert, name) => upsert.instance.environment.find((entry) => entry.name === name)?.value;
@@ -389,6 +391,105 @@ describe("provider pickup while a Bot replies (a rewrite of an instance ends its
     state.busy = true;
     await pickup.tick();
     assert.equal(bots().length, 2, "a rotated credential is written at once, reply or not");
+  });
+
+  it("waits(): answers what a look would hold, writing nothing; never for a removal, a quiet instance or an unknown one, nor with no look to come", async () => {
+    owner({});
+    const state = { busy: false, clock: 0 };
+    await settled(state);
+    const { pickup, syncs } = harness(state);
+    state.busy = true;
+    owner({ AWS_REGION: "eu-west-1" });
+    assert.equal(await pickup.waits("claude-bots"), false, "no look comes (not started): nobody else would write it");
+    const looking = harness({ ...state, everyMs: 3_600_000 });
+    looking.pickup.start();
+    try {
+      assert.equal(await looking.pickup.waits("claude-bots"), true, "only adds, while a reply runs");
+      assert.equal(await looking.pickup.waits("codex-bots"), false, "nothing of that instance's to write");
+      owner({});
+      assert.equal(await looking.pickup.waits("claude-bots"), false, "nothing to write");
+      writeOwnerProviderNames(paths.controlDir, ["AWS_REGION"]);
+      const now = JSON.parse(fs.readFileSync(paths.t3SettingsFile, "utf8")).providerInstances["claude-bots"];
+      writeSettings({ "claude-bots": { ...now, environment: [...now.environment, { name: "AWS_REGION", value: "eu-west-1" }] } });
+      assert.equal(await looking.pickup.waits("claude-bots"), false, "a removal is written at once");
+      fs.writeFileSync(paths.t3SettingsFile, "{");
+      assert.equal(await looking.pickup.waits("claude-bots"), false, "the server's settings can't be read");
+    } finally {
+      looking.pickup.stop();
+      writeOwnerProviderNames(paths.controlDir, []);
+    }
+    assert.deepEqual([...syncs, ...looking.syncs], [], "asking wrote nothing");
+    for (const busy of [false, null]) {
+      const other = harness({ ...state, busy, everyMs: 3_600_000 });
+      await settled(state);
+      owner({ AWS_REGION: "eu-west-1" });
+      other.pickup.start();
+      assert.equal(await other.pickup.waits("claude-bots"), false, `busy: ${busy}`);
+      other.pickup.stop();
+      owner({});
+    }
+  });
+
+  it("waits() for codex-bots too: Codex moved to a folder its PATH gains at the end (node in a system folder)", async () => {
+    owner({});
+    const codex = path.join(home, ".local", "bin", "codex");
+    // Read from the launcher's own environment (sandbox.mjs defaultNodeBin): a node of the system's adds no folder of its own.
+    const nodeWas = process.env.OPEN_BOTS_NODE;
+    process.env.OPEN_BOTS_NODE = "/usr/bin/node";
+    const wanted = () => kits.codex.codexBotsProviderInstanceConfig(paths.codexBotsDir, codexProviderEnvironment(paths, { env, installDirs: [".local/bin"] }), true);
+    writeSettings({ "codex-bots": wanted() });
+    executable(codex);
+    const { pickup } = harness({ busy: false, codexBusy: true, clock: 0, everyMs: 3_600_000 });
+    pickup.start();
+    try {
+      assert.equal(await pickup.waits("codex-bots"), true);
+      writeSettings({ "codex-bots": wanted() });
+      assert.equal(await pickup.waits("codex-bots"), false, "written: nothing waits");
+    } finally {
+      pickup.stop();
+      fs.rmSync(codex);
+      if (nodeWas === undefined) delete process.env.OPEN_BOTS_NODE;
+      else process.env.OPEN_BOTS_NODE = nodeWas;
+    }
+  });
+
+  it("waits() says no, and why in the log, when it can't tell; unreadable settings are no failure", async () => {
+    owner({});
+    const state = { busy: false, clock: 0 };
+    await settled(state);
+    owner({ AWS_REGION: "eu-west-1" });
+    const said = [];
+    const pickup = createProviderPickup({ paths, env, installDirs: [".local/bin"], everyMs: 3_600_000, ensureBots: () => {}, ensureCodex: () => {}, sync: async () => {}, log: (line) => said.push(line), busy: () => { throw new Error("the view broke"); } });
+    pickup.start();
+    try {
+      assert.equal(await pickup.waits("claude-bots"), false);
+      assert.deepEqual(said, ["providers: the view broke"]);
+      fs.writeFileSync(paths.t3SettingsFile, "{");
+      assert.equal(await pickup.waits("claude-bots"), false);
+      assert.equal(said.length, 1);
+    } finally {
+      pickup.stop();
+    }
+  });
+
+  it("stopped before its first look, it never looks", async () => {
+    owner({});
+    writeSettings({});
+    const { pickup, syncs } = harness({ busy: false, clock: 0, everyMs: 20 });
+    pickup.start();
+    pickup.stop();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(syncs, []);
+  });
+
+  it("a registration is never held, even one that carries no variable at all", async () => {
+    owner({});
+    writeSettings({});
+    const syncs = [];
+    const bare = { ...kits, bots: { ...kits.bots, botsInstanceEnvironment: () => [] } };
+    const pickup = createProviderPickup({ paths, env, kits: bare, installDirs: [".local/bin"], everyMs: 0, ensureBots: () => {}, ensureCodex: () => {}, sync: async (plan) => void syncs.push(plan), busy: () => true });
+    await pickup.tick();
+    assert.deepEqual(syncs.flatMap((plan) => plan.upserts.map((upsert) => upsert.instanceId)), ["claude-bots"]);
   });
 
   it("never holds the first registration, nor an update while the launcher can't see the server", async () => {

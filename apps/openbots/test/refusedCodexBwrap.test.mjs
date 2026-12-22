@@ -224,13 +224,14 @@ describe("Codex Bots while Codex would run a refused bwrap", linux, () => {
 
   // ---- the pickup, with the real refusal and the real records --------------------------------------
 
-  const pickup = (calls, ensures = {}) =>
+  const pickup = (calls, ensures = {}, options = {}) =>
     createProviderPickup({
+      ...options,
       paths: m.paths,
       env: m.env,
       installDirs: [],
-      everyMs: 0,
-      platform: "linux",
+      everyMs: options.everyMs ?? 0,
+      platform: options.mac ? "darwin" : "linux",
       ensureBots: () => (calls.push("ensureBots"), ensures.bots?.()),
       ensureCodex: () => (calls.push("ensureCodex"), ensures.codex?.()),
       sync: async ({ upserts }) => {
@@ -269,12 +270,92 @@ describe("Codex Bots while Codex would run a refused bwrap", linux, () => {
     assert.equal(codexRefusedNow(m.paths, { env: m.env }), null);
   });
 
+  /** Asks a pickup whose looks come (an hour apart: none runs by itself here). */
+  const asking = async (look, body) => {
+    look.start();
+    try {
+      return await body();
+    } finally {
+      look.stop();
+    }
+  };
+
+  it("the stop never waits for a reply: a look writes its PATH at once, and Set up is never told to leave it", async () => {
+    empty();
+    const calls = [];
+    const look = pickup(calls, { codex: () => ensure({ trial: false }) }, { busy: () => true, everyMs: 3_600_000 });
+    await look.tick();
+    // Something that does wait, so that nothing below passes because nothing ever would.
+    const held = serverPath("codex-bots");
+    pathHeld("codex-bots", held.split(":").slice(0, -1).join(":"));
+    assert.deepEqual((await look.tick()).held, ["codex-bots"], "a folder at the end waits for the reply");
+    await asking(look, async () => {
+      assert.equal(await look.waits("codex-bots"), true);
+      m.says.version = "bubblewrap 0.9.0";
+      assert.equal(await look.waits("codex-bots"), false, "Codex must be stopped, and isn't yet");
+      // Set up's own ensure puts the stop in; its PATH is Set up's to write then, not left to a look.
+      ensure({ trial: false });
+      assert.equal(codexStopped(m.paths), true);
+      assert.equal(await look.waits("codex-bots"), false, "the stop's PATH");
+      writeCodexStop(m.paths, null);
+    });
+    calls.length = 0;
+    const stopped = await look.tick();
+    assert.deepEqual(calls, ["ensureCodex", "sync"], "while the reply runs, though an update of it was being held");
+    assert.equal(stopped.held, undefined);
+    assert.equal(serverPath("codex-bots"), codexStopDir(m.paths));
+  });
+
+  it("the end of the stop never waits either: nothing can be replying on the stop's folder alone", async () => {
+    empty();
+    const calls = [];
+    const look = pickup(calls, { codex: () => ensure({ trial: false }) }, { busy: () => true, everyMs: 3_600_000 });
+    m.says.version = "bubblewrap 0.9.0";
+    await look.tick();
+    assert.equal(serverPath("codex-bots"), codexStopDir(m.paths));
+    // A turn tried meanwhile: the server starts `codex` from this PATH, which ends at once with the reason.
+    const run = spawnSync("codex", ["app-server"], { encoding: "utf8", env: { PATH: serverPath("codex-bots") } });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, new RegExp(CODEX_STOP_MARK));
+    m.says.version = "bubblewrap 0.13.1";
+    await asking(look, async () => {
+      ensure({ trial: false });
+      assert.equal(await look.waits("codex-bots"), false, "Set up writes it now");
+    });
+    calls.length = 0;
+    const released = await look.tick();
+    assert.deepEqual(calls, ["sync"], "that failing turn holds nothing");
+    assert.equal(released.held, undefined);
+    assert.ok(serverPath("codex-bots").split(":").includes(m.bin));
+  });
+
+  it("the shell is shut at once while a reply runs, by the look that holds the instance's PATH for it", async () => {
+    fs.rmSync(path.join(m.bin, "codex"));
+    writeExecutable(path.join(m.bin, "claude"), "#!/bin/sh\nexit 0\n");
+    writeExecutable(path.join(m.bin, "socat"), "#!/bin/sh\nexit 0\n");
+    empty();
+    const calls = [];
+    const look = pickup(calls, { bots }, { busy: () => true, everyMs: 3_600_000 });
+    await look.tick();
+    assert.equal(denied(), false);
+    const was = serverPath("claude-bots");
+    pathHeld("claude-bots", was.split(":").slice(0, -1).join(":"));
+    m.says.version = "bubblewrap 0.9.0";
+    calls.length = 0;
+    assert.deepEqual((await look.tick()).held, ["claude-bots"]);
+    assert.deepEqual([calls, denied()], [["ensureBots"], true]);
+    // Set up is told the same: its own ensure (the look's) shut the shell already, and the PATH alone is left.
+    await asking(look, async () => assert.equal(await look.waits("claude-bots"), true));
+    assert.equal(denied(), true);
+  });
+
   it("the pickup shuts the shell and puts the stop in while the server's settings can't be read, and does nothing else then", async () => {
     writeExecutable(path.join(m.bin, "claude"), "#!/bin/sh\nexit 0\n");
     fs.mkdirSync(path.dirname(m.paths.t3SettingsFile), { recursive: true });
     fs.writeFileSync(m.paths.t3SettingsFile, "{ half-written");
     const calls = [];
-    const look = pickup(calls, { bots: () => bots(), codex: () => ensure({ trial: false }) });
+    const said = [];
+    const look = pickup(calls, { bots: () => bots(), codex: () => ensure({ trial: false }) }, { log: (line) => said.push(line) });
     assert.equal(await look.tick(), null);
     assert.deepEqual(calls, []);
     m.says.version = "bubblewrap 0.9.0";
@@ -285,13 +366,43 @@ describe("Codex Bots while Codex would run a refused bwrap", linux, () => {
     calls.length = 0;
     assert.equal(await look.tick(), null);
     assert.deepEqual(calls, [], "once");
+    assert.deepEqual(said, [], "a look that ends there, not one that fails there");
+  });
+
+  it("the stop goes in while only the PATH the server holds leads to a refused bwrap, and out once the server has the stop's", async () => {
+    const old = path.join(m.home, "old");
+    writeExecutable(path.join(old, "bwrap"), "#!/bin/sh\nexit 0\n");
+    m.paths.sandboxTrials.versionOf = (file) => (file.startsWith(old) ? "bubblewrap 0.9.0" : "bubblewrap 0.13.1");
+    empty();
+    const calls = [];
+    const look = pickup(calls, { codex: () => ensure({ trial: false }) });
+    await look.tick();
+    const right = serverPath("codex-bots");
+    pathHeld("codex-bots", `${codexStopDir(m.paths)}:${old}:${m.bin}`);
+    calls.length = 0;
+    await look.tick();
+    assert.deepEqual(calls, ["ensureCodex", "sync"]);
+    assert.equal(serverPath("codex-bots"), codexStopDir(m.paths));
+    await look.tick();
+    assert.equal(serverPath("codex-bots"), right);
+  });
+
+  it("nothing is stopped on a Mac, whatever is said of a bwrap", async () => {
+    empty();
+    const calls = [];
+    const look = pickup(calls, { codex: () => ensure({ trial: false }) }, { mac: true, refusedCodexBwrap: () => ({ file: "/old", version: null, recorded: false }) });
+    await look.tick();
+    calls.length = 0;
+    await look.tick();
+    assert.deepEqual(calls, []);
   });
 
   const bots = () => ensureBotsSettings({ ...m.paths, sandboxTrials: { ...m.paths.sandboxTrials, trial: () => null, relayTrial: () => null, rootTools: null } }, { env: m.env });
   const denied = () => JSON.parse(fs.readFileSync(path.join(m.paths.claudeBotsDir, "settings.json"), "utf8")).permissions.deny.includes("Bash");
-  const claudeHeld = (value) => {
+  /** The server's settings hold `value` as that instance's PATH, the rest of it as it was. */
+  const pathHeld = (id, value) => {
     const now = JSON.parse(fs.readFileSync(m.paths.t3SettingsFile, "utf8"));
-    now.providerInstances["claude-bots"].environment = now.providerInstances["claude-bots"].environment.map((entry) => (entry.name === "PATH" ? { ...entry, value } : entry));
+    now.providerInstances[id].environment = now.providerInstances[id].environment.map((entry) => (entry.name === "PATH" ? { ...entry, value } : entry));
     fs.writeFileSync(m.paths.t3SettingsFile, JSON.stringify(now));
   };
 
@@ -343,7 +454,7 @@ describe("Codex Bots while Codex would run a refused bwrap", linux, () => {
     assert.equal(denied(), false);
     calls.length = 0;
     // The server's settings hold a PATH that leads to the old one; the one built now does not.
-    claudeHeld(`${old}:${m.bin}`);
+    pathHeld("claude-bots", `${old}:${m.bin}`);
     await look.tick();
     assert.deepEqual(calls, ["ensureBots", "sync", "ensureBots"]);
     assert.equal(shutAtSync, true, "shut before the server's PATH moves");
