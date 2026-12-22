@@ -116,7 +116,8 @@ type Page = {
   screenshot: (file: string) => Promise<string>;
   close: () => Promise<void>;
 };
-let chrome: { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void } | null = null;
+type Chrome = { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void };
+let chrome = null as Chrome | null;
 let usageChat: string | null = null;
 let up = false;
 let exitCode = 0;
@@ -270,7 +271,7 @@ try {
   if (out !== null && usageChat !== null) {
     fs.mkdirSync(out, { recursive: true });
     const web = `http://127.0.0.1:${ports.web}`;
-    chrome = (await launchChrome()) as typeof chrome;
+    chrome = (await launchChrome()) as Chrome;
     const pairLink = () => {
       const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", ports.web))?.[0];
       if (!link) throw new Error("no pairing link");

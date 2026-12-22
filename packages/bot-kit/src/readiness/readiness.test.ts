@@ -56,7 +56,7 @@ describe("connectionHealth", () => {
     });
     expect(down).toEqual({
       state: "server-down",
-      label: "Server unreachable",
+      label: "OpenBots' server isn't answering",
       detail: "The server did not answer: it is down, or not reachable from this browser.",
       rawDetail: "connect ECONNREFUSED 127.0.0.1:4773",
       retryAt: 42,
@@ -466,7 +466,7 @@ describe("readinessReport", () => {
   });
 
   it("reports server-down, unauthorized and no server with fix-its", () => {
-    const down = readinessReport(input({ connection: { state: "server-down", label: "Server unreachable", detail: "ECONNREFUSED", rawDetail: "ECONNREFUSED", retryAt: null } }));
+    const down = readinessReport(input({ connection: { state: "server-down", label: "OpenBots' server isn't answering", detail: "ECONNREFUSED", rawDetail: "ECONNREFUSED", retryAt: null } }));
     // Start first: the setup screen shows the first command, and the app's notice says start too.
     expect(byId(down, "server")).toMatchObject({ status: "error", commands: ["npm run t3 -- start", "npm run t3 -- status"] });
     expect(byId(down, "bots-instance")?.status).toBe("off");
@@ -1058,7 +1058,7 @@ describe("the 80% plan-window warning", () => {
 describe("run failures a readiness blocker explains (QA-045)", () => {
   // The launcher's words (`openbots status`: "the sandbox isn't ready"; TOOLS_MISSING's next step), with the command readiness offers.
   const SANDBOX = "Bots can't start until the sandbox is ready. Install bubblewrap and socat, or run npm run t3 -- tools install on the computer your Bots run on, then try again.";
-  const TOOLS_MISSING = "TOOLS_MISSING: Install bubblewrap and socat, or run `openbots tools install` (docs/guide/sandbox-without-root.md).";
+  const TOOLS_MISSING = "Install bubblewrap and socat, or run `openbots tools install` (docs/guide/sandbox-without-root.md). (TOOLS_MISSING)";
 
   const AUTH = "Claude could not authenticate. For subscription login, run `claude auth login` on this environment's machine, then start a new thread.";
   const SINCE = "2026-10-14T18:50:00.000Z";
@@ -1075,7 +1075,7 @@ describe("run failures a readiness blocker explains (QA-045)", () => {
     const words = fs.readFileSync(path.join(repoRoot, "apps/openbots/src/statusWords.mjs"), "utf8");
     const step = /^\s*TOOLS_MISSING: "([^"]+)",$/mu.exec(words)?.[1];
     expect(step).toBeTruthy();
-    expect(SANDBOX_TOOLS_STATUS).toBe(`TOOLS_MISSING: ${step}`);
+    expect(SANDBOX_TOOLS_STATUS).toBe(`${step} (TOOLS_MISSING)`);
     expect(TOOLS_MISSING).toBe(SANDBOX_TOOLS_STATUS);
   });
 

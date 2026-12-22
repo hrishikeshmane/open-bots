@@ -38,9 +38,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
-// @ts-ignore: plain JS helpers
 import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
-// @ts-ignore: plain JS helpers
 import { seedSandboxTools } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -473,15 +471,16 @@ try {
   // A WebSearch whose query reads like a URL (QA-2 item 4): T3 shows it exactly like a WebFetch
   // (prompt and pattern are the query, no tool name), so only Claude's own record tells them apart.
   await sendWhenIdle("SCRIPT-search");
-  let searched = await nextCard(seen, 45_000);
-  check("search: the WebSearch card arrives (command)", searched?.card.requestKind === "command", searched?.card ?? "no card");
-  if (searched) {
+  const asked = await nextCard(seen, 45_000);
+  check("search: the WebSearch card arrives (command)", asked?.card.requestKind === "command", asked?.card ?? "no card");
+  if (asked) {
+    let searched = asked;
     // The card can show before T3 has filled in its prompt (a runner saw it empty twice in 24): read it again until it has one.
     const shownAt = Date.now();
     while (searched.card.prompt == null && Date.now() - shownAt < 10_000) {
       await sleep(200);
       const chat = await chatNow();
-      const again = chat.pending.approvals.find((approval) => approval.requestId === searched!.card.requestId);
+      const again = chat.pending.approvals.find((approval) => approval.requestId === asked.card.requestId);
       if (again) searched = { chat, card: again };
     }
     say(`      search: the card's prompt was there ${Date.now() - shownAt} ms after the card`);

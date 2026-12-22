@@ -178,6 +178,7 @@ function iconSvg(seed) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="10" fill="hsl(${hue} 60% 50%)"/><text x="20" y="27" font-family="sans-serif" font-size="20" font-weight="700" fill="#fff" text-anchor="middle">${letter}</text></svg>`;
 }
 
+/** @param {{ key?: string, port?: number, allowHttpOrigins?: ReadonlyArray<string>, entries?: ReadonlyArray<object>, preinstalled?: ReadonlyArray<string> }} [options] */
 export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = [], entries = feedEntries(), preinstalled = [] } = {}) {
   if (typeof key !== "string" || key.length < 32) throw new Error("a fake Executor needs the launcher's key (32+ characters)");
   const state = { apps: [], accounts: [], links: [], connections: new Map(), clients: [], signIns: new Map(), codes: new Map(), revision: 1, allowHttpOrigins: [...allowHttpOrigins], feed: { github: [], linear: [], sentry: [] }, deployed: [], noTools: null };
@@ -203,6 +204,7 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
     for (const res of live) res.write(frame);
   };
   // Executor sends a renamed field under its legacy key too (`withLegacyKeys`): activeVersion, activeDeployment.
+  /** @type {(app: { id: string, activeVersion?: unknown }) => { id: string, activeDeployment: unknown }} */
   const publicApp = (app) => ({ ...Object.fromEntries(Object.entries(app).filter(([name]) => !name.startsWith("_"))), activeDeployment: app.activeVersion });
   const publicAccount = (account) => ({
     id: account.id,

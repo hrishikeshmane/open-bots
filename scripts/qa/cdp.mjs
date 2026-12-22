@@ -50,7 +50,11 @@ export function socketCensus() {
   }
 }
 
-/** `hideScrollbars: false`: classic scrollbars that take layout room (15px, 11px thin), as on Windows and Linux. */
+/**
+ * `hideScrollbars: false`: classic scrollbars that take layout room (15px, 11px thin), as on Windows and Linux.
+ *
+ * @param {{ args?: ReadonlyArray<string>, headless?: boolean, timeoutMs?: number, hideScrollbars?: boolean }} [options]
+ */
 export async function launchChrome({ args = [], headless = true, timeoutMs = 20_000, hideScrollbars = true } = {}) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "open-bots-qa-cdp-"));
   seedQuietProfile(profile);

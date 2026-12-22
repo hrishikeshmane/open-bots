@@ -27,10 +27,8 @@ import { parseArgs } from "node:util";
 
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
-// @ts-ignore: plain JS helpers
 import { SIGN_IN_ENDED_BLOCKER } from "../../apps/openbots/src/statusBlockers.mjs";
 import { SIGN_IN_REFUSED_SUMMARY } from "../../packages/bot-kit/src/readiness/index.ts";
-// @ts-ignore: plain JS helpers
 import { REFUSED_TOKEN_BODY } from "./fixtures/claude-stub-model.mjs";
 import { botRecord, connectFirstBot, enterStubStack, errorCards, removeRoot, serverToken, sleep, startStubStack, textIn, until, VIEWS, writeInChat } from "./fixtures/claude-stub-stack.ts";
 
@@ -124,7 +122,7 @@ try {
     }
   };
   // The words before the command (a dev stack names its command `npm run openbots --`).
-  const ENDED = SIGN_IN_ENDED_BLOCKER.split(":")[0];
+  const ENDED = SIGN_IN_ENDED_BLOCKER.split(":")[0]!;
   const refusedStatus = await until(() => statusNow().includes(ENDED), 60_000);
   const statusText = statusNow();
   check("said: openbots status says the sign-in ended, while the server's own probe says signed in", refusedStatus && probe === "authenticated", statusText.split("\n").filter((line) => /sign-in|signed/i.test(line)));

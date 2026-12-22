@@ -251,7 +251,7 @@ async function onFreshStack(label: string, steps: ReadonlyArray<Step>): Promise<
     fs.writeFileSync(fixtureFile, JSON.stringify(fixture));
     openbots("executor", "setup", "--fake", "--fixture", fixtureFile);
     const before = await control.listBots();
-    check(`[${label}] an install with no Bots`, before.ok && before.value.bots.length === 0, before.ok ? before.value.bots.map((bot) => bot.slug) : before.error);
+    check(`[${label}] an install with no Bots`, before.ok && before.value.bots.length === 0, before.ok ? before.value.bots.map((bot) => bot.botId) : before.error);
 
     const pairLink = () => {
       const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];

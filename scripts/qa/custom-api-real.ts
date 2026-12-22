@@ -30,13 +30,9 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
-// @ts-ignore: plain JS modules
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
-// @ts-ignore
 import { readExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
-// @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
-// @ts-ignore
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -192,7 +188,7 @@ async function openForm(page: Page) {
   await page.waitFor("[data-testid=app-shell]");
   await page.goto(`${web}/apps`);
   // A pasted address in the search becomes the entry (with the full catalog, the More menu has it too).
-  await page.waitFor("[data-testid=apps-search]", 90_000);
+  await page.waitFor("[data-testid=apps-search]", { timeout: 90_000 });
   await typeInto(page, "[data-testid=apps-search]", specUrl);
   await page.waitFor("[data-testid=apps-url-row]");
   check("entry: a pasted address offers Add your own API", ((await text(page, "[data-testid=apps-url-row]")) ?? "").includes("Add your own API"), await text(page, "[data-testid=apps-url-row]"));
@@ -202,9 +198,15 @@ async function openForm(page: Page) {
   await typeInto(page, "[data-testid=url-name]", "Team Notes");
   await typeInto(page, "[data-testid=url-key]", API_KEY);
 }
+/** The managed Executor's address and key file, as the launcher recorded them. */
+function managedExecutor() {
+  const { config } = readExecutorConfig(paths, { dev: true });
+  if (config === null || !("url" in config)) throw new Error(`no managed Executor is recorded: ${JSON.stringify(config)}`);
+  return config;
+}
 /** The vault itself, as an observer (the script holds the scratch Executor's key; the page never does). */
 async function vault(route: string) {
-  const { config } = readExecutorConfig(paths, { dev: true });
+  const config = managedExecutor();
   const response = await fetch(new URL(route, config.url), { headers: { authorization: `Bearer ${fs.readFileSync(config.keyFile, "utf8").trim()}`, accept: "application/json" } });
   return response.json() as Promise<unknown>;
 }
@@ -219,7 +221,7 @@ const filesUnder = (dir: string): Array<string> => {
 try {
   // ---- port
   const setUp = openbots(["executor", "setup"]);
-  const { config } = readExecutorConfig(paths, { dev: true });
+  const config = managedExecutor();
   const port = Number(new URL(config.url).port);
   if (squatted) check("port: 4399 taken, so the first setup recorded the next free port", port !== 4399 && port > 4399 && /4399 is in use/.test(setUp), { port, setUp });
   else check("port: 4399 was taken by someone else before this run; the setup still recorded a free port", port >= 4399, { port });
@@ -240,10 +242,10 @@ try {
   await openForm(page);
   await page.screenshot(path.join(shots, "01-form-1440-light.png"));
   check("form: the key is a password field", (await page.evaluate(`document.querySelector("[data-testid=url-key]").type`)) === "password");
-  check("form: the kind is OpenAPI, from the address", (await page.evaluate(`document.querySelector("[data-testid=url-kind-openapi]")?.getAttribute("aria-pressed") ?? document.querySelector("[data-testid=url-kind-openapi]")?.getAttribute("data-pressed")`)) !== null);
+  check("form: the kind is OpenAPI, from the address", (await page.evaluate(`document.querySelector("[data-testid=url-kind-openapi]")?.getAttribute("aria-pressed") ?? document.querySelector("[data-testid=url-kind-openapi]")?.getAttribute("data-pressed")`)) === "true");
   const before = apiSeen.length;
   await press(page, "[data-testid=url-add]");
-  await page.waitFor("[data-testid=url-field-error]", 30_000);
+  await page.waitFor("[data-testid=url-field-error]", { timeout: 30_000 });
   const refused = await text(page, "[data-testid=url-field-error]");
   check("off: the local spec is refused under the address in plain words", refused === "An address on this computer isn't allowed here.", refused);
   await page.screenshot(path.join(shots, "02-refused-local-1440-light.png"));
@@ -284,7 +286,7 @@ try {
   const provider = listed?.requirements.accounts.service?.provider ?? "";
   const saved = await accountsOf(provider);
   check("add: the vault holds one saved key for it", saved.length === 1, saved);
-  const { config: running } = readExecutorConfig(paths, { dev: true });
+  const running = managedExecutor();
   const called = await fetch(new URL("/v1/tools/call", running.url), {
     method: "POST",
     headers: { authorization: `Bearer ${fs.readFileSync(running.keyFile, "utf8").trim()}`, "content-type": "application/json" },
@@ -326,12 +328,12 @@ try {
 
   // ---- the app's detail, then Remove
   await press(page, "[data-testid=custom-found-done]");
-  await page.waitFor("[data-testid=app-detail]", 30_000);
+  await page.waitFor("[data-testid=app-detail]", { timeout: 30_000 });
   await sleep(800);
   await page.screenshot(path.join(shots, "04-detail-1440-light.png"));
   check("detail: its tool switches are there, as for any app", (await until(page, `document.querySelectorAll("[data-testid=tool-switch]").length === 3 || document.querySelector("[data-testid=tool-switches-toggle]")`, 15_000)) === true);
   await dark.goto(`${web}/apps`);
-  await dark.waitFor("[data-testid=apps-search]", 60_000);
+  await dark.waitFor("[data-testid=apps-search]", { timeout: 60_000 });
   await typeInto(dark, "[data-testid=apps-search]", specUrl);
   await dark.waitFor("[data-testid=apps-url-row]");
   await press(dark, "[data-testid=apps-url-row]");

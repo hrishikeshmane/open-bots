@@ -21,6 +21,7 @@ import { deliverFresh } from "../../apps/openbots/src/control/freshDelivery.mjs"
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
 import { applyClock, readClock, writeClock } from "../../apps/openbots/src/limits/clock.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+import type { RoutineClockEntry } from "../../packages/bot-kit/src/routines/clock.ts";
 import * as delivery from "../../packages/t3-adapter/src/delivery.ts";
 import { withT3Script, type ScriptClient } from "../../packages/t3-adapter/src/script.ts";
 import { serverPortFromEnv } from "../lib/serverPort.mjs";
@@ -32,7 +33,7 @@ const port = Number(values["t3-port"]);
 if ([3773, 3774].includes(port)) throw new Error("3773/3774 are the user's own T3");
 const url = `http://127.0.0.1:${port}`;
 const token = (JSON.parse(spawnSync(process.execPath, [path.join(ROOT, "apps/openbots/bin/openbots.mjs"), "token", "--json"], { encoding: "utf8", env: { ...process.env, OPEN_BOTS_DEV: "1" } }).stdout) as { token: string }).token;
-const call = <A>(body: (client: ScriptClient) => import("effect/Effect").Effect<A, unknown>) => withT3Script({ url, token }, body);
+const call = <A>(body: Parameters<typeof withT3Script<A, unknown>>[1]) => withT3Script({ url, token }, body);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const results: Array<{ check: string; ok: boolean; detail?: unknown }> = [];
 const check = (name: string, ok: boolean, detail?: unknown) => {
@@ -110,7 +111,7 @@ try {
     const calls: Array<unknown> = [];
     const session = { setEnabled: async (...args: Array<unknown>) => void calls.push(["setEnabled", ...args]), setSchedule: async (...args: Array<unknown>) => void calls.push(["setSchedule", ...args]) };
     const applied = await applyClock({ paths, t3: session, routines: await call((client) => client.listScheduledTasks), serverZone: zone, nowMs: Date.now() });
-    check("1: the routine clock records it ran, and never touches the row", applied === 1 && (await readClock(paths)).routines[once.id]?.state === "done" && calls.length === 0, { applied, calls });
+    check("1: the routine clock records it ran, and never touches the row", applied === 1 && ((await readClock(paths)).routines as Record<string, RoutineClockEntry>)[once.id]?.state === "done" && calls.length === 0, { applied, calls });
   } finally {
     removeState(temp);
   }

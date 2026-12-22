@@ -29,7 +29,6 @@ import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/pla
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS helper
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -203,7 +202,7 @@ try {
 
   // 2. The other Bot starts while the first still streams in the open chat.
   await withT3Script(admin, (client) => client.send(threads[BOTS[1].slug]!, `/script ${JSON.stringify({ chunkMs: CHUNK_MS, steps: [{ say: LONG_REPLY }] })}`));
-  let side: { status: string | null; alive: boolean } | null = null;
+  let side = null as { status: string | null; alive: boolean } | null;
   const sideStarted = Date.now();
   for (; Date.now() - sideStarted < 20_000; await sleep(100)) {
     side = (await page.evaluate(`(() => { const row = document.querySelector("[data-testid=roster-row][data-slug=${BOTS[1].slug}]"); return row && { status: row.getAttribute("data-status"), alive: row.querySelector("[data-avatar-stage] svg") !== null }; })()`)) as typeof side;

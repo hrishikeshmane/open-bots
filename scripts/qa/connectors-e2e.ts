@@ -27,17 +27,11 @@ import { parseArgs } from "node:util";
 
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { startMockApi } from "../../packages/connectors-mcp/integration/mock-api.ts";
-// @ts-ignore: plain JS launcher modules
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
-// @ts-ignore
 import { forgetHeads } from "../../apps/openbots/src/control/auditChain.mjs";
-// @ts-ignore
 import { executorDirs, holdFakeExecutor, installFakeFixture, readExecutorConfig, removeExecutorConfig, writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
-// @ts-ignore
 import { startControlServer } from "../../apps/openbots/src/control/server.mjs";
-// @ts-ignore
 import { readControlToken } from "../../apps/openbots/src/control/token.mjs";
-// @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -268,7 +262,7 @@ try {
       fs.existsSync(path.join(paths.connectorsArchiveDir, slug)),
       folder !== null && fs.existsSync(folder),
       fs.existsSync(path.join(paths.botsStateDir, slug)),
-      previousOptIn === false && restored?.json?.options?.unsandboxedConnectors === true,
+      previousOptIn === false && restored?.json?.options?.unsandboxedConnectors !== false,
     ];
     const names = ["connector state", "archived audit", "Bot folder", "Bot state", "opt-in"];
     check("cleaned up (Bot, folder, state, connector state, archived audit, fixture, opt-in)", leftovers.every((left) => !left), names.filter((_name, index) => leftovers[index]).join(", "));

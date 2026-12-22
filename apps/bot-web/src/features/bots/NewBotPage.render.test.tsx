@@ -7,9 +7,9 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const state = { created: 0, refuse: null as null | { error: string; code?: string } };
+const state = { created: 0, lists: null as null | string, refuse: null as null | { error: string; code?: string } };
 const at = (iso: string) => ({ createdAt: iso, updatedAt: iso, latestRunCompletedAt: iso, latestRunStartedAt: iso, latestUserMessageAt: iso });
-const RECORDS = [
+const RECORDS: Array<{ slug: string; project: object; spec: { name: string; avatar: { color: string } } | null; state: object | null; homeThread: object }> = [
   { slug: "chief", project: {}, spec: null, state: { primary: true, placement: { section: "", pinned: false, hidden: false } }, homeThread: at("2026-01-01T00:00:00Z") },
   { slug: "notes", project: {}, spec: null, state: null, homeThread: at("2026-03-01T00:00:00Z") },
   { slug: "old-helper", project: {}, spec: null, state: null, homeThread: at("2026-02-01T00:00:00Z") },
@@ -36,6 +36,8 @@ vi.mock("../../lib/bots", () => ({
   createBot: async () => {
     if (state.refuse !== null) return { ok: false, ...state.refuse };
     state.created += 1;
+    // As the launcher's list has it, before the page is left.
+    if (state.lists !== null) RECORDS.push({ slug: state.lists, project: {}, spec: { name: "Draft Name", avatar: { color: "blue" } }, state: null, homeThread: at("2026-04-01T00:00:00Z") });
     return { ok: true, value: { slug: "draft-name", homeThreadId: "draft-home" } };
   },
 }));
@@ -68,6 +70,8 @@ afterEach(async () => {
   host = null;
   sessionStorage.clear();
   state.created = 0;
+  state.lists = null;
+  RECORDS.splice(3);
   state.refuse = null;
 });
 async function open() {
@@ -120,6 +124,25 @@ describe("New Bot › Blank keeps what you typed", () => {
     await open();
     await open();
     expect(sessionStorage.length).toBe(0);
+  });
+});
+
+describe("New Bot › Blank while the Bot is being made", () => {
+  it("never says you already have the Bot it is making (the line pushed the form down as you pressed Create)", async () => {
+    state.lists = "draft-name";
+    await open();
+    type("bot-name", "Draft Name");
+    await act(async () => host!.querySelector<HTMLFormElement>("[data-testid=new-bot-form]")!.requestSubmit());
+    expect(state.created).toBe(1);
+    expect(RECORDS).toHaveLength(4);
+    expect(host!.querySelector("[data-testid=bot-name-twin]")).toBeNull();
+  });
+
+  it("still says it for another Bot with the name", async () => {
+    RECORDS.push({ slug: "other", project: {}, spec: { name: "Draft Name", avatar: { color: "blue" } }, state: null, homeThread: at("2026-04-01T00:00:00Z") });
+    await open();
+    type("bot-name", "Draft Name");
+    expect(host!.querySelector("[data-testid=bot-name-twin]")?.textContent).toContain("You already have a Bot called “Draft Name”");
   });
 });
 

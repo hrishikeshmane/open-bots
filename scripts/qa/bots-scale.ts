@@ -20,7 +20,6 @@ import { BOT_COLORS, botStateJson, draftFromTemplate, newBotState, planNewBot } 
 import { AVATAR_SHAPES } from "../../packages/bot-kit/src/domain/index.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS helper
 import { serverPortFromEnv } from "../lib/serverPort.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");

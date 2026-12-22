@@ -48,21 +48,14 @@ import { parseArgs } from "node:util";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { newRoomMessageId } from "../../packages/bot-kit/src/control/rooms.ts";
 import { PREFS_KEY } from "../../packages/bot-kit/src/prefs/index.ts";
-// @ts-ignore: plain JS helpers
 import { parseWordList, privateWordsFile } from "../scan-private.mjs";
 import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS helpers
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
-// @ts-ignore: plain JS helpers
 import { writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
-// @ts-ignore: plain JS helpers
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
-// @ts-ignore: plain JS helpers
 import { startFakeExecutorHttp } from "./fake-executor-http.mjs";
-// @ts-ignore: plain JS helpers
 import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
-// @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -417,7 +410,8 @@ const t3Url = `http://127.0.0.1:${ports.t3}`;
 const t3 = (...scopes: Array<string>) => ({ url: t3Url, token: (JSON.parse(dev("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token });
 const operate = () => t3("orchestration:operate", "orchestration:read");
 
-let chrome: { send: (method: string, params?: Record<string, unknown>) => Promise<unknown>; newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => Promise<void> } | null = null;
+type Chrome = { send: (method: string, params?: Record<string, unknown>) => Promise<unknown>; newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void };
+let chrome = null as Chrome | null;
 type Page = {
   goto: (url: string) => Promise<unknown>;
   waitFor: (selector: string, options?: { timeout?: number }) => Promise<unknown>;
@@ -464,7 +458,7 @@ const rectOf = async (page: Page, selector: string, pad = 0) =>
   (await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.max(0, r.x - ${pad}), y: Math.max(0, r.y - ${pad}), width: r.width + ${pad * 2}, height: r.height + ${pad * 2} }; })()`)) as { x: number; y: number; width: number; height: number } | null;
 
 try {
-  chrome = (await launchChrome()) as typeof chrome;
+  chrome = (await launchChrome()) as Chrome;
   if (stacks.has("1")) {
     // ---- 1. the dev stack on the stub ------------------------------------------------------------------
     say(`dev stack: server :${ports.t3}, launcher :${ports.control}, web :${ports.web}; stub ${stubUrl}; Claude ${native.version}; state ${scratch}`);

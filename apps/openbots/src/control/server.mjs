@@ -277,7 +277,7 @@ export async function startControlServer({
   onError = () => {},
   notifier = null,
   defaultClickOrigin = null,
-  notifyLookup,
+  notifyLookup = undefined,
   t3StartedAt = () => null,
   /** The disk holding the server's data, nearly or quite full (diskSpace.mjs diskProblem: `{ bytes, text }`), else null. In /v1/health. */
   diskSpace = () => diskProblem(paths.t3Home),

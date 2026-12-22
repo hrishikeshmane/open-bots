@@ -410,7 +410,7 @@ try {
   await page.click("[data-testid=app-request-continue]");
   const continued = await until(
     "the Continue message and an answer",
-    async () => ({ items: ((await withT3Script(t3(), (client) => client.threadChat(scout.threadId))) as { items: Array<{ kind: string; text?: string }> }).items.slice(-6).map((item) => ({ kind: item.kind, text: item.text })) }),
+    async () => ({ items: (await withT3Script(t3(), (client) => client.threadChat(scout.threadId))).items.slice(-6).map((item) => ({ kind: item.kind, text: "text" in item ? item.text : undefined })) }),
     (chat) => {
       // What the owner sent, before the launcher's own context lines (`<openbots-…>`) that every message carries to the model.
       const index = chat.items.findIndex((item) => item.kind === "user" && item.text?.split("\n\n<openbots-")[0] === "I gave you access to Gmail (read). Please go on.");
