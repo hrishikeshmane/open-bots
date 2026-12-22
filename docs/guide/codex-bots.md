@@ -49,6 +49,8 @@ The limits, by design ([docs/hld/codex-bots.md](../hld/codex-bots.md)):
 
 - **No apps.** Apps through Executor are for Claude Bots only for now. ChatGPT's own apps and
   plugins are off.
+- **A sandbox tool without a known flaw.** On Linux, Codex Bots are stopped while the `bwrap` Codex would
+  run is older than 0.12.0 ([what to do](troubleshooting.md#codex-bots-are-stopped)).
 - **A read-only shell.** Commands run in Codex's sandbox, which can't write files or reach the
   network. Writes go through file changes (patches), each on a card. A command card whose command
   would write says it will likely fail. A command that asks to leave the sandbox is Deny only.

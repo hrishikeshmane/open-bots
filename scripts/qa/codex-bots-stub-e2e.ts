@@ -36,7 +36,7 @@ import { execCall, findNativeCodex, oldCodexGap, patchCall, reapProcessesUnder, 
 // @ts-ignore: plain JS helpers
 import { runBrowser } from "../lib/browserRun.mjs";
 // @ts-ignore: plain JS helpers
-import { seedScratchCodexStamp } from "../lib/privateStack.mjs";
+import { recordCarriedTools, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -64,6 +64,8 @@ const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "codex-stub-e2e-")));
 fs.chmodSync(scratch, 0o700);
+// OpenBots' own bwrap, as on an install: Codex Bots are stopped on Codex's bundled one.
+recordCarriedTools(path.join(scratch, "tools"));
 // Beside the state dir, not in it (the launcher refuses a state root holding the home's ~/.t3).
 const fakeHome = values["fake-home"] ? `${scratch}-home` : null;
 if (fakeHome !== null) fs.mkdirSync(path.join(fakeHome, ".config"), { recursive: true });

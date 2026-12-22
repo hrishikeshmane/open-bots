@@ -407,6 +407,20 @@ export function refusedOnServerPath(settings, { toolsBin = null, ownership = own
   return refusedBwrap(findOnPath("bwrap", root.join(path.delimiter)) ?? findOnPath("bwrap", value), { ...options, toolsBin });
 }
 
+/** The bwrap recorded in `toolsBin` as refusedBwrap says it, by the version kept beside its hash (checkToolsBin leaves an old one off the PATH). */
+export const refusedRecordedBwrap = (toolsBin) => refusedBwrap(path.join(toolsBin, "bwrap"), { toolsBin, versionOf: () => null });
+
+/**
+ * refusedBwrap for the bwrap Codex runs a Codex Bot's commands and file changes in: the first on
+ * its PATH, whoever owns it (measured on 0.166.0), else the one Codex bundles, which says no version
+ * ("bubblewrap built for Codex"; 0.166.0's is bubblewrap 0.11.2's source, unchanged) and is refused
+ * for that like any other: `{ file: null, bundled: true }`.
+ */
+export function refusedCodexBwrap(pathValue, options = {}) {
+  const file = findOnPath("bwrap", pathValue);
+  return file === null ? { file: null, version: null, recorded: false, bundled: true } : refusedBwrap(file, options);
+}
+
 /** The tools dir when it is usable (`checkToolsBin`), else null. */
 export function usableToolsBin(toolsBin) {
   return checkToolsBin(toolsBin).dir;
@@ -793,6 +807,22 @@ export const UNREAD_BWRAP_MESSAGE = `Your sandbox tool doesn't say its version, 
 /** Why the Bots' commands are refused when the bwrap Claude Code runs is not one OpenBots takes (refusedBwrap), with what fixes it. */
 export const oldClaudeBwrapProblem = (file, version) =>
   `bwrap (${refusedBwrapWords({ file, version })}, ${OLD_CLAUDE_BWRAP_MARK} ahead of OpenBots' own build: update this computer's bubblewrap package to ${floorText} or newer, or remove it)`;
+
+/**
+ * Why Codex Bots are stopped for a bwrap refusedCodexBwrap names: which file, which version, and what
+ * fixes it. Never "remove it": Codex would then run its bundled one, which is refused too.
+ */
+export function refusedCodexBwrapProblem(refused, { arch = process.arch, pins = PREBUILT_SANDBOX_TOOLS } = {}) {
+  const what = refused.bundled
+    ? `there is no bubblewrap on the Codex Bots' PATH, so Codex would run its own bundled one, which doesn't say its version, so it can't be told from one older than ${floorText}, which fixed CVE-2026-87766`
+    : refused.recorded
+      ? `${refusedBwrapWords(refused)}, so OpenBots leaves it off the Codex Bots' PATH`
+      : `${refusedBwrapWords(refused)}, and Codex would run it for the Bots' commands`;
+  if (pins[arch] !== undefined) return `${what}: run \`openbots tools install\`, which puts OpenBots' own build first`;
+  const own = `build ${floorText} or newer and record it (docs/guide/sandbox-without-root.md)`;
+  if (refused.recorded) return `${what}: ${own}`;
+  return `${what}: ${refused.bundled ? "install" : "update"} this computer's bubblewrap package (${floorText} or newer), or ${own}${refused.bundled ? "" : ". Removing it doesn't help: Codex's own bundled one is no newer"}`;
+}
 
 /** A sandboxSupport answer's oldClaudeBwrapProblem in a sentence's words (without its "bwrap (...)"), or null. */
 export const oldClaudeBwrap = (support) => (support?.missing ?? []).find((entry) => entry.includes(OLD_CLAUDE_BWRAP_MARK))?.replace(/^bwrap \((.*)\)$/su, "$1") ?? null;

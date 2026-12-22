@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { botsModelsInfo } from "../control/botsSettingsState.mjs";
-import { codexProviderEnvironment } from "../control/codexBotsConfig.mjs";
+import { codexProviderEnvironment, syncCodexStop } from "../control/codexBotsConfig.mjs";
 import { controlPaths } from "../control/config.mjs";
 import { prepareControl } from "../control/launcher.mjs";
 import { botsLauncherPlan, sandboxToolsBin } from "../control/sandbox.mjs";
@@ -142,6 +142,8 @@ export function writeT3Settings(cli, { keepAwake = keepAwakeWorks, now = new Dat
   // The owner's Claude settings unreadable just now (null): their variables on the instance stay as they are until the next look.
   const ownerProviderNames = botsPlan.owner === null ? null : readOwnerProviderNames(paths.controlDir);
   // codex-bots' too (its PATH, the same home pointers and the host's extra environment).
+  // Its stop first, for the PATH says it: an old bubblewrap may have come while OpenBots was off.
+  syncCodexStop(paths, { env: process.env });
   const codexEnvironment = codexProviderEnvironment(paths, { env: process.env });
   // Keep-awake only where the server's sleep inhibitor works here: else it warns on every turn.
   const next = launcherT3Settings(settings, { dev, models, builtInHomes, botsEnvironment, ownerProviderNames, codexEnvironment, keepAwake: keepAwake() });

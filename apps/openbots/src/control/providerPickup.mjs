@@ -14,7 +14,12 @@
 //   4. the Bots' settings again when the bwrap Claude Code would run their commands in became one
 //      OpenBots takes, or stopped being one (a package update, the sandbox step with sudo or its
 //      undo): they deny the shell meanwhile (botsRules.mjs). Denied before 2; opened only once the
-//      server's own settings have the PATH it is right for (refusedOnServerPath).
+//      server's own settings have the PATH it is right for (refusedOnServerPath);
+//   5. the same for Codex, all before 2: codex-bots ensured when the bwrap Codex would run becomes
+//      one OpenBots refuses or stops being one (codexBotsConfig.mjs, "the stop"). The stop changes the
+//      instance's PATH, so 2 then ends the Codex that is running, or lets one start again.
+// Shutting the shell and putting the stop in don't wait for the server's settings: while they can't
+// be read, the PATH built now is enough to refuse on.
 // T3 is only written through its own RPC (`sync`, a short session the supervisor mints and revokes).
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -23,7 +28,7 @@ import { importKit } from "../kit.mjs";
 import { loadScriptClient } from "../limits/kit.mjs";
 import { mintWithT3CliAsync, revokeWithT3CliAsync } from "../limits/t3.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
-import { codexProviderEnvironment } from "./codexBotsConfig.mjs";
+import { codexProviderEnvironment, codexRefusedNow, codexStopped } from "./codexBotsConfig.mjs";
 import { botsLauncherPlan, botsPath, cliInstallDirs, cliSearchPath, findOnPath, refusedClaudeBwrap, refusedOnServerPath, sandboxToolsBin } from "./sandbox.mjs";
 import { readOptions, readState } from "./botsSettingsState.mjs";
 import { isProviderEnvName, readOwnerProviderNames, withoutStaleProviderEnvironment, writeOwnerProviderNames } from "./sandboxProviderEnv.mjs";
@@ -162,7 +167,7 @@ function asStored(current, wanted, sent) {
  * denies first); `sync({ upserts, refresh })`: T3's RPC (createProviderSync). A failed sync is
  * tried again on the next look.
  */
-export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null, busy = () => null, now = Date.now, holdMaxMs = PICKUP_HOLD_MAX_MS, platform = process.platform, refusedBwrap = null }) {
+export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null, busy = () => null, now = Date.now, holdMaxMs = PICKUP_HOLD_MAX_MS, platform = process.platform, refusedBwrap = null, refusedCodexBwrap = null }) {
   const home = paths.homes?.[0];
   let last = null;
   /**
@@ -176,8 +181,15 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     const state = readState(paths.controlDir).managed;
     if (platform !== "linux" || state?.lockdown === true || readOptions(paths.controlDir).sandbox !== "required") return { must: false, is: false };
     const toolsBin = sandboxToolsBin(paths);
-    const refused = refusedBwrap ? refusedBwrap() : (refusedClaudeBwrap(botsPath({ env, toolsBin, home, installDirs: fixedDirs ?? cliInstallDirs() })) ?? refusedOnServerPath(settings, { toolsBin }));
+    const { versionOf, pins } = paths.sandboxTrials ?? {};
+    const refused = refusedBwrap ? refusedBwrap() : (refusedClaudeBwrap(botsPath({ env, toolsBin, home, installDirs: fixedDirs ?? cliInstallDirs() }), { versionOf, pins }) ?? refusedOnServerPath(settings, { toolsBin, versionOf, pins }));
     return { must: refused !== null, is: state?.shellDenied === true };
+  };
+  /** The same for Codex: whether its stop must stand, and whether it does. */
+  const stop = (settings) => {
+    if (platform !== "linux") return { must: false, is: false };
+    const refused = refusedCodexBwrap ? refusedCodexBwrap() : codexRefusedNow(paths, { env, platform, settings, installDirs: fixedDirs ?? cliInstallDirs() });
+    return { must: refused !== null, is: codexStopped(paths) };
   };
   const sent = new Map();
   /** Instance id -> when its update was first held for a reply (epoch ms). */
@@ -193,12 +205,20 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     const found = { claude: signatures.claude !== null, codex: signatures.codex !== null };
     // Unreadable (T3 mid-write, or not started yet): look again next time rather than take it for empty.
     const settings = readT3Settings(paths.t3SettingsFile);
-    if (settings === null) return null;
-    const instances = settings.providerInstances ?? {};
     // Settings and denies before T3 runs anything from a new place: claude-bots' on a change (or before it is registered), codex-bots' config before it is.
     const before = shell(settings);
-    if (found.claude && (changed.claude || !instances["claude-bots"] || (before.must && !before.is))) await ensureBots();
-    if (found.codex && (changed.codex || !instances["codex-bots"])) await ensureCodex();
+    const shut = before.must && !before.is;
+    const codexBefore = stop(settings);
+    const halt = codexBefore.must && !codexBefore.is;
+    const release = codexBefore.is && !codexBefore.must;
+    if (settings === null) {
+      if (found.claude && shut) await ensureBots();
+      if (found.codex && halt) await ensureCodex();
+      return null;
+    }
+    const instances = settings.providerInstances ?? {};
+    if (found.claude && (changed.claude || !instances["claude-bots"] || shut)) await ensureBots();
+    if (found.codex && (changed.codex || !instances["codex-bots"] || halt || release)) await ensureCodex();
     const plan = botsLauncherPlan({ env, toolsBin: sandboxToolsBin(paths), home, serverHome: paths.serverHome, botTmp: paths.botTmpDir, installDirs, platform });
     const managed = {
       claude: plan.environment,

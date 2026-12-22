@@ -27,6 +27,8 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { codexOlderThan, findNativeCodex, freePort, reapProcessesUnder, SERVER_CODEX_VERSION, startResponsesStub } from "../lib/codexOffline.mjs";
 // @ts-ignore: plain JS helpers
 import { runBrowser } from "../lib/browserRun.mjs";
+// @ts-ignore: plain JS helpers
+import { recordCarriedTools } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -47,6 +49,8 @@ if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new E
 const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = fs.mkdtempSync(path.join(scratchRoot, "new-chat-live-"));
+// OpenBots' own bwrap, as on an install: Codex Bots are stopped on Codex's bundled one.
+if (codex) recordCarriedTools(path.join(scratch, "tools"));
 const codex = values.codex === true;
 const native = codex ? (findNativeCodex({}) as { bin: string; version: string } | null) : null;
 if (codex && native === null) {

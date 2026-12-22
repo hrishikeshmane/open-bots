@@ -26,7 +26,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { readOptions, readState, SETTINGS_FILE, settingsSizeOf } from "./control/botsSettingsState.mjs";
-import { codexBotsTooOld } from "./control/codexBotsConfig.mjs";
+import { codexBotsStopped, codexBotsTooOld } from "./control/codexBotsConfig.mjs";
 import { CODEX_UPDATE_HINT, codexTooOldWords } from "./control/codexFloor.mjs";
 import { controlPaths } from "./control/config.mjs";
 import { botsSandboxSupport, botTmpTooLong, NESTED_USERNS_LINE, nestedUsernsRefused, oldClaudeBwrap, ownerLoginStore } from "./control/sandbox.mjs";
@@ -100,9 +100,9 @@ export function botsTurnedOff(layout, id = "claude-bots") {
 
 /**
  * `[{ id: "sandbox" | "sign-in" | "bots-off" | "lock-down" | "apps" | "codex" | "set-aside", text }]`, most basic first; empty when nothing local blocks.
- * `sandbox`, `executorTrouble`, `serviceEnv` and `codexTooOld` are for tests.
+ * `sandbox`, `executorTrouble`, `serviceEnv`, `codexTooOld` and `codexStopped` are for tests.
  */
-export function statusBlockers(layout, { env = process.env, platform = process.platform, sandbox, executorTrouble = managedExecutorTrouble, serviceEnv, codexTooOld = codexBotsTooOld, devTools = macDeveloperTools } = {}) {
+export function statusBlockers(layout, { env = process.env, platform = process.platform, sandbox, executorTrouble = managedExecutorTrouble, serviceEnv, codexTooOld = codexBotsTooOld, codexStopped = codexBotsStopped, devTools = macDeveloperTools } = {}) {
   const paths = controlPaths(layout);
   const blockers = [];
   const optional = (() => {
@@ -161,15 +161,18 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
   }
   const apps = executorTrouble(layout);
   if (apps) blockers.push({ id: "apps", text: apps });
-  const oldCodex = (() => {
+  const ofCodex = (read) => {
     try {
-      return codexTooOld(paths);
+      return read(paths);
     } catch {
       return null;
     }
-  })();
+  };
+  const oldCodex = ofCodex(codexTooOld);
   // Not where codex-bots is turned off (a dev launcher without --with-codex): no Codex Bot runs there.
   if (oldCodex && !botsTurnedOff(layout, "codex-bots")) blockers.push({ id: "codex", text: `${codexTooOldWords(oldCodex)}, so Codex Bots can't reply: ${CODEX_UPDATE_HINT}, then \`openbots setup\`` });
+  const stoppedCodex = ofCodex(codexStopped);
+  if (stoppedCodex && !botsTurnedOff(layout, "codex-bots")) blockers.push({ id: "codex", text: `Codex Bots are stopped: ${stoppedCodex}` });
   for (const { file } of setAsideFiles([paths.t3SettingsFile])) {
     blockers.push({ id: "set-aside", text: `the server's settings were cut off, so OpenBots kept them as ${homeShort(file, layout.userHome)} and started on its defaults: set your Bots up again in the app, copy back anything else you need from that file, then delete it` });
   }

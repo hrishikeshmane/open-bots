@@ -79,14 +79,9 @@ What reads the answer, and what each does with it. Only the first and the last t
 | Setup, `openbots status`, `tools status`, the Sandbox row, the setup screen | words, and an exit code; they stop nothing |
 | `botRunBlocker` | words on a run that failed anyway; it never holds a message back |
 | Routines, events, handoffs, channels, group chats | don't read it: each starts a session on `claude-bots`, with those same settings (a seat adds denies of its own, never removes one) |
-| Codex Bots | their own trial (`codexSandboxTrial`), of the bwrap on their PATH; the app refuses to send while it fails |
+| Codex Bots | their own check: refused like Claude's (`codexRefused`), which stops them all; else a trial (`codexSandboxTrial`), and while that fails only the app refuses to send (below) |
 | A Bot's browser (`findSandboxTools`) | runs only in OpenBots' recorded or carried bwrap, else doesn't start |
 | Claude Code itself (2.1.352, measured) | no `bwrap` or no `socat`: refuses to start. One that fails, or a temp folder too long: starts, answers, and refuses every command |
-
-Codex (0.166.0, measured) runs the first `bwrap` on its PATH, whoever owns it, else its bundled one.
-OpenBots' recorded tools come first there, so a Codex Bot runs OpenBots' build even with an old one
-of the distribution's installed. Without recorded tools (arm64, where OpenBots carries none) it runs
-the distribution's, whatever its version: nothing refuses that one for Codex Bots.
 
 One order everywhere, for setup, `openbots status`, `tools status`, the Sandbox row, the setup
 screen and a refused run: what blocks and can be fixed first (the old bwrap, with its step), the
@@ -99,6 +94,44 @@ Nothing a Bot's instance can set makes 2.1.352 choose OpenBots' own copy in the 
 naming a folder of the person's that sets it, 2.1.352 still ran `/usr/bin/bwrap` (measured on a
 24.04 runner with Ubuntu's 0.9.0; that variable would also replace the machine's own policy folder).
 Only a root-owned copy ahead of it, or removing the distribution's package, does.
+
+## Codex Bots
+
+Codex (0.166.0, measured, and its public source) runs the first `bwrap` on its PATH, whoever owns it,
+else its bundled one. It passes over a `bwrap` under the command's own working folder. OpenBots'
+recorded tools come first on the instance's PATH, so on Linux x64 a Codex Bot runs OpenBots' build even
+with an old one of the distribution's installed. OpenBots carries no build for arm64.
+
+The bundled one is not new enough: the source in Codex's `rust-v0.166.0` tag
+(`codex-rs/vendor/bubblewrap`) is upstream 0.11.2, unchanged, and the shipped binary still makes a
+folder through an absolute symlink out of the sandbox, which 0.13.1 refuses. It says "bubblewrap built
+for Codex" and no version, so `refusedBwrap`'s own rule (unknown is not new enough) covers it. That is
+why the words for Codex never say "remove the package".
+
+What a failing check held back before there was a stop: the app's Send, and nothing else. Tried through
+the real server: a chat from another client, a routine, an event, a Telegram message and a handoff each
+ran their command in the old bubblewrap while the check failed. Group chats take no Codex Bot.
+
+So `codexRefused` (the first `bwrap` on the PATH built now, and on the PATH the server still holds)
+does two things. The check fails, with the file, its version and the fix. And the stop goes in, a
+folder of the launcher's (`<state>/control/codex-stop`) that is always first on the instance's PATH:
+
+- a `bwrap` that refuses. Codex looks it up for each command, so it holds at once in an open
+  conversation. A model can hide it by naming a working folder above it, so it is not enough alone;
+- a `codex` that refuses, and a PATH of that folder alone. The pickup writes it to the server, which
+  ends the Codex that is running, and no other starts. Every road ends in a failed run.
+
+Turning Codex's shell tool off instead would leave `apply_patch` and `view_image`, which run in the
+same bubblewrap (measured). Nothing falls back to no sandbox: the profile denies reads, and with denied
+reads Codex runs nothing outside its sandbox. The pickup looks every 30 seconds, so between an old
+bubblewrap appearing and the next look a command can still run in it, as with Claude Bots; a start of
+OpenBots looks before the server starts. It ends by itself the same way.
+
+While all is well the working folder still matters: a card for a call whose working folder holds the
+`bwrap` Codex would run can only be denied (`workdirHidesBwrap`), because Codex would run it in another.
+
+`node scripts/qa/refused-codex-bwrap-e2e.ts --codex <native binary>` tries every road before, during
+(also after a restart) and after; `--without-stop` is the run that shows what the check alone holds.
 
 ## The copy step (`--copy-only`)
 

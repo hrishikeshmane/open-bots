@@ -305,7 +305,7 @@ describe("sandbox tools on the bots PATH", () => {
     for (const [text, below] of [["bubblewrap 0.11.2", true], ["bubblewrap 0.8.0", true], ["bubblewrap 0.12.0", false], ["bubblewrap 0.13.1", false], ["bubblewrap 1.0.0", false], [null, null], ["?", null]]) assert.equal(bwrapBelowFloor(text), below, String(text));
   });
 
-  it("keeps a recorded bwrap older than 0.12.0 off the Bots' PATH: Bots don't start on it, unless this computer's own bwrap is new enough", () => {
+  it("keeps a recorded bwrap older than 0.12.0 off the Bots' PATH: they can't start, unless this computer's own bwrap is new enough", () => {
     const writeTools = (version) => {
       fs.rmSync(tools, { recursive: true, force: true });
       for (const name of ["bwrap", "socat"]) executable(path.join(tools, name));

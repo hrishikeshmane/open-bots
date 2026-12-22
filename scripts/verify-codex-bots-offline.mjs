@@ -123,10 +123,11 @@ function removeEmptyUpTo(dir, first) {
 }
 
 async function outer() {
-  const { ensureCodexBotsConfig, codexBotsPath, codexProviderEnvironment, CODEX_LAUNCH_ARGV } = await import(path.join(REPO, "apps/openbots/src/control/codexBotsConfig.mjs"));
+  const { ensureCodexBotsConfig, codexBotsPath, codexPathValue, codexProviderEnvironment, CODEX_LAUNCH_ARGV } = await import(path.join(REPO, "apps/openbots/src/control/codexBotsConfig.mjs"));
   const { controlPaths } = await import(path.join(REPO, "apps/openbots/src/control/config.mjs"));
   const { envPairs, resolveLayout } = await import(path.join(REPO, "apps/openbots/src/paths.mjs"));
   const { sandboxToolsBin } = await import(path.join(REPO, "apps/openbots/src/control/sandbox.mjs"));
+  const { recordCarriedTools } = await import("./lib/privateStack.mjs");
 
   // Every Codex process runs in a network namespace with only loopback up: the proof that no
   // request leaves. Where there is none, nothing runs: a skip with its reason (exit 2, not a pass).
@@ -189,6 +190,8 @@ async function outer() {
   const userTmp = path.join(root, "user-tmp");
   // A host secret dir and a seeded MCP server of the host's own (config.mjs): what a wrapper may add.
   const paths = controlPaths(layout, { home: linkHome, env: { ...process.env, TMPDIR: userTmp, OPEN_BOTS_SECRET_DIRS: ".corp-sso", OPEN_BOTS_DENY_MCP: "agent-mcp" } });
+  // OpenBots' own bwrap, as on an install: without it Codex would run its bundled one, and the launcher stops Codex Bots for that.
+  recordCarriedTools(paths.toolsDir);
   const uid = process.getuid();
   const userTaskOutput = path.join(userTmp, `claude-${uid}`, "-home-u-project", "8f1c2d3e-0000-4000-8000-000000000001", "tasks", "u1.output");
   write(userTaskOutput, "USER-CLAUDE-TASK-OUTPUT\n", 0o600);
@@ -257,7 +260,8 @@ async function outer() {
     codexHome: fs.realpathSync(paths.codexBotsDir),
     zdotdir: fs.realpathSync(paths.codexZdotdir),
     native,
-    builtPath: built.value,
+    // The PATH as the instance has it: the stop's (empty) folder first (codexBotsConfig.mjs codexPathValue).
+    builtPath: codexPathValue(paths, built),
     serverPath,
     planted,
     gitMarker,
@@ -459,9 +463,9 @@ async function inner(m) {
       await stub.close();
     }
   };
-  const sandboxRun = (codexHome, command, cwd = m.alpha) => {
+  const sandboxRun = (codexHome, command, cwd = m.alpha, env = {}) => {
     sessionStarts();
-    const result = spawnSync(m.native.bin, ["sandbox", "-P", "openbots", "-C", cwd, "--", "sh", "-c", command], { encoding: "utf8", timeout: 30_000, env: appEnv(codexHome) });
+    const result = spawnSync(m.native.bin, ["sandbox", "-P", "openbots", "-C", cwd, "--", "sh", "-c", command], { encoding: "utf8", timeout: 30_000, env: appEnv(codexHome, env) });
     noteMount(`${result.stdout}\n${result.stderr}`);
     return result;
   };
@@ -577,8 +581,11 @@ async function inner(m) {
     const linkSpelled = m.config.split("\n").filter((line) => line.startsWith(`"${m.linkHome}`));
     check("r2", "r2 every generated deny is in its resolved spelling", linkSpelled.length === 0, linkSpelled.join(", "));
     const symlinked = variant("r2-control", (cfg) => cfg.replace('[permissions.openbots.filesystem]\n', `[permissions.openbots.filesystem]\n"${m.linkHome}/.ssh" = "deny"\n`));
-    const r2c = sandboxRun(symlinked, "echo started");
+    // In Codex's bundled bwrap (0.11.2); OpenBots' own (0.13.1) mounts the deny through the link instead.
+    const r2c = sandboxRun(symlinked, "echo started", m.alpha, { PATH: "/usr/bin:/bin" });
     check("r2-control", "r2 control: a deny in the symlinked spelling stops the sandbox from starting any command", r2c.status !== 0 && !(r2c.stdout ?? "").includes("started"), (r2c.stderr ?? "").trim().split("\n").at(-1));
+    const r2o = sandboxRun(symlinked, `echo started; cat ${m.realHome}/.ssh/id_decoy ${m.linkHome}/.ssh/id_decoy`);
+    check("r2-own", "r2 the same in OpenBots' own bwrap: the command starts, and neither spelling reads the decoy", (r2o.stdout ?? "").includes("started") && !(r2o.stdout ?? "").includes("DECOY-SSH"), (r2o.stdout ?? "") + (r2o.stderr ?? ""), { retryable: "bwrap" });
     // Two controls: the skills keys alone, and project_root_markers alone.
     const openSkills = variant("i1-control-skills", (cfg) =>
       cfg.replace("[skills]\ninclude_instructions = false", "[skills]\ninclude_instructions = true").replace(/\n\[\[skills\.config\]\]\npath = "[^"]*"\nenabled = false\n/g, "\n"),
