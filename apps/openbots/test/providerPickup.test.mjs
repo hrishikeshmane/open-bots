@@ -337,6 +337,33 @@ describe("provider pickup while a Bot replies (a rewrite of an instance ends its
     assert.equal(unknown.bots().length, 1, "unknown is not busy");
   });
 
+  it("never registers over an instance set up while its look waited (setup registered it during the Bots' ensure), nor while the settings can't be read again", async () => {
+    owner({});
+    writeSettings({});
+    // What setup writes through the server while the look's ensure waits on the settings lock.
+    const setupWrote = { ...kits.bots.botsProviderInstanceConfig(paths.claudeBotsDir, [], true), environment: [{ name: "PATH", value: "/usr/bin:/bin" }] };
+    let during = () => writeSettings({ "claude-bots": setupWrote });
+    const syncs = [];
+    const pickup = createProviderPickup({ paths, env, installDirs: [".local/bin"], everyMs: 0, ensureBots: async () => during(), ensureCodex: () => {}, sync: async (plan) => void syncs.push(plan), busy: () => true, now: () => 0, holdMaxMs: 10_000 });
+    await pickup.tick();
+    assert.deepEqual(syncs.flatMap((plan) => plan.upserts).filter((upsert) => upsert.created), [], "registered nothing over setup's");
+    // The next look reads setup's instance and plans an update from it (held: a reply runs).
+    during = () => {};
+    const next = await pickup.tick();
+    assert.ok(next.held?.includes("claude-bots") || next.upserts.some((upsert) => upsert.instanceId === "claude-bots" && !upsert.created), JSON.stringify(next));
+    // Settings that turn unreadable during the ensure: no registration this look, one on the next.
+    writeSettings({});
+    const later = [];
+    let half = () => fs.writeFileSync(paths.t3SettingsFile, "{ half-written");
+    const again = createProviderPickup({ paths, env, installDirs: [".local/bin"], everyMs: 0, ensureBots: async () => half(), ensureCodex: () => {}, sync: async (plan) => void later.push(plan), busy: () => false, now: () => 0 });
+    await again.tick();
+    assert.deepEqual(later.flatMap((plan) => plan.upserts).filter((upsert) => upsert.instanceId === "claude-bots"), [], "nothing written while it can't be read");
+    half = () => {};
+    writeSettings({});
+    await again.tick();
+    assert.equal(later.flatMap((plan) => plan.upserts).filter((upsert) => upsert.instanceId === "claude-bots" && upsert.created).length, 1, "registered once it reads as missing again");
+  });
+
   it("onlyAdds: kept entries and PATH folders gained only; instanceBusy: a turn or background work on that instance", () => {
     const owners = new Set(["AWS_REGION"]);
     assert.equal(onlyAdds([{ name: "A", value: "1" }], [{ name: "A", value: "1" }, { name: "AWS_REGION", value: "eu-west-1" }], owners), true, "the owner's provider variable");
