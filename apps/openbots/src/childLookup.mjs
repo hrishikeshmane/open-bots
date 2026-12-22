@@ -13,7 +13,10 @@
 // (`process.exit` included; an AbortSignal or an unref'd socket does not free it): on a network
 // whose DNS never answers one lookup held `openbots stop` until the resolver gave up. So the same
 // call runs in a child process instead: an exit never waits for a child process, and the child is
-// killed at the deadline and when this process exits (so none outlives the launcher).
+// killed at the deadline and when this process exits. A launcher that is itself killed (SIGKILL, a
+// crash) runs neither: the child sees its stdin close, which nothing else ever does, and kills
+// itself, since its own exit would wait for getaddrinfo too (19 s of a resolver that never answers,
+// 49 s with `attempts:5`, measured). So none outlives the launcher.
 //
 // The answer is held to the same rules as before; what changes is only what happens when there is
 // no answer: no answer within the deadline, a child that could not start, crashed or wrote nothing
@@ -30,8 +33,12 @@ export const LOOKUP_UNANSWERED = "LOOKUP_UNANSWERED";
 const MAX_ANSWER_BYTES = 64 * 1024;
 
 // The child: one dns.lookup, its answer as one JSON line. `getBuiltinModule` works whatever module
-// type the child's eval defaults to.
+// type the child's eval defaults to. Its stdin is a pipe only this process holds the other end of:
+// nothing is written to it, and its end means this process is gone.
 const CHILD = `const dns = process.getBuiltinModule("node:dns");
+const gone = () => process.kill(process.pid, "SIGKILL");
+process.stdin.on("end", gone).on("error", gone).resume();
+process.stdin.unref();
 dns.lookup(process.argv[1], { all: true, verbatim: true }, (error, list) => {
   process.stdout.write(JSON.stringify(error ? { error: { code: typeof error.code === "string" ? error.code : null, message: String(error.message) } } : { list: list.map(({ address, family }) => ({ address, family })) }));
 });`;
@@ -82,7 +89,9 @@ export function systemLookupInChild({ timeoutMs = SYSTEM_LOOKUP_TIMEOUT_MS, spaw
       let child;
       try {
         // This process's own Node and environment (the resolver reads RES_OPTIONS, LOCALDOMAIN, HOSTALIASES).
-        child = spawn(execPath, ["-e", CHILD, "--", hostname], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+        child = spawn(execPath, ["-e", CHILD, "--", hostname], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+        // Never written to; a child that is gone first must not raise an error here.
+        child.stdin?.on("error", () => {});
       } catch (error) {
         return reject(unanswered(hostname, error?.code ?? "no child"));
       }
