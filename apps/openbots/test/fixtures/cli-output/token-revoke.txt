@@ -3,4 +3,4 @@ exit 1
 --- stdout
 --- stderr
 [openbots] error: no session s1: this install (~/openbots-state) hasn't started yet; start it first (`openbots start`)
-[openbots] NO_SUCH_SESSION: `openbots sessions` lists the paired browsers (`openbots devices` the phones).
+[openbots] `openbots sessions` lists the paired browsers (`openbots devices` the phones). (NO_SUCH_SESSION)

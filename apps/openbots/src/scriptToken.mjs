@@ -96,6 +96,8 @@ export function scriptSessionsToPrune(listJson, keep = null, label = SCRIPT_LABE
 
 /** Labels of the sessions the launcher issues for itself (scripts, the limits worker, the notifier, the pairing challenge). */
 const LAUNCHER_LABEL = /^openbots-(?!device:)/;
+/** The subject of a session issued with the server's CLI on this computer. */
+const CLI_SUBJECT = "cli-issued-session";
 /** A phone paired over remote access (devices.mjs deviceSessionLabel): listed, marked, revoked with `openbots devices`. */
 const DEVICE_LABEL = /^openbots-device:(dev_[0-9a-f]{16})$/;
 /** A browser paired with a link (control/browsers.mjs browserSessionLabel): its launcher token goes with its session. */
@@ -111,7 +113,8 @@ export function pairedSessions(listJson) {
   const sessions = Array.isArray(listJson) ? listJson : (listJson?.sessions ?? []);
   const text = (value) => (typeof value === "string" && value.trim() !== "" ? value.trim() : null);
   return sessions
-    .filter((session) => typeof session?.sessionId === "string" && !session.revokedAt && !LAUNCHER_LABEL.test(text(session.client?.label) ?? ""))
+    // By the subject too, which only the server's CLI sets: a paired client may have given itself such a label.
+    .filter((session) => typeof session?.sessionId === "string" && !session.revokedAt && !(LAUNCHER_LABEL.test(text(session.client?.label) ?? "") && (session.subject ?? CLI_SUBJECT) === CLI_SUBJECT))
     .map((session) => ({
       sessionId: session.sessionId,
       label: text(session.client?.label),

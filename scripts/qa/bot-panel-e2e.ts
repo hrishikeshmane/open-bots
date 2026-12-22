@@ -26,7 +26,6 @@ import { botStateJson, draftFromTemplate, newBotState, planNewBot } from "../../
 import { findTemplate } from "../../packages/bot-kit/src/bots/templates.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -116,7 +115,8 @@ type Page = {
 };
 
 
-let chrome: { newPage: (options: Record<string, unknown>) => Promise<Page>; send: (method: string, params?: Record<string, unknown>) => Promise<unknown>; close: () => void } | null = null;
+type Chrome = { newPage: (options: Record<string, unknown>) => Promise<Page>; send: (method: string, params?: Record<string, unknown>) => Promise<unknown>; close: () => void };
+let chrome = null as Chrome | null;
 let up = false;
 let exitCode = 0;
 try {
@@ -162,7 +162,7 @@ try {
   say(`seeded: ${inbox.slug} (fake agent), ${scout.slug} (Claude Bots in its BotState)`);
 
   // ---- the browser ------------------------------------------------------------------------------
-  chrome = (await launchChrome()) as typeof chrome;
+  chrome = (await launchChrome()) as Chrome;
   const pairLink = () => {
     const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", ports.web))?.[0];
     if (!link) throw new Error("no pairing link");

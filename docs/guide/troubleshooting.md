@@ -5,11 +5,11 @@ Start with `openbots status` and `openbots logs`. Still stuck? Open an issue on 
 
 ## Status words
 
-When a command fails, `openbots` says what happened, then one status word and the next step:
+When a command fails, `openbots` says what happened, then the next step, with one status word at its end:
 
 ```
 [openbots] error: this install isn't running (it was stopped)
-[openbots] SERVER_NOT_RUNNING: Start OpenBots: `openbots start` (`openbots status` says what is up).
+[openbots] Start OpenBots: `openbots start` (`openbots status` says what is up). (SERVER_NOT_RUNNING)
 ```
 
 The word stays the same from release to release, so a script can act on it (both lines go to

@@ -77,7 +77,7 @@ const t3 = () => {
   return { url: t3Url, token: cached.token };
 };
 
-type Usage = { input?: number; cached?: number; cacheCreation?: number; output?: number; used?: number; max?: number | null };
+type Usage = { input: number | undefined; cached: number | undefined; cacheCreation: number | undefined; output: number | undefined; used: number | undefined; max: number | null };
 type Projection = {
   runs: Array<{ id: string; status: string }>;
   messages: Array<{ role: string; text: string; creationSource?: string }>;

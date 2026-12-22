@@ -36,9 +36,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { BOTS_PROVIDER_INSTANCE_ID, botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ProviderView } from "../../packages/t3-adapter/src/types.ts";
-// @ts-ignore: plain JS modules
 import { HOST_SECRET_DIRS, HOST_SECRET_FILES } from "../../apps/openbots/src/control/config.mjs";
-// @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -313,7 +311,8 @@ try {
   const managed = info.ok ? info.value.providerEnvironment : [];
   const pointer = (name: string) => managed.find((entry) => entry.name === name)?.value ?? null;
   const hostPointers = (process.env.OPEN_BOTS_HOME_POINTERS ?? "").split(",").map((pair) => pair.split("=").map((part) => part.trim())).filter(([name, target]) => name && target);
-  check("A the bots instance points at the host's own tools by env ($OPEN_BOTS_HOME_POINTERS)", hostPointers.every(([name, target]) => !fs.existsSync(path.resolve(realHome, target!)) || pointer(name!) === path.resolve(realHome, target!)), managed.map((entry) => entry.name));
+  if (hostPointers.length === 0) note("$OPEN_BOTS_HOME_POINTERS names nothing: the host's own tools are not checked");
+  else check("A the bots instance points at the host's own tools by env ($OPEN_BOTS_HOME_POINTERS)", hostPointers.every(([name, target]) => !fs.existsSync(path.resolve(realHome, target!)) || pointer(name!) === path.resolve(realHome, target!)), managed.map((entry) => entry.name));
   check("A …and at the AWS profiles, where they exist (AWS_CONFIG_FILE, AWS_SHARED_CREDENTIALS_FILE)", (!fs.existsSync(path.join(realHome, ".aws", "config")) || pointer("AWS_CONFIG_FILE") === path.join(realHome, ".aws", "config")) && (!fs.existsSync(path.join(realHome, ".aws", "credentials")) || pointer("AWS_SHARED_CREDENTIALS_FILE") === path.join(realHome, ".aws", "credentials")), managed.map((entry) => entry.name));
   // Nothing of the user's is copied or linked into the dedicated home.
   const links: Array<string> = [];
@@ -339,19 +338,20 @@ try {
     const t3Env = Object.fromEntries(environOf(t3Pid(a) ?? 0) ?? []);
     const t3Settings = JSON.parse(fs.readFileSync(path.join(a.state, "t3home", "userdata", "settings.json"), "utf8")) as { providerInstances?: Record<string, { environment?: Array<{ name: string; value: string }> }> };
     const instanceEnv = Object.fromEntries((t3Settings.providerInstances?.[BOTS_PROVIDER_INSTANCE_ID]?.environment ?? []).map((entry) => [entry.name, entry.value]));
-    const sessionEnv = { ...t3Env, ...instanceEnv, CLAUDE_CONFIG_DIR: path.join(a.state, "claude-bots") };
+    const sessionEnv: Record<string, string> = { ...t3Env, ...instanceEnv, CLAUDE_CONFIG_DIR: path.join(a.state, "claude-bots") };
     check("A the helper runs with the dedicated HOME", sessionEnv.HOME === a.serverHome, sessionEnv.HOME);
     const run = spawnSync("/bin/sh", ["-c", exportCommand], { cwd: a.state, env: sessionEnv, encoding: "utf8", timeout: 90_000 });
-    let credentials: { AccessKeyId?: string; SecretAccessKey?: string; SessionToken?: string; Expiration?: string } | null = null;
+    type Credentials = { AccessKeyId?: string; SecretAccessKey?: string; SessionToken?: string; Expiration?: string };
+    let credentials = null as Credentials | null;
     try {
-      credentials = (JSON.parse(run.stdout) as { Credentials?: typeof credentials }).Credentials ?? null;
+      credentials = (JSON.parse(run.stdout) as { Credentials?: Credentials }).Credentials ?? null;
     } catch {
       credentials = null;
     }
     const expires = credentials?.Expiration ? Date.parse(credentials.Expiration) : Number.NaN;
     check("A the bots settings' awsCredentialExport vends Bedrock credentials under the dedicated HOME (STS output, not expired)", run.status === 0 && typeof credentials?.AccessKeyId === "string" && typeof credentials.SessionToken === "string" && expires > Date.now(), { status: run.status, keys: credentials ? Object.keys(credentials) : null, stderr: run.stderr.slice(-300) });
     if (credentials?.AccessKeyId && credentials.SecretAccessKey) {
-      const identity = (creds: typeof credentials) =>
+      const identity = (creds: Credentials | null) =>
         spawnSync("aws", ["sts", "get-caller-identity", "--query", "Arn", "--output", "text", "--region", "us-west-2"], {
           encoding: "utf8",
           env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: a.serverHome, AWS_ACCESS_KEY_ID: creds!.AccessKeyId!, AWS_SECRET_ACCESS_KEY: creds!.SecretAccessKey!, AWS_SESSION_TOKEN: creds!.SessionToken ?? "", AWS_CONFIG_FILE: "/dev/null", AWS_SHARED_CREDENTIALS_FILE: "/dev/null" },
@@ -452,7 +452,7 @@ const providerProcs = procs.filter((proc) => !proc.launcher && /^(claude|codex|t
 const wrongHome = providerProcs.filter((proc) => !insideRoot(proc.home));
 check(`every T3, claude and codex process of the run (${providerProcs.length}) ran with a dedicated HOME under the scratch state`, providerProcs.length > 0 && wrongHome.length === 0, wrongHome);
 const claudes = providerProcs.filter((proc) => /claude/.test(proc.name) && !/otelcol/.test(proc.name));
-check(`…and every claude process (${claudes.length}) with its own CLAUDE_CONFIG_DIR there`, claudes.every((proc) => insideRoot(proc.configDir)), claudes.filter((proc) => !insideRoot(proc.configDir)));
+check(`…and every claude process (${claudes.length}) with its own CLAUDE_CONFIG_DIR there`, claudes.length > 0 && claudes.every((proc) => insideRoot(proc.configDir)), claudes.filter((proc) => !insideRoot(proc.configDir)));
 check("no process of the run (the launcher's own host-context reads aside) had a file of the real home's sensitive paths open", openReal.size === 0, Object.fromEntries(openReal));
 
 // Also every literal path the run's bots settings denied under the real home, absent at the start.

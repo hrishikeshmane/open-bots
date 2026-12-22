@@ -78,9 +78,14 @@ Bot could be changing at the same moment. On Linux a phone has all of it.
 
 - **A lost phone:** **Settings › Computer › Manage devices**, tap its row, then **Sign out** (**Sign
   out others** signs out every other phone and browser), or `openbots devices --revoke <id>`
-  (`--revoke-all` for every phone). It's signed out of OpenBots and its server at once, and gets no
-  more pushes. A phone holds its own credential, never this computer's. It can't change what a Bot
+  (`--revoke-all` for every phone; both ask the server again, and exit 1 when it still has a sign-in
+  of that phone). It's signed out of OpenBots and its server at once, and gets no
+  more pushes; if the page says it may still be signed in, press it again. A phone holds its own credential, never this computer's. It can't change what a Bot
   may do, but it can chat and answer cards until you revoke it, so revoke it.
+- **Signing out on the phone itself** (**Settings › Computer › Sign out this phone**, or **Forget** in
+  the phone app) needs the computer to answer. When it doesn't, the phone says it may still be signed
+  in there and keeps its key, so you can try again; or sign it out on the computer. The phone app can
+  also forget the computer anyway: then only the computer can end that sign-in.
 - **Someone else on your tailnet:** every request must come from a device logged in as you (the
   owner check), and when other people's devices are on your tailnet, `openbots url` prints an
   access rule that keeps them off the port.

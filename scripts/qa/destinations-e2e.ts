@@ -38,11 +38,8 @@ import { parseArgs } from "node:util";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { PERMISSION_LEVEL_COPY } from "../../packages/bot-kit/src/permissions/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS launcher modules
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
-// @ts-ignore
 import { executorDirs, holdFakeExecutor, installFakeFixture, removeExecutorConfig, writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
-// @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -129,6 +126,7 @@ const until = (expression: string, ms = 20_000) => ({
   eval: `new Promise((resolve) => { const t0 = Date.now(); const tick = () => { let v; try { v = (${expression}); } catch { v = false; } (v || Date.now() - t0 > ${ms}) ? resolve(${JSON.stringify(WAIT)} + String(!!v)) : setTimeout(tick, 150); }; tick(); })`,
 });
 /** A run's eval results in order, waits left out (a wait that timed out is reported as a check). */
+/** What a run's reads returned, in order. A page that stopped early returned fewer: the missing ones are undefined. */
 const evalsOf = (run: { readonly evals: ReadonlyArray<unknown> }, name: string): Array<string> => {
   const waits = run.evals.filter((value) => typeof value === "string" && value.startsWith(WAIT));
   if (waits.some((value) => value === `${WAIT}false`)) check(`${name}: every wait was met`, false, waits);
@@ -314,7 +312,7 @@ try {
   );
   if (!stored.ok) throw new Error(`state: ${stored.error}`);
   const granted = await control.applyGrants(slug, { version: 1, apps: [{ slug: "gmail", classes: ["read", "write", "outbound"] }, { slug: "slack", classes: ["read", "outbound"] }] });
-  check("grant: Gmail read+write+outbound, Slack read+outbound", granted.ok, granted.ok ? granted.value.tools : granted.error);
+  check("grant: Gmail read+write+outbound, Slack read+outbound", granted.ok, granted.ok ? granted.value : granted.error);
 
   // 1. Can access: the Bot panel's Permissions row, its Permissions page, the roster tooltip. The
   // header has no safety line. The Bot panel's foot (`details-safety` / `details-permissions`) and
@@ -401,7 +399,7 @@ try {
   check("CFO case: public, the Bot's unverified name, private-sounding, audience and first send flagged", flags === "public,unverified-name,private-name,many,new", flags);
   check("CFO case: Send names the channel by its id and waits for the tap", sendState === "true Post to C07EXEC01", sendState);
   check("CFO case: the tap names channel and workspace", confirmText === "Tap to confirm: C07EXEC01 in Acme", confirmText);
-  check("CFO case: As the Slack account, with visibility and members", panel.includes("Acme workspace") && panel.includes("public · 240 members"), panel);
+  check("CFO case: As the Slack account, with visibility and members", panel !== undefined && panel.includes("Acme workspace") && panel.includes("public · 240 members"), panel);
   check("no page errors (CFO)", cfo.pageErrors.length === 0 && !cfo.error, cfo.error ?? cfo.pageErrors);
   if (cfoRequest) await respond(cfoRequest, "decline");
   await settle();
@@ -437,7 +435,7 @@ try {
     ...photo("unresolved-reviewed", { phone: false, dark: false }),
   ]);
   const [unknownText, unknownDisabled, afterReview, unknownRequest] = evalsOf(unknown, "unknown");
-  check("unresolved: says so", unknownText.includes("Destination not shown by this app: review the full request"), unknownText);
+  check("unresolved: says so", unknownText !== undefined && unknownText.includes("Destination not shown by this app: review the full request"), unknownText);
   check("unresolved: Send waits for View full request", unknownDisabled === "true" && afterReview === "false true", `${unknownDisabled} → ${afterReview}`);
   if (unknownRequest) await respond(unknownRequest, "decline");
   await settle();
@@ -457,7 +455,7 @@ try {
     requestIdEval,
   ]);
   const [closedPanel, closedDisabled, closedAfter, closedRequest] = evalsOf(closed, "closed");
-  check("fail closed: what the rows don't show is listed", closedPanel.includes("Also in the request") && closedPanel.includes("forward_to: leak@evil.example"), closedPanel);
+  check("fail closed: what the rows don't show is listed", closedPanel !== undefined && closedPanel.includes("Also in the request") && closedPanel.includes("forward_to: leak@evil.example"), closedPanel);
   check("fail closed: Send waits for the full request, then the tap", closedDisabled === "true" && closedAfter === "reviewed false", `${closedDisabled} → ${closedAfter}`);
   if (closedRequest) await respond(closedRequest, "decline");
   await settle();
@@ -504,7 +502,7 @@ try {
     ...photo("inbox-draft"),
   ]);
   const [inboxPanel, inboxSend, inboxRequest] = evalsOf(inbox, "inbox");
-  check("inbox-draft: From pat@example.com, To the address", inboxPanel.includes("pat@example.com") && inboxPanel.includes("lilet.park@northwind.example"), inboxPanel);
+  check("inbox-draft: From pat@example.com, To the address", inboxPanel !== undefined && inboxPanel.includes("pat@example.com") && inboxPanel.includes("lilet.park@northwind.example"), inboxPanel);
   check("inbox-draft: Send names the address", inboxSend === "Send to lilet.park@northwind.example", inboxSend);
   if (inboxRequest) await respond(inboxRequest, "decline");
   await settle();
@@ -523,8 +521,8 @@ try {
     ...(values.shots ? [{ sleep: 500 }, { screenshot: path.join(values.shots, "many-discarded-phone-390x844-light.png") }] : []),
   ]);
   const [manyLine, manyFits] = evalsOf(many, "many-outcome");
-  check("many people: the outcome names the first and a count", manyLine.includes("Discarded the email to") && manyLine.includes("+ 39 others") && manyLine.length < 120, manyLine);
-  check("many people: the feed never scrolls sideways (phone)", manyFits.startsWith("true"), manyFits);
+  check("many people: the outcome names the first and a count", manyLine !== undefined && manyLine.includes("Discarded the email to") && manyLine.includes("+ 39 others") && manyLine.length < 120, manyLine);
+  check("many people: the feed never scrolls sideways (phone)", manyFits?.startsWith("true") === true, manyFits);
 
   // 8. A homoglyph address (QA R3-003): escaped on the tap, Send and the External flag; the full request required.
   await send(HOMOGLYPH);
@@ -539,7 +537,7 @@ try {
   ]);
   const [glyphConfirm, glyphSend, glyphExternal, glyphReview, glyphRequest] = evalsOf(glyph, "homoglyph");
   const cyrillic = /[Ѐ-ӿ]/;
-  check("homoglyph: the tap, Send and External are escaped", [glyphConfirm, glyphSend, glyphExternal].every((label) => label.includes("\\u{043E}") && !cyrillic.test(label)), [glyphConfirm, glyphSend, glyphExternal]);
+  check("homoglyph: the tap, Send and External are escaped", [glyphConfirm, glyphSend, glyphExternal].every((label) => label !== undefined && label.includes("\\u{043E}") && !cyrillic.test(label)), [glyphConfirm, glyphSend, glyphExternal]);
   check("homoglyph: the full request is required", glyphReview === "required", glyphReview);
   if (glyphRequest) await respond(glyphRequest, "decline");
   await settle();

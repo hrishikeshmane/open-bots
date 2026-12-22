@@ -44,11 +44,8 @@ import { CODEX_BOTS_INSTANCE_ID, type CodexApprovalCheck } from "../../packages/
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { checkCodexApproval } from "../../packages/t3-adapter/src/thread.ts";
 import type { ChatItem, ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
-// @ts-ignore: plain JS helper
 import { reapProcessesUnder } from "../lib/codexOffline.mjs";
-// @ts-ignore: plain JS helper
 import { devRootHostEnv, seedScratchCodexStamp } from "../lib/privateStack.mjs";
-// @ts-ignore: plain JS helper
 import { turnBudget, turnCap } from "../lib/turnBudget.mjs";
 import { removeState } from "./removeState.mjs";
 

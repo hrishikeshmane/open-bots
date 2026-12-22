@@ -97,7 +97,13 @@ export function recordLevelUse(paths, { botId, level, action, threadId, requestI
   }
 }
 
-/** The cards a level answered for a Bot (one thread's, when given), as the rules' uses list reads them. */
+/**
+ * The cards a level answered for a Bot (one thread's, when given), as the rules' uses list reads them.
+ *
+ * @param {ReturnType<typeof import("./config.mjs").controlPaths>} paths
+ * @param {string} botId
+ * @param {{ threadId?: string | null }} [options]
+ */
 export function levelUses(paths, botId, { threadId = null } = {}) {
   let text = "";
   try {

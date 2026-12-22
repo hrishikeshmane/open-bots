@@ -3,4 +3,4 @@ exit 1
 --- stdout
 --- stderr
 [openbots] error: the service is for an install; the dev stack uses `npm run dev`
-[openbots] WRONG_INSTALL: That command is for the other kind of install (a release or the dev stack): see `npm run openbots -- --help`.
+[openbots] That command is for the other kind of install (a release or the dev stack): see `npm run openbots -- --help`. (WRONG_INSTALL)

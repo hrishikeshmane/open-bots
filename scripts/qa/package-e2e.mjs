@@ -294,7 +294,7 @@ if (only.has("server") && openbots) {
     // --no-service: a QA setup never installs a service or a crontab line on the machine that runs it.
     const flags = ["setup", "--yes", "--no-service", "--no-apps"];
     const damaged = openbots([...flags, "--server-archive", damagedArchive], { env: NO_NETWORK });
-    check("setup with a truncated archive installs no server", damaged.status !== 0 && /^\[openbots\] error: The server couldn't be installed: .*a truncated download[^\n]*\n\[openbots\] SETUP_FAILED: /m.test(damaged.stderr) && runtimes().length === 0 && cachedServer().length === 0, damaged.stderr.trim().split("\n")[0]?.slice(0, 200) ?? `${damaged.stdout}`.slice(-300));
+    check("setup with a truncated archive installs no server", damaged.status !== 0 && /^\[openbots\] error: The server couldn't be installed: .*a truncated download[^\n]*\n\[openbots\] [^\n]+ \(SETUP_FAILED\)$/m.test(damaged.stderr) && runtimes().length === 0 && cachedServer().length === 0, damaged.stderr.trim().split("\n")[0]?.slice(0, 200) ?? `${damaged.stdout}`.slice(-300));
     const installed = openbots([...flags, "--server-archive", serverArchive], { env: NO_NETWORK });
     fs.writeFileSync(path.join(scratch, "server-setup.log"), `${installed.stdout}\n${installed.stderr}`);
     const stamp = (() => {

@@ -30,7 +30,6 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { mockupLayout } from "./roster-lib.mjs";
-// @ts-ignore: plain JS helper
 import { serverPortFromEnv } from "../lib/serverPort.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");

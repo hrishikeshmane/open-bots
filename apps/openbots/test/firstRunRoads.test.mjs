@@ -14,6 +14,7 @@ import { resolveLayout } from "../src/paths.mjs";
 import { fitWidth, liveLine, nodeRefusal, pairingLinkLines, runSetup, SETUP_STOPPED, writeCommand } from "../src/setup.mjs";
 import { holdSetupInterrupt, releaseSetupInterrupt, setupInterruptHeld, setupStoppedLine } from "../src/setupInterrupt.mjs";
 import { STATUS_WORDS } from "../src/statusWords.mjs";
+import { ensureSandboxTools } from "../src/toolsCli.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 describe("a bare openbots", () => {
@@ -244,6 +245,66 @@ async function setupOnStandIns(over = () => ({})) {
   });
   return { result, lines };
 }
+
+describe("setup's last words", () => {
+  const ending = async (over = {}) => {
+    const { lines } = await setupOnStandIns((bringUp) => ({
+      startServer: async () => (bringUp(), true),
+      values: { "bin-dir": "/nowhere/bin", "no-apps": true },
+      pairing: async () => ({ opened: true }),
+      ...over,
+    }));
+    return lines.slice(lines.findIndex((line) => line.startsWith("OpenBots is open in your browser")) + 1);
+  };
+
+  it("always on off: what that means and the command that keeps it on, then what to type next time, a line each", async () => {
+    assert.deepEqual(await ending(), ["It runs until this computer restarts. To keep it on: openbots service install", "Next time: openbots open"]);
+  });
+
+  it("always on already: only what to type next time", async () => {
+    assert.deepEqual(await ending({ service: { status: () => ({ kind: "systemd-user", installed: true, problems: [], name: "openbots" }), install: async () => ({ changed: false, kind: "systemd-user", name: "openbots", linger: [] }) } }), ["Next time: openbots open"]);
+  });
+});
+
+describe("setup where Bots' commands can't run in a sandbox and the distro has no packages", () => {
+  /** The row setup says it in, on a Linux computer of `arch` with no working bubblewrap: nothing of this computer's own is asked. */
+  const row = async (arch) => {
+    const own = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { ...own, value: "linux" });
+    try {
+      const root = path.join(scratchDir("st-"), "s");
+      const answers = [];
+      const { lines } = await setupOnStandIns(() => ({
+        layout: resolveLayout({ dev: false, env: { ...process.env, OPEN_BOTS_HOME: root, OPEN_BOTS_DEV: "0" } }),
+        osRelease: () => ({ ID: "amzn", VERSION_ID: "2" }),
+        sandboxSupport: () => ({ available: false, missing: ["bubblewrap"], warnings: [], binaries: {}, fix: null }),
+        // Setup's own decision, for that computer: no tool works in a trial, and nothing is downloaded.
+        sandboxTools: async (layout, options) => {
+          const fails = () => "no user namespaces in this test";
+          const answer = await ensureSandboxTools(layout, { ...options, arch, platform: "linux", trials: { bwrap: fails, socat: fails }, fetchImpl: () => assert.fail("nothing is downloaded"), log: () => {} });
+          answers.push(answer.action);
+          return answer;
+        },
+      }));
+      return { answers, line: lines.find((line) => line.startsWith("  ! Bots' commands")) ?? "" };
+    } finally {
+      Object.defineProperty(process, "platform", own);
+    }
+  };
+
+  it("on arm64, which OpenBots has no tools for, gives the guide and never `openbots tools install`", async () => {
+    const { answers, line } = await row("arm64");
+    assert.deepEqual(answers, ["unsupported"]);
+    assert.match(line, /can't run safely here yet: see https:\S+, then `openbots setup` again$/);
+    assert.doesNotMatch(line, /tools install/);
+  });
+
+  it("where OpenBots has tools that didn't run, gives the command first, then the guide", async () => {
+    const { answers, line } = await row("x64");
+    assert.deepEqual(answers, ["trial-failed"]);
+    assert.match(line, /run `openbots tools install` \(if it says they can't run here, see https:\S+\), then `openbots setup` again$/);
+  });
+});
 
 describe("setup on a Mac without Apple's command line tools", () => {
   /** One setup as on a Mac (process.platform), short state dir, every Mac tool stood in or refused. */

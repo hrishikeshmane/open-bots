@@ -106,18 +106,18 @@ fs.mkdirSync(shotsDir, { recursive: true });
  * (what is inside it is not counted again), and outside controls every visible text, icon and dot.
  * Message text (bubbles, replies, peer text) is content, not chrome. Only what is in the viewport.
  */
-function countAtoms(rootSelector, full) {
+function countAtoms(rootSelector: string | null, full: boolean) {
   const root = (rootSelector ? document.querySelector(rootSelector) : null) ?? document.querySelector("[data-testid=app-shell]") ?? document.body;
   const CONTROL = "a[href],button,input,textarea,select,summary,[role=button],[role=switch],[role=checkbox],[role=tab],[role=menuitem],[role=radio]";
-  const shown = (element) => {
+  const shown = (element: Element) => {
     if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
     const box = element.getBoundingClientRect();
     if (box.width <= 1 || box.height <= 1) return false;
     return full || (box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth);
   };
-  const ownText = (element) => [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim() !== "");
-  const items = [];
-  const walk = (element, inControl) => {
+  const ownText = (element: Element) => [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent?.trim() !== "");
+  const items: Array<{ kind: string; text: string }> = [];
+  const walk = (element: Element, inControl: boolean) => {
     if (element.matches("[data-find-text], [data-testid=peer-text], [data-testid=handoff-task]")) return;
     if (getComputedStyle(element).display === "none") return;
     // Screen-reader-only text (live regions, labels) is never on screen: §0 counts what you see.
@@ -151,7 +151,7 @@ function countAtoms(rootSelector, full) {
  * card group, and each closed fold as one), the nav, and where the theme and readiness appear.
  */
 function settingsState() {
-  const vis = (element) => !!element && element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getBoundingClientRect().height > 1;
+  const vis = (element: Element | null | undefined): element is Element => !!element && element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getBoundingClientRect().height > 1;
   const page = document.querySelector("[data-testid=settings]");
   // T3's SettingsSection: its rows are the group, the section's last child (calm-ui: Settings on T3's layout).
   const groups = [...(page?.querySelectorAll("[data-settings-section] > :last-child") ?? [])].filter(vis);
@@ -182,45 +182,45 @@ function settingsState() {
     // Voice once its list settled: the tiles, or the line that says this browser has none.
     voice: page?.querySelector("[data-testid=voice-tiles]") ? "tiles" : page?.querySelector("[data-testid=voice-none]") ? "none" : null,
     runtimeRow: !!page?.querySelector("[data-testid=runtime-mode-locked]"),
-    safetyLine: vis(document.querySelector("[data-testid=permissions-default-row]")) ? document.querySelector("[data-testid=permissions-default-row]").textContent.trim() : null,
-    safetyWarning: vis(document.querySelector("[data-testid=safety-warning]")) ? { check: document.querySelector("[data-testid=safety-warning]").getAttribute("data-check"), text: document.querySelector("[data-testid=safety-warning]").textContent.trim() } : null,
+    safetyLine: vis(document.querySelector("[data-testid=permissions-default-row]")) ? document.querySelector("[data-testid=permissions-default-row]")!.textContent.trim() : null,
+    safetyWarning: vis(document.querySelector("[data-testid=safety-warning]")) ? { check: document.querySelector("[data-testid=safety-warning]")!.getAttribute("data-check"), text: document.querySelector("[data-testid=safety-warning]")!.textContent.trim() } : null,
   };
 }
 
 /** The setup wizard (simplify-v04 change 7): which step, what it shows, and nothing to re-check. */
 function wizardState() {
-  const vis = (element) => !!element && element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getBoundingClientRect().height > 1;
+  const vis = (element: Element | null | undefined): element is Element => !!element && element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getBoundingClientRect().height > 1;
   const wizard = document.querySelector("[data-testid=setup-wizard]");
   return {
     path: location.pathname,
     shown: vis(wizard),
     step: wizard?.getAttribute("data-step") ?? null,
     steps: [...(wizard?.querySelectorAll("[aria-label='Setup progress'] li") ?? [])].map((li) => li.textContent.trim()),
-    rows: [...(wizard?.querySelectorAll("[data-testid^=wizard-check-]") ?? [])].map((row) => ({ id: row.getAttribute("data-testid").slice(13), status: row.getAttribute("data-status"), text: row.textContent.replace(/\s+/g, " ").trim().slice(0, 140) })),
+    rows: [...(wizard?.querySelectorAll("[data-testid^=wizard-check-]") ?? [])].map((row) => ({ id: row.getAttribute("data-testid")!.slice(13), status: row.getAttribute("data-status"), text: row.textContent.replace(/\s+/g, " ").trim().slice(0, 140) })),
     passed: wizard?.querySelector("[data-testid=wizard-passed]")?.textContent.trim() ?? null,
     recheck: [...(wizard?.querySelectorAll("button") ?? [])].some((button) => /re-check/i.test(button.textContent)),
     skip: vis(wizard?.querySelector("[data-testid=wizard-skip]")),
     fits: wizard ? wizard.getBoundingClientRect().bottom <= innerHeight + 1 && wizard.getBoundingClientRect().top >= -1 : null,
     // Setup is one calm screen (install-ux, SetupScreen.tsx): the one thing that blocks, its words and its command.
-    fix: wizard?.querySelector("[data-testid=setup-fix]") ? { check: wizard.querySelector("[data-testid=setup-fix]").getAttribute("data-check"), title: wizard.querySelector("#setup-fix-title")?.textContent.trim() ?? null, command: !!wizard.querySelector("[data-testid=setup-fix] code, [data-testid=setup-fix] pre, [data-testid=setup-fix] [data-testid=command-line]") || /tools install/.test(wizard.querySelector("[data-testid=setup-fix]").textContent) } : null,
+    fix: wizard?.querySelector("[data-testid=setup-fix]") ? { check: wizard.querySelector("[data-testid=setup-fix]")!.getAttribute("data-check"), title: wizard.querySelector("#setup-fix-title")?.textContent.trim() ?? null, command: !!wizard.querySelector("[data-testid=setup-fix] code, [data-testid=setup-fix] pre, [data-testid=setup-fix] [data-testid=command-line]") || /tools install/.test(wizard.querySelector("[data-testid=setup-fix]")!.textContent) } : null,
     allChecks: vis(wizard?.querySelector("[data-testid=wizard-all-checks]")),
   };
 }
 
 /** What the checks read on any screen. */
 function pageState() {
-  const q = (selector) => document.querySelector(selector);
-  const all = (selector) => [...document.querySelectorAll(selector)];
-  const vis = (element) => !!element && element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getBoundingClientRect().width > 1 && element.getBoundingClientRect().height > 1;
-  const inView = (element) => {
+  const q = (selector: string) => document.querySelector<HTMLElement>(selector);
+  const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
+  const vis = (element: Element | null | undefined): element is Element => !!element && element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getBoundingClientRect().width > 1 && element.getBoundingClientRect().height > 1;
+  const inView = (element: Element | null) => {
     if (!vis(element)) return false;
     const box = element.getBoundingClientRect();
     return box.top >= 0 && box.bottom <= innerHeight + 1 && box.left >= 0 && box.right <= innerWidth + 1;
   };
-  const text = (element) => (element?.innerText ?? element?.textContent ?? "").replace(/\s+/g, " ").trim();
-  const inMenu = (element) => !!element.closest("[role=menu], [data-slot=menu-popup], [role=listbox]");
+  const text = (element: HTMLElement | null) => (element?.innerText ?? element?.textContent ?? "").replace(/\s+/g, " ").trim();
+  const inMenu = (element: Element) => !!element.closest("[role=menu], [data-slot=menu-popup], [role=listbox]");
   const main = q("[data-testid=main-pane]");
-  const button = (selector) => all(selector).map((element) => ({ text: text(element), visible: vis(element), inView: inView(element), inMenu: inMenu(element), disabled: element.disabled === true }));
+  const button = (selector: string) => all(selector).map((element) => ({ text: text(element), visible: vis(element), inView: inView(element), inMenu: inMenu(element), disabled: (element as HTMLButtonElement).disabled === true }));
   return {
     path: location.pathname,
     title: document.title,
@@ -264,14 +264,14 @@ function pageState() {
       return ids.filter((id) => !!pane.querySelector(`[data-testid=${id}]`));
     })(),
     // The panel's screen (shell design §5 row 3): its state and caption while the launcher has a computer.
-    screen: q("[data-testid=details-pane] [data-testid=computer-tab-view]") ? { state: q("[data-testid=details-pane] [data-testid=computer-tab-view]").getAttribute("data-state"), text: text(q("[data-testid=details-pane] [data-testid=computer-tab-view]")) } : null,
+    screen: q("[data-testid=details-pane] [data-testid=computer-tab-view]") ? { state: q("[data-testid=details-pane] [data-testid=computer-tab-view]")!.getAttribute("data-state"), text: text(q("[data-testid=details-pane] [data-testid=computer-tab-view]")) } : null,
     // The panel's look (review G2): one left edge (the screen's frame, the routine rows' clocks, the
     // foot's shield), its Routines heading a quiet label with "+" on its line, the focus ring of
     // whatever in the panel has the focus (the settings row it once focused is gone).
     panelLook: (() => {
       const pane = q("[data-testid=details-pane]");
       if (!pane || !vis(pane)) return null;
-      const left = (element) => (element ? Math.round(element.getBoundingClientRect().left) : null);
+      const left = (element: Element | null) => (element ? Math.round(element.getBoundingClientRect().left) : null);
       // The open tab's groups (Grok's agent panel): a quiet label over one card each.
       const groups = [...pane.querySelectorAll("[data-testid=bot-panel-pane]:not([hidden]) section[aria-label]")].filter(vis);
       const labels = groups.map((group) => group.querySelector(":scope > div h3")).filter((element) => vis(element));
@@ -290,7 +290,7 @@ function pageState() {
       gear: all("[data-testid=bot-panel-tab-advanced]").filter(vis).map((element) => ({ label: (element.textContent ?? "").trim(), href: element.getAttribute("href") })),
       close: vis(q("[data-testid=details-close]")),
       done: vis(q("[data-testid=details-drawer] [data-testid=sheet-done]")) || vis(q("[data-testid=sheet-done]")),
-      sheetName: vis(q("[data-testid=details-drawer]")) ? (q("[data-testid=details-drawer]").innerText ?? "").split("\n")[0].trim() : null,
+      sheetName: vis(q("[data-testid=details-drawer]")) ? q("[data-testid=details-drawer]")!.innerText.split("\n")[0]!.trim() : null,
     },
     // The Bot's settings: its panel's Advanced tab, or one of its sub-pages open (shell design §4;
     // "{Name} settings", a route modal, is gone). A row's value is its end text.
@@ -337,7 +337,7 @@ function pageState() {
       all("[data-testid=roster-row]")
         .filter(vis)
         .map((row) => [
-          row.getAttribute("data-slug"),
+          row.getAttribute("data-slug") ?? "",
           {
             status: row.getAttribute("data-status"),
             word: text(row.querySelector("[data-testid=roster-status-word]")) || null,
@@ -371,8 +371,8 @@ function pageState() {
           const word = row.querySelector("[data-testid=roster-status-word]");
           const name = row.querySelector("[dir=auto]");
           const line = row.querySelector("[data-testid=roster-status-line]");
-          const box = (element) => element?.getBoundingClientRect() ?? null;
-          return [row.getAttribute("data-slug"), { wordOnNameLine: word && name ? Math.abs(box(word).top + box(word).height / 2 - (box(name).top + box(name).height / 2)) < 4 : null, wordAboveLine: word && line ? box(word).bottom <= box(line).top + 1 : null }];
+          const box = (element: Element) => element.getBoundingClientRect();
+          return [row.getAttribute("data-slug") ?? "", { wordOnNameLine: word && name ? Math.abs(box(word).top + box(word).height / 2 - (box(name).top + box(name).height / 2)) < 4 : null, wordAboveLine: word && line ? box(word).bottom <= box(line).top + 1 : null }];
         }),
     ),
     focused: document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.getAttribute("data-section") ?? null,
@@ -404,7 +404,7 @@ function pageState() {
       visible: vis(card),
       title: text(card.querySelector("[data-testid=handoff-title]")),
       note: text(card.querySelector("[data-testid=handoff-note]")) || null,
-      actions: [...card.querySelectorAll("[data-testid^=handoff-][data-action]")].map((element) => ({ action: element.getAttribute("data-action"), text: text(element), visible: vis(element), inMenu: inMenu(element) })),
+      actions: [...card.querySelectorAll<HTMLElement>("[data-testid^=handoff-][data-action]")].map((element) => ({ action: element.getAttribute("data-action"), text: text(element), visible: vis(element), inMenu: inMenu(element) })),
       menus: card.querySelectorAll("[aria-haspopup=menu]").length,
     })),
     notes: all("[data-testid=handoff-note]").map((element) => {
@@ -413,7 +413,7 @@ function pageState() {
     }),
     peers: all("[data-testid=peer-message]").map((element) => {
       element.scrollIntoView({ block: "center" });
-      const label = element.querySelector("[data-testid=peer-label]");
+      const label = element.querySelector<HTMLElement>("[data-testid=peer-label]");
       return { role: element.getAttribute("data-role"), label: text(label), labelVisible: vis(label), consent: text(element.querySelector("[data-testid=peer-consent]")) || null, folded: !!element.closest("[hidden], [aria-hidden=true], details:not([open]), [data-state=closed], [data-folded]") };
     }),
   };
@@ -931,21 +931,22 @@ try {
   check("1: a tablet opens the panel as T3's right sheet with ⌘\\, Done closes it; closed by default", p("tablet-closed")?.drawer === false && p("tablet-open")?.drawer === true && p("tablet-done")?.drawer === false && p("tablet-open")?.panelHeader.gear.length === 1, { closed: p("tablet-closed")?.drawer, open: p("tablet-open")?.drawer, done: p("tablet-done")?.drawer, gear: p("tablet-open")?.panelHeader.gear });
   {
     // A ring is a solid 0 0 0 Npx shadow (Tailwind's ring); the button's soft drop shadow isn't one.
-    const ringless = (look) => {
+    const ringless = (look: State["panelLook"] | undefined) => {
       if (look === null || look === undefined) return false;
       if (!look.gearRing || look.gearRing === "none") return true;
       const shadows = look.gearRing.split(/,(?![^(]*\))/).map((part) => part.trim());
       return !shadows.some((shadow) => {
-        const color = /rgba?\(([^)]*)\)/.exec(shadow)?.[1]?.split(",").map((value) => Number(value.trim())) ?? [];
-        const transparent = color.length === 4 && color[3] === 0;
-        const lengths = shadow.replace(/rgba?\([^)]*\)/, "").trim().split(/\s+/).map((value) => Number.parseFloat(value));
+        // The colour as Chrome computes it: rgb(…), or color(srgb r g b / a) for the theme's color-mix() ring.
+        const color = /[a-z]+\(([^)]*)\)/.exec(shadow)?.[1] ?? "";
+        const transparent = /(?:\/|^[^,]*,[^,]*,[^,]*,)\s*0(?:\.0*)?%?\s*$/.test(color);
+        const lengths = shadow.replace(/[a-z]+\([^)]*\)/, "").trim().split(/\s+/).map((value) => Number.parseFloat(value));
         return !transparent && lengths[0] === 0 && lengths[1] === 0 && lengths[2] === 0 && (lengths[3] ?? 0) > 0;
       });
     };
     check("look: a tablet sheet a pointer opened shows no focus ring (on whatever in it has the focus)", ringless(p("tablet-pointer")?.panelLook), p("tablet-pointer")?.panelLook);
-    for (const [label, name] of [["1440", "panel-open"], ["390", "phone-sheet"]]) {
+    for (const [label, name] of [["1440", "panel-open"], ["390", "phone-sheet"]] as const) {
       const look = p(name)?.panelLook;
-      const spread = (values: ReadonlyArray<number>) => (values.length === 0 ? 99 : Math.max(...values) - Math.min(...values));
+      const spread = (values: ReadonlyArray<number | null>) => (values.length === 0 || !values.every((value) => value !== null) ? 99 : Math.max(...values) - Math.min(...values));
       check(`look ${label}: the panel's groups share one left edge (their labels, and their cards)`, (look?.edges.labels.length ?? 0) >= 2 && spread(look!.edges.labels) <= 1 && spread(look!.edges.cards) <= 1, look?.edges);
       check(`look ${label}: the panel's group labels are quiet (≤13.5px, not bold)`, (look?.headingSize ?? 99) <= 13.5 && (look?.headingWeight ?? 999) < 600, look && { size: look.headingSize, weight: look.headingWeight });
     }
@@ -1297,7 +1298,7 @@ try {
   check("8: the Learning chip leaves Research Analyst and Study Buddy", JSON.stringify(chipped) === JSON.stringify(["template-create-research-analyst", "template-create-study-buddy"]), chipped);
   const form = m5b.get("form") as { fields: Array<string>; hidden: Array<string>; more: boolean; asks: string | null } | undefined;
   check("8: Customize: name, what it does, one avatar button and the model; the rest under More options", form?.fields.length === 4 && form.hidden.length === 0 && form.more, form);
-  check("8/S4: the form keeps its one line saying what asks first (the default level's: sending, deleting, paying, commands outside its folder)", /Sending, deleting, paying and commands outside its folder ask\./.test(form?.asks ?? ""), form?.asks);
+  check("8/S4: the form keeps its one line saying what asks first (the default level's: sending, deleting, paying, commands outside its folder)", /Asks before sending, deleting, paying, and commands outside its folder\./.test(form?.asks ?? ""), form?.asks);
   const oneTap = m5b.get("one-tap") as { path: string; composer: boolean; asks: string | null } | undefined;
   check("8: one tap on a tile made the Bot and opened its chat, not the Apps page", oneTap?.path === "/bots/research-analyst" && oneTap.composer, oneTap);
   check("8/S4: …and its panel names its level, 'Asks for important things'", oneTap?.asks === "Asks for important things", oneTap?.asks);

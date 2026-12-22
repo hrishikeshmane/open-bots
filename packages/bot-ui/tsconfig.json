@@ -18,9 +18,10 @@
           "globalRandom": "off",
           "globalTimers": "off",
           "globalFetch": "off"
-        }
+        },
+        "overrides": [{ "include": ["vite.config.ts"], "options": { "diagnosticSeverity": { "nodeBuiltinImport": "off" } } }]
       }
     ]
   },
-  "include": ["src"]
+  "include": ["src", "vite.config.ts"]
 }

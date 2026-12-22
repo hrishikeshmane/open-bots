@@ -43,9 +43,7 @@ import { readinessReport, settingsWarnings } from "../../packages/bot-kit/src/re
 import { BOTS_PROVIDER_INSTANCE_ID, botsProviderInstanceConfig, botsProviderStatus } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ProviderView } from "../../packages/t3-adapter/src/types.ts";
-// @ts-ignore: plain JS modules
 import { diffHomeCanary, plantHomeCanary, snapshotHomeCanary } from "../lib/homeCanary.mjs";
-// @ts-ignore
 import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { removeState } from "./removeState.mjs";

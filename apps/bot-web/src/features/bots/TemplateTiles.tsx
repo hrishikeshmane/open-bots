@@ -145,8 +145,8 @@ function ModelChip(props: { readonly model: ModelRef; readonly choices: Readonly
   const grouped = props.choices.length > 1;
   return (
     // touch:mt-1: under a finger the chip's 44px reaches up into the gap, and on a phone the category
-    // pills' row (its -my-1) took its top 3px; 4px more keeps both whole.
-    <div className="flex items-center gap-1.5 px-3 text-xs text-muted-foreground touch:mt-1 sm:px-4" data-testid="template-model">
+    // pills' row (its -my-1) took its top 3px; 4px more keeps both whole. touch:mb-0.5: the rows below took its last 2px.
+    <div className="flex items-center gap-1.5 px-3 text-xs text-muted-foreground touch:mt-1 touch:mb-0.5 sm:px-4" data-testid="template-model">
       {"Runs on "}
       <Menu>
         <MenuTrigger
