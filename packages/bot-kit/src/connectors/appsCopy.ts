@@ -79,9 +79,11 @@ export function urlErrorLine(code: string | undefined, { name }: { readonly name
   }
 }
 
-/** What a Disconnect does at the service (§2.3). */
+/** What a Disconnect does at the service (§2.3). Null: the vault didn't say, so nothing is claimed. */
 export function revocationLine(revocation: "automatic" | "manual" | null, provider: string): string {
-  return revocation === "manual" ? `Also remove OpenBots' access in your ${provider} account settings.` : `${provider}'s access is revoked too.`;
+  if (revocation === "automatic") return `${provider}'s access is revoked too.`;
+  if (revocation === "manual") return `Also remove OpenBots' access in your ${provider} account settings.`;
+  return `OpenBots may still have access at ${provider}: check your ${provider} account settings.`;
 }
 
 /** The sign-in key card's words (§2.2). */

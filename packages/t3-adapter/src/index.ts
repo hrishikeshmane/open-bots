@@ -17,6 +17,7 @@
  *   t3.usage.planAtom(env) / summaryAtom(env, { sinceDay, untilDay, timeZone }) / threadAtom(env, thread) / historyAtom(env, thread, cursor, since)
  *   t3.computer.framePainter(canvas)        // paints a Bot's screen frames (the launcher streams them)
  *   t3.access.atom(env) / revokeClient       // AccessView: every signed-in device (T3's access stream)
+ *   t3.access.signedIn / revokeLink          // SignedInNow: the same as one fresh answer, and the unused links
  *   t3.voice.status / model / downloadModel / transcribe / cleanUp   // the server's speech-to-text (voice.ts)
  *   runT3Command(registry, command, input)  → CommandResult
  *
@@ -43,7 +44,7 @@ export { EMPTY_SHELL } from "./shell.ts";
 export { isFakeAgentInstance } from "./botsInstance.ts";
 export { DEFAULT_EFFORT_ID, effortValue, withEffort } from "./modelSelection.ts";
 export { rankModelPickerSearch, type ModelPickerSearchableModel } from "./client-runtime/model-search.ts";
-export { sortAccessClients, toAccessClient, type AccessClientView, type AccessDeviceKind, type AccessView } from "./access.ts";
+export { sortAccessClients, toAccessClient, type AccessClientView, type AccessDeviceKind, type AccessView, type OpenLinkView, type SignedInNow } from "./access.ts";
 export { TERMINAL_RUN_STATUSES, type ThreadItemView, type ThreadQuestionView, type ThreadView } from "./threadView.ts";
 export { withCodexRunFailure, type CodexRunFailure } from "./codexTurnFailure.ts";
 export { botRuntimeModeRefusal, checkApprovalDecision, checkCodexApproval, checkQuestionAnswers, redirectPlan, type ApprovalResponseInput, type EditCheck, type RedirectPlan } from "./thread.ts";

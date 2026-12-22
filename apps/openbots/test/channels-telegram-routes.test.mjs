@@ -163,6 +163,21 @@ describe("telegram routes", () => {
     assert.equal((await s.send("PUT", "/v1/channels/slack", { files: true })).status, 400, "Slack keeps the app line");
   });
 
+  it("Disconnect says a token it couldn't delete is still here, never that it's gone", async () => {
+    const s = await setup();
+    await s.send("PUT", "/v1/channels/telegram/tokens", { botToken: TOKEN });
+    const secret = path.join(s.paths.channelsDir, "secrets", "telegram.json");
+    // A folder in the file's place: removing a file there fails, whoever runs this.
+    fs.rmSync(secret);
+    fs.mkdirSync(path.join(secret, "kept"), { recursive: true });
+    const stuck = await s.send("DELETE", "/v1/channels/telegram");
+    assert.equal(stuck.status, 500, JSON.stringify(stuck.body));
+    assert.equal(stuck.body.code, "not_wiped");
+    assert.match(stuck.body.error, /couldn't be deleted from this computer\. Disconnect again/);
+    fs.rmSync(secret, { recursive: true });
+    assert.equal((await s.send("DELETE", "/v1/channels/telegram")).status, 200, "pressed again, it finishes");
+  });
+
   it("disconnects Telegram alone: its token, principal, pairing and session go; Slack's stay; BotFather's steps named", async () => {
     const s = await setup();
     await s.send("PUT", "/v1/channels/telegram/tokens", { botToken: TOKEN });

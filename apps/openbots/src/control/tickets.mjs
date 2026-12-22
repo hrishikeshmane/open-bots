@@ -57,5 +57,15 @@ export function createTickets({ now = Date.now, ttlMs = TICKET_TTL_MS } = {}) {
       entry.usedAt = at;
       return { ok: true, browserId: entry.browserId };
     },
+    /** Sign out others: a link nobody used yet signs nobody in any more (as an expired one). */
+    voidAll() {
+      const at = now();
+      for (const entry of tickets.values()) if (entry.usedAt === null && entry.expiresAt > at) entry.expiresAt = at;
+    },
+    /** Whether a ticket could still be redeemed. */
+    open(ticket) {
+      const entry = tickets.get(digest(ticket));
+      return entry !== undefined && entry.usedAt === null && now() < entry.expiresAt;
+    },
   };
 }

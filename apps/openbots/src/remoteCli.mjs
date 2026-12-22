@@ -635,7 +635,8 @@ export function createRemoteCli(ctx) {
   async function devices() {
     if (values["revoke-all"]) {
       const result = await api("DELETE", "/v1/devices");
-      say(`revoked ${result.revoked.length} phone(s): signed out of the launcher and the server, their pushes stopped`);
+      const partly = result.revoked.some((entry) => entry.sessionsProblem);
+      say(`revoked ${result.revoked.length} phone(s): signed out of the launcher${partly ? "" : " and the server"}, their pushes stopped`);
       for (const entry of result.revoked) if (entry.sessionsProblem) say(`  ${entry.id}: its server session wasn't revoked (${entry.sessionsProblem}); \`${cli} sessions\` lists it`);
       return;
     }
