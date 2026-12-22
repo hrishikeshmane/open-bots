@@ -64,8 +64,9 @@ function GeneralPage(props: { readonly room: RoomView }) {
   const [busy, setBusy] = useState(false);
   const remove = async () => {
     setBusy(true);
-    // Home first, so the room never reads "isn't here" under its own dialog while it goes.
-    void navigate({ to: "/" });
+    // Home first, so the room never reads "isn't here" under its own dialog while it goes; in the
+    // settings' place, so Back doesn't return to them (as a deleted Bot's: deleteFlow.ts).
+    void navigate({ to: "/", replace: true });
     const result = await deleteRoom(room.slug);
     setBusy(false);
     if (result.ok) toast({ title: `Deleted ${room.name}` });
