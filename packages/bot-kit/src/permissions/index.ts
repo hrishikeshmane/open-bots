@@ -149,7 +149,7 @@ export const PERMISSION_LEVEL_COPY: Readonly<Record<PermissionLevel, { readonly 
   },
   important: {
     line: "Asks for important things",
-    summary: "Reads, searches, edits in its folder and app changes run. Sending, deleting, paying and commands outside its folder ask.",
+    summary: "Reads, searches, edits in its folder and makes changes in your apps without asking. Asks before sending, deleting, paying, and commands outside its folder.",
     apps: "asks before sending or deleting anything",
   },
   everything: {

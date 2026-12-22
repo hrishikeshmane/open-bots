@@ -282,7 +282,9 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
   // The supervisor writes the pidfile itself; write it too so a concurrent
   // `start` sees it immediately.
   writeWhole(cli.pidFile, `${supervisor.pid}\n`);
+  if (!foreground) cli.live("starting OpenBots …");
   const started = await waitForStart(cli, supervisor.pid, { keys: waitKeys, serverLogFrom });
+  cli.clearLive();
   if (!started.env) {
     // Never leave a half-started install behind (a supervisor on the web and launcher ports, a
     // server restarting on a taken one): stop all of it; die() puts back the ports it had before.
@@ -452,6 +454,7 @@ export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
     }
   };
   const began = Date.now();
+  cli.live("stopping OpenBots …");
   signal("SIGTERM");
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline && supervisorAlive(cli, pid)) await sleep(250);
@@ -489,6 +492,7 @@ export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
     killMs: signalled.SIGKILL === undefined ? null : settled - signalled.SIGKILL,
   };
   clearRunFiles(cli);
+  cli.clearLive();
   cli.say("OpenBots stopped");
   if (left === null || left.length > 0) cli.say(leftWords(left, pid));
   cli.saidStopped = pid;

@@ -170,7 +170,7 @@ export async function deliverPairing(cli, { explicit = false } = {}) {
   await verifyPairTargets(cli);
   const { link } = await mintPairingLink(cli);
   if (await openInBrowser(link, launcher)) {
-    cli.say(`opened a one-time pairing link in your ${launcher.windows ? "Windows " : ""}browser; another browser: \`${spelled} pair\` prints one`);
+    cli.say(`opened in your ${launcher.windows ? "Windows " : ""}browser, signed in; for another browser, \`${spelled} pair\` prints a sign-in link`);
     return;
   }
   cli.say(`could not start ${launcher.command}; open this link in a browser here:`);

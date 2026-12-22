@@ -37,6 +37,8 @@ import { execCall, findNativeCodex, oldCodexGap, patchCall, reapProcessesUnder, 
 import { runBrowser } from "../lib/browserRun.mjs";
 // @ts-ignore: plain JS helpers
 import { recordCarriedTools, seedScratchCodexStamp } from "../lib/privateStack.mjs";
+// @ts-ignore: plain JS launcher modules
+import { writeCodexVerifyStamp } from "../../apps/openbots/src/control/codexVerify.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -93,7 +95,6 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let failures = 0;
 // Set when the run failed because this host's Codex is too old to run codex-bots (oldCodexGap): exit 2.
 let hostGap: string | null = null;
-let stampMissing: string | null = null;
 const check = (name: string, ok: boolean, detail?: unknown) => {
   if (!ok) failures += 1;
   const text = detail === undefined ? "" : typeof detail === "string" ? detail : (JSON.stringify(detail) ?? String(detail));
@@ -375,15 +376,17 @@ try {
   const before = await card("A1 card, unstamped", a1.pending.requestId);
   check("A1: bot-web offers Allow once, not Allow this session, until the offline suite's stamp matches", before !== null && before.actions.includes("accept") && !before.actions.includes("acceptForSession"), before);
   // The offline suite's stamp is this host's, not this run's: it names the Codex it last passed on
-  // (privateStack.mjs seedScratchCodexStamp). Without one for this binary the stamped half can't be
-  // shown here: the run says so and exits 2 (the host lacks it) unless something else failed.
+  // (privateStack.mjs seedScratchCodexStamp). A computer without one for this binary (a CI runner)
+  // gets a stand-in, written into this run's own throwaway state and nowhere else: A1 below holds what
+  // the app offers when a stamp matches, which is the same card; it says nothing of the offline suite.
   const seeded = seedScratchCodexStamp(scratch) as { seeded: boolean; reason: string | null };
   if (seeded.seeded) say("PASS  A1: the dev root's offline-suite stamp names this binary (copied in)");
   else {
-    stampMissing = `the dev root has no offline-suite stamp for this Codex (${seeded.reason}): run npm run verify:codex-bots-offline`;
-    say(`SKIP  A1: ${stampMissing}`);
+    writeCodexVerifyStamp(path.join(scratch, "control"), { binary: native.bin, codexVersion: native.version, checks: 0 });
+    info("A1: a stand-in stamp for this throwaway state (the dev root has none for this Codex)", seeded.reason);
   }
   const stamped = await control.codexBots();
+  check("A1: the launcher reads the stamp as this Codex's", stamped.ok && stamped.value.verified.state === "verified", stamped.ok ? stamped.value.verified : stamped.error);
   info("A1: the launcher's verdict once stamped", { check: await verdictOf("call_a1", "command"), verified: stamped.ok ? stamped.value.verified : stamped.error });
   // Still Allow once with the stamp: since T3 #19635 an acceptForSession makes T3 answer every later
   // command of the thread itself (A2 below would never reach a card). CODEX_SESSION_ALLOW_COMMANDS.
@@ -487,5 +490,5 @@ if (hostGap !== null) {
   say(`SKIP  ${hostGap}`);
   process.exit(2);
 }
-say(failures === 0 ? (stampMissing === null ? "all checks passed" : `all checks that could run passed; cannot run here: ${stampMissing}`) : `${failures} check(s) failed`);
-process.exit(failures > 0 ? 1 : stampMissing === null ? 0 : 2);
+say(failures === 0 ? "all checks passed" : `${failures} check(s) failed`);
+process.exit(failures > 0 ? 1 : 0);

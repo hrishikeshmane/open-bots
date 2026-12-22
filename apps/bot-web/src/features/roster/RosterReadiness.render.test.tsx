@@ -1,18 +1,23 @@
+// @vitest-environment jsdom
 /**
  * Whether Bots can run here, atop the roster: with any Bot a computer's "/" opens
  * its chat, so Home's own row reached no one and a red sandbox showed nowhere at rest. The sidebar
  * says it now, as the phone home does; nothing while all is well.
  */
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const readiness = vi.hoisted(() => ({ current: { environment: { environmentId: "env-1" } as unknown, health: { state: "connected" }, report: { ready: false, blocked: [{ status: "error" }] } as unknown } }));
+const readiness = vi.hoisted(() => ({ current: { environment: { environmentId: "env-1" } as unknown, health: { state: "connected" }, report: { ready: false, blocked: [{ status: "error" }] } as unknown, probe: { state: "ok" } as { state: string } } }));
 vi.mock("../onboarding/useReadiness", () => ({ useReadiness: () => readiness.current }));
 const row = vi.hoisted(() => ({ current: { lead: "Finish setting up", next: "Next: Your Bots' commands can't run safely yet" } }));
 vi.mock("../onboarding/readinessText", () => ({ setupRowWords: () => row.current }));
 vi.mock("@tanstack/react-router", () => ({ Link: (props: { readonly to: string; readonly className?: string; readonly children?: unknown; readonly [key: string]: unknown }) => <a className={props.className} data-testid={props["data-testid"] as string} data-variant={props["data-variant"] as string} href={props.to}>{props.children as never}</a> }));
 
-const { RosterReadiness } = await import("./RosterReadiness");
+const { DOUBT_HOLD_MS, RosterReadiness } = await import("./RosterReadiness");
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+afterEach(() => void vi.useRealTimers());
 
 describe("RosterReadiness", () => {
   it("names a red sandbox atop the computer's sidebar and the phone home, opening setup", () => {
@@ -46,5 +51,35 @@ describe("RosterReadiness", () => {
     expect(html).toContain("Delete one");
     expect(html).not.toContain("Finish setting up");
     expect(html).toContain('href="/welcome"');
+  });
+
+  it("says nothing of a computer it may only not have read again yet, until that lasts; a real answer shows at once", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    row.current = { lead: "Finish setting up", next: "Next: Connect this browser to your computer" };
+    const connected = { environment: { environmentId: "env-1" }, health: { state: "connected" } };
+    const silent = { ...connected, report: { ready: false, blocked: [{ id: "control", status: "error" }] }, probe: { state: "unreachable" } };
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    const show = async (next: typeof readiness.current) => {
+      readiness.current = next;
+      await act(async () => root.render(<RosterReadiness />));
+      return host.textContent;
+    };
+    // A stop and a start: the chats are back a moment before the launcher is read again.
+    expect(await show(silent)).toBe("");
+    await act(async () => vi.advanceTimersByTimeAsync(DOUBT_HOLD_MS - 100));
+    expect(host.textContent).toBe("");
+    expect(await show({ ...connected, report: { ready: true, blocked: [] }, probe: { state: "ok" } })).toBe("");
+    // It never answers: said, by itself, once that has lasted (the wait starts over).
+    expect(await show(silent)).toBe("");
+    await act(async () => vi.advanceTimersByTimeAsync(DOUBT_HOLD_MS + 10));
+    expect(host.textContent).toContain("Connect this browser to your computer");
+    // Only still being read: the same wait. A refused key, or anything that failed: at once.
+    await show({ ...connected, report: { ready: true, blocked: [] }, probe: { state: "ok" } });
+    expect(await show({ ...connected, report: { ready: false, blocked: [] }, probe: { state: "checking" } })).toBe("");
+    expect(await show({ ...silent, probe: { state: "unauthorized" } })).toContain("Finish setting up");
+    expect(await show({ ...connected, report: { ready: false, blocked: [{ id: "sandbox", status: "error" }] }, probe: { state: "ok" } })).toContain("Finish setting up");
+    await act(async () => root.unmount());
+    host.remove();
   });
 });
