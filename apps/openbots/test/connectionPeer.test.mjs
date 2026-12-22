@@ -52,16 +52,15 @@ async function program() {
   const ended = new Promise((resolve) => child.once("exit", resolve));
   return { port, pid: child.pid, asked: () => fs.readFileSync(log, "utf8").split("\n").filter(Boolean), stop: () => (child.kill("SIGKILL"), ended) };
 }
-/** A connection to `port` that is open here. */
+/** A connection to `port`, open here until it is destroyed, whatever its far end does: `{ near, destroy() }`, `near` its port here. */
 const connected = (port) =>
   new Promise((resolve, reject) => {
-    const socket = net.connect({ host: "127.0.0.1", port });
+    const socket = net.connect({ host: "127.0.0.1", port, allowHalfOpen: true });
     socket.once("error", reject);
-    socket.once("connect", () => (socket.on("error", () => {}), resolve(socket)));
+    socket.once("connect", () => (socket.on("error", () => {}), resolve({ near: socket.localPort, destroy: () => socket.destroy() })));
   });
 /** What the system's own table says about that connection, for a run that fails. */
-const table = (socket) => {
-  const near = socket.localPort;
+const table = ({ near }) => {
   const text = mac ? execFileSync("/usr/sbin/netstat", ["-anv", "-p", "tcp"], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }) : fs.readFileSync("/proc/net/tcp", "utf8");
   const needle = mac ? `.${near} ` : `:${near.toString(16).toUpperCase().padStart(4, "0")} `;
   return text.split("\n").filter((line, index) => line.includes(needle) || (mac && index === 1)).map((line) => line.trim());
@@ -70,7 +69,7 @@ const table = (socket) => {
 async function peerOf(socket, port, pids, want) {
   let last = null;
   for (const until = Date.now() + 3_000; Date.now() < until; await sleep(20)) {
-    last = await connectionPeer(port, socket.localPort, { pids });
+    last = await connectionPeer(port, socket.near, { pids });
     if (want.includes(last.peer)) return last.peer;
   }
   return `${last.peer} (${last.reason})`;
@@ -84,7 +83,7 @@ describe("who holds the far end of a real connection", { skip: !mac && process.p
       const pids = [ours.pid];
       assert.equal(await peerOf(mine, ours.port, pids, ["ours"]), "ours", table(mine).join("\n"));
       assert.equal(await peerOf(theirs, other.port, pids, ["other"]), "other", table(theirs).join("\n"));
-      assert.match((await connectionPeer(other.port, theirs.localPort, { pids })).reason, new RegExp(`pid ${other.pid}\\b`), "and it names it");
+      assert.match((await connectionPeer(other.port, theirs.near, { pids })).reason, new RegExp(`pid ${other.pid}\\b`), "and it names it");
       t.diagnostic(`a connection to our own process: ${table(mine).join(" | ")}`);
     } finally {
       mine.destroy();
@@ -115,8 +114,6 @@ describe("who holds the far end of a real connection", { skip: !mac && process.p
   it("the process at the far end ended: gone, as at every restart", async (t) => {
     const ours = await program();
     const socket = await connected(ours.port);
-    // Kept half open here, as a request that waits is.
-    socket.pause();
     try {
       assert.equal(await peerOf(socket, ours.port, [ours.pid], ["ours"]), "ours");
       await ours.stop();
@@ -150,7 +147,7 @@ describe("who holds the far end of a real connection", { skip: !mac && process.p
       const times = [];
       for (let look = 0; look < 50; look += 1) {
         const at = performance.now();
-        const { peer } = await connectionPeer(ours.port, socket.localPort, { pids: [ours.pid] });
+        const { peer } = await connectionPeer(ours.port, socket.near, { pids: [ours.pid] });
         times.push(performance.now() - at);
         assert.equal(peer, "ours");
       }
