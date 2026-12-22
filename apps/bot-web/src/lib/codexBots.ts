@@ -74,7 +74,8 @@ export type CodexActionResult = { readonly ok: true } | { readonly ok: false; re
  * then T3 gets the hardened instance, then T3 probes its login. ~/.codex is never touched. A dev
  * launcher without `--with-codex` (`devWithCodex: false`) keeps real Codex off: the instance is
  * registered off and not probed. The launcher is `environmentId`'s own (as setUpBots), never the
- * active one's: another install's values must not reach this T3.
+ * active one's: another install's values must not reach this T3. An update the launcher holds until
+ * the Codex Bots' replies are done (`instanceWaits`) is left to it (writing now would end them), and said.
  */
 export async function setUpCodexBots(environmentId: EnvironmentId): Promise<CodexActionResult> {
   const client = launcherControlClient(readLauncherControl(environmentId));
@@ -89,8 +90,10 @@ export async function setUpCodexBots(environmentId: EnvironmentId): Promise<Code
     codexHome: ensured.value.codexHome,
     environment: ensured.value.providerEnvironment,
     enabled,
+    waits: ensured.value.instanceWaits === true,
   });
   if (!registered.ok) return { ok: false, error: registered.error };
+  if (ensured.value.instanceWaits === true && !registered.value.changed) return { ok: false, error: "A Codex Bot is replying. This updates by itself once it's done." };
   if (enabled) await runCommand(t3.servers.refreshProviders, { environmentId, instanceId: CODEX_BOTS_INSTANCE_ID });
   return { ok: true };
 }

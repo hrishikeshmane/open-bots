@@ -1,6 +1,6 @@
 // `openbots setup` run again while a Bot replies (setup.mjs setUpBots): the server ends every reply of
-// an instance it rewrites, so setup follows the pickup's rule (providerPickup.mjs): a write that only
-// adds waits for the reply (the launcher writes it), one that takes something away goes now.
+// an instance it rewrites, so an update the launcher holds for it (its answer's `instanceWaits`; the
+// rule is providerPickup.mjs's, held in providerPickup.test.mjs) is left to the launcher.
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as http from "node:http";
@@ -30,7 +30,7 @@ describe("setup again while a Bot replies", () => {
   const before_ = process.env.OPEN_BOTS_CLAUDE_SETTINGS;
   let launcher;
   let calls;
-  let threads;
+  let waits;
 
   /** claude-bots as the server's settings hold it. */
   const instance = (environment, over = {}) => {
@@ -42,9 +42,6 @@ describe("setup again while a Bot replies", () => {
     const t3 = {
       upsertProviderInstance: (id, value) => (calls.push({ upsert: id, names: (value.environment ?? []).map((entry) => entry.name).toSorted() }), Promise.resolve()),
       refreshProvider: (id) => (calls.push({ refresh: id }), Promise.resolve()),
-      get listThreads() {
-        return threads instanceof Error ? Promise.reject(threads) : Promise.resolve(threads);
-      },
       providers: Promise.resolve([]),
     };
     const result = await setUpBots(
@@ -63,12 +60,11 @@ describe("setup again while a Bot replies", () => {
     return changes;
   };
   const upserts = () => calls.filter((call) => call.upsert);
-  const replying = { id: "t1", providerInstanceId: "claude-bots", activeRunId: "r1", backgroundTasks: 0 };
 
   before(async () => {
     process.env.OPEN_BOTS_CLAUDE_SETTINGS = ownerSettings;
     ensureControlToken(paths.controlDir);
-    launcher = http.createServer((request, response) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ configDir: paths.claudeBotsDir, providerEnvironment: [PATH] })));
+    launcher = http.createServer((request, response) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ configDir: paths.claudeBotsDir, providerEnvironment: [PATH], ...(waits === null ? {} : { instanceWaits: waits }) })));
     await new Promise((resolve) => launcher.listen(0, "127.0.0.1", resolve));
   });
   after(async () => {
@@ -79,31 +75,30 @@ describe("setup again while a Bot replies", () => {
   });
   beforeEach(() => {
     calls = [];
-    threads = [replying];
+    waits = true;
     writeOwnerProviderNames(paths.controlDir, []);
   });
 
-  it("leaves a write that only adds to the launcher while a reply or background work runs, probing nothing", async () => {
+  it("leaves an update the launcher holds to the launcher, probing nothing", async () => {
     owner({ AWS_REGION: "eu-west-1" });
     instance([PATH]);
     assert.deepEqual(await setup(), [], "setup says it changed nothing");
-    threads = [{ ...replying, activeRunId: null, backgroundTasks: 1 }];
-    await setup();
     assert.deepEqual(calls, []);
   });
 
-  it("writes it now when no Bot on that instance is busy, or the server can't say", async () => {
+  it("writes it now when the launcher holds nothing, or is an older one that doesn't say", async () => {
     owner({ AWS_REGION: "eu-west-1" });
     instance([PATH]);
-    for (const quiet of [[], [{ ...replying, activeRunId: null }], [{ ...replying, providerInstanceId: "codex-bots" }], new Error("no answer")]) {
+    for (const answer of [false, null]) {
       calls = [];
-      threads = quiet;
+      waits = answer;
       assert.deepEqual(await setup(), ["Bots' instance"]);
       assert.deepEqual(upserts(), [{ upsert: "claude-bots", names: ["AWS_REGION", "PATH"] }]);
     }
   });
 
-  it("takes a variable away at once, even while a reply runs: one the owner's settings dropped, or changed", async () => {
+  it("takes a variable away: one the owner's settings dropped, or changed", async () => {
+    waits = false;
     writeOwnerProviderNames(paths.controlDir, ["AWS_REGION"]);
     owner({});
     instance([PATH, { name: "AWS_REGION", value: "eu-west-1" }]);
@@ -115,23 +110,21 @@ describe("setup again while a Bot replies", () => {
     assert.equal(upserts().length, 1, "a changed value");
   });
 
-  it("writes at once what is not only an addition of the owner's: a new PATH, an instance off or on another folder, none yet", async () => {
+  it("writes at once what is not the environment's, whatever the launcher holds: an instance off or on another folder, none yet", async () => {
     owner({});
-    instance([{ name: "PATH", value: "/old" }]);
-    await setup();
     instance([PATH], { enabled: false });
     await setup();
     instance([PATH], { config: { homePath: "/elsewhere" } });
     await setup();
     fs.writeFileSync(settingsFile, JSON.stringify({ providerInstances: {} }));
     await setup();
-    assert.equal(upserts().length, 4);
+    assert.equal(upserts().length, 3);
   });
 
   it("keeps the variables the owner set on the instance themselves", async () => {
     owner({ AWS_REGION: "eu-west-1" });
     instance([PATH, { name: "MY_OWN", value: "1" }]);
-    threads = [];
+    waits = false;
     await setup();
     assert.deepEqual(upserts(), [{ upsert: "claude-bots", names: ["AWS_REGION", "MY_OWN", "PATH"] }]);
   });

@@ -30,9 +30,11 @@ import { probeT3, readEndpoints } from "./endpoints.mjs";
 
 /**
  * `ensure(options, { probe })`: server.mjs's bots-settings ensure (it checks T3's address first);
- * `refreshPersonas()`: untouched Bots' AGENTS.md brought up to date, their quiet sessions restarted.
+ * `refreshPersonas()`: untouched Bots' AGENTS.md brought up to date, their quiet sessions restarted;
+ * `instanceWaits(id)`: whether the launcher holds that instance's update for its replies
+ * (providerPickup.mjs `waits`), answered by both ensures: Set up then leaves it to the launcher.
  */
-export function botsProviderRoutes({ paths, readJson, ensure, refreshPersonas }) {
+export function botsProviderRoutes({ paths, readJson, ensure, refreshPersonas, instanceWaits = async () => false }) {
   /** codex-bots approval lookups since start: how many found the model's call, the last that did not. */
   const codexChecks = { read: 0, unread: 0, lastReadAt: null, lastUnread: null };
   return [
@@ -49,7 +51,7 @@ export function botsProviderRoutes({ paths, readJson, ensure, refreshPersonas })
       await readJson(request);
       const info = await ensure();
       await refreshPersonas();
-      return info;
+      return { ...info, instanceWaits: await instanceWaits("claude-bots") };
     }],
     ["PUT", ["v1", "bots-provider", "ask-rules"], async (request) => {
       const body = await readJson(request);
@@ -67,7 +69,7 @@ export function botsProviderRoutes({ paths, readJson, ensure, refreshPersonas })
       const body = await readJson(request);
       const info = await ensureCodexBotsConfigAsync(paths, { freshTrial: body?.retrySandbox === true });
       await refreshPersonas();
-      return info;
+      return { ...info, instanceWaits: await instanceWaits("codex-bots") };
     }],
     // Before a send to a Codex Bot (Fable round 1 should-fix): does its folder hold what Codex would
     // load by itself? One lstat per name, never a read.

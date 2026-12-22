@@ -85,6 +85,11 @@ export interface BotsProviderInfo {
    */
   readonly providerEnvironment: ReadonlyArray<{ readonly name: string; readonly value: string }>;
   /**
+   * An ensure's answer only: the launcher holds this instance's environment until the replies under
+   * way are done, and writes it then (a write ends them). Pass it to `ensureProviderInstance`.
+   */
+  readonly instanceWaits?: boolean;
+  /**
    * A dev launcher's `--with-claude`: false when it keeps the bots instance off (Bots on the fake
    * agent), so Set up registers the instance off instead of turning real Claude on; null in prod or
    * from an older launcher. Always set by `normalizeBotsProviderInfo`.
@@ -399,6 +404,7 @@ export function normalizeBotsProviderInfo(raw: unknown): BotsProviderInfo {
     providerEnvironment: records(info.providerEnvironment)
       .filter((entry) => typeof entry.name === "string" && typeof entry.value === "string")
       .map((entry) => ({ name: text(entry.name), value: text(entry.value) })),
+    instanceWaits: info.instanceWaits === true,
     devWithClaude: typeof info.devWithClaude === "boolean" ? info.devWithClaude : null,
     devRuleOfferInstances: (Array.isArray(info.devRuleOfferInstances) ? info.devRuleOfferInstances : []).filter((entry): entry is string => typeof entry === "string"),
     devCompactInstances: (Array.isArray(info.devCompactInstances) ? info.devCompactInstances : []).filter((entry): entry is string => typeof entry === "string"),

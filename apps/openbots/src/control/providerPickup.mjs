@@ -165,6 +165,38 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
   const heldSince = new Map();
   let running = null;
   let timer = null;
+  let first = null;
+  /** What the instances should hold now, from `settings` (the server's): `{ plan, managed, upserts }`. */
+  const planFrom = async (settings, { found, installDirs }) => {
+    const plan = botsLauncherPlan({ env, toolsBin: sandboxToolsBin(paths), home, serverHome: paths.serverHome, botTmp: paths.botTmpDir, installDirs, platform });
+    const managed = {
+      claude: plan.environment,
+      codex: codexProviderEnvironment(paths, { env, installDirs }),
+    };
+    const upserts = pickupUpserts({
+      instances: settings.providerInstances ?? {},
+      found,
+      managed,
+      homes: { claude: paths.claudeBotsDir, codex: paths.codexBotsDir },
+      enabled: { claude: paths.devWithClaude !== false, codex: paths.devWithCodex !== false },
+      kits: await loadKits(),
+      sent,
+      // The owner's settings unreadable just now: nothing of theirs is taken from the instance on this look.
+      written: plan.owner === null ? new Set() : readOwnerProviderNames(paths.controlDir),
+    });
+    return { plan, managed, upserts };
+  };
+  /** Whether `upsert` waits for its instance's replies: it only adds, one runs, and it hasn't waited PICKUP_HOLD_MAX_MS yet. */
+  const waitsForReplies = (upsert, { instances, plan, managed }) => {
+    if (upsert.created) return false;
+    const listed = instances[upsert.instanceId]?.environment;
+    const cli = PICKUP_CLIS.find((entry) => entry.instanceId === upsert.instanceId)?.command;
+    const current = Array.isArray(listed) ? asStored(listed, managed[cli] ?? [], sent) : [];
+    const since = heldSince.get(upsert.instanceId) ?? null;
+    // Only claude-bots carries the owner's variables (codex-bots: none may be added while it waits).
+    const ownerNames = new Set(cli === "claude" ? (plan.owner ?? []) : []);
+    return onlyAdds(current, upsert.instance.environment ?? [], ownerNames) && busy(upsert.instanceId) === true && (since === null || now() - since < holdMaxMs);
+  };
   const loadKits = async () => kits ?? { bots: await importKit("t3-adapter/botsInstance"), codex: await importKit("t3-adapter/codexBots") };
   const look = async () => {
     // Read per look: OpenBots' own Claude Code folder joins once the state root is known.
@@ -179,35 +211,14 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     // Settings and denies before T3 runs anything from a new place: claude-bots' on a change (or before it is registered), codex-bots' config before it is.
     if (found.claude && (changed.claude || !instances["claude-bots"])) await ensureBots();
     if (found.codex && (changed.codex || !instances["codex-bots"])) await ensureCodex();
-    const plan = botsLauncherPlan({ env, toolsBin: sandboxToolsBin(paths), home, serverHome: paths.serverHome, botTmp: paths.botTmpDir, installDirs, platform });
-    const managed = {
-      claude: plan.environment,
-      codex: codexProviderEnvironment(paths, { env, installDirs }),
-    };
-    const upserts = pickupUpserts({
-      instances,
-      found,
-      managed,
-      homes: { claude: paths.claudeBotsDir, codex: paths.codexBotsDir },
-      enabled: { claude: paths.devWithClaude !== false, codex: paths.devWithCodex !== false },
-      kits: await loadKits(),
-      sent,
-      // The owner's settings unreadable just now: nothing of theirs is taken from the instance on this look.
-      written: plan.owner === null ? new Set() : readOwnerProviderNames(paths.controlDir),
-    });
+    const { plan, managed, upserts } = await planFrom(settings, { found, installDirs });
     // An update that only adds waits while the instance's replies run (it would end them); each look
     // plans it again from what is wanted then, so the newest is written, once, when they are quiet.
     const due = [];
     const held = [];
     for (const upsert of upserts) {
-      const listed = instances[upsert.instanceId]?.environment;
-      const cli = PICKUP_CLIS.find((entry) => entry.instanceId === upsert.instanceId)?.command;
-      const current = Array.isArray(listed) ? asStored(listed, managed[cli] ?? [], sent) : [];
       const since = heldSince.get(upsert.instanceId) ?? null;
-      // Only claude-bots carries the owner's variables (codex-bots: none may be added while it waits).
-      const ownerNames = new Set(cli === "claude" ? (plan.owner ?? []) : []);
-      const waits = !upsert.created && onlyAdds(current, upsert.instance.environment ?? [], ownerNames) && busy(upsert.instanceId) === true && (since === null || now() - since < holdMaxMs);
-      if (waits) {
+      if (waitsForReplies(upsert, { instances, plan, managed })) {
         if (since === null) {
           heldSince.set(upsert.instanceId, now());
           log(`providers: holding the update of ${upsert.instanceId} until its replies finish`);
@@ -257,14 +268,34 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
         });
       return running;
     },
+    /**
+     * Whether a look now would hold `instanceId`'s update for its replies: then the looks write it,
+     * and the instance's other writers (Set up in the web app, `openbots setup`) leave it to them.
+     * Asking writes and holds nothing. False when no look will come, or what is there can't be read.
+     */
+    async waits(instanceId) {
+      if (timer === null) return false;
+      try {
+        const settings = readT3Settings(paths.t3SettingsFile);
+        if (settings === null) return false;
+        const planned = await planFrom(settings, { found: { claude: false, codex: false }, installDirs: fixedDirs ?? cliInstallDirs() });
+        const upsert = planned.upserts.find((each) => each.instanceId === instanceId);
+        return upsert !== undefined && waitsForReplies(upsert, { instances: settings.providerInstances ?? {}, ...planned });
+      } catch (error) {
+        log(`providers: ${error?.message ?? error}`);
+        return false;
+      }
+    },
     start() {
       if (everyMs <= 0 || timer !== null) return;
       timer = setInterval(() => void this.tick(), everyMs);
       timer.unref?.();
-      setTimeout(() => void this.tick(), Math.min(everyMs, 5_000)).unref?.();
+      first = setTimeout(() => void this.tick(), Math.min(everyMs, 5_000));
+      first.unref?.();
     },
     stop() {
       if (timer !== null) clearInterval(timer);
+      clearTimeout(first);
       timer = null;
     },
   };

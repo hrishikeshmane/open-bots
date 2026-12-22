@@ -19,11 +19,16 @@
 //            its card reads in plain words with Try again;
 //   setup    a third held reply; the owner's settings gain the variable again and setup's own step
 //            for the Bots (setup.mjs setUpBots, what `openbots setup` runs) runs meanwhile, against
-//            this stack: it writes nothing, the reply finishes, and the pickup writes it after.
+//            this stack: it writes nothing, the reply finishes, and the pickup writes it after;
+//   button   a fourth; Claude Code moves out of node's folder into ~/.local/bin (npm's copy, then its
+//            own installer's), so the Bots' PATH gains a folder at its end and the pickup holds that;
+//            the Bots' settings file is gone too, so Settings offers Set up, and a person presses it:
+//            the settings are back, nothing is written to the instance, the reply finishes, and the
+//            pickup writes the PATH after.
 //
-//   node scripts/qa/pickup-hold-e2e.ts [--t3-port 4895 --control-port 4896] [--claude <native binary>] [--keep]
+//   node scripts/qa/pickup-hold-e2e.ts [--t3-port 4895 --control-port 4896 --web-port 4897] [--claude <native binary>] [--keep]
 //
-// About 5 minutes.
+// About 7 minutes. Needs the built web app (node scripts/ws.mjs build @open-bots/bot-web).
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
@@ -48,6 +53,8 @@ import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 // @ts-ignore: plain JS modules
 import { setUpBots } from "../../apps/openbots/src/setup.mjs";
 // @ts-ignore: plain JS helpers
+import { launchChrome } from "./cdp.mjs";
+// @ts-ignore: plain JS helpers
 import { nativeClaudeBin } from "../lib/nativeClaude.mjs";
 import { seedSandboxTools } from "../lib/privateStack.mjs";
 import { enterStubStack } from "./fixtures/claude-stub-stack.ts";
@@ -59,11 +66,12 @@ const { values } = parseArgs({
   options: {
     "t3-port": { type: "string", default: "4895" },
     "control-port": { type: "string", default: "4896" },
+    "web-port": { type: "string", default: "4897" },
     claude: { type: "string" },
     keep: { type: "boolean", default: false },
   },
 });
-for (const port of [values["t3-port"], values["control-port"]]) {
+for (const port of [values["t3-port"], values["control-port"], values["web-port"]]) {
   if (["3773", "3774", "4773", "4779", "5174"].includes(port!)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779/5174 the shared stack)`);
 }
 // Outside: runs this script again inside the sealed namespace and exits with its code (SKIP, exit 2, where a host can't make one).
@@ -144,7 +152,7 @@ const stub = http.createServer((req, res) => {
         send("message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } });
         send("message_stop", { type: "message_stop" });
         res.end();
-      }, 45_000);
+      }, slow === "SCRIPT-slow4" ? 80_000 : 45_000);
       return;
     }
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
@@ -181,21 +189,27 @@ seedSandboxTools(scratch);
 // A scratch HOME beside the state (the launcher refuses a state folder that holds a server's home).
 const scratchHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pickup-hold-home-")));
 fs.chmodSync(scratchHome, 0o700);
+// node's folder as npm fills it: `node`, and Claude Code beside it (moved mid-run by the last part).
+// Only this and the system's folders are on the launcher's PATH, so no other `claude` is ever found.
+const nodeBin = path.join(scratch, "node", "bin");
+fs.mkdirSync(nodeBin, { recursive: true, mode: 0o755 });
+fs.symlinkSync(process.execPath, path.join(nodeBin, "node"));
 // The host's own provider variables never reach the launcher (only the stub's below).
 const hostEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(CLAUDE|ANTHROPIC|AWS)_/.test(name)));
 const env: Record<string, string | undefined> = {
   ...hostEnv,
   ...STUB_ENV,
   HOME: scratchHome,
-  // Real: the server's own `claude` (the host's wrapper, its routing), as an install runs it.
   // `claude` is the native binary itself (nativeClaudeBin refuses otherwise): never a wrapper on PATH.
-  PATH: `${nativeClaudeBin(native.path!, path.join(scratch, "claude-bin"), process.env.PATH ?? "")}${path.delimiter}${process.env.PATH ?? ""}`,
+  PATH: [nativeClaudeBin(native.path!, nodeBin, "/usr/bin:/bin"), "/usr/bin", "/bin"].join(path.delimiter),
+  OPEN_BOTS_NODE: path.join(nodeBin, "node"),
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
   // The owner's Claude Code settings: a file in the scratch state this script writes (never the real one).
   OPEN_BOTS_CLAUDE_SETTINGS: path.join(scratch, "owner-claude-settings.json"),
   OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
+  OPEN_BOTS_WEB_PORT: values["web-port"]!,
 };
 delete env.OPEN_BOTS_T3_HOME;
 delete env.OPEN_BOTS_SERVER_HOME;
@@ -204,6 +218,8 @@ const openbots = (...args: Array<string>) => execFileSync(process.execPath, [pat
 const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
 const t3 = (...scopes: Array<string>) => ({ url: t3Url, token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token });
 
+let chrome: Awaited<ReturnType<typeof launchChrome>> | null = null;
+
 const rowsOf = (chat: ThreadChatView): ReadonlyArray<BotFeedRow> => createBotFeedDeriver()(chat, { expandedRunIds: new Set(), now: Date.now(), locale: "en-US", timeZone: "UTC" });
 
 try {
@@ -211,7 +227,7 @@ try {
   const supervisorLog = path.join(scratch, "logs", "supervisor.log");
   const providerLines = (from = 0) => (fs.existsSync(supervisorLog) ? fs.readFileSync(supervisorLog, "utf8").slice(from).split("\n").filter((line) => /providers: .*claude-bots/.test(line)) : []);
   const startedAt = Date.now();
-  openbots("start", "--with-claude", "--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!);
+  openbots("start", "--with-claude", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
   say(`      looks: the launcher started ${new Date(startedAt).toISOString()}, up ${new Date().toISOString()}`);
   // The launcher's first look registers claude-bots itself (its CLI is on the launcher's PATH). Waited
   // for, so the script's own registration below is never overwritten by it mid-reply, and the
@@ -305,7 +321,7 @@ try {
   // first look after the change finished, held or not.
   const ownerNamesFile = path.join(scratch, "control", "owner-provider-env.json");
   const ownerNamesAt = () => (fs.existsSync(ownerNamesFile) ? fs.statSync(ownerNamesFile).mtimeMs : null);
-  /** Sends `prompt` (a reply the stub holds 45 s) and resolves once its run is running. */
+  /** Sends `prompt` (a reply the stub holds) and resolves once its run is running. */
   const slowReply = async (threadId: string, prompt: string) => {
     await withT3Script(t3(), (client) => client.send(threadId, prompt));
     for (let tries = 0; tries < 120 && (await chatNow(threadId)).runs.at(-1)?.status !== "running"; tries += 1) await sleep(250);
@@ -390,6 +406,41 @@ try {
   const afterSetup = () => writes.filter((write) => write.at > thirdEnd);
   for (let waited = 0; waited < 60_000 && afterSetup().length === 0; waited += 500) await sleep(500);
   check("setup: the launcher wrote the variable once the reply was done", instanceValue("AWS_REGION") === "eu-west-1" && afterSetup()[0]?.names.includes("AWS_REGION") === true, { said: launcherLines().slice(beforeSetup), region: instanceValue("AWS_REGION"), writes: afterSetup().map((write) => ({ at: iso(write.at), names: write.names })) });
+
+  // ---- button: Set up pressed in Settings while a reply runs and the pickup holds a PATH ---------
+  const beforeButton = launcherLines().length;
+  chrome = await launchChrome({ args: ["--no-sandbox"] });
+  const page = await chrome.newPage({ width: 1440, height: 900 });
+  const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+  if (!link) throw new Error("no pairing link");
+  await page.goto(link);
+  await page.waitFor("[data-testid=app-shell]", { timeout: 60_000 });
+  await slowReply(bot.homeThreadId, "SCRIPT-slow4 please");
+  const installed = path.join(scratchHome, ".local", "bin");
+  const pathWas = instanceValue("PATH");
+  fs.rmSync(path.join(nodeBin, "claude"));
+  nativeClaudeBin(native.path!, installed, "/usr/bin:/bin");
+  const movedAt = Date.now();
+  const holdingNow = () => launcherLines().slice(beforeButton).find((line) => /holding the update of claude-bots/.test(line));
+  for (let waited = 0; waited < 45_000 && holdingNow() === undefined; waited += 250) await sleep(250);
+  say(`      button: Claude Code moved ${iso(movedAt)}; the launcher said ${JSON.stringify(holdingNow() ?? null)}`);
+  fs.rmSync(settingsFile);
+  await page.goto(`http://127.0.0.1:${values["web-port"]}/settings#claude`);
+  await page.waitFor("[data-testid=readiness-setup-bots]:not([disabled])", { timeout: 30_000 });
+  const pressedAt = Date.now();
+  await page.click("[data-testid=readiness-setup-bots]");
+  // Done: the row no longer offers it.
+  await page.waitFor(new Function("return !document.querySelector('[data-testid=readiness-setup-bots]');") as () => boolean, { timeout: 30_000 });
+  const doneAt = Date.now();
+  const fourth = await settled(bot.homeThreadId, 4, 120_000);
+  const fourthRun = fourth.runs.at(-1);
+  const fourthStart = Date.parse(fourthRun?.startedAt ?? "");
+  const fourthEnd = Date.parse(fourthRun?.completedAt ?? "");
+  say(`      button: pressed ${iso(pressedAt)}, done ${iso(doneAt)}; the reply ran ${iso(fourthStart)} to ${iso(fourthEnd)} (${fourthRun?.status}); writes since: ${JSON.stringify(writes.filter((write) => write.at >= fourthStart).map((write) => iso(write.at)))}`);
+  check("button: the launcher was holding the PATH, and Set up was pressed and done inside the reply", holdingNow() !== undefined && pressedAt > fourthStart && doneAt < fourthEnd && fs.existsSync(settingsFile), { said: launcherLines().slice(beforeButton) });
+  check("button: it wrote nothing to the instance while the reply ran, and the reply finished", writesIn(fourthStart, fourthEnd).length === 0 && fourthRun?.status === "completed", { writes: writesIn(fourthStart, fourthEnd).map((write) => iso(write.at)), run: fourthRun });
+  for (let waited = 0; waited < 60_000 && !writes.some((write) => write.at > fourthEnd); waited += 500) await sleep(500);
+  check("button: the launcher wrote the PATH once the reply was done", writes.some((write) => write.at > fourthEnd) && instanceValue("PATH") === `${pathWas}${path.delimiter}${installed}`, { said: launcherLines().slice(beforeButton), was: pathWas?.split(path.delimiter).length, now: instanceValue("PATH")?.split(path.delimiter).length });
 } catch (error) {
   if ((error as { notReady?: boolean }).notReady) {
     say(`NOT READY  ${(error as Error).message}`);
@@ -399,6 +450,7 @@ try {
     say(`FAIL  ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
   }
 } finally {
+  await Promise.resolve(chrome?.close()).catch(() => undefined);
   try {
     openbots("stop");
   } catch {
