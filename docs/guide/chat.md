@@ -134,8 +134,8 @@ last row, opens a field for your own answer.
 - **Drafts.** Emails and posts show as drafts with where they go: **Send**, **Edit** (tell the
   Bot what to change) and **Discard** (under **⋯**). A new, outside or look-alike recipient needs
   a tap first, and **View full request** shows everything the call would send. When a call carries
-  something its card doesn't show (a second version of the text, an attachment), the card says what
-  and you open the full request before **Send** works.
+  something its card doesn't show (a second version of the text, an attachment, a file named by its
+  id), the card says what and you open the full request before **Send** works.
 - **Nothing hidden.** Characters that don't show are spelled out on a card, like `⟦U+200B⟧`. When a
   link leads a file somewhere else than its path says, the card adds "A link in this path leads to"
   and the real place.

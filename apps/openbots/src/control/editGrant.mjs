@@ -22,6 +22,8 @@ import { BOT_ROOT_ONLY, PERSONA_FILES, PROTECTED_DIRS } from "./botsPolicy.mjs";
  */
 export const EDIT_GRANT_PROTECTED = Object.freeze([...new Set([...PERSONA_FILES, ...PROTECTED_DIRS, ...BOT_ROOT_ONLY])]);
 const MAX_PATHS = 64;
+/** The longest path a file can be opened by (PATH_MAX). A longer one is looked at folder by folder for seconds. */
+const MAX_PATH = 4096;
 
 const inside = (child, parent) => child.startsWith(`${parent}${path.sep}`);
 
@@ -57,7 +59,7 @@ export const protectedSegment = (segment) => PROTECTED_FOLDED.has(segment.toLowe
  * nowhere yet is followed as far as it goes.
  */
 export function linkedPlace(file, folder, { home = os.homedir() } = {}) {
-  if (typeof file !== "string" || file === "" || file.includes("\0") || file.startsWith("~")) return null;
+  if (typeof file !== "string" || file === "" || file.length > MAX_PATH || file.includes("\0") || file.startsWith("~")) return null;
   const root = path.resolve(folder);
   const written = path.resolve(root, file);
   const known = [root, path.resolve(home)].find((dir) => inside(written, dir));
@@ -94,6 +96,7 @@ export function editGrantCheck({ folder, files }, { botFolders = [] } = {}) {
   const resolved = [];
   for (const file of files) {
     if (typeof file !== "string" || file === "" || file.includes("\0")) return refuse("a file name is not a path");
+    if (file.length > MAX_PATH) return refuse("a file name is longer than any path");
     // Only an absolute path names the file Claude writes; a relative name might be anything else.
     if (!path.isAbsolute(file)) return refuse(`${file} is not an absolute path`);
     const absolute = path.resolve(file);

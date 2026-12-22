@@ -7,6 +7,7 @@ import type { ChatToolInput } from "@open-bots/t3-adapter/types";
 import { classifyConnectorTool, connectorTool, type ConnectorApp, type ConnectorCatalog } from "./connectors.ts";
 import { visibleText } from "../bots/hidden.ts";
 import { assessDestination, extractDestination, parseRawMessage, rawMessageHeaders, type DestinationContext, type DestinationView, type DraftDestination } from "./destination.ts";
+import { namedAddress } from "./destinationInput.ts";
 
 export interface OutboundDraft {
   readonly app: ConnectorApp;
@@ -56,36 +57,87 @@ const field = (input: Readonly<Record<string, unknown>>, keys: ReadonlyArray<str
 
 /** Arguments that carry something people will see or get: any spelling of a text, a file, a layout. */
 const CARRIES = /html|body|text|message|content|markdown|mrkdwn|block|attach|file|embed|media|image|photo|video|audio|document|subject|title|headline|summary|description|comment|caption|note|payload|template|raw|snippet|poll|location|metadata/;
-/** Arguments that only say how or which: an id, a type, a switch's name. */
-const NAMES_ONLY = /(?:ids?|types?|formats?|mode|encoding|count|size|ts|language|locale|version|key)$/;
+/** Last word of an argument that only says how or which. */
+const SAYS_HOW = /^(?:(?:content|mime|file|media|image|text|body|parse|message)?(?:types?|formats?|mode|encoding|count|size|version)|ts|language|locale)$/;
+/** Last word of an argument that points at something kept elsewhere. */
+const POINTS_AT = /^(?:ids?|keys?|refs?|uuids?|guids?)$/;
+/** Things that go out when only their id is given: sending the id sends them. */
+const SENT_BY_ID = /^(?:attach|attachments?|files?|media|images?|photos?|pictures?|videos?|audios?|voices?|documents?|docs?|templates?|snippets?|assets?|uploads?|blobs?|drafts?|polls?|embeds?|blocks?|contents?|notes?|pages?|sheets?|slides?|stickers?|animations?|contacts?|payloads?|html|body|text)$/;
+/** The same with the id written on (`fileids`): no word of its own to read. */
+const SENT_BY_ID_JOINED = /^(?:attachment|file|media|image|photo|video|audio|document|template|snippet|asset|upload|draft|content)s?ids?$/;
+/** Where and who, not what: an id of the conversation itself. */
+const CONVERSATION = /^(?:threads?|calendars?|users?|channels?|chats?|conversations?|teams?|workspaces?|guilds?|accounts?|rooms?|spaces?|repos?|repository|owner|orgs?|organizations?|projects?|tenants?|senders?|recipients?|clients?|requests?|idempotency|parents?|reply)$/;
 /** An unknown argument with this much text is something the card must not leave out. */
 const LONG_TEXT = 80;
 
-const hasText = (value: unknown, depth = 0): boolean =>
-  typeof value === "string" ? value.trim() !== "" : typeof value !== "object" || value === null || depth > 12 ? depth > 12 : Object.values(value).some((entry) => hasText(entry, depth + 1));
-const longText = (value: unknown, depth = 0): boolean =>
-  typeof value === "string" ? value.trim().length > LONG_TEXT || /\S\s*[\r\n]\s*\S/.test(value) : typeof value !== "object" || value === null || depth > 12 ? depth > 12 : Object.values(value).some((entry) => longText(entry, depth + 1));
+/** One plain word, as an id, a type or a switch is written. */
+const isOneWord = (text: string) => text.length <= LONG_TEXT && /^[\x21-\x7e]*$/.test(text);
+/** Words, or a layout written as text: something to read rather than a setting. */
+const saysSomething = (text: string) => text.length > LONG_TEXT || /[\n\r]/.test(text) || (/[A-Za-z]/.test(text) && /[\s{}"<>]/.test(text)) || /[^\x00-\x7f]/.test(text);
+/** An argument's name as its words: `fileIds`, `file_ids` and `FILE-IDS` are "file", "ids". */
+const wordsOf = (key: string) =>
+  key
+    .slice(0, 200)
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+/** A written address, name or place as its parts, for comparing with the rows. */
+const placeParts = (text: string) =>
+  text
+    .toLowerCase()
+    .split(/[,;<>"|]/)
+    .map((part) => part.trim().replace(/^(?:[#@]|mailto:)/, ""))
+    .filter(Boolean);
 
-/** The arguments the card doesn't show (`unshown`): `shown` are the ones it does, `texts` what it says. */
-function unshownArguments(values: Readonly<Record<string, unknown>>, shown: ReadonlySet<string>, texts: ReadonlyArray<string | null>): ReadonlyArray<string> {
+/** Everything the card's rows say about where it goes. */
+function shownPlaces(destination: DraftDestination): ReadonlySet<string> {
+  const { recipients, channel, repo, target, extras } = destination;
+  return new Set([...recipients.flatMap((one) => [one.address, one.name]), channel?.name, channel?.id, channel?.workspace, repo?.full, ...(repo?.full.split("/") ?? []), target, ...extras.map((extra) => extra.slice(extra.indexOf(": ") + 2))].flatMap((text) => (text ? placeParts(text) : [])));
+}
+
+/**
+ * The arguments the card doesn't show (`unshown`): `shown` are the ones it does, `texts` what it
+ * says, `places` where it says the call goes.
+ */
+function unshownArguments(values: Readonly<Record<string, unknown>>, shown: ReadonlySet<string>, texts: ReadonlyArray<string | null>, places: ReadonlySet<string>): ReadonlyArray<string> {
+  // With no text on the card, an id is what says what goes: a kept draft, a message sent on.
+  const noText = texts.every((text) => text === null);
+  const carries = (key: string, value: unknown, depth: number): boolean => {
+    if (depth > 12) return true;
+    if (Array.isArray(value)) return value.some((entry) => carries(key, entry, depth + 1));
+    if (typeof value === "object" && value !== null) return Object.entries(value).some(([name, entry]) => carries(POINTS_AT.test(name.toLowerCase()) ? `${key}_${name}` : name, entry, depth + 1) || (CARRIES.test(key.toLowerCase()) && hasText(entry, depth + 1)));
+    const words = wordsOf(key);
+    const last = words.at(-1) ?? "";
+    const joined = SENT_BY_ID_JOINED.test(last);
+    const pointsAt = joined || POINTS_AT.test(last);
+    if (typeof value === "number") value = pointsAt || SENT_BY_ID.test(last) ? String(value) : "";
+    if (typeof value !== "string") return false;
+    const text = value.trim();
+    if (text === "" || texts.includes(text)) return false;
+    if (isOneWord(text)) {
+      const of = words.slice(0, -1);
+      if (pointsAt) return joined || of.some((word) => SENT_BY_ID.test(word)) || (noText && !of.some((word) => CONVERSATION.test(word)));
+      if (SAYS_HOW.test(last)) return false;
+    }
+    if (CARRIES.test(words.join(""))) return true;
+    return saysSomething(text) && !placeParts(text).every((part) => places.has(part));
+  };
   return Object.entries(values)
-    .filter(([key, value]) => {
-      if (shown.has(key) || !hasText(value)) return false;
-      if (typeof value === "string" && texts.includes(value.trim())) return false;
-      const name = key.toLowerCase().replace(/[^a-z0-9]/g, "");
-      if (NAMES_ONLY.test(name) && typeof value === "string" && !/\s/.test(value.trim()) && value.length <= LONG_TEXT) return false;
-      return CARRIES.test(name) || longText(value);
-    })
+    .filter(([key, value]) => !shown.has(key) && carries(key, value, 0))
     .map(([key]) => visibleText(key));
 }
+
+const hasText = (value: unknown, depth: number): boolean =>
+  typeof value === "string" ? value.trim() !== "" : typeof value !== "object" || value === null || depth > 12 ? depth > 12 : Object.values(value).some((entry) => hasText(entry, depth + 1));
 
 /** "Lilet Park" from "Lilet Park <lilet.park@northwind.example>", for the card's To line. */
 export function displayRecipient(to: string): string {
   return to
     .split(",")
     .map((part) => {
-      const named = /^\s*"?([^"<]+?)"?\s*<[^>]+>\s*$/.exec(part);
-      return (named ? named[1]! : part).trim();
+      const name = namedAddress(part)?.name.replace(/^"|"$/g, "").trim();
+      return name && !name.includes('"') ? name : part.trim();
     })
     .filter(Boolean)
     .join(", ");
@@ -118,7 +170,7 @@ export function presentOutboundDraft(toolName: string | null | undefined, input:
   const shownKeys = new Set([subjectField?.key, bodyField?.key, ...(bodyField === null && rawText !== null && (subjectField === null || raw?.subject === subjectField.text) ? ["raw"] : [])].filter((key) => key !== undefined));
   // A post's card has no subject line.
   if (kind === "message" && subjectField !== null) shownKeys.delete(subjectField.key);
-  const unshown = unshownArguments(values, shownKeys, [kind === "message" ? null : written.subject, written.body]);
+  const unshown = unshownArguments(values, shownKeys, [kind === "message" ? null : written.subject, written.body], shownPlaces(destination));
   if (kind === "email") {
     return { app: tool.app, kind, title: "New email", subtitle: "Nothing sends until you approve", to, subject, body, sendLabel: "Send", destination, unshown };
   }

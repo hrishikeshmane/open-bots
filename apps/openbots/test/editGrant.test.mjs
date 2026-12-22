@@ -106,4 +106,12 @@ describe("linkedPlace (what an edit card says when a link leads its path elsewhe
   it("says nothing of a path that reads as it is, the folder's own or the home's link included", () => {
     for (const file of [path.join(typedFolder, "notes", "a.md"), path.join(realFolder, "notes", "a.md"), "notes/a.md", path.join(elsewhere, "x.md"), path.join(linkHome, "taxes.txt"), "~/x.md", "", null]) assert.equal(place(file), null, String(file));
   });
+
+  it("a path longer than any file's is refused, and looked at no further", () => {
+    const long = path.join(typedFolder, "a/".repeat(30_000), "x.md");
+    const from = performance.now();
+    assert.equal(place(long), null);
+    assert.equal(check([long]).reason, "a file name is longer than any path");
+    assert.ok(performance.now() - from < 1_000);
+  });
 });

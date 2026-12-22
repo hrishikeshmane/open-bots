@@ -353,8 +353,9 @@ version with rough edges.
   around, are spelled out (`⟦U+202E⟧`). A file name with a line break in it stays one line. When a
   link leads a file somewhere else, the card names the real place. A long web address is shown
   whole, and so is a long draft, which scrolls. When a send carries more than its card shows (a
-  second version of the text, an attachment), you read the full request before **Send** works. A
-  delete or a payment in an app shows everything it was given.
+  second version of the text, a file or a template named by its id, an extra field with words in
+  it), you read the full request before **Send** works. A delete or a payment in an app shows
+  everything it was given.
 - **On a Mac, a Bot in a group chat can't read your other Bots' memory.** Its shell could read
   their `MEMORY.md` and `USER.md` there; on Linux it never could.
 
