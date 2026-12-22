@@ -62,6 +62,7 @@ import { parseArgs } from "node:util";
 import { QUIET_CHROME_ARGS, removeChromeProfile, seedQuietProfile } from "./chromeProfile.mjs";
 import { chromeEnv, reapLaunchDaemons } from "./dbus-reaper.mjs";
 import { findChrome } from "./findChrome.mjs";
+import { startAndEnd } from "../lib/startAndEnd.mjs";
 
 // OPEN_BOTS_QA_FOCUS_PULSE=1 sends every page a window `focus` event every 2.5 s, as a person
 // switching back to the tab does. Headless Chrome never fires one, and bot-web re-reads what a
@@ -212,10 +213,10 @@ socket.addEventListener("message", (event) => {
     return;
   }
   if (message.method === "Runtime.consoleAPICalled" && ["error", "warning"].includes(message.params.type)) {
-    report.console.push(`${message.params.type}: ${message.params.args.map((arg) => arg.value ?? arg.description ?? "").join(" ")}`.slice(0, 500));
+    report.console.push(startAndEnd(`${message.params.type}: ${message.params.args.map((arg) => arg.value ?? arg.description ?? "").join(" ")}`));
   }
   if (message.method === "Runtime.exceptionThrown") {
-    report.pageErrors.push(message.params.exceptionDetails.exception?.description?.slice(0, 500) ?? "exception");
+    report.pageErrors.push(message.params.exceptionDetails.exception?.description === undefined ? "exception" : startAndEnd(message.params.exceptionDetails.exception.description));
   }
   if (message.method === "Network.requestWillBeSent") {
     requestUrls.set(message.params.requestId, message.params.request.url);
