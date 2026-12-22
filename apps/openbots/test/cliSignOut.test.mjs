@@ -86,7 +86,7 @@ describe("openbots sessions --revoke", () => {
     assert.equal(said.status, 1);
     assert.equal(said.stdout, "");
     assert.match(said.stderr, /session lost's browser is still signed in: the server was told to end it and still lists session lost\. Run this again\./);
-    assert.match(said.stderr, /SERVER_COMMAND_FAILED: /);
+    assert.match(said.stderr, /\bSERVER_COMMAND_FAILED\b/);
   });
 
   it("no answer after the ending is said as not known", async () => {
