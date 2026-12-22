@@ -2,7 +2,9 @@
 // `node scripts/verify-bot-command.mjs --expect refused | runs:<bwrap> --claude <native binary> [--tools <dir>] [--ports <a-b>]`:
 // what happens to one plain Bash command of a Bot on THIS computer as it is now, through real Claude
 // Code, with exactly the settings and the PATH the launcher writes here and every permission card
-// allowed. `refused`: nothing ran, and those settings deny the shell. `runs:<bwrap>`: it ran, and
+// allowed. `refused`: nothing ran, every call was an error, and those settings deny the shell (a
+// bwrap may still be seen: Claude Code tries the one it finds with /bin/true as a session starts,
+// before any command and with nothing of the Bot's in it). `runs:<bwrap>`: it ran, and
 // every bwrap seen from the host while a command ran was that file. The ubuntu-stock workflow asks
 // it before setup's copy step, after it, and after its undo. The parts are verify:bots-offline's
 // (scripts/lib/botsOffline): a scratch host, a local stub for the model, no sign-in and no model
@@ -55,7 +57,7 @@ try {
     const results = toolResults(run.files);
     ok =
       expected === "refused"
-        ? denied && !ran && seen !== null && seen.length === 0 && results.length > 0 && results.every((block) => block.is_error === true)
+        ? denied && !ran && results.length > 0 && results.every((block) => block.is_error === true)
         : !denied && ran && seen !== null && seen.length > 0 && seen.every((exe) => exe === fs.realpathSync(expected.slice("runs:".length)));
     const said = results.map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content))).join(" | ").replace(/\s+/g, " ").slice(0, 300);
     say(`${ok ? "PASS" : "FAIL"}  expected ${expected}: the settings ${denied ? "deny" : "allow asking for"} the shell; ran.txt written: ${ran}; bwrap seen: ${seen === null ? "the watcher never answered" : [...new Set(seen)].join(", ") || "none"}; Claude Code said: ${said}`);

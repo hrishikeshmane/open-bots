@@ -56,7 +56,9 @@ person recorded counts with the version kept beside its hash; anything else is a
 - The Bots' settings deny `Bash` and `PowerShell` by name while the sandbox is required
   (`botsPolicy.mjs` `SHELL_TOOLS`, `botsRules.mjs`). This is what stops a command: Claude's own check
   finds such a bwrap usable, so without the deny the session starts and the command runs in it,
-  whatever setup says (measured on a 24.04 runner with Ubuntu's 0.9.0). The Bots still answer.
+  whatever setup says (measured on a 24.04 runner with Ubuntu's 0.9.0). The Bots still answer. As a
+  session starts Claude Code still tries that bwrap with `/bin/true` and the whole disk bound in
+  place, before any command and with nothing for a Bot to plant.
 - The provider pickup looks every 30 seconds: a package update, the step or its undo changes the
   answer, and it writes the settings again. It shuts the shell before it moves the Bots' PATH, and
   opens it only after the server took the new PATH. A session already running takes the deny up

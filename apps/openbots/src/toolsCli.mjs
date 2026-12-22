@@ -136,7 +136,7 @@ function restoreTools(toolsDir, from, saved) {
  * bytes, `socatTrial`), each null when it does, else why not. A recorded binary is tried only with
  * the sha256 sandbox-tools.json records. `systemBwrapVersion`: what the system's bwrap says it is.
  */
-export function toolsReport(layout, { env = process.env, trials = DEFAULT_TRIALS, versionOf = bwrapVersionText, rootTools = { dir: ROOT_TOOLS_DIR }, systemPath = SYSTEM_TOOLS_PATH } = {}) {
+export function toolsReport(layout, { env = process.env, trials = DEFAULT_TRIALS, versionOf = bwrapVersionText, rootTools = { dir: ROOT_TOOLS_DIR }, systemPath = SYSTEM_TOOLS_PATH, pins, arch } = {}) {
   const paths = controlPaths(layout);
   const bin = sandboxToolsBin(paths);
   const own = checkToolsBin(bin);
@@ -155,7 +155,7 @@ export function toolsReport(layout, { env = process.env, trials = DEFAULT_TRIALS
   const claudeBwrap = claudeRuns && claudeRuns !== bwrap ? claudeRuns : null;
   const claudeTrial = claudeBwrap ? trials.bwrap(claudeBwrap, { sha256: null }) : null;
   // What the Bots' settings refuse to run commands in (sandbox.mjs refusedBwrap), or null.
-  const refused = refusedBwrap(claudeRuns ?? bwrap, { toolsBin: own.dir, versionOf, ...(rootTools?.pins ? { pins: rootTools.pins } : {}) });
+  const refused = refusedBwrap(claudeRuns ?? bwrap, { toolsBin: own.dir, versionOf, pins: pins ?? rootTools?.pins, arch });
   return { toolsDir: paths.toolsDir, bin, own, root, system, systemBwrapVersion, bwrap, socat, trial, relay, claudeBwrap, claudeTrial, refused, userNamespaces: spawnSync("unshare", ["-Urn", "true"], { timeout: 5000, env }).status === 0 };
 }
 
@@ -194,7 +194,7 @@ function ownToolsArePinned(report, pin) {
  * prebuilt tools for this OS and architecture: they are Linux x64 builds). A source that fails the pin throws, naming the file and both hashes.
  */
 export async function ensureSandboxTools(layout, { from = null, force = false, keepOwn = true, arch = process.arch, platform = process.platform, pins = PREBUILT_SANDBOX_TOOLS, bundled = bundledToolsDir({ arch, platform }), trials = DEFAULT_TRIALS, versionOf, fetchImpl, cache, log = () => {}, cwd = process.cwd(), now, tmpdir } = {}) {
-  const reportOptions = { trials, ...(versionOf ? { versionOf } : {}) };
+  const reportOptions = { trials, pins, arch, ...(versionOf ? { versionOf } : {}) };
   const before = toolsReport(layout, reportOptions);
   // The pins are Linux builds: an Intel Mac is x64 too, but gets the build guide, not "no copy in the package".
   const pin = platform === "linux" ? (pins[arch] ?? null) : null;
