@@ -83,12 +83,15 @@ export function botsProviderRoutes({ paths, readJson, ensure, refreshPersonas, f
     // known Bot folder, never a persona or protected path. Fails closed.
     ["POST", ["v1", "bots", "edit-check"], async (request) => {
       const body = await readJson(request);
-      const verdict = editGrantCheck({ folder: body?.folder, files: body?.files }, { botFolders: Bots.botFolderPaths(paths).map(canonicalPath) });
-      if (!verdict.allowed) return verdict;
-      // A command running in the folder could move the file between this answer and the write (folderTurns.mjs).
-      const folder = canonicalPath(body.folder);
-      if (folderTurns === null || (await folderTurns.commandMayRun(folder))) return { allowed: false, reason: "a command is running in the Bot's folder", paths: [] };
-      folderTurns.noteEdit(folder);
+      const check = () => editGrantCheck({ folder: body?.folder, files: body?.files }, { botFolders: Bots.botFolderPaths(paths).map(canonicalPath) });
+      const first = check();
+      if (!first.allowed) return first;
+      // A command running in the folder could move the file between this answer and the write
+      // (folderTurns.mjs): the folder's turn first, then the check that counts.
+      const turn = folderTurns === null ? null : await folderTurns.noteEdit(canonicalPath(body.folder), body.files);
+      if (turn === null) return { allowed: false, reason: "a command is running in the Bot's folder", paths: [] };
+      const verdict = check();
+      if (!verdict.allowed) turn.drop();
       return verdict;
     }],
     ["POST", ["v1", "codex-bots", "approval-check"], async (request) => {

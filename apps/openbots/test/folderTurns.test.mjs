@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 
-import { chatRunsCommand, createFolderTurns, EDIT_WAIT_MS, NOTED_EDIT_MS } from "../src/control/folderTurns.mjs";
+import { chatRunsCommand, createFolderTurns, EDIT_WAIT_MS, UNSEEN_EDIT_MS } from "../src/control/folderTurns.mjs";
 
 const command = (status, nativeId = "c1") => ({ kind: "command", nativeId, status });
 const chat = (items = [], approvals = []) => ({ items, pending: { approvals } });
@@ -71,15 +71,84 @@ describe("one at a time in a Bot's folder", () => {
   });
 
   it("counts background work, a chat it can't read and an unknown folder as a command", async () => {
+    /** Whether an edit gets the folder's turn now. */
+    const free = async () => {
+      const turn = await turns.noteEdit(F, ["/bots/scout/a.md"]);
+      turn?.drop();
+      return turn !== null;
+    };
     threads[1] = { id: "b", activeRunId: null, backgroundTasks: 1 };
-    assert.equal(await turns.commandMayRun(F), true);
+    assert.equal(await free(), false);
     threads[1] = { id: "b", activeRunId: "run-b" };
     chats.b = new Error("gone");
-    assert.equal(await turns.commandMayRun(F), true);
+    assert.equal(await free(), false);
     chats.b = chat();
-    assert.equal(await turns.commandMayRun(F), false);
+    assert.equal(await free(), true);
     threads = null;
-    assert.equal(await turns.commandMayRun(F), true);
+    assert.equal(await free(), false);
+  });
+
+  it("never allows an edit and a command both, at whatever step the command comes", async () => {
+    for (const how of ["edit", "grant"]) {
+      const both = [];
+      for (const count of [1, 2, 3]) {
+        for (let step = 0; step < 24; step += 1) {
+          const never = new Promise(() => {});
+          const lone = createFolderTurns({ threadsIn: () => Array.from({ length: count }, (_, i) => ({ id: `t${i}`, activeRunId: "r" })), readChat: async () => chat([{ kind: "file_change", nativeId: "n", status: "pending", paths: ["/bots/scout/a.md"] }]), sleep: () => never });
+          let edited = false;
+          let commanded = false;
+          if (how === "edit") void lone.edit({ folder: F, threadId: "a", requestId: "e", nativeId: "n" }, async () => (edited = true));
+          else void lone.noteEdit(F, ["/bots/scout/a.md"]).then((turn) => (edited = turn !== null));
+          let at = Promise.resolve();
+          for (let i = 0; i < step; i += 1) at = at.then(() => {});
+          void at.then(() => lone.command({ folder: F, threadId: "b", requestId: "c", nativeId: "x" }, async () => (commanded = true)));
+          await new Promise((resolve) => setImmediate(() => setImmediate(resolve)));
+          // Nothing ever waits a second time here, so both allowed means both at once.
+          if (edited && commanded) both.push(`${how}, ${count} chats, step ${step}`);
+          assert.ok(edited || commanded, "one of them goes");
+        }
+      }
+      assert.deepEqual(both, []);
+    }
+  });
+
+  it("sees a command that was allowed before the look and let go during it", async () => {
+    const done = [];
+    // Its card is still listed: allowed, not started as far as the chats show.
+    chats.b = chat([command("pending")], [{ requestId: "r1", nativeId: "c1" }]);
+    let gate = null;
+    let open = false;
+    const slow = createFolderTurns({
+      threadsIn: () => [threads[1], threads[0]],
+      // The look has read chat b (its card still waits) and is held at chat a.
+      readChat: async (id) => (id === "a" && !open ? new Promise((go) => (gate = () => go(chats.a))) : chats[id]),
+      sleep: (ms) => new Promise((go) => timers.push({ at: clock + ms, go })),
+      now: () => clock,
+    });
+    await slow.command({ folder: F, threadId: "b", requestId: "r1", nativeId: "c1" }, async () => void done.push("command"));
+    void slow.edit({ folder: F, threadId: "a", requestId: "e1", nativeId: "n1" }, async () => void done.push("edit"));
+    await pass(0);
+    // Now it starts, its card goes, and the command's own turn ends.
+    chats.b = chat([command("running")]);
+    await pass(500);
+    open = true;
+    gate?.();
+    await pass(1_000);
+    assert.deepEqual(done, ["command"]);
+    chats.b = chat([command("completed")]);
+    await pass(1_000);
+    assert.deepEqual(done, ["command", "edit"]);
+  });
+
+  it("sees a command that came and went during the look", async () => {
+    let gate = null;
+    const slow = createFolderTurns({ threadsIn: () => threads, readChat: async (id) => (id === "b" && gate === null ? new Promise((go) => (gate = () => go(chat()))) : chat()), sleep: (ms) => new Promise((go) => timers.push({ at: clock + ms, go })), now: () => clock });
+    const turn = slow.noteEdit(F, ["/bots/scout/a.md"]);
+    await pass(0);
+    await slow.command({ folder: F, threadId: "a", requestId: "r9", nativeId: "c9" }, async () => true);
+    await pass(500);
+    gate();
+    assert.equal(await turn, null);
   });
 
   it("holds a command until the edit is written, and another folder's not at all", async () => {
@@ -123,13 +192,36 @@ describe("one at a time in a Bot's folder", () => {
     assert.deepEqual(done, ["command"]);
   });
 
-  it("holds a command for a moment after an edit somebody else allowed", async () => {
+  it("holds a command until the edit somebody else allowed is written, or given up", async () => {
     const done = [];
-    turns.noteEdit(F);
+    const file = "/bots/scout/a.md";
+    const editing = (status) => chat([{ kind: "file_change", nativeId: "n7", status, paths: [file] }]);
+    chats.a = editing("pending");
+    assert.notEqual(await turns.noteEdit(F, [file]), null);
     void run(done);
-    await pass(NOTED_EDIT_MS - 500);
-    assert.deepEqual(done, []);
+    await pass(8_000);
+    assert.deepEqual(done, [], "the answer is still on its way");
+    chats.a = editing("completed");
     await pass(1_000);
     assert.deepEqual(done, ["command"]);
+    chats.b = chat();
+    await pass(1_000);
+    chats.a = editing("pending");
+    const turn = await turns.noteEdit(F, [file]);
+    void turns.command({ folder: F, threadId: "b", requestId: "r2", nativeId: "c2" }, async () => void done.push("second"));
+    await pass(500);
+    assert.deepEqual(done, ["command"]);
+    turn.drop();
+    await pass(500);
+    assert.deepEqual(done, ["command", "second"]);
+    // One no chat shows is waited for a moment too.
+    chats = { a: chat(), b: chat() };
+    await pass(1_000);
+    assert.notEqual(await turns.noteEdit(F, ["/bots/scout/other.md"]), null);
+    void turns.command({ folder: F, threadId: "b", requestId: "r3", nativeId: "c3" }, async () => void done.push("third"));
+    await pass(UNSEEN_EDIT_MS - 500);
+    assert.equal(done.length, 2);
+    await pass(1_000);
+    assert.equal(done.length, 3);
   });
 });

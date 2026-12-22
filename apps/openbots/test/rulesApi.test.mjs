@@ -166,22 +166,35 @@ describe("saved rules control API", () => {
     assert.equal((await request(port, { url: "/v1/bots/scout/rules/closers", token })).status, 400, "a thread is named");
   });
 
-  it("the session's edit grant is refused while a command may run in the Bot's folder, and holds the next one back", async () => {
-    const check = async () => (await request(port, { method: "POST", url: "/v1/bots/edit-check", token, body: { folder, files: [path.join(folder, "notes", "a.md")] } })).json;
+  it("the session's edit grant takes the folder's turn, is refused without it, and is checked once it has it", async () => {
+    const file = path.join(folder, "notes", "a.md");
+    const check = async () => (await request(port, { method: "POST", url: "/v1/bots/edit-check", token, body: { folder, files: [file] } })).json;
     const { folderTurns } = answerer;
-    const real = folderTurns.commandMayRun;
-    const noted = [];
     const note = folderTurns.noteEdit;
-    folderTurns.noteEdit = (where) => noted.push(where);
+    const asked = [];
+    let dropped = 0;
+    let turn = null;
+    let meanwhile = () => {};
+    folderTurns.noteEdit = async (...args) => {
+      asked.push(args);
+      meanwhile();
+      return turn;
+    };
     try {
-      folderTurns.commandMayRun = async (where) => where === fs.realpathSync(folder);
       assert.deepEqual(await check(), { allowed: false, reason: "a command is running in the Bot's folder", paths: [] });
-      assert.deepEqual(noted, []);
-      folderTurns.commandMayRun = async () => false;
+      turn = { drop: () => (dropped += 1) };
       assert.equal((await check()).allowed, true);
-      assert.deepEqual(noted, [fs.realpathSync(folder)]);
+      assert.deepEqual([asked.at(-1), dropped], [[fs.realpathSync(folder), [file]], 0]);
+      // The folder became a link while the turn was waited for: refused, and the turn given back.
+      const notes = path.join(folder, "notes");
+      const had = fs.existsSync(notes);
+      if (had) fs.renameSync(notes, `${notes}-kept`);
+      meanwhile = () => fs.symlinkSync(root, notes);
+      assert.deepEqual([(await check()).allowed, dropped], [false, 1]);
+      fs.unlinkSync(notes);
+      if (had) fs.renameSync(`${notes}-kept`, notes);
     } finally {
-      Object.assign(folderTurns, { commandMayRun: real, noteEdit: note });
+      folderTurns.noteEdit = note;
     }
   });
 
