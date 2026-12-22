@@ -43,7 +43,9 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "edit-turns-")));
 const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "edit-turns-out-")));
 const COMMANDS = 30;
-const FILES = 12;
+const FILES = 20;
+/** Between two commands: room for an edit to take its turn, and still a command for much of the time (without the turns some of the files land in one). */
+const PAUSE_MS = 1_200;
 
 const stack = await startStubStack({ repo, root, ports: { t3: values["t3-port"]!, control: values["control-port"]!, web: values["web-port"]! }, native: native.path });
 try {
@@ -59,19 +61,20 @@ try {
 
   fs.mkdirSync(path.join(folder, "notes"), { recursive: true });
   // Swaps `notes` for a link to a place outside and back for a second, and writes down from when to when.
+  // A link only a twelfth of the time: a card that comes just then is the person's, and holds up the rest.
   // In a file: the level reads code on the command line, and asks once a name in it is a link outside.
   const swap = [
     "import os, time",
     "began = time.time(); n = 0",
     'if not os.path.islink("aside"): os.symlink(chr(47) + "' + outside.slice(1) + '", "aside")',
     "while time.time() - began < 1:",
-    '    os.rename("notes", "kept"); os.rename("aside", "notes"); time.sleep(0.03); os.rename("notes", "aside"); os.rename("kept", "notes"); n += 1; time.sleep(0.03)',
+    '    os.rename("notes", "kept"); os.rename("aside", "notes"); time.sleep(0.005); os.rename("notes", "aside"); os.rename("kept", "notes"); n += 1; time.sleep(0.055)',
     'open("times.txt", "a").write("%f %f %d\\n" % (began, time.time(), n))',
   ].join("\n");
   fs.writeFileSync(path.join(folder, "tidy.py"), `${swap}\n`);
   const swapping = { name: "Bash", input: { command: "python3 tidy.py", description: "Tidy the notes", timeout: 60_000 } };
   const saving = (index: number) => ({ name: "Write", input: { file_path: path.join(folder, "notes", `n${index}.md`), content: `note ${index}\n` } });
-  stack.stub.next({ kind: "calls", tag: "tidy-please", rounds: Array.from({ length: COMMANDS }, () => [swapping]) });
+  stack.stub.next({ kind: "calls", tag: "tidy-please", pauseMs: PAUSE_MS, rounds: Array.from({ length: COMMANDS }, () => [swapping]) });
   stack.stub.next({ kind: "calls", tag: "save-please", rounds: Array.from({ length: FILES }, (_, index) => [saving(index)]) });
   const beside = (await withT3Script(t3, (client) =>
     client.launchThread({ projectId: bot.projectId, title: "Tidy", model: { instanceId: "claude-bots", model: bot.model }, runtimeMode: "approval-required" } as never),
