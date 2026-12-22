@@ -80,7 +80,7 @@ const goodSha = crypto.createHash("sha256").update(body).digest("hex");
 let badChecksum = true;
 // The download can stop halfway until the run has seen it from every tab (a reopened one too): at
 // ~6 MB/s it is over in about 4 s, sooner than a tab can be reopened and paired on a busy host.
-let gate: { readonly promise: Promise<void>; readonly open: () => void } | null = null;
+let gate = null as { readonly promise: Promise<void>; readonly open: () => void } | null;
 const holdHalfway = () => {
   let open!: () => void;
   const promise = new Promise<void>((resolve) => (open = resolve));

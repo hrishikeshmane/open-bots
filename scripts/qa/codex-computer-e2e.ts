@@ -26,9 +26,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { CODEX_BOTS_INSTANCE_ID, codexBotsProviderInstanceConfig } from "../../packages/t3-adapter/src/codexBots.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
-// @ts-ignore: plain JS helpers
 import { findNativeCodex, freePort, oldCodexGap, reapProcessesUnder, requestTools, startResponsesStub } from "../lib/codexOffline.mjs";
-// @ts-ignore: plain JS helpers
 import { recordCarriedTools } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
 

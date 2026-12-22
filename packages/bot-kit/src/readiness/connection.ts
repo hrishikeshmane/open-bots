@@ -12,7 +12,7 @@ export type ConnectionHealthState = "none" | "connecting" | "syncing" | "connect
 
 export interface ConnectionHealth {
   readonly state: ConnectionHealthState;
-  /** Short label for badges ("Connected", "Server unreachable"…). */
+  /** Short label for badges ("Connected", "OpenBots' server isn't answering"…: the last as the web app's notice says it, lib/reach.ts reachCause). */
   readonly label: string;
   /** What went wrong, in words (never a raw transport error). */
   readonly detail: string | null;
@@ -83,11 +83,11 @@ export function connectionHealth(input: {
     case "blocked":
       return reason !== null && AUTH_REASONS.has(reason) ? make("unauthorized", "Not authorized") : make("blocked", "Connection refused");
     case "offline":
-      return input.online === false ? make("offline", "You're offline") : make("server-down", "Server unreachable");
+      return input.online === false ? make("offline", "You're offline") : make("server-down", "OpenBots' server isn't answering");
     case "retrying":
-      return reason !== null && AUTH_REASONS.has(reason) ? make("unauthorized", "Not authorized") : make("server-down", "Server unreachable");
+      return reason !== null && AUTH_REASONS.has(reason) ? make("unauthorized", "Not authorized") : make("server-down", "OpenBots' server isn't answering");
     case "idle":
-      return connection.error ? make("server-down", "Server unreachable") : make("connecting", "Connecting…", null);
+      return connection.error ? make("server-down", "OpenBots' server isn't answering") : make("connecting", "Connecting…", null);
     default:
       return make("connecting", "Connecting…");
   }

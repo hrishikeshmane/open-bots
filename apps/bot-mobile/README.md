@@ -31,7 +31,7 @@ What a build downloads, and what checks it:
   and JitPack (expo-blur's BlurView), by version. No digest of ours.
 
 Typecheck and tests: `node scripts/ws.mjs typecheck @open-bots/bot-mobile`, `node scripts/ws.mjs test @open-bots/bot-mobile`
-(pure modules under `src/lib` and `src/avatar`). After a change to the avatars in `packages/bot-ui`,
+(pure modules under `src/lib` and `src/avatar`); every pull request runs both (`.github/workflows/ci.yml`, job `phone`). After a change to the avatars in `packages/bot-ui`,
 run `node scripts/sync-avatar-art.mjs` here (docs/dev/avatars.md "On the phone").
 
 ## Layout: phones, the iPhone Duo, wide windows

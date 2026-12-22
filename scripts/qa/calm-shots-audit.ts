@@ -5,7 +5,6 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-// @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
 
 export type Page = {
@@ -36,18 +35,18 @@ const PHONE_TARGET_EXCEPTIONS: ReadonlyArray<{ readonly shot: RegExp; readonly t
  * again), and outside controls every visible text, icon and dot. Message text is content, not
  * chrome. Only what is in the viewport.
  */
-export function countAtoms(rootSelector, full) {
+export function countAtoms(rootSelector: string | null, full: boolean) {
   const root = (rootSelector ? document.querySelector(rootSelector) : null) ?? document.querySelector("[data-testid=app-shell]") ?? document.body;
   const CONTROL = "a[href],button,input,textarea,select,summary,[role=button],[role=switch],[role=checkbox],[role=tab],[role=menuitem],[role=radio]";
-  const shown = (element) => {
+  const shown = (element: Element) => {
     if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
     const box = element.getBoundingClientRect();
     if (box.width <= 1 || box.height <= 1) return false;
     return full || (box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth);
   };
-  const ownText = (element) => [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim() !== "");
-  const items = [];
-  const walk = (element, inControl) => {
+  const ownText = (element: Element) => [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent?.trim() !== "");
+  const items: Array<{ kind: string; text: string }> = [];
+  const walk = (element: Element, inControl: boolean) => {
     if (element.matches("[data-find-text], [data-testid=peer-text], [data-testid=handoff-task]")) return;
     if (getComputedStyle(element).display === "none") return;
     // Screen-reader-only text (live regions, labels) is never on screen: §0 counts what you see.
@@ -76,30 +75,44 @@ export function countAtoms(rootSelector, full) {
   return { total: items.length, items };
 }
 
+/** A colour as the audit counts it: 0 to 255 a channel, and how opaque (0 to 1). */
+type Rgba = { r: number; g: number; b: number; a: number };
+
 /**
  * What a person feels and a screenshot hides (design-2): controls smaller than a finger on a phone
  * (44 px, Apple's minimum; 24 px, WCAG 2.2 AA, on a desktop), and text under WCAG AA contrast against
  * the first opaque background behind it (4.5:1, or 3:1 for 24 px / 18.66 px bold text). Only what is in
  * the viewport; a control inside a sentence (a link in a paragraph) is exempt, as WCAG exempts it.
  */
-export function auditPage(minTarget) {
-  const parse = (color) => {
-    const match = /rgba?\(([^)]+)\)/.exec(color);
-    if (!match) return null;
-    const parts = match[1].split(/[ ,/]+/).filter(Boolean).map(Number);
-    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 };
+export function auditPage(minTarget: number) {
+  // Any colour Chrome computes: rgb(…), and what color-mix(), oklch() and color() compute to, each
+  // asked for again as sRGB. Null only for something that is no colour.
+  const inks = new Map<string, Rgba | null>();
+  const parse = (color: string): Rgba | null => {
+    const known = inks.get(color);
+    if (known !== undefined) return known;
+    const probe = document.createElement("span");
+    probe.style.color = `color(from ${color} srgb r g b / alpha)`;
+    const asked = probe.style.color !== "";
+    document.body.append(probe);
+    const parts = asked ? /^color\(srgb ([^)]+)\)$/.exec(getComputedStyle(probe).color)?.[1]?.split(/[ /]+/).map(Number) : undefined;
+    probe.remove();
+    const [r = 0, g = 0, b = 0, a = 1] = parts ?? [];
+    const ink = parts === undefined ? null : { r: r * 255, g: g * 255, b: b * 255, a };
+    inks.set(color, ink);
+    return ink;
   };
-  const lum = ({ r, g, b }) => {
-    const f = (v) => {
+  const lum = ({ r, g, b }: Rgba) => {
+    const f = (v: number) => {
       const c = v / 255;
       return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
     };
     return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
   };
-  const over = (top, bottom) => ({ r: top.r * top.a + bottom.r * (1 - top.a), g: top.g * top.a + bottom.g * (1 - top.a), b: top.b * top.a + bottom.b * (1 - top.a), a: 1 });
-  const background = (element) => {
-    const layers = [];
-    for (let node = element; node; node = node.parentElement) {
+  const over = (top: Rgba, bottom: Rgba): Rgba => ({ r: top.r * top.a + bottom.r * (1 - top.a), g: top.g * top.a + bottom.g * (1 - top.a), b: top.b * top.a + bottom.b * (1 - top.a), a: 1 });
+  const background = (element: Element) => {
+    const layers: Array<Rgba> = [];
+    for (let node: Element | null = element; node; node = node.parentElement) {
       const style = getComputedStyle(node);
       if (style.backgroundImage !== "none") return null;
       const color = parse(style.backgroundColor);
@@ -108,13 +121,13 @@ export function auditPage(minTarget) {
         if (color.a >= 1) break;
       }
     }
-    let result = { r: 255, g: 255, b: 255, a: 1 };
-    if (layers.length && layers[layers.length - 1].a >= 1) result = layers.pop();
-    for (let index = layers.length - 1; index >= 0; index -= 1) result = over(layers[index], result);
+    let result: Rgba = { r: 255, g: 255, b: 255, a: 1 };
+    // From the back: an opaque layer replaces the page's white, the rest go over it.
+    for (const layer of layers.reverse()) result = over(layer, result);
     return result;
   };
-  const inView = (box) => box.width > 1 && box.height > 1 && box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth;
-  const label = (element) => (element.getAttribute("aria-label") || element.textContent || element.getAttribute("data-testid") || element.tagName).replace(/\s+/g, " ").trim().slice(0, 40);
+  const inView = (box: DOMRect) => box.width > 1 && box.height > 1 && box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth;
+  const label = (element: Element) => (element.getAttribute("aria-label") || element.textContent || element.getAttribute("data-testid") || element.tagName).replace(/\s+/g, " ").trim().slice(0, 40);
   const small = [];
   const CONTROL = "a[href],button,input:not([type=hidden]),textarea,select,summary,[role=button],[role=switch],[role=checkbox],[role=tab],[role=menuitem],[role=radio],[role=option]";
   for (const element of document.querySelectorAll(CONTROL)) {
@@ -139,9 +152,9 @@ export function auditPage(minTarget) {
   //    A clip by a box that does not scroll (overflow hidden) is the app's, so it is still measured.
   //  - "covered": what its centre hits belongs to another layer that does not hold it (an open
   //    sheet, a dialog, a menu, a popover, or a fixed or sticky bar over it); a finger there taps that.
-  const hitTargets = [];
-  const notTargets = [];
-  const scrolledOut = (element, box) => {
+  const hitTargets: Array<{ control: string; testid: string; w: number; h: number; hitW: number; hitH: number; stops: Array<string>; scrolledIntoView?: boolean }> = [];
+  const notTargets: Array<{ control: string; testid: string; why: string; by?: string }> = [];
+  const scrolledOut = (element: Element, box: DOMRect) => {
     for (let node = element.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
       const style = getComputedStyle(node);
       const scrollsX = ["auto", "scroll"].includes(style.overflowX) && node.scrollWidth > node.clientWidth + 1;
@@ -156,14 +169,14 @@ export function auditPage(minTarget) {
     return false;
   };
   const LAYER = "dialog,[popover],[role=dialog],[role=alertdialog],[role=menu],[role=listbox],[data-slot$=-popup]";
-  const layerOf = (node) => {
-    for (let up = node; up && up !== document.body && up !== document.documentElement; up = up.parentElement) {
+  const layerOf = (node: Element) => {
+    for (let up: Element | null = node; up && up !== document.body && up !== document.documentElement; up = up.parentElement) {
       const { position } = getComputedStyle(up);
       if (position === "fixed" || position === "sticky" || up.matches(LAYER)) return up;
     }
     return null;
   };
-  const coveredAtCentre = (element, host, x, y) => {
+  const coveredAtCentre = (element: Element, host: Element | null, x: number, y: number) => {
     const at = document.elementFromPoint(x, y);
     if (at === null || element.contains(at) || at.contains(element) || at.closest(CONTROL) === element) return false;
     if (host !== null && host.contains(at)) return false;
@@ -171,15 +184,15 @@ export function auditPage(minTarget) {
     return layer !== null && !layer.contains(element);
   };
   // One control: measured, left out, or (scrolled out of its scroller, or under a bar) kept for the pass below.
-  const later = [];
-  const describe = (at) => (at ? `${at.tagName.toLowerCase()}${at.getAttribute("data-testid") ? `[${at.getAttribute("data-testid")}]` : ""}${at.getAttribute("data-slot") ? `[${at.getAttribute("data-slot")}]` : ""} "${label(at).slice(0, 24)}"` : "nothing");
-  const measure = (element, scrolled) => {
+  const later: Array<Element> = [];
+  const describe = (at: Element | null) => (at ? `${at.tagName.toLowerCase()}${at.getAttribute("data-testid") ? `[${at.getAttribute("data-testid")}]` : ""}${at.getAttribute("data-slot") ? `[${at.getAttribute("data-slot")}]` : ""} "${label(at).slice(0, 24)}"` : "nothing");
+  const measure = (element: Element, scrolled: boolean) => {
     if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || element.matches(":disabled,[aria-disabled=true]")) return;
     if (element.closest("[inert],[aria-hidden=true],[data-sonner-toaster]")) return;
     const box = element.getBoundingClientRect();
     if (!inView(box)) return;
     if (element.matches("a") && element.closest("p,li,td,blockquote,[data-find-text],.prose,[data-markdown]")) return;
-    let host = null;
+    let host: Element | null = null;
     for (let node = element.parentElement; node && node !== document.body; node = node.parentElement) {
       if (node.matches(CONTROL)) break;
       if (node.matches("label") || (getComputedStyle(node).cursor === "pointer" && getComputedStyle(node.parentElement ?? document.body).cursor !== "pointer")) {
@@ -187,7 +200,7 @@ export function auditPage(minTarget) {
         break;
       }
     }
-    const hits = (x, y) => {
+    const hits = (x: number, y: number) => {
       if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return true;
       const at = document.elementFromPoint(x, y);
       // No element there: past the viewport's edge (as above).
@@ -200,7 +213,7 @@ export function auditPage(minTarget) {
       if (at.closest("[role=menu],[data-slot$=-popup]:not([data-slot=dialog-popup]):not([data-slot=alert-dialog-popup])") && !element.closest("[role=menu],[data-slot$=-popup]")) return true;
       // Under a bar that floats over the scroller (the chat's header pill: its layer takes no tap,
       // only its pill does): where a scroll left it, as above. A scroll brings it out.
-      for (let up = at; up && up !== document.body; up = up.parentElement) {
+      for (let up: Element | null = at; up && up !== document.body; up = up.parentElement) {
         if (up.contains(element)) break;
         if (getComputedStyle(up).pointerEvents === "none") return true;
       }
@@ -222,8 +235,8 @@ export function auditPage(minTarget) {
     }
     if (!hits(cx, cy)) return;
     // Where a reach stops short, what the finger lands on instead (for reading the rule's findings).
-    const stops = [];
-    const reach = (dx, dy) => {
+    const stops: Array<string> = [];
+    const reach = (dx: number, dy: number) => {
       let steps = 0;
       // Up to the whole target size each way: a large control with a small one near its centre (a voice
       // tile's play button) is measured across, not cut at a fixed 30 px a side.
@@ -247,7 +260,7 @@ export function auditPage(minTarget) {
     // reads as it was shot. Only one that still cannot come out whole (its scroller is smaller than
     // it) is listed as "scrolled out", and one still covered (an open sheet) as "covered".
     for (const element of later) {
-      const saved = [];
+      const saved: Array<[node: Element, top: number, left: number]> = [];
       for (let node = element.parentElement; node; node = node.parentElement) if (node.scrollTop !== 0 || node.scrollLeft !== 0 || node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth) saved.push([node, node.scrollTop, node.scrollLeft]);
       try {
         element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
@@ -264,7 +277,7 @@ export function auditPage(minTarget) {
   const seen = new Set();
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const text = node.nodeValue.trim();
+    const text = (node.nodeValue ?? "").trim();
     if (!text) continue;
     const element = node.parentElement;
     if (!element || seen.has(element)) continue;
@@ -276,12 +289,13 @@ export function auditPage(minTarget) {
     if (!inView(range.getBoundingClientRect())) continue;
     const style = getComputedStyle(element);
     let opacity = 1;
-    for (let up = element; up; up = up.parentElement) opacity *= Number(getComputedStyle(up).opacity);
+    for (let up: Element | null = element; up; up = up.parentElement) opacity *= Number(getComputedStyle(up).opacity);
     const fg = parse(style.color);
     const bg = background(element);
     if (!fg || !bg) continue;
     const ink = over({ ...fg, a: fg.a * opacity }, bg);
-    const [hi, lo] = [lum(ink), lum(bg)].sort((a, b) => b - a);
+    const hi = Math.max(lum(ink), lum(bg));
+    const lo = Math.min(lum(ink), lum(bg));
     const ratio = (hi + 0.05) / (lo + 0.05);
     const size = parseFloat(style.fontSize);
     const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
@@ -320,8 +334,8 @@ export function auditPage(minTarget) {
     const style = getComputedStyle(element);
     const fill = style.backgroundColor === primaryFill ? "" : style.backgroundColor === destructiveFill ? " (destructive)" : null;
     if (fill === null) continue;
-    const corner = (value, side) => (value.endsWith("%") ? (parseFloat(value) / 100) * side : parseFloat(value));
-    const radius = Math.min(...[style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].map((value) => corner(value.split(" ")[0], box.height)));
+    const corner = (value: string, side: number) => (value.endsWith("%") ? (parseFloat(value) / 100) * side : parseFloat(value));
+    const radius = Math.min(...[style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomLeftRadius, style.borderBottomRightRadius].map((value) => corner(value.split(" ")[0]!, box.height)));
     if (radius < box.height / 2 - 0.5) squareFilled.push(`${label(element)}${fill} ${Math.round(box.height)}px tall, radius ${Math.round(radius)}px`);
   }
   // A settings group whose rows disagree about the icon tile: their titles start at two places.
@@ -339,7 +353,8 @@ export function auditPage(minTarget) {
     if (!inView(footer.getBoundingClientRect())) continue;
     const parts = [...footer.children].filter((child) => child.checkVisibility()).map((child) => ({ button: child.matches("button,[role=button]") || child.querySelector(":scope > button") !== null, top: child.getBoundingClientRect().top, text: (child.textContent ?? "").trim().slice(0, 40) })).sort((a, b) => a.top - b.top);
     for (let index = 1; index < parts.length - 1; index += 1) {
-      if (!parts[index].button && parts.slice(0, index).some((part) => part.button) && parts.slice(index + 1).some((part) => part.button)) splitActions.push(parts[index].text);
+      const part = parts[index]!;
+      if (!part.button && parts.slice(0, index).some((other) => other.button) && parts.slice(index + 1).some((other) => other.button)) splitActions.push(part.text);
     }
   }
   // A short button label never breaks over two lines ("Not / now" in a squeezed row).
@@ -354,14 +369,14 @@ export function auditPage(minTarget) {
     const rects = [];
     const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     for (let node = texts.nextNode(); node; node = texts.nextNode()) {
-      if (!node.nodeValue.trim() || node.parentElement?.closest(".sr-only,[aria-hidden=true]") || !node.parentElement?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      if (!node.nodeValue?.trim() || node.parentElement?.closest(".sr-only,[aria-hidden=true]") || !node.parentElement?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       for (const rect of range.getClientRects()) if (rect.width > 1) rects.push(rect);
     }
-    const tops = rects.map((rect) => rect.top).sort((a, b) => a - b);
+    const tops = rects.map((rect) => rect.top);
     const line = Math.min(...rects.map((rect) => rect.height));
-    if (tops.length > 1 && tops[tops.length - 1] - tops[0] >= line * 0.9) wrapped.push(text);
+    if (tops.length > 1 && Math.max(...tops) - Math.min(...tops) >= line * 0.9) wrapped.push(text);
   }
   // Words a box cuts off (type-scale): a text whose line boxes reach past an ancestor that hides its
   // overflow (hidden or clip, not a scroller, which can be scrolled to), and labels cut short on
@@ -373,8 +388,8 @@ export function auditPage(minTarget) {
   // sooner at a larger text size, since the whole text is a tap away.
   const clipped = [];
   const cut = [];
-  const words = (element) => (element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 48);
-  const ink = (token) => {
+  const words = (element: Element) => (element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 48);
+  const ink = (token: string) => {
     const probe = document.createElement("span");
     probe.style.color = `var(${token})`;
     document.body.append(probe);
@@ -397,13 +412,13 @@ export function auditPage(minTarget) {
   const textWalker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = textWalker.nextNode(); node; node = textWalker.nextNode()) {
     const owner = node.parentElement;
-    if (!node.nodeValue.trim() || !owner || seenClip.has(owner)) continue;
+    if (!node.nodeValue?.trim() || !owner || seenClip.has(owner)) continue;
     if (owner.closest(".sr-only,[aria-hidden=true],svg,[data-sonner-toaster]") || !owner.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
     const range = document.createRange();
     range.selectNodeContents(node);
     const rect = range.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1 || !inView(rect)) continue;
-    for (let up = owner; up && up !== document.body; up = up.parentElement) {
+    for (let up: Element | null = owner; up && up !== document.body; up = up.parentElement) {
       const style = getComputedStyle(up);
       const x = style.overflowX;
       const y = style.overflowY;
@@ -468,7 +483,7 @@ export function auditPage(minTarget) {
   // behind a gap). A box drawn on purpose (its own fill, border or image), one with words of its own,
   // and a placeholder kept with `visibility: hidden` (its child still renders) are not empty.
   const emptyRoom = [];
-  for (const control of document.querySelectorAll(CONTROL)) {
+  for (const control of document.querySelectorAll<HTMLElement>(CONTROL)) {
     if (!control.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || !inView(control.getBoundingClientRect())) continue;
     for (const box of control.querySelectorAll("*")) {
       if (box.childElementCount === 0 || box.closest("svg")) continue;
@@ -562,13 +577,18 @@ export async function probeSelfCheck(): Promise<Array<string>> {
   <button data-testid="with-mark" style="left: 295px; top: 330px; width: 90px; height: 44px"><kbd data-mark>A</kbd>Lisbon</button>
   <button data-testid="hollow" style="left: 295px; top: 380px; width: 90px; height: 44px; display: grid; grid-template-columns: 26px 1fr"><span style="width: 26px; height: 26px"><b style="display: none">B</b></span>Porto</button>
   <button data-testid="kept" style="left: 295px; top: 430px; width: 90px; height: 44px; display: grid; grid-template-columns: 26px 1fr"><span style="width: 26px; height: 26px"><b style="visibility: hidden">C</b></span>Faro</button>
-  <button data-testid="dot" style="left: 295px; top: 480px; width: 90px; height: 44px; display: grid; grid-template-columns: 26px 1fr"><span style="width: 26px; height: 26px; background: #888; border-radius: 13px"><b style="display: none">D</b></span>Remote</button>`;
+  <button data-testid="dot" style="left: 295px; top: 480px; width: 90px; height: 44px; display: grid; grid-template-columns: 26px 1fr"><span style="width: 26px; height: 26px; background: #888; border-radius: 13px"><b style="display: none">D</b></span>Remote</button>
+  <p style="position: absolute; left: 20px; top: 490px; margin: 0; color: rgb(170, 170, 170)">Pale rgb</p>
+  <p style="position: absolute; left: 110px; top: 490px; margin: 0; color: color-mix(in srgb, black 30%, white)">Pale mix</p>
+  <p style="position: absolute; left: 200px; top: 490px; margin: 0; color: oklch(0.8 0 0)">Pale oklch</p>
+  <p style="position: absolute; left: 20px; top: 512px; margin: 0; color: black; background: color-mix(in oklab, black 80%, white)">Dark mix</p>
+  <p style="position: absolute; left: 110px; top: 512px; margin: 0; color: color-mix(in srgb, black 90%, white)">Dark enough</p>`;
   const browser = (await launchChrome()) as { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void };
   try {
     const page = await browser.newPage({ width: 390, height: 844, mobile: true });
     // A phone's layout viewport (390 px wide), as the app's own meta tag gives it.
     await page.evaluate(`(document.head.innerHTML = '<meta name="viewport" content="width=device-width, initial-scale=1">', document.body.innerHTML = ${JSON.stringify(html)}, document.querySelectorAll("[data-scrolled]").forEach((node) => (node.scrollTop = Number(node.dataset.scrolled))), "noop")`);
-    const found = (await page.evaluate(`(${auditPage.toString()})(44)`)) as { hitTargets: Array<{ testid: string }>; notTargets: Array<{ testid: string; why: string }>; keyHints: Array<string>; emptyRoom: Array<string> };
+    const found = (await page.evaluate(`(${auditPage.toString()})(44)`)) as { hitTargets: Array<{ testid: string }>; notTargets: Array<{ testid: string; why: string }>; keyHints: Array<string>; emptyRoom: Array<string>; lowContrast: Array<{ text: string }> };
     const named = found.hitTargets.map((target) => target.testid).toSorted();
     const skipped = found.notTargets.map((target) => `${target.testid} (${target.why})`).toSorted();
     const problems: Array<string> = [];
@@ -583,6 +603,10 @@ export async function probeSelfCheck(): Promise<Array<string>> {
     // placeholder kept with visibility: hidden and a box with its own fill are not.
     const wantEmpty = ["Porto [26x26 empty]"];
     if ((found.emptyRoom ?? []).join() !== wantEmpty.join()) problems.push(`empty room ${JSON.stringify(found.emptyRoom ?? null)}, want ${JSON.stringify(wantEmpty)}`);
+    // The contrast finder reads a colour however the page wrote it (color-mix, oklch), as text and as its background.
+    const wantLow = ["Dark mix", "Pale mix", "Pale oklch", "Pale rgb"];
+    const low = found.lowContrast.map((entry) => entry.text).toSorted();
+    if (low.join() !== wantLow.join()) problems.push(`low contrast ${JSON.stringify(low)}, want ${JSON.stringify(wantLow)}`);
     // The app's own rule on a page shaped like a question card at a coarse pointer: the chip goes and
     // the option's letter stays drawn in its column (hidden, it left the empty column this finds).
     const appRule = appKeyHintRules();

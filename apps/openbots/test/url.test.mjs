@@ -76,7 +76,6 @@ describe("openbots url", () => {
   let server;
   let port;
   const minted = [];
-  let revokeFails = false;
 
   before(async () => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-url-")));
@@ -98,13 +97,7 @@ describe("openbots url", () => {
       enabledAt: new Date().toISOString(),
       verifiedAt: new Date().toISOString(),
     }));
-    const deviceSessions = {
-      mintPairing: (id) => (minted.push(id), { credential: `pairing-for-${id}` }),
-      revokeSessions: () => {
-        if (revokeFails) throw new Error("no answer");
-        return 1;
-      },
-    };
+    const deviceSessions = { mintPairing: (id) => (minted.push(id), { credential: `pairing-for-${id}` }), revokeSessions: () => 1 };
     server = await startControlServer({ port: 0, paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, ensureOnStart: false, deviceSessions });
     port = server.address().port;
   });
@@ -177,22 +170,89 @@ describe("openbots url", () => {
     await assert.rejects(() => createRemoteCli(context({ plain: true }).ctx).url(), /the phone URL is off/);
   });
 
-  it("devices --revoke-all says signed out of the server only when every phone's session ended", async () => {
-    const claimOne = () => server.devices.claim({ code: server.devices.mintCode().code, label: "Pixel", origin: `https://${HOST}` });
-    const { ctx, said } = context({ "revoke-all": true });
-    claimOne();
-    await createRemoteCli(ctx).devices();
-    assert.match(said.at(-1), /signed out of the launcher and the server/);
-    revokeFails = true;
-    try {
-      const { device } = claimOne();
-      said.length = 0;
-      await createRemoteCli(ctx).devices();
-      assert.doesNotMatch(said[0], /and the server/);
-      assert.match(said[1], new RegExp(`${device.id}: its server session wasn't revoked`));
-    } finally {
-      revokeFails = false;
+  describe("devices --revoke and --revoke-all, from the server's answer", () => {
+    /** The server's CLI for one test: what it still has, what it was told, what it can't do. */
+    function serverCli({ sessions = [], pairings = [], stuck = [], failing = null, onList = () => {} } = {}) {
+      const label = (id) => `openbots-device:${id}`;
+      const box = { calls: [], sessions: sessions.map(([sessionId, id]) => ({ sessionId, client: { label: label(id) } })), pairings: pairings.map(([id, device]) => ({ id, label: label(device) })) };
+      box.run = (args) => {
+        const words = args.filter((word) => word !== "--json").slice(1).join(" ");
+        box.calls.push(words);
+        if (words === failing) throw Object.assign(new Error("the database is locked"), { word: "SERVER_COMMAND_FAILED" });
+        if (args[2] === "list") {
+          const answer = JSON.stringify(args[1] === "session" ? box.sessions : box.pairings);
+          onList(box, args[1]);
+          return answer;
+        }
+        if (stuck.includes(args[3])) return "";
+        box.sessions = box.sessions.filter((one) => one.sessionId !== args[3]);
+        box.pairings = box.pairings.filter((one) => one.id !== args[3]);
+        return "";
+      };
+      return box;
     }
+    const claimOne = () => server.devices.claim({ code: server.devices.mintCode().code, label: "Pixel", origin: `https://${HOST}` }).device.id;
+    const revoke = async (values, box) => {
+      const { ctx, said } = context(values);
+      ctx.serverCli = box.run;
+      const died = [];
+      ctx.die = (message, word) => {
+        died.push([message, word]);
+        throw new Error(message);
+      };
+      await createRemoteCli(ctx).devices().catch((error) => {
+        if (died.length === 0) throw error;
+      });
+      return { said, died };
+    };
+
+    it("says signed out of the server once it names nothing of the phone's", async () => {
+      const [one, two] = [claimOne(), claimOne()];
+      const single = await revoke({ revoke: one }, serverCli({ sessions: [["s-two", two]] }));
+      assert.deepEqual(single, { said: [`revoked ${one}: signed out of the launcher and the server, its pushes stopped`], died: [] });
+      const all = await revoke({ "revoke-all": true }, serverCli());
+      assert.deepEqual(all, { said: ["revoked 1 phone(s): signed out of the launcher and the server, their pushes stopped"], died: [] });
+    });
+
+    it("ends what the server still has, a link used meanwhile included, and asks again", async () => {
+      const id = claimOne();
+      const other = "dev_ffffffffffffffff";
+      let used = false;
+      const box = serverCli({
+        sessions: [["s-left", id], ["s-other", other]],
+        pairings: [["p-left", id]],
+        // The link is used after the first list of links, before the sessions are read again.
+        onList: (at, kind) => {
+          if (kind !== "session" || used) return;
+          used = true;
+          at.pairings = [];
+          at.sessions.push({ sessionId: "s-late", client: { label: `openbots-device:${id}` } });
+        },
+      });
+      const { said, died } = await revoke({ revoke: id }, box);
+      assert.deepEqual(died, []);
+      assert.match(said[0], /and the server/);
+      assert.deepEqual(box.sessions.map((one) => one.sessionId), ["s-other"], "every sign-in of that phone, nobody else's");
+    });
+
+    it("a sign-in the server keeps is named, never said to be signed out", async () => {
+      for (const flag of ["revoke", "revoke-all"]) {
+        const id = claimOne();
+        const box = serverCli({ sessions: [["s-stuck", id]], stuck: ["s-stuck"] });
+        const { said, died } = await revoke(flag === "revoke" ? { revoke: id } : { "revoke-all": true }, box);
+        assert.deepEqual(said, [], flag);
+        assert.equal(box.calls.filter((call) => call === "session list").length, 3, "asked three times at most");
+        assert.match(died[0][0], new RegExp(`signed out of the launcher, but the server still has a sign-in of ${id}\\..*sessions --revoke <id>`), flag);
+        assert.equal(died[0][1], "SERVER_COMMAND_FAILED");
+      }
+    });
+
+    it("no answer from the server is said as not known", async () => {
+      const id = claimOne();
+      const { said, died } = await revoke({ revoke: id }, serverCli({ failing: "session list" }));
+      assert.deepEqual(said, []);
+      assert.match(died[0][0], /signed out of the launcher, but maybe not of the server: the database is locked/);
+    });
   });
 
   it("devices --revoke with an id no phone has says so with the CLI's next step, not the app's", async () => {

@@ -2,6 +2,7 @@
  * The host switcher (a sheet): every computer this phone is paired with, its connection, which one
  * is on screen; pair another; forget one.
  */
+import { phoneNotTold } from "@open-bots/bot-kit/control";
 import type { ServerConnectionView, ServerView } from "@open-bots/t3-adapter";
 import { IconCheck } from "@tabler/icons-react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -10,10 +11,21 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { setActiveHost } from "../connection/control";
 import { useConnection, useHosts } from "../connection/hooks";
-import { forgetHost } from "../connection/pair";
+import { forgetHost, signsOutOf } from "../connection/pair";
 import { useScreenInsets } from "../lib/screenInsets";
 import type { RootStack } from "../navigation";
 import { RADIUS, useTheme, type Theme } from "../theme";
+
+/** Forgets a computer; one that didn't confirm the sign-out is kept, with the way to try again or drop it all the same. */
+async function forget(host: ServerView): Promise<void> {
+  const answer = await forgetHost(host.environmentId);
+  if (answer.told) return;
+  Alert.alert(`Not signed out of ${host.label}`, phoneNotTold(answer.error), [
+    { text: "Keep it", style: "cancel" },
+    { text: "Forget anyway", style: "destructive", onPress: () => void forgetHost(host.environmentId, { anyway: true }) },
+    { text: "Try again", onPress: () => void forget(host) },
+  ]);
+}
 
 /** One word for a connection, or why it is down (the adapter's error, never a stack). */
 export function connectionWord(connection: ServerConnectionView | null): string {
@@ -51,9 +63,9 @@ export function HostsScreen({ navigation }: NativeStackScreenProps<RootStack, "H
               navigation.goBack();
             }}
             onForget={() =>
-              Alert.alert(`Forget ${host.label}?`, "This phone signs out of it. Pair again to use it.", [
+              Alert.alert(`Forget ${host.label}?`, `${signsOutOf(host.environmentId) ? "This phone signs out of it." : "This phone may stay signed in there until you end it on the computer."} Pair again to use it.`, [
                 { text: "Cancel", style: "cancel" },
-                { text: "Forget", style: "destructive", onPress: () => void forgetHost(host.environmentId) },
+                { text: "Forget", style: "destructive", onPress: () => void forget(host) },
               ])
             }
           />

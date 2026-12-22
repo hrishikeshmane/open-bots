@@ -16,7 +16,7 @@
  * phone: this phone, and Sign out this phone.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { remoteSwitch, type BrowserView, type DeviceCode, type DeviceView, type RemoteSetup, type RemoteStatus } from "@open-bots/bot-kit/control";
+import { phoneNotTold, remoteSwitch, signOutPhone, type BrowserView, type DeviceCode, type DeviceView, type RemoteSetup, type RemoteStatus } from "@open-bots/bot-kit/control";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Switch } from "@open-bots/bot-ui/components/switch";
@@ -667,6 +667,8 @@ function ComputerDevices() {
   );
 }
 
+const waitMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 /** A phone's view: this phone, and Sign out this phone. */
 function ThisPhone() {
   const self = useDeviceSelf();
@@ -680,11 +682,12 @@ function ThisPhone() {
   const signOut = async () => {
     if (control === null) return;
     setBusy(true);
-    const result = await launcherControlClient(control)?.devices.signOut();
-    if (result && !result.ok && result.status !== 401) {
+    const client = launcherControlClient(control);
+    const result = client === null ? null : await signOutPhone(client.devices.signOut, waitMs);
+    if (result !== null && !result.told) {
       setBusy(false);
       setConfirmOpen(false);
-      return setError(result.error);
+      return setError(phoneNotTold(result.error));
     }
     forgetDeviceSelf();
     setLauncherControl(control.environmentId, null);

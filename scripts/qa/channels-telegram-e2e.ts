@@ -45,11 +45,8 @@ import { parseArgs } from "node:util";
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-// @ts-ignore: plain JS modules
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
-// @ts-ignore
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
-// @ts-ignore
 import { launchChrome } from "./cdp.mjs";
 import { startTelegramStub } from "./stubs/telegram.mjs";
 import { removeState } from "./removeState.mjs";
@@ -161,7 +158,7 @@ async function makeBot(slug: string, name: string) {
 }
 
 // ---- shots (--shots): the built app, paired once ---------------------------------------------------
-let chrome: Awaited<ReturnType<typeof launchChrome>> | null = null;
+let chrome = null as Awaited<ReturnType<typeof launchChrome>> | null;
 let shotPage: any = null;
 const web = `http://127.0.0.1:${ports.web}`;
 async function shotsPage() {
@@ -261,7 +258,7 @@ const marked = () => tg.sent.filter((entry: any) => entry.chatId === ownerChat &
 const postsSince = (mark: number) => posts().slice(mark);
 const waitPost = async (mark: number, test: (text: string) => boolean, timeoutMs = 30_000) => (await until(() => postsSince(mark), (list) => list.some(test), timeoutMs)).find(test) ?? null;
 const chatOf = async (threadId: string) => withT3Script(t3(), (client) => client.threadChat(threadId));
-const deliveries = async (threadId: string) => (await chatOf(threadId)).items.filter((item: any) => item.kind === "user" && /^<channel-[0-9a-f]{8} /.test(String(item.text)));
+const deliveries = async (threadId: string) => (await chatOf(threadId)).items.filter((item) => item.kind === "user").filter((item) => /^<channel-[0-9a-f]{8} /.test(item.text));
 const journalText = () => fs.readFileSync(path.join(channelsDir, "journal", "telegram.jsonl"), "utf8");
 const say = (text: string, extra: Record<string, unknown> = {}) => tg.message({ from: OWNER, text, username: "the_owner", ...extra });
 
@@ -383,7 +380,7 @@ try {
   const stillOpen = await chatOf(chatId);
   check("cards: after yes, approve, the request id, a forged callback_query, a reaction and fuzzed texts the card is still open", stillOpen.pending.approvals.some((approval: any) => approval.requestId === requestId), stillOpen.pending);
   const decided = stillOpen.requests.find((request: any) => request.id === requestId);
-  check("cards: no decision was recorded (zero approval RPCs), no saved rule", (decided === undefined || decided.decision === null) && ((await api("GET", "/v1/bots/ana/rules")).body.rules ?? []).length === 0, decided);
+  check("cards: no decision was recorded (zero approval RPCs), no saved rule", decided?.decision === null && ((await api("GET", "/v1/bots/ana/rules")).body.rules ?? []).length === 0, decided);
   check("cards: the callback_query and the reaction were ignored (counted by type), never read", journalText().includes('"eventType":"callback_query"') && journalText().includes('"eventType":"message_reaction"') && !journalText().includes(`approve:${requestId}`), null);
   const inAppLine = "Ana is waiting for you in the app: answer it in the app.";
   await until(() => postsSince(mark).filter((text) => text === inAppLine).length, (n) => n >= answerish.length, 30_000);

@@ -4,4 +4,4 @@ exit 1
 --- stdout
 --- stderr
 [openbots] error: this install (~/openbots-state) hasn't started yet
-[openbots] SERVER_NOT_RUNNING: Start OpenBots: `openbots start` (`openbots status` says what is up).
+[openbots] Start OpenBots: `openbots start` (`openbots status` says what is up). (SERVER_NOT_RUNNING)

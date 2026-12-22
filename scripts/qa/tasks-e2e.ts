@@ -413,7 +413,7 @@ try {
   // Ben's and Cy's cards are in side chats: their rows are marked all the same (D82).
   equal("edge", 4, 3);
   const sideRows = seen.get("side-rows")?.rows as ReadonlyArray<Record<string, string>> | undefined;
-  check("side chats: Ben's and Cy's sidebar rows need you and say what their cards are", ["ben", "cy"].every((slug) => sideRows?.some((entry) => entry.slug === slug && entry.status === "needs-you" && /approval|command/i.test(entry.line))), sideRows);
+  check("side chats: Ben's and Cy's sidebar rows need you and say what their cards are", ["ben", "cy"].every((slug) => sideRows?.some((entry) => entry.slug === slug && entry.status === "needs-you" && /approval|command/i.test(entry.line ?? ""))), sideRows);
   const opened = seen.get("side-open");
   check("side chats: a tap on Cy's row opens the side chat where the card waits, card on screen", opened?.ok === true && String(opened.path).startsWith("/bots/cy/chats/"), opened);
   const rules = seen.get("rules") as Record<string, unknown> | undefined;

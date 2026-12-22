@@ -178,7 +178,7 @@ describe("New Bot's tiles", () => {
     expect(document.activeElement?.getAttribute("data-testid")).toBe(`template-create-${BOT_TEMPLATES[3]!.id}`);
   });
 
-  it("open in New Bot's search, the rows one Tab stop away with arrows among them, Start blank one more Tab", async () => {
+  it("open in New Bot's search, the rows one Tab stop away with arrows among them, what comes after them one more Tab", async () => {
     state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
     const { BOT_TEMPLATES } = await import("@open-bots/bot-kit/bots");
     const { createRef } = await import("react");
@@ -193,12 +193,12 @@ describe("New Bot's tiles", () => {
           { "data-testid": "template-gallery" },
           createElement("input", { "data-testid": "template-search", ref: entry }),
           createElement(TemplateTiles, { autoFocus: true, entry, keys: true, templates: BOT_TEMPLATES }),
-          createElement("a", { "data-testid": "template-blank", href: "/bots/new/blank" }, "Start blank"),
+          createElement("a", { "data-testid": "template-describe", href: "/bots/new/describe" }, "Describe the Bot you want"),
         ),
       ),
     );
     expect(document.activeElement?.getAttribute("data-testid")).toBe("template-search");
-    // One Tab stop for the 14 rows: Start blank is the second Tab from the search, not the fifteenth.
+    // One Tab stop for the 14 rows: Describe is the second Tab from the search, not the fifteenth.
     const stops = [...host.querySelectorAll<HTMLElement>("[data-testid^=template-create-]")].filter((row) => row.tabIndex === 0);
     expect(stops.map((row) => row.dataset.testid)).toEqual(["template-create-chief-of-staff"]);
     const key = (key: string) =>

@@ -257,18 +257,28 @@ export function dropStaleTestCaches({ commit = capture("git", ["rev-parse", "HEA
   return removed;
 }
 
-export async function install({ attempts = 3, optIn = false } = {}) {
+/**
+ * What `install` hands pnpm. `ignoreScripts` leaves out every package's install script, and with it
+ * the phone's code parsers (phoneParsers.mjs), which only a native build needs: CI's phone job
+ * installs this way and downloads nothing beside the packages.
+ */
+export function installArgs({ optIn = false, ignoreScripts = false } = {}) {
+  return [
+    "install",
+    "--no-frozen-lockfile",
+    "--prefer-offline",
+    "--config.fetch-retries=5",
+    ...(ignoreScripts ? ["--ignore-scripts"] : []),
+    ...installFilters({ optIn }),
+  ];
+}
+
+export async function install({ attempts = 3, optIn = false, ignoreScripts = false } = {}) {
   link();
   let code = 1;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     log(`pnpm install (attempt ${attempt}/${attempts}) in vendor/t3code …`);
-    code = await runPnpm([
-      "install",
-      "--no-frozen-lockfile",
-      "--prefer-offline",
-      "--config.fetch-retries=5",
-      ...installFilters({ optIn }),
-    ]);
+    code = await runPnpm(installArgs({ optIn, ignoreScripts }));
     if (code === 0) break;
     log("install failed; registry hiccups are common, retrying …");
   }
@@ -284,7 +294,7 @@ export async function install({ attempts = 3, optIn = false } = {}) {
   }
   const stale = dropStaleTestCaches();
   if (stale.length > 0) log(`vendor/t3code moved since the last install: dropped ${stale.length} test cache(s) of the old commit`);
-  await restorePhoneParsers();
+  if (!ignoreScripts) await restorePhoneParsers();
   log("install done; vendor/t3code is clean");
 }
 
@@ -326,7 +336,7 @@ if (isMain) {
       unlink();
       break;
     case "install":
-      await install({ optIn: process.argv.includes("--opt-in") });
+      await install({ optIn: process.argv.includes("--opt-in"), ignoreScripts: process.argv.includes("--ignore-scripts") });
       break;
     case "status":
       status();
