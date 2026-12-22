@@ -10,6 +10,7 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/level-commands-e2e.ts [--claude <native Claude Code>] [--t3-port 4901 --control-port 4902 --web-port 4903]
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -76,14 +77,15 @@ try {
         by = "the person";
         await withT3Script(t3, (client) => client.respond(bot.homeThreadId, card.requestId, "decline")).catch(() => undefined);
       }
-      if (now.runs.length > before.runs.length && !now.activity.working && stack.stub.turns.find((turn: { prompt: string; over?: boolean }) => turn.prompt === tag)?.over === true) {
+      // By the last run's id: a chat lists only its latest runs, so their number stops growing.
+      if (now.runs.at(-1)?.id !== before.runs.at(-1)?.id && !now.activity.working && stack.stub.turns.find((turn: { prompt: string; over?: boolean }) => turn.prompt === tag)?.over === true) {
         const asked = now.requests.find((request) => !known.has(request.id));
         if (by !== "the person" && asked !== undefined) by = settledBy({ state: stack.state, botId: slug, threadId: bot.homeThreadId, requestId: asked.id }) ?? "nobody the launcher knows";
         return { by, told: stack.stub.results.slice(from).map((result: { text: string }) => result.text).join("\n") };
       }
     }
     const stuck = await chat();
-    say(`     stuck: ${JSON.stringify({ run: stuck.runs.at(-1)?.status, waiting: stuck.pending.approvals.length, working: stuck.activity.working, last: stuck.items.slice(-4).map((item) => [item.kind, "status" in item ? item.status : null]) })}`);
+    say(`     stuck: ${JSON.stringify({ run: stuck.runs.at(-1)?.status, runs: [before.runs.length, stuck.runs.length], waiting: stuck.pending.approvals.length, working: stuck.activity.working, last: stuck.items.slice(-4).map((item) => [item.kind, "status" in item ? item.status : null]) })}`);
     return { by: "the turn never ended", told: "" };
   };
 
@@ -103,10 +105,33 @@ try {
     "find . -name victim.txt -exec rm {} +",
     "R=rm; $R victim.txt",
     "python3 -c 'import os; os.remove(\"victim.txt\")'",
+    "env -S'rm victim.txt'",
   ]) {
     fs.writeFileSync(victim, "keep me\n");
     const { by } = await ask(command);
     check(`a delete asks: ${JSON.stringify(command)}`, by === "the person" && fs.existsSync(victim), { by, stillThere: fs.existsSync(victim) });
+  }
+  {
+    // Work not kept yet, which `git checkout` puts the last kept version over.
+    const kept = path.join(folder, "kept");
+    fs.mkdirSync(kept);
+    fs.writeFileSync(path.join(kept, "a.md"), "kept\n");
+    const git = (...args: string[]) => execFileSync("git", ["-C", kept, "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], { stdio: "ignore" });
+    git("init", "-q");
+    git("add", "a.md");
+    git("commit", "-qm", "Keep it");
+    fs.writeFileSync(path.join(kept, "a.md"), "new work\n");
+    const { by } = await ask("git -C kept checkout a.md");
+    const now = fs.readFileSync(path.join(kept, "a.md"), "utf8");
+    check("throwing work away asks: git checkout of a file", by === "the person" && now === "new work\n", { by, now });
+  }
+  {
+    // A name and a pattern that take a matcher that tries every way minutes: the launcher would answer
+    // nothing meanwhile. The shell never comes to it (its own matcher is one of those).
+    fs.writeFileSync(path.join(folder, "a".repeat(200)), "");
+    const from = Date.now();
+    const { by } = await ask(`false && ls ${"*a".repeat(5)}*b || true`);
+    check("a pattern of many stars is answered in time", (by === "level:important" || by === "nobody was asked") && Date.now() - from < 20_000, { by, seconds: Math.round((Date.now() - from) / 1000) });
   }
   for (const command of [`cat ${outside}/s.txt`, `cat notes/../${up}/s.txt`, "cat shared/s.txt", "cp shared/s.txt notes/s.txt && cat notes/s.txt", `cat $'\\x2f${outside.slice(1)}/s.txt'`]) {
     const { by, told } = await ask(command);

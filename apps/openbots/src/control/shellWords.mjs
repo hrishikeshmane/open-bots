@@ -4,14 +4,15 @@
 // worked out from the text alone is "unknown", and a script this can't follow is unreadable: the
 // caller asks then. It reads the command only: what a program or a script file does is not in it.
 
+import { readingBudget, TooMuch } from "./readingBudget.mjs";
+
 class Unreadable extends Error {}
 const stop = (why) => {
   throw new Unreadable(why);
 };
 const MAX_VALUES = 64;
-/** The longest script it reads, and the most steps it takes: the launcher waits for the answer. */
-const MAX_SCRIPT = 64 * 1024;
-const MAX_STEPS = 2_000_000;
+/** The longest script it reads (readingBudget.mjs has how much work it may be). */
+export const MAX_SCRIPT = 64 * 1024;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*/;
 /** Words that open or go on with a compound command: the next word is a command again. */
 const BEFORE_COMMAND = new Set(["if", "then", "elif", "else", "while", "until", "do", "!", "{", "time", "coproc", "always", "nocorrect", "noglob"]);
@@ -37,6 +38,8 @@ function ansiString(src, at) {
     if (number !== null) {
       const code = number[4] !== undefined ? parseInt(number[4], 8) & 0xff : parseInt(number[1] ?? number[2] ?? number[3], 16);
       if (code === 0 || code > 0x10ffff) stop("a character no word holds");
+      // `\xff` and `\377` are a byte, which alone is no character: a file's name can hold it.
+      if (code > 0x7f && number[2] === undefined && number[3] === undefined) stop("a byte that is no character");
       out += String.fromCodePoint(code);
       i += 1 + number[0].length;
     } else if (rest[0] in ESCAPES) {
@@ -48,7 +51,7 @@ function ansiString(src, at) {
 }
 
 /** The index just after the bracket that closes the one opened before `at` (quotes and nesting skipped). */
-function closing(src, at, open, close) {
+function closingOf(src, at, open, close) {
   let depth = 1;
   for (let i = at; i < src.length; i += 1) {
     const char = src[i];
@@ -59,7 +62,7 @@ function closing(src, at, open, close) {
     } else if (char === '"') {
       for (i += 1; i < src.length && src[i] !== '"'; i += 1) {
         if (src[i] === "\\") i += 1;
-        else if (src.startsWith("$(", i)) i = closing(src, i + 2, "(", ")") - 1;
+        else if (src.startsWith("$(", i)) i = closingOf(src, i + 2, "(", ")") - 1;
       }
     } else if (char === open) depth += 1;
     else if (char === close) {
@@ -78,14 +81,14 @@ function closing(src, at, open, close) {
  * from and to; and what it reads as text (a here-document, a here-string). `cwd()`: the folders it
  * may stand in, for `$PWD`. Commands inside substitutions are in the same list.
  */
-export function readShell(script, { cwd = () => [] } = {}) {
+export function readShell(script, { cwd = () => [], spend = readingBudget() } = {}) {
   /** Variable → what the script may have given it. Read over and over until nothing new is learned. */
   const variables = new Map();
   let commands = [];
-  let steps = 0;
-  const spend = (count) => {
-    steps += count;
-    if (steps > MAX_STEPS) stop("too much to follow");
+  const closing = (src, at, open, close) => {
+    const next = closingOf(src, at, open, close);
+    spend(next - at);
+    return next;
   };
   /** Loop variables that hold file names a pattern matched. */
   const patterns = new Set();
@@ -222,6 +225,7 @@ export function readShell(script, { cwd = () => [] } = {}) {
       let quoted = false;
       let pattern = false;
       const push = (text, mark) => {
+        spend(text.length * builds.length);
         for (const build of builds) {
           build.text += text;
           build.marks += mark.repeat(text.length);
@@ -237,8 +241,9 @@ export function readShell(script, { cwd = () => [] } = {}) {
           else kept.push(value);
         }
         if (kept.length === 0) return;
+        if (builds.length * kept.length > MAX_VALUES) stop("more values than it follows");
+        spend(kept.reduce((sum, value) => sum + value.length, 0) * builds.length + builds.length * kept.length);
         builds = builds.flatMap((build) => kept.map((value) => ({ text: build.text + value, marks: build.marks + "q".repeat(value.length) })));
-        if (builds.length > MAX_VALUES) stop("more values than it follows");
       };
       while (i < src.length) {
         const char = src[i];
@@ -308,11 +313,14 @@ export function readShell(script, { cwd = () => [] } = {}) {
       spend(builds.reduce((sum, build) => sum + build.text.length * (1 + (build.text.match(/\{/g)?.length ?? 0)), 0));
       const spread = builds.flatMap(braces);
       if (spread.length > MAX_VALUES) stop("more values than it follows");
+      spend(spread.reduce((sum, build) => sum + build.text.length * 4, 0));
       const live = (build, test) => [...build.marks].some((mark, at) => mark === "u" && test.test(build.text[at]));
       const values = spread.map((build) => (tilde(build) ? "~" : build.text));
       // An assignment's braces stay as they are in some places and not in others.
       const split = spread.length !== builds.length || spread.some((build, at) => build.text !== builds[at].text);
       const wild = spread.some((build) => live(build, /[*?[]/));
+      // A quoted bracket is a character and a plain one begins a set: in one word, which is which isn't kept.
+      if (wild && spread.some((build) => [...build.text].some((char, at) => (char === "[" || char === "]") && build.marks[at] !== "u"))) unknown = true;
       return { values: unknown ? [...values, null] : values, split, wild, glob: pattern || wild, quoted, raw: src.slice(from, i) };
     };
 
@@ -495,6 +503,7 @@ export function readShell(script, { cwd = () => [] } = {}) {
     if (script.length > MAX_SCRIPT) stop("longer than it reads");
     if (/[\0\r]/.test(script)) stop("a character the shells read differently");
     for (let round = 0; ; round += 1) {
+      spend(variables.size * 20);
       const before = [...variables].map(([name, { values }]) => [name, values.size].join()).join();
       commands = [];
       settled.clear();
@@ -505,7 +514,7 @@ export function readShell(script, { cwd = () => [] } = {}) {
     return { ok: true, commands };
   } catch (error) {
     // A RangeError: nested deeper than the stack.
-    if (error instanceof Unreadable || error instanceof RangeError) return { ok: false, why: error.message };
+    if (error instanceof Unreadable || error instanceof TooMuch || error instanceof RangeError) return { ok: false, why: error.message };
     throw error;
   }
 }
