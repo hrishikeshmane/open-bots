@@ -84,8 +84,8 @@ try {
   for (const at = Date.now(); Date.now() - at < 240_000 && !(over("tidy-please") && over("save-please")); await sleep(500)) {
     for (const card of (await chat(bot.homeThreadId)).pending.approvals) {
       waiting.set(card.requestId, waiting.get(card.requestId) ?? Date.now());
-      // Longer than any command here: what still waits then is the person's.
-      if (Date.now() - waiting.get(card.requestId)! < 10_000 || denied.has(card.requestId)) continue;
+      // An edit may wait for several commands to end; what still waits after this is the person's.
+      if (Date.now() - waiting.get(card.requestId)! < 25_000 || denied.has(card.requestId)) continue;
       denied.add(card.requestId);
       await withT3Script(t3, (client) => client.respond(bot.homeThreadId, card.requestId, "decline")).catch(() => undefined);
     }
