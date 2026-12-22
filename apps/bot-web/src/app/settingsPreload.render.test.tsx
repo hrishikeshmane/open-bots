@@ -16,6 +16,9 @@ vi.mock("./router", () => ({ router: { routesByPath: { "/settings": settingsRout
 vi.mock("@tanstack/react-router", () => ({ RouterProvider: () => null }));
 vi.mock("../connection/keptDataGuard", () => ({ watchKeptData: () => () => undefined }));
 vi.mock("../features/details/BotPanel", () => ({ BotPanelSection: () => null, PanelShare: () => null }));
+// The panel's loading lines, never drawn here: their module alone brings in most of the app (12 s of
+// the 15 s this file took with nothing compiled yet).
+vi.mock("../features/details/useSelectedBot", () => ({ DetailsLoading: () => null }));
 
 type Idle = { readonly run: () => void };
 let idles: Array<Idle> = [];
@@ -52,7 +55,7 @@ async function mountApp() {
   act(() => root!.render(createElement(App)));
 }
 
-// The first import of the App transforms its module graph: more than the default 5 s on a busy runner.
+// The first import of the App compiles what it draws with (the toasts, the tooltips): more than the default 5 s on a busy runner.
 describe("the Settings chunk's preload", { timeout: 30_000 }, () => {
   it("is not fetched at the app's own idle moments, only once a chat asks for the panel's code", async () => {
     await mountApp();
