@@ -118,11 +118,11 @@ describe("openbots tools status and record run the trials (a bwrap that sandboxe
     fs.rmSync(root, { recursive: true, force: true });
   });
   /** toolsCommand's lines and exit code (it sets process.exitCode on a failed record; restored here). */
-  const command = (sub, values) => {
+  const command = (sub, values, host) => {
     const lines = [];
     const before = process.exitCode;
     process.exitCode = undefined;
-    toolsCommand(sub, values, layout, { say: (line) => lines.push(line), die: (message) => assert.fail(message), platform: "linux" });
+    toolsCommand(sub, values, layout, { say: (line) => lines.push(line), die: (message) => assert.fail(message), platform: "linux", ...(host ? { host } : {}) });
     const code = process.exitCode;
     process.exitCode = before;
     return { text: lines.join("\n"), code };
@@ -133,7 +133,7 @@ describe("openbots tools status and record run the trials (a bwrap that sandboxe
     assert.equal(code, 1);
     assert.match(text, new RegExp(`sandbox trial with ${bin}/bwrap: FAILS: ${bin}/bwrap exited 0 but nothing ran inside it \\(the trial command printed nothing\\): not a working bubblewrap`));
     assert.match(text, new RegExp(`relay trial with ${bin}/socat: FAILS: ${bin}/socat did not pass the trial's bytes through a unix-socket relay \\(nothing arrived\\): not a working socat`));
-    assert.match(text, /recorded, but Bots don't start on a sandbox that fails its trial/);
+    assert.match(text, /recorded, but Bots can't run commands in a sandbox that fails its trial/);
     assert.doesNotMatch(text, /puts this dir first on the Bots' PATH/);
   });
 
@@ -252,13 +252,23 @@ describe("openbots tools status and record run the trials (a bwrap that sandboxe
     assert.match(text, /relay trial with .*: works/);
   });
 
-  it("says a recorded bwrap older than 0.12.0 has a known flaw, that Bots don't start on it, and exits 1", () => {
+  it("says a recorded bwrap older than 0.12.0 has a known flaw, what that means here, and exits 1", () => {
     const old = script(path.join(root, "old", "bwrap"), 'echo "bubblewrap 0.11.0"');
-    const { text, code } = command("record", { bwrap: old });
+    // The system's own folder given: this computer's may have a bubblewrap (a runner's does) or not.
+    const empty = path.join(root, "no-system-tools");
+    fs.mkdirSync(empty);
+    const { text, code } = command("record", { bwrap: old }, { systemPath: empty, rootTools: null });
     assert.equal(code, 1);
     assert.match(text, /tools dir .*: NOT usable: Your sandbox tool has a known flaw; run `openbots tools install` \(bwrap 0\.11\.0 is older than 0\.12\.0, which fixed CVE-2026-87766\)/);
-    assert.match(text, /Your sandbox tool has a known flaw; run `openbots tools install`: the recorded bwrap is older than 0\.12\.0 \(CVE-2026-87766\), and Bots don't start on it/);
-    assert.match(text, /recorded, but Bots don't start on a bwrap older than 0\.12\.0: `openbots tools install`/);
+    assert.match(text, /Your sandbox tool has a known flaw; run `openbots tools install`: the recorded bwrap is older than 0\.12\.0 \(CVE-2026-87766\), so OpenBots leaves it off the Bots' PATH; there is no other bubblewrap here, so Bots can't start\n/);
+    assert.match(text, /recorded, but OpenBots doesn't use a bwrap older than 0\.12\.0: `openbots tools install`/);
     assert.match(command("status", {}).text, /Your sandbox tool has a known flaw/);
+    // Beside another one Claude Code does start: only what is so here is said.
+    const other = path.join(root, "a-system-tool");
+    script(path.join(other, "bwrap"), 'echo "bubblewrap 0.11.1"');
+    const beside = command("status", {}, { systemPath: other, rootTools: null }).text;
+    assert.match(beside, /so OpenBots leaves it off the Bots' PATH\n/);
+    assert.match(beside, /Bots can't run commands: .*a-system-tool\/bwrap is 0\.11\.1/);
+    assert.doesNotMatch(beside, /Bots can't start/);
   });
 });

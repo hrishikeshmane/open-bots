@@ -262,17 +262,17 @@ function sayReport(report, say) {
   say(`sandbox trial with ${report.bwrap ?? "no bwrap"}: ${report.trial ? `FAILS: ${report.trial}` : "works (a command ran in pid, mnt, net and user namespaces of its own, seen from the host; a hidden path stayed hidden; the read-only root refused a write)"}`);
   if (report.claudeBwrap) say(`Claude Code runs ${report.claudeBwrap} ahead of it; its sandbox trial: ${report.claudeTrial ? `FAILS: ${report.claudeTrial}` : "works"}`);
   say(`relay trial with ${report.socat ?? "no socat"}: ${report.relay ? `FAILS: ${report.relay}` : "works (bytes passed through a Unix socket relay)"}`);
-  if (report.own.outdated) say(`${BWRAP_FLAW_MESSAGE}: the recorded bwrap is older than ${FLOOR} (CVE-2026-87766), and Bots don't start on it`);
+  if (report.own.outdated) say(`${BWRAP_FLAW_MESSAGE}: the recorded bwrap is older than ${FLOOR} (CVE-2026-87766), so OpenBots leaves it off the Bots' PATH${report.bwrap === null ? "; there is no other bubblewrap here, so Bots can't start" : ""}`);
   // Claude Code runs this one for the Bots' commands (a root-owned bwrap goes ahead of OpenBots' own build): their settings deny the shell.
-  else if (report.refused) say(`Bots can't run commands: ${report.refused.recorded ? UNREAD_BWRAP_MESSAGE : oldClaudeBwrap({ missing: [oldClaudeBwrapProblem(report.refused.file, report.refused.version)] })}`);
+  if (report.refused) say(`Bots can't run commands: ${report.refused.recorded ? UNREAD_BWRAP_MESSAGE : oldClaudeBwrap({ missing: [oldClaudeBwrapProblem(report.refused.file, report.refused.version)] })}`);
 }
 
 /** `record` and `install`: exit 1 unless the recorded tools are usable and pass, and say what's next. */
 function sayRecorded(report, say, again) {
   if (report.own.dir === null || report.trial || report.relay) process.exitCode = 1;
-  if (report.own.outdated) say(`recorded, but Bots don't start on a bwrap older than ${FLOOR}: \`openbots tools install\` (OpenBots' prebuilt bubblewrap), or build ${FLOOR} or newer and record it`);
+  if (report.own.outdated) say(`recorded, but OpenBots doesn't use a bwrap older than ${FLOOR}: \`openbots tools install\` (OpenBots' prebuilt bubblewrap), or build ${FLOOR} or newer and record it`);
   else if (report.own.dir && (report.trial || report.relay)) {
-    say(`recorded, but Bots don't start on a sandbox that fails its trial: ${again}`);
+    say(`recorded, but Bots can't run commands in a sandbox that fails its trial: ${again}`);
   } else if (report.own.dir) say("OpenBots puts this dir first on the Bots' PATH by itself: within 30 seconds if it is running (no restart needed), else at the next `openbots start`");
 }
 

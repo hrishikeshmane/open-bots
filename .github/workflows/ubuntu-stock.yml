@@ -21,7 +21,9 @@ on:
       - apps/openbots/src/control/botsRules.mjs
       - apps/openbots/src/control/providerPickup.mjs
       - scripts/verify-bot-command.mjs
+      - apps/openbots/src/control/codexBotsConfig.mjs
       - scripts/qa/refused-bwrap-e2e.ts
+      - scripts/qa/refused-codex-bwrap-e2e.ts
       - apps/openbots/src/prebuiltTools.mjs
       - apps/openbots/src/toolsCli.mjs
       - apps/openbots/src/setup.mjs
@@ -300,3 +302,11 @@ jobs:
           OPEN_BOTS_DEV=1 OPEN_BOTS_DEV_DIR="$RUNNER_TEMP/old/state" timeout 1200 node scripts/qa/refused-bwrap-e2e.ts --claude "$RUNNER_TEMP/providers/claude/bin/claude" | tee "$RUNNER_TEMP/existing.txt"
           test "${PIPESTATUS[0]}" = 0
           grep -q "this computer's own /usr/bin/bwrap" "$RUNNER_TEMP/existing.txt" || { echo "::error::it did not use Ubuntu's own bubblewrap"; exit 1; }
+      - name: Codex Bots, on every road that starts one
+        # Native Codex (the server's pinned archive) through the real server with a local stub for the
+        # model: nothing runs while Codex would use Ubuntu's own old bubblewrap, whatever starts the turn.
+        run: |
+          node scripts/qa/offline-suites.mjs install --into "$RUNNER_TEMP/providers" --only codex
+          OPEN_BOTS_DEV=1 OPEN_BOTS_DEV_DIR="$RUNNER_TEMP/old/state" timeout 1200 node scripts/qa/refused-codex-bwrap-e2e.ts --codex "$RUNNER_TEMP/providers/codex/bin/codex" | tee "$RUNNER_TEMP/codex-roads.txt"
+          test "${PIPESTATUS[0]}" = 0
+          grep -q "this computer's own /usr/bin/bwrap" "$RUNNER_TEMP/codex-roads.txt" || { echo "::error::it did not use Ubuntu's own bubblewrap"; exit 1; }

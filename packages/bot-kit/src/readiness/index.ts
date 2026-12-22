@@ -367,7 +367,7 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
         return check({ ...base, status: "warning", action: null, summary: SANDBOX_NESTED_USERNS_SUMMARY, hint: `${nestedHint} ${warnings.join(" ")}` });
       }
       if (warnings.length > 0) {
-        // A bwrap older than 0.12.0 (CVE-2026-87766) that still runs: say so, never block.
+        // The recorded bwrap is older than 0.12.0 and left out; this computer's own, new enough, runs the commands: said, nothing is stopped.
         return check({ ...base, status: "warning", action: null, summary: "On and required. Bots' commands run in the sandbox.", hint: warnings.join(" ") });
       }
       return check({ ...base, status: "ok", action: null, summary: "On and required. Bots' commands run in the sandbox." });
@@ -407,12 +407,14 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
         });
       }
       if (flawed) {
-        // The launcher's recorded bwrap is older than 0.12.0 and nothing newer is on the server.
+        // The launcher's recorded bwrap is older than 0.12.0, so it is off the Bots' PATH. With no other
+        // one Claude Code refuses to start; with one that is no better it starts and may run no command.
+        const none = (info?.sandbox.missing ?? []).includes("bwrap");
         return check({
           ...base,
           status: "error",
           blocking: true,
-          summary: missing.includes(UNREAD_BWRAP_MARK) ? "Bots can't run commands: your sandbox tool doesn't say its version, so it may have a known flaw (CVE-2026-87766)." : "Bots can't start: your sandbox tool has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).",
+          summary: missing.includes(UNREAD_BWRAP_MARK) ? "Bots can't run commands: your sandbox tool doesn't say its version, so it may have a known flaw (CVE-2026-87766)." : `Bots can't ${none ? "start" : "run commands"}: your sandbox tool has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).`,
           hint: `Run this on the computer your Bots live on: it puts OpenBots' prebuilt bubblewrap (0.12 or newer) and socat in place, checked against their pinned sha256, no root needed. This moves on by itself once they work. ${missing}`,
           commands: [`${cli} tools install`],
         });

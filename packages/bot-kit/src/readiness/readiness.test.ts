@@ -280,9 +280,12 @@ describe("readinessReport", () => {
 
   it("says a bwrap older than 0.12.0 has a known flaw: blocking for the launcher's recorded one, a warning for the system's", () => {
     const flaw = "Your sandbox tool has a known flaw; run `openbots tools install` (bwrap 0.11.0 is older than 0.12.0, which fixed CVE-2026-87766)";
-    const refused = readinessReport(input({ control: okControl(devInfo({ sandbox: { available: false, missing: [flaw], required: true, reported: true } })) }));
+    const refused = readinessReport(input({ control: okControl(devInfo({ sandbox: { available: false, missing: [flaw, "bwrap"], required: true, reported: true } })) }));
     expect(byId(refused, "sandbox")).toMatchObject({ status: "error", blocking: true });
     expect(byId(refused, "sandbox")?.summary).toBe("Bots can't start: your sandbox tool has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).");
+    // Beside one that is no better, Claude Code does start: it is their commands that stop.
+    const beside = readinessReport(input({ control: okControl(devInfo({ sandbox: { available: false, missing: [flaw], required: true, reported: true } })) }));
+    expect(byId(beside, "sandbox")?.summary).toBe("Bots can't run commands: your sandbox tool has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).");
     expect(byId(refused, "sandbox")?.hint).toContain("Run this on the computer your Bots live on");
     expect(byId(refused, "sandbox")?.commands.at(0)).toMatch(/ tools install$/);
     // The missing tools: something to copy (simplify review r1), the pinned prebuilt pair first.

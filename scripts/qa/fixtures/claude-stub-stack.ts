@@ -43,18 +43,7 @@ export function enterStubStack(script: string, claudeFlag: string | undefined): 
       process.stdout.write(`SKIP no Claude Code to run (${native.error}): pass --claude <a native Claude Code binary>\n`);
       process.exit(2);
     }
-    const real = resolveLayout({ dev: true }) as { compatDir: string; toolsDir: string };
-    const glibc = path.join(real.compatDir, "glibc-bookworm-x64");
-    const patchelfDir = fs.existsSync(real.toolsDir) ? fs.readdirSync(real.toolsDir).find((name) => name.startsWith("patchelf-")) : undefined;
-    const patchelf = patchelfDir === undefined ? null : path.join(real.toolsDir, patchelfDir, "bin", "patchelf");
-    const entered = enterOfflineNamespace(script, {
-      env: {
-        OPEN_BOTS_QA_NATIVE_CLAUDE: native.path,
-        OPEN_BOTS_CACHE_DIR: cacheDir(),
-        ...(fs.existsSync(path.join(glibc, "ld-linux-x86-64.so.2")) ? { OPEN_BOTS_GLIBC_DIR: glibc } : {}),
-        ...(patchelf !== null && fs.existsSync(patchelf) ? { OPEN_BOTS_PATCHELF: patchelf } : {}),
-      },
-    }) as { skip: string } | null;
+    const entered = enterOfflineNamespace(script, { env: { OPEN_BOTS_QA_NATIVE_CLAUDE: native.path, ...serverEnvironment() } }) as { skip: string } | null;
     process.stdout.write(`SKIP ${entered?.skip ?? "the namespace did not start"}\n`);
     process.exit(2);
   }
@@ -62,6 +51,19 @@ export function enterStubStack(script: string, claudeFlag: string | undefined): 
   const nativePath = process.env.OPEN_BOTS_QA_NATIVE_CLAUDE!;
   const version = execFileSync(nativePath, ["--version"], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: "/nonexistent" } }).trim();
   return { sealed, native: { path: nativePath, version } };
+}
+
+/** What the server needs from outside the namespace, where nothing can be fetched: the cache, and on an old host its glibc and patchelf. */
+export function serverEnvironment(): Record<string, string> {
+  const real = resolveLayout({ dev: true }) as { compatDir: string; toolsDir: string };
+  const glibc = path.join(real.compatDir, "glibc-bookworm-x64");
+  const patchelfDir = fs.existsSync(real.toolsDir) ? fs.readdirSync(real.toolsDir).find((name) => name.startsWith("patchelf-")) : undefined;
+  const patchelf = patchelfDir === undefined ? null : path.join(real.toolsDir, patchelfDir, "bin", "patchelf");
+  return {
+    OPEN_BOTS_CACHE_DIR: cacheDir(),
+    ...(fs.existsSync(path.join(glibc, "ld-linux-x86-64.so.2")) ? { OPEN_BOTS_GLIBC_DIR: glibc } : {}),
+    ...(patchelf !== null && fs.existsSync(patchelf) ? { OPEN_BOTS_PATCHELF: patchelf } : {}),
+  };
 }
 
 export type StubStack = Awaited<ReturnType<typeof startStubStack>>;

@@ -41,7 +41,7 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 // @ts-ignore: plain JS helper
 import { reapProcessesUnder } from "../lib/codexOffline.mjs";
 // @ts-ignore: plain JS helper
-import { devRootHostEnv, seedScratchCodexStamp } from "../lib/privateStack.mjs";
+import { devRootHostEnv, recordCarriedTools, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 import { checkCodexApproval } from "../../packages/t3-adapter/src/thread.ts";
 import type { ChatItem, ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 import { removeState } from "./removeState.mjs";
@@ -74,6 +74,8 @@ if (resume !== null && (path.dirname(resume) !== fs.realpathSync(scratchRoot) ||
 }
 const scratch = resume ?? fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "codex-real-")));
 fs.chmodSync(scratch, 0o700);
+// OpenBots' own bwrap, as on an install: Codex Bots are stopped on Codex's bundled one.
+recordCarriedTools(path.join(scratch, "tools"));
 const env = {
   ...process.env,
   ...(devRootHostEnv() as Record<string, string>),

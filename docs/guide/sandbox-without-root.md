@@ -57,8 +57,8 @@ system's own bwrap (0.12.0 or newer) and socat pass the sandbox check, `install`
 use and installs nothing (`--force` installs the prebuilt ones anyway).
 
 Tools you recorded before, with a bwrap older than 0.12.0 (this guide used to build 0.11.0), have a
-known flaw (below). OpenBots won't start Bots on them, unless your system's own bwrap is 0.12.0 or
-newer: `openbots tools status` says "Your sandbox tool has a known flaw; run `openbots tools
+known flaw (below), so OpenBots leaves them out. Bots can't start then, unless your system's own bwrap
+is 0.12.0 or newer (they use that one): `openbots tools status` says "Your sandbox tool has a known flaw; run `openbots tools
 install`", and Set up says Bots can't start because of it. `openbots tools install` replaces them.
 
 `openbots tools status` shows which tools the Bots' sandbox would use and what's wrong with them.
@@ -175,7 +175,7 @@ tools:
 - socat must relay bytes through a Unix socket.
 
 That catches a wrong or broken binary. One that only exits 0 (`/bin/true`), runs the command
-unsandboxed, or only prints the right answers fails, and Bots don't start on it. It can't defeat a
+unsandboxed, or only prints the right answers fails, and Set up says so. It can't defeat a
 binary built to fool it. The sha256 pin is the real guard: for the prebuilt tools it's in the
 OpenBots release, and for tools you record, it's why you check the tarball's hash before you build.
 

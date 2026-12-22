@@ -433,6 +433,23 @@ On Ubuntu with its user-namespace restriction on (the default), setup prints the
 [Ubuntu: AppArmor blocks the sandbox](#ubuntu-apparmor-blocks-the-sandbox) instead, which puts the
 same copies in the same folder (but see the next section: on that road every command still fails today).
 
+## Codex Bots are stopped
+
+**`openbots status` or the app says "Codex Bots are stopped: /usr/bin/bwrap is 0.9.0, older than
+0.12.0", or that there is no bubblewrap and Codex would run its own.** Codex runs your Codex Bots'
+commands and file changes in the first `bwrap` it finds. That version has a known flaw
+([CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx)),
+and so does the one Codex brings with it. OpenBots stops your Codex Bots until it is fixed: in the app,
+routines, handoffs, and Slack or Telegram. Their replies fail and nothing runs. Claude Bots have a
+check of their own.
+
+- **On Linux x64:** run `openbots tools install`. It puts OpenBots' own build first.
+- **On Linux arm64:** update your distribution's `bubblewrap` package to 0.12.0 or newer. If it has none
+  that new, [build one and record it](sandbox-without-root.md). Removing the package doesn't help,
+  because Codex then runs its own.
+
+A running OpenBots notices within 30 seconds and lets them go by itself.
+
 ## Every command a Bot runs fails
 
 **`openbots status` or `openbots tools status` says the commands the sandbox starts "can't make a

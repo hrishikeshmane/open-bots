@@ -80,7 +80,7 @@ checksum is unchanged, and it holds no `auth.json` on this host.
 | Persistent allows | never (`acceptAlways` refused) | never: no execpolicy or network amendments, no MCP `persist: "always"` | yes |
 | "Allow this session" | allowlisted kinds (`policy.ts` `sessionAllowRefusal`) | exact command line (measured), file changes to non-protected paths; never escalations, MCP or permissions | yes |
 | Bypass/auto modes | `disableBypassPermissionsMode`, `disableAutoMode` | Bots never send `full-access`/`auto`; `approvals_reviewer = "user"`; `guardian_approval` off | yes (by the app) |
-| Sandbox | bubblewrap via Claude, required (`failIfUnavailable`) | bubblewrap via Codex (PATH `tools/bin/bwrap`, else Codex's bundled one), required, no opt-out | yes, no opt-out |
+| Sandbox | bubblewrap via Claude, required (`failIfUnavailable`) | bubblewrap via Codex (the first on its PATH, `tools/bin/bwrap`; one older than 0.12.0, Codex's bundled one included, stops Codex Bots: docs/dev/sandbox.md), required, no opt-out | yes, no opt-out |
 | Shell network | through Claude's proxy, per-host prompt; loopback denied | none: network namespace, Unix sockets refused by seccomp (measured) | stricter |
 | Web fetch/search | WebFetch on prompt, loopback denied | `web_search = "disabled"`; no fetch tool | stricter |
 | Host secrets read-deny | `hostSecretDirs`/`Files` in `Read` rules + sandbox `denyRead` | same list plus `~/.codex`, `CODEX_HOME`, as profile `deny` entries (measured) | yes, plus |
@@ -300,8 +300,9 @@ Each line is an experiment in §11, unless it cites a doc.
   `config.toml` after its sandbox trial.
 - Extra env for the instance (a wrapper's own switches, say) comes from `OPEN_BOTS_PROVIDER_ENV`
   (`NAME=value,…`), set on both Bots instances. OpenBots builds in no wrapper's switches.
-- The PATH is `sandbox.mjs` `botsPath` with the `codex` binary: `tools/bin` first (bwrap 0.12.0, which
-  Codex then uses instead of its bundled copy), root-owned system dirs, node's dir, the dir of
+- The PATH is the stop's folder (`control/codex-stop`, empty while all is well: docs/dev/sandbox.md),
+  then `sandbox.mjs` `botsPath` with the `codex` binary: `tools/bin` first (OpenBots' bwrap, which
+  Codex then uses instead of its bundled copy, a 0.11.2), root-owned system dirs, node's dir, the dir of
   `codex`. Whether Codex itself runs `git` (or anything else) outside the sandbox at session start is
   not measured; the built PATH keeps a planted program off it either way, and `verify` p1 checks it.
 - `--strict-config` turns a Codex update that drops or renames one of our keys into a failed start

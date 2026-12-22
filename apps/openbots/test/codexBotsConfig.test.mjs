@@ -668,13 +668,18 @@ describe("codexSandboxTrial", () => {
 
   it("the periodic ensure (no trial) tries a failed sandbox again, Re-check's ensure runs it at once, and a good answer stands (RC3-04)", () => {
     const m = fakeMachine();
+    // Its codex, and a bwrap OpenBots takes: on Codex's own bundled one there is no trial (refusedCodexBwrap.test.mjs).
+    const bin = path.join(m.root, "bin");
+    fs.mkdirSync(bin);
+    for (const name of ["codex", "bwrap"]) fs.writeFileSync(path.join(bin, name), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    m.paths.sandboxTrials = { versionOf: () => "bubblewrap 0.13.1" };
     const bwrap = { status: 1, stderr: "bwrap: Can't bind mount / on /: Operation not permitted\n" };
     let answers = [];
     let runs = 0;
     // Never the real `codex sandbox`: a stand-in for each run.
     const trialRun = () => ((runs += 1), answers.shift() ?? { status: 0, stderr: "" });
-    const ensure = (options) => ensureCodexBotsConfig(m.paths, { env: { PATH: "/usr/bin:/bin" }, trialRun, ...options });
-    if (codexBotsInfo(m.paths).codex === null && ensure({ trial: false }).codex === null) return; // no codex resolvable here: nothing to try
+    const ensure = (options) => ensureCodexBotsConfig(m.paths, { env: { PATH: `${bin}:/usr/bin:/bin` }, trialRun, ...options });
+    ensure({ trial: false });
     answers = [bwrap, bwrap, bwrap];
     ensure({ trial: true });
     assert.equal(codexBotsInfo(m.paths).sandbox.available, false);
