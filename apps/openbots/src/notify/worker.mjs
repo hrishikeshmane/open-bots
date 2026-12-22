@@ -3,7 +3,8 @@
 // channel. Its T3 bearer arrives over IPC only (never argv, env or a file): a session the
 // supervisor minted with the one scope it needs, `orchestration:read`, labeled openbots-notifier.
 //
-//   parent → worker   { type: "token", token, expiresAt }   { type: "reload" }   { type: "stop" }
+//   parent → worker   { type: "token", token, expiresAt, serverPids }   (serverPids: this install's server, the only one the token is sent to)
+//                     { type: "reload" }   { type: "stop" }
 //                     { type: "limit-event", event }   (a limits pause: botId, key, at, metric, count)
 //                     { type: "rule-event", event }    (a saved rule's send or fetch in a routine: botId, requestId, at, detail)
 //                     { type: "presence", watching }   (the Bots a signed-in tab shows: [{ slug, until }])
@@ -22,7 +23,7 @@ import { writeManaged } from "../control/fsguard.mjs";
 import { loadScriptClient } from "../limits/kit.mjs";
 import { launcherLoopbackPorts, readNotificationsConfig, readNotificationsToken, STATUS_FILE } from "./config.mjs";
 import { publishNtfy } from "./ntfy.mjs";
-import { isUnauthorized } from "../serverGuard.mjs";
+import { checkedConnection, createServerGuard, isUnauthorized } from "../serverGuard.mjs";
 import { createPushPipeline } from "./pipeline.mjs";
 import { readSubscriptions, removeSubscription } from "./subscriptions.mjs";
 import { pushTopic, readVapidKeys, sendWebPush, topicSecret, vapidSigner } from "./webpush.mjs";
@@ -38,6 +39,8 @@ const RENEW_BEFORE_MS = 60 * 60_000;
 const note = (message) => process.stdout.write(`[${new Date().toISOString()}] notifier: ${message}\n`);
 
 let token = null;
+let serverPids = [];
+const serverGuard = createServerGuard({ port: Number(new URL(config.t3Url).port), pids: () => serverPids });
 let tokenExpiresAt = 0;
 let tokenWaiters = [];
 let stopping = false;
@@ -118,6 +121,7 @@ function waitForToken() {
 process.on("message", (message) => {
   if (message?.type === "token" && typeof message.token === "string") {
     token = message.token;
+    serverPids = Array.isArray(message.serverPids) ? message.serverPids.filter(Number.isInteger) : [];
     tokenExpiresAt = Date.parse(message.expiresAt ?? "") || Date.now() + 15 * 60_000;
     const waiters = tokenWaiters;
     tokenWaiters = [];
@@ -157,7 +161,7 @@ async function run() {
     let rejected = false;
     try {
       await watchShell(
-        { url: config.t3Url, token: bearer },
+        { url: config.t3Url, token: bearer, connection: checkedConnection(serverGuard) },
         {
           signal: controller.signal,
           onOpen: (lookups) => {

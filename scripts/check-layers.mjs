@@ -74,6 +74,16 @@ export const RULES = [
     why: "the adapter is the bottom layer (bot-kit and bot-ui import it); only its contract tests may reach up",
   },
   {
+    id: "websocket-client-on-node-only",
+    from: under("packages/", "apps/bot-web/", "apps/bot-mobile/"),
+    tests: true,
+    forbid: (t, rel) =>
+      (inPackage("ws")(t) && rel !== "packages/t3-adapter/src/checkedTransport.ts") ||
+      (t.path === "packages/t3-adapter/src/checkedTransport.ts" && rel !== "packages/t3-adapter/src/script.ts") ||
+      (inPackage("@open-bots/t3-adapter")(t) && t.subpath === "script" && rel.startsWith("apps/")),
+    why: "the `ws` client is the launcher's (a connection it can check before it writes): only the adapter's Node client, script.ts, reaches it, and neither the web app nor the phone app imports that, so it is in neither's bundle",
+  },
+  {
     id: "launcher-self-contained",
     from: under("apps/openbots/src/", "apps/openbots/bin/"),
     forbid: (t) => t.path !== null && !t.path.startsWith("apps/openbots/"),

@@ -276,6 +276,24 @@ bearer comes from the guarded launcher session (`limitsSession.token()`: limits,
 restarts, saved rules, chat deletes) or the notifier's guarded need-token; the remote gate
 forwards a phone's request only while the guard passes. A new worker that connects to T3 with a
 credential takes its token from one of those, never from a cached copy across a lost connection.
+
+**The look at the port is not the check that counts: the connection is.** The server can end, and
+another program take the port, between the look and the send (it happened on a CI runner). So a
+request that carries a credential goes out on a connection from `checkedConnection`: opened first,
+its other end checked (Linux: the far end's own row in `/proc/net/tcp`; macOS: `netstat`), then
+written to. That covers the ticket request, the WebSocket's upgrade, a phone's request through the
+gate and the signed webhook posts. The launcher's `loadScriptClient()` refuses a call without a
+`connection`. With Node's `http`, pass it as `createConnection` and leave `agent` out: beside one,
+`agent: false` included, Node ignores it. Never `fetch` a credential to that port.
+
+**When the server ends, the sessions the launcher gave out end with it.** The launcher's and the
+notifier's are dropped at once and revoked before the server is started again
+(`limits/sessionRevoker.mjs`), so one that did reach another program is refused from the server's
+first answer on. A revoke that fails holds the start for 10 s at most; then the server starts, the
+launcher uses a new session, and the revoke is tried until it works, by the next launcher too
+(`run/sessions-to-revoke.json`: ids, never a bearer). A phone's and a browser's own sessions are not
+ended by a restart: for those the checked connection is all there is.
+
 On Linux the guard fails closed when /proc can't tell; with another program on the port it
 revokes the issued session. `start` counts the server as up only when its process group holds
 the socket.

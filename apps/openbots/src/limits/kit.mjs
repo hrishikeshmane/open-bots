@@ -5,6 +5,7 @@
 // is what bot-web shows. Loaded on first use, so a launcher command that never touches limits
 // never parses them.
 import { importKit } from "../kit.mjs";
+import { refusalIn } from "../serverGuard.mjs";
 
 let limits = null;
 let script = null;
@@ -19,9 +20,28 @@ export function loadLimitsKit() {
   return limits;
 }
 
+/**
+ * `call(options, …)` only with a `connection` that checks who is at the other end
+ * (serverGuard.mjs `checkedConnection`): a caller without one is refused before it sends its bearer.
+ * The check's own refusal comes back as it was thrown (ServerNotOurs), not inside the client's error.
+ */
+const checked = (name, call) => async (options, ...rest) => {
+  if (typeof options?.connection !== "function") throw new Error(`${name}: no checked connection to the server (serverGuard.mjs checkedConnection)`);
+  try {
+    return await call(options, ...rest);
+  } catch (error) {
+    throw refusalIn(error) ?? error;
+  }
+};
+
 /** The adapter's script client (`withRoutinesSession`): the only way the launcher talks to T3's RPC. */
 export function loadScriptClient() {
-  script ??= importKit("t3-adapter/script");
+  script ??= importKit("t3-adapter/script").then((client) => ({
+    ...client,
+    withT3Script: checked("withT3Script", client.withT3Script),
+    withRoutinesSession: checked("withRoutinesSession", client.withRoutinesSession),
+    watchShell: checked("watchShell", client.watchShell),
+  }));
   return script;
 }
 

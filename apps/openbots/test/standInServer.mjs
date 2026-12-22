@@ -35,8 +35,9 @@ export function cli(args, env) {
  * the managed Executor, downloads its release archive from the network and starts its sidecar, a
  * detached process (its own group) that writes into the state folder. (Measured: 10 of 10 starts
  * did so; a runner's firstStartPorts run then met its scratch folder still being written to at exit.)
+ * `auth`: code for the stand-in's `auth …` commands, before its own answer (it ends the process itself).
  */
-export function plantStandInServer(state) {
+export function plantStandInServer(state, { auth = "" } = {}) {
   const controlDir = path.join(state, "control");
   fs.mkdirSync(controlDir, { recursive: true, mode: 0o700 });
   writeAppsOff({ controlDir }, "the launcher's tests (test/standInServer.mjs)");
@@ -50,6 +51,7 @@ export function plantStandInServer(state) {
   process.exit(0);
 }
 if (process.argv[2] === "auth") {
+  ${auth}
   // A first start's pairing link (auth pairing create --json).
   console.log(JSON.stringify({ credential: "stand-in-pairing-code" }));
   process.exit(0);

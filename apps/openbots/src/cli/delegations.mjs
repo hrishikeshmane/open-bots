@@ -8,13 +8,14 @@ import { controlPaths } from "../control/config.mjs";
 import { createControlCall } from "../controlCall.mjs";
 import { executorCommand } from "../executorCli.mjs";
 import { importKit } from "../kit.mjs";
+import { loadScriptClient } from "../limits/kit.mjs";
 import { createOperateSession } from "../operateSession.mjs";
 import { resetRefusal } from "../paths.mjs";
 import { clearCachedSession } from "../scriptToken.mjs";
 import { signCommand } from "../signCli.mjs";
 import { skillsCommand } from "../skillsCli.mjs";
 import { toolsCommand } from "../toolsCli.mjs";
-import { ask, locked, notRunningWords, readPid, refuseConflictingPorts, remoteCli, supervisorAlive, t3Cli, t3Listener } from "./context.mjs";
+import { ask, locked, notRunningWords, readPid, refuseConflictingPorts, remoteCli, supervisorAlive, t3Cli, t3Connection, t3Listener } from "./context.mjs";
 import { stopUnlocked } from "./lifecycle.mjs";
 
 /** One fresh server session per action, revoked at once (operateSession.mjs): `answer`, `routines run`. */
@@ -24,7 +25,7 @@ export const withOperateSession = (cli, body) =>
     listener: (...args) => t3Listener(cli, ...args),
     url: cli.t3Url,
     // The app's approval gate (t3-adapter approvalGate.ts): a codex-bots accept needs the launcher's verdict.
-    connect: async (options, run) => (await importKit("t3-adapter/script")).withRoutinesSession({ ...options, codexApprovalCheck: (...args) => codexApprovalCheckOverApi(cli, ...args) }, run),
+    connect: async (options, run) => (await loadScriptClient()).withRoutinesSession({ ...options, connection: t3Connection(cli), codexApprovalCheck: (...args) => codexApprovalCheckOverApi(cli, ...args) }, run),
     die: cli.die,
   })(body);
 

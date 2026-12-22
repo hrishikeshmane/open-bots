@@ -333,6 +333,10 @@ version with rough edges.
 
 ### Safety and privacy
 
+- **A server that stops takes OpenBots' own keys to it with it.** If the chat server crashed and
+  another program on this computer took its port at that moment, it could be sent OpenBots' own key
+  to the server, which worked for up to a day. Now each connection is checked before the key is
+  sent, and the old key is withdrawn before the server starts again.
 - **"Sign out others" really signs other browsers out**: each browser now has its own key. A
   browser or phone unseen for 60 days is signed out, and its key opens nothing.
 - **Calls to OpenBots on your computer never go through a proxy**, even with Node's own proxy

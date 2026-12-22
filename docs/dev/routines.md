@@ -151,7 +151,7 @@ never the Bot's grant) polls every 2 minutes through `executorRequest`, every ca
 (bot-kit `events/reads.ts`: listed read tools only; a write word, a catalog mutation or an approval answer is
 refused before anything is sent), records a cursor on the first look (no backfill), dedupes by event id, matches
 the owner's filter without a model, and only then POSTs the event signed (`x-openbots-signature: sha256=<hex>`)
-to T3's `/api/hooks/<id>/<token>` on loopback after `serverGuard.check()`. So the event arrives in T3's
+to T3's `/api/hooks/<id>/<token>` on loopback, on a connection checked as it opens (`postSignedBy`). So the event arrives in T3's
 `<webhook-data-ID>` framing (untrusted), T3's rate limits and deliveries log apply, and the 48-run cap counts it
 (trigger `webhook`). Nothing new listens. Secrets: `<state>/control/events/triggers.json` (0600; Bots are denied
 `control/`). Routes `/v1/events/sources`, `/v1/bots/:bot/events[/:routine[/deliveries[/:delivery]]]`

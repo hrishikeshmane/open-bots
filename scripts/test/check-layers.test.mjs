@@ -37,6 +37,8 @@ describe("findLayerViolations", () => {
       "apps/bot-mobile/src/App.tsx": 'import { Button } from "@open-bots/bot-ui/components/button";\n',
       "apps/bot-web/src/features/chat/ChatView.tsx": 'import { router } from "../../app/router";\n',
       "apps/bot-web/src/lib/thing.ts": 'import type { Claim } from "~/features/chat/claims";\n',
+      "packages/t3-adapter/src/runtime.ts": 'import { WebSocket } from "ws";\nimport { webSocketOver } from "./checkedTransport.ts";\n',
+      "apps/bot-web/src/connection/client.ts": 'import { withT3Script } from "@open-bots/t3-adapter/script";\n',
     });
     assert.deepEqual(found, [
       "adapter-at-the-bottom packages/t3-adapter/src/thread.ts ../../bot-kit/src/chat/feed.ts",
@@ -52,6 +54,9 @@ describe("findLayerViolations", () => {
       "packages-below-apps packages/bot-kit/src/b/index.ts ../../../../apps/bot-web/src/lib/y",
       "web-and-phone-apart apps/bot-mobile/src/App.tsx @open-bots/bot-ui/components/button",
       "web-lib-below-features apps/bot-web/src/lib/thing.ts ~/features/chat/claims",
+      "websocket-client-on-node-only apps/bot-web/src/connection/client.ts @open-bots/t3-adapter/script",
+      "websocket-client-on-node-only packages/t3-adapter/src/runtime.ts ./checkedTransport.ts",
+      "websocket-client-on-node-only packages/t3-adapter/src/runtime.ts ws",
     ]);
   });
 
@@ -60,6 +65,8 @@ describe("findLayerViolations", () => {
       "packages/bot-kit/src/a/index.ts": 'import type { BotSpec } from "@open-bots/t3-adapter/types";\nimport { parsePolicy } from "@open-bots/t3-adapter/policy";\nimport * as Effect from "effect/Effect";\n',
       "packages/bot-kit/src/a/a.test.ts": 'import * as fs from "node:fs";\nimport { fixture } from "@open-bots/t3-adapter/fixtures";\n',
       "packages/bot-ui/src/chat/Row.tsx": 'import { qr } from "@open-bots/t3-adapter/shared/qrCode";\nimport { clock } from "@open-bots/t3-adapter/client-runtime/clock";\nimport type { ChatItem } from "@open-bots/t3-adapter/types";\nimport { useState } from "react";\n',
+      "packages/t3-adapter/src/checkedTransport.ts": 'import { WebSocket } from "ws";\n',
+      "packages/t3-adapter/src/script.ts": 'import { requestOver } from "./checkedTransport.ts";\n',
       "packages/t3-adapter/src/parity.test.ts": 'import { week } from "../../bot-kit/src/routines/week.ts";\n',
       "apps/openbots/src/x.mjs": 'import * as fs from "node:fs";\nimport { y } from "./y.mjs";\n',
       "apps/openbots/test/x.test.mjs": 'import { kit } from "../../../packages/bot-kit/src/limits/index.ts";\n',

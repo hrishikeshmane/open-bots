@@ -987,7 +987,7 @@ describe("notifier (supervisor side)", () => {
       workers[0].emit("message", { type: "need-token" });
       await new Promise((resolve) => setTimeout(resolve, 20));
       // The worker asks for its token at start: it gets the current presence too (phase 2).
-      assert.deepEqual(workers[0].messages, [{ type: "presence", watching: [] }, { type: "token", token: "t3-secret", expiresAt: "2026-10-15T12:00:00Z" }]);
+      assert.deepEqual(workers[0].messages, [{ type: "presence", watching: [] }, { type: "token", token: "t3-secret", expiresAt: "2026-10-15T12:00:00Z", serverPids: [] }]);
       notifier.presence([{ slug: "chief-of-staff", until: 9 }]);
       assert.deepEqual(workers[0].messages.at(-1), { type: "presence", watching: [{ slug: "chief-of-staff", until: 9 }] });
       assert.ok(commands.some((command) => command === "auth session revoke s-old"), "a leftover notifier session is revoked");
@@ -1144,6 +1144,13 @@ describe("notifier (supervisor side)", () => {
       workers[0].emit("message", { type: "need-token", reason: "rejected" });
       await settle();
       assert.equal(tokens().at(-1), "bearer-3");
+      // The server ended, and nobody has looked at its port since: the session goes all the same.
+      notifier.serverEnded();
+      await settle();
+      assert.ok(commands.includes("auth session revoke s-3"), "revoked as the server ended");
+      workers[0].emit("message", { type: "need-token", reason: "reconnect" });
+      await settle();
+      assert.equal(tokens().at(-1), "bearer-4");
       writeNotifications(machine.paths, normalizeConfig({ enabled: false, topic: "openbots-test" }), undefined);
       notifier.reload();
     } finally {

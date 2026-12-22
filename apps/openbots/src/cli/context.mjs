@@ -14,6 +14,7 @@ import { diskFullText, diskProblem } from "../diskSpace.mjs";
 import { cleanEnv } from "../env.mjs";
 import { readInstall } from "../install.mjs";
 import { checkListener, processGroup, processInfo } from "../listener.mjs";
+import { checkedConnection, createServerGuard } from "../serverGuard.mjs";
 import { liveLine } from "../liveLine.mjs";
 import { withLock } from "../lock.mjs";
 import { redactShared } from "../logRedact.mjs";
@@ -369,6 +370,21 @@ export function liveSupervisor(cli) {
 export function t3Listener(cli) {
   const pid = liveSupervisor(cli);
   return checkListener(cli.t3Port, { pids: pid === null ? [] : processGroup(pid) });
+}
+
+/** `createConnection` for this CLI's own requests that carry a server credential (serverGuard.mjs `checkedConnection`). */
+export function t3Connection(cli) {
+  return checkedConnection(
+    createServerGuard({
+      port: cli.t3Port,
+      pids: () => {
+        // The server itself, not all of its group: a Bot's own programs run in it too.
+        const pid = liveSupervisor(cli);
+        const server = pid === null ? null : (readState(cli)?.t3Pid ?? null);
+        return server !== null && processGroup(pid).includes(server) ? [server] : [];
+      },
+    }),
+  );
 }
 
 export function readSupervisorConfig(cli) {

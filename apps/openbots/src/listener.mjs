@@ -6,12 +6,14 @@
 // (readable for this user's processes only). macOS: `netstat -anv` lists every user's listening
 // sockets with the pid that holds each, and `ps` says whose that pid is (lsof sees only this user's
 // processes, so it can't tell a foreign listener). Where neither can be read `supported` is false.
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
 const LISTEN = "0A";
+const ESTABLISHED = "01";
+const SYN_RECEIVED = "03";
 const LITTLE_ENDIAN = os.endianness() === "LE";
 
 /** /proc/net/tcp's address words are 32-bit integers in host byte order. */
@@ -40,8 +42,8 @@ function takesLoopback(hex, { v6Loopback = false } = {}) {
   return mapped && v4(bytes.subarray(12)) === "127.0.0.1";
 }
 
-/** LISTEN sockets that take 127.0.0.1:`port` (and [::1] with `v6Loopback`): `[{ uid, inode }]`, or null without /proc/net. */
-export function loopbackListeners(port, { procRoot = "/proc", v6Loopback = false } = {}) {
+/** The rows of /proc/net/tcp{,6} as fields, or null without either (no /proc/net at all). */
+function socketRows(procRoot) {
   const tables = [];
   for (const name of ["tcp", "tcp6"]) {
     try {
@@ -51,16 +53,20 @@ export function loopbackListeners(port, { procRoot = "/proc", v6Loopback = false
     }
   }
   if (tables.length === 0) return null;
+  // sl local_address rem_address st tx:rx tr:when retrnsmt uid timeout inode …
+  return tables.flatMap((table) => table.split("\n").slice(1).map((line) => line.trim().split(/\s+/)).filter((fields) => fields.length >= 10));
+}
+
+/** LISTEN sockets that take 127.0.0.1:`port` (and [::1] with `v6Loopback`): `[{ uid, inode }]`, or null without /proc/net. */
+export function loopbackListeners(port, { procRoot = "/proc", v6Loopback = false } = {}) {
+  const rows = socketRows(procRoot);
+  if (rows === null) return null;
   const found = [];
-  for (const table of tables) {
-    for (const line of table.split("\n").slice(1)) {
-      // sl local_address rem_address st tx:rx tr:when retrnsmt uid timeout inode …
-      const fields = line.trim().split(/\s+/);
-      if (fields.length < 10 || fields[3] !== LISTEN) continue;
-      const [address, portHex] = fields[1].split(":");
-      if (Number.parseInt(portHex, 16) !== port || !takesLoopback(address, { v6Loopback })) continue;
-      found.push({ uid: Number(fields[7]), inode: Number(fields[9]) });
-    }
+  for (const fields of rows) {
+    if (fields[3] !== LISTEN) continue;
+    const [address, portHex] = fields[1].split(":");
+    if (Number.parseInt(portHex, 16) !== port || !takesLoopback(address, { v6Loopback })) continue;
+    found.push({ uid: Number(fields[7]), inode: Number(fields[9]) });
   }
   return found;
 }
@@ -72,8 +78,8 @@ export function loopbackListeners(port, { procRoot = "/proc", v6Loopback = false
  *   `pid   epid`   the pid and the effective pid in two columns; macOS 15 and older
  */
 const NETSTAT_ROWS = Object.freeze({
-  named: /^tcp(?:4|6|46)?\s+\d+\s+\d+\s+(\S+)\s+\S+\s+LISTEN\s+\d+\s+\d+\s+\d+\s+\d+\s+.*?:(\d+)\s/,
-  columns: /^tcp(?:4|6|46)?\s+\d+\s+\d+\s+(\S+)\s+\S+\s+LISTEN\s+\d+\s+\d+\s+\d+\s+\d+\s+(\d+)\s+\d+\s/,
+  named: /^tcp(?:4|6|46)?\s+\d+\s+\d+\s+(?<local>\S+)\s+(?<foreign>\S+)\s+(?<state>[A-Z_0-9]+)\s+\d+\s+\d+\s+\d+\s+\d+\s+.*?:(?<pid>\d+)\s/,
+  columns: /^tcp(?:4|6|46)?\s+\d+\s+\d+\s+(?<local>\S+)\s+(?<foreign>\S+)\s+(?<state>[A-Z_0-9]+)\s+\d+\s+\d+\s+\d+\s+\d+\s+(?<pid>\d+)\s+\d+\s/,
 });
 
 /** Which row shape a netstat table has, from its header; null for a header this doesn't know (the caller then can't tell, and refuses). */
@@ -104,8 +110,8 @@ export function netstatListeners(port, { v6Loopback = false, run = spawnSync } =
   if (row === null) return null;
   const pids = [];
   for (const line of table.stdout.split("\n")) {
-    const match = row.exec(line.trim());
-    if (match && netstatTakesLoopback(match[1], port, { v6Loopback })) pids.push(Number(match[2]));
+    const match = row.exec(line.trim())?.groups;
+    if (match?.state === "LISTEN" && netstatTakesLoopback(match.local, port, { v6Loopback })) pids.push(Number(match.pid));
   }
   if (pids.length === 0) return [];
   const owners = run("/bin/ps", ["-o", "pid=,uid=", "-p", [...new Set(pids)].join(",")], { encoding: "utf8", timeout: 5000, env: { PATH: "/usr/bin:/bin" } });
@@ -290,4 +296,54 @@ export function checkListener(port, { pids = null, uid = process.getuid?.() ?? n
     },
     holdersOf: (left) => processesHolding(left.map((listener) => listener.inode), { procRoot }),
   });
+}
+
+/** `netstat -anv -p tcp` off this thread: spawnSync's `{ status, stdout }`. */
+const netstatAsync = () =>
+  new Promise((resolve) => {
+    execFile("/usr/sbin/netstat", ["-anv", "-p", "tcp"], { encoding: "utf8", timeout: 5000, maxBuffer: 16 * 1024 * 1024, env: { PATH: "/usr/bin:/bin:/usr/sbin" } }, (error, stdout) => resolve({ status: error ? 1 : 0, stdout: String(stdout ?? "") }));
+  });
+
+/**
+ * Who holds the far end of ONE open connection, this process's from 127.0.0.1:`localPort` to
+ * 127.0.0.1:`port`: `ours` (one of `pids`), `other`, `waiting` (nobody has accepted it yet), `gone`
+ * (closed at that end), or `unknown` (it can't be read here), each but `ours` with a `reason`. Unlike a look at who listens, this can't be
+ * out of date: an accepted connection stays with the process that accepted it, whoever takes the
+ * port next. Linux: the far end is a row of its own in /proc/net/tcp{,6}, whose inode is 0 until a
+ * process accepts it. macOS: netstat names the pid (the listener's until it is accepted, and a
+ * listener that closes takes its unaccepted connections with it).
+ */
+export async function connectionPeer(port, localPort, { pids, procRoot = "/proc", platform = process.platform, netstat = netstatAsync } = {}) {
+  if (platform === "linux") {
+    const rows = socketRows(procRoot);
+    if (rows === null) return { peer: "unknown", reason: "no /proc/net here" };
+    const ends = rows.filter((fields) => {
+      const [near, nearPort] = fields[1].split(":");
+      const [far, farPort] = fields[2].split(":");
+      return Number.parseInt(nearPort, 16) === port && Number.parseInt(farPort, 16) === localPort && takesLoopback(near) && takesLoopback(far);
+    });
+    if (ends.length === 0 || ends.every((fields) => fields[3] === SYN_RECEIVED)) return { peer: "waiting", reason: "the connection has no other end yet" };
+    // An ordinary connection has one far end; more than one can't be told apart, so all must be ours.
+    if (ends.some((fields) => fields[3] !== ESTABLISHED)) return { peer: "gone", reason: "the other end closed the connection" };
+    const inodes = ends.map((fields) => Number(fields[9]));
+    if (inodes.includes(0)) return { peer: "waiting", reason: "nobody has accepted the connection yet" };
+    const held = socketHolders(inodes, pids, { procRoot });
+    if (inodes.every((inode) => held.has(`socket:[${inode}]`))) return { peer: "ours", reason: null };
+    const holders = processesHolding(inodes, { procRoot });
+    return { peer: "other", reason: `another process (${holders.length > 0 ? pidList(holders) : "pid unknown"}) accepted the connection to 127.0.0.1:${port}` };
+  }
+  if (platform === "darwin") {
+    const table = await netstat();
+    const row = table.status === 0 ? netstatRowShape(table.stdout) : null;
+    if (row === null) return { peer: "unknown", reason: "netstat can't be read here" };
+    const ends = table.stdout
+      .split("\n")
+      .map((line) => row.exec(line.trim())?.groups)
+      .filter((match) => match && netstatTakesLoopback(match.local, port) && netstatTakesLoopback(match.foreign, localPort));
+    if (ends.length === 0) return { peer: "waiting", reason: "the connection has no other end yet" };
+    if (ends.some((end) => end.state !== "ESTABLISHED")) return { peer: "gone", reason: "the other end closed the connection" };
+    const holders = ends.map((end) => Number(end.pid));
+    return holders.every((pid) => pids.includes(pid)) ? { peer: "ours", reason: null } : { peer: "other", reason: `another process (${pidList(holders)}) holds the connection to 127.0.0.1:${port}` };
+  }
+  return { peer: "unknown", reason: `no connection check on ${platform}` };
 }

@@ -24,11 +24,12 @@ import { createErrorBudget, ERROR_EXIT_CODE, ERROR_WINDOW_MS } from "./errorBudg
 import { ROTATE_EVERY_MS, rotateLogs } from "./logRotate.mjs";
 import { createFallbackWorker } from "./limits/fallbackWorker.mjs";
 import { createLimitsService, devCatchUpAfterMs } from "./limits/service.mjs";
-import { createEventsService, devEventsIntervalMs, EVENTS_INTERVAL_MS } from "./events/service.mjs";
+import { createEventsService, devEventsIntervalMs, EVENTS_INTERVAL_MS, postSignedBy } from "./events/service.mjs";
 import { createProactiveService, createReads, devProactiveIntervalMs, PROACTIVE_INTERVAL_MS } from "./proactive/service.mjs";
 import { connectorsOverview } from "./control/grants.mjs";
 import { createSessionRestarter } from "./control/sessionRestarts.mjs";
-import { launcherSession, t3Connector } from "./limits/t3.mjs";
+import { createSessionRevoker, REVOKE_HOLD_MS } from "./limits/sessionRevoker.mjs";
+import { guardedWatch, launcherSession, revokeWithT3CliAsync, t3Connector } from "./limits/t3.mjs";
 import { createNotifier } from "./notify/notifier.mjs";
 import { createClaims } from "./control/ruleClaims.mjs";
 import * as Executor from "./control/executor.mjs";
@@ -52,7 +53,7 @@ import { readControlToken } from "./control/token.mjs";
 import { SERVER_ENV } from "./runtime.mjs";
 import { pinSettingsTick } from "./t3Settings.mjs";
 import { restartIntended } from "./restartIntent.mjs";
-import { createServerGuard, guardedSession } from "./serverGuard.mjs";
+import { checkedConnection, createServerGuard, guardedSession } from "./serverGuard.mjs";
 
 // T3, Executor and everything they start create owner-only files (fresh-install QA FI-15).
 process.umask(0o077);
@@ -77,6 +78,7 @@ let fallbackWorker = null;
 let events = null;
 let proactive = null;
 let limitsSession = null;
+let revoker = null;
 let sessionRestarter = null;
 let notifier = null;
 let rulesAnswerer = null;
@@ -157,11 +159,27 @@ function launch() {
     restarts += 1;
     lastExit = { code, signal, at: new Date().toISOString() };
     writeState();
+    // The port is free for anyone now, and whoever takes it may have been sent a session: the ones
+    // the launcher gave out are dropped here and revoked before a server that takes them runs again.
+    limitsSession?.invalidate();
+    notifier?.serverEnded();
     note(`restarting in ${backoffMs}ms`);
-    setTimeout(launch, backoffMs);
+    setTimeout(() => void launchOnceRevoked(), backoffMs);
     backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS);
   });
   child.on("error", (error) => note(`could not start the server: ${error.message}`));
+}
+
+/**
+ * launch(), once no old session is left to revoke, held for REVOKE_HOLD_MS at most: past that the
+ * server starts anyway (a full disk must not keep it down) and the revoke is tried on.
+ */
+async function launchOnceRevoked() {
+  const revoked = (await revoker?.settled(REVOKE_HOLD_MS)) ?? true;
+  if (stopping) return;
+  if (!revoked) note(`starting the server before its old session is revoked: waited ${REVOKE_HOLD_MS / 1000} s`);
+  launch();
+  revoker?.started();
 }
 
 /**
@@ -264,8 +282,22 @@ const PIN_SETTINGS_EVERY_MS = 60_000;
 const pinSettings = () => pinSettingsTick({ file: config.control?.paths?.t3SettingsFile, controlDir: config.control?.paths?.controlDir ?? null, note });
 setInterval(pinSettings, PIN_SETTINGS_EVERY_MS).unref();
 
+// No credential goes to the server's port unless this install's server process holds it (serverGuard.mjs):
+// while it is down or restarting, another program could have taken the port.
+const serverGuard = createServerGuard({ port: Number(new URL(config.t3Url).port), pids: () => (child?.pid ? [child.pid] : []) });
+const t3Cli = { command: config.command, env: config.extraEnv ?? {}, t3Home: config.t3Home };
+if (config.control) {
+  // The server's CLI writes the database itself with no server running; else it goes through the port.
+  const mayRevoke = () => child === null || serverGuard.check().ok;
+  revoker = createSessionRevoker({ revoke: revokeWithT3CliAsync(t3Cli), file: path.join(config.runDir, "sessions-to-revoke.json"), mayRun: mayRevoke, log: note });
+  // The launcher's own session, behind the guard: limits, session restarts, saved rules, chat deletes and the
+  // chat sweep all get their bearer from it.
+  limitsSession = guardedSession(launcherSession(t3Cli, { file: path.join(config.runDir, "launcher-t3-session.json"), log: note, room: () => freeBytes(config.t3Home), revoker, mayRevokeNow: mayRevoke }), serverGuard, { log: note });
+}
 writeWhole(config.pidFile, `${process.pid}\n`);
-launch();
+// With a session an earlier launcher left, the server waits for its revoke; else it starts at once.
+if (revoker === null || revoker.pending().length === 0) launch();
+else void launchOnceRevoked();
 // Remote access (remote/): remote.json lives in the control dir; the static server reads it per request.
 const controlDir = config.control?.paths?.controlDir ?? null;
 const remoteNow = () => (controlDir === null ? { record: null, state: "off" } : activeRemote(controlDir));
@@ -289,14 +321,10 @@ if (config.webRoot) {
   }
   writeState();
 }
-// No credential goes to the server's port unless this install's server process holds it (serverGuard.mjs):
-// while it is down or restarting, another program could have taken the port.
-const serverGuard = createServerGuard({ port: Number(new URL(config.t3Url).port), pids: () => (child?.pid ? [child.pid] : []) });
 if (config.control) {
-  // The cap on automatic work: its worker looks at T3 with the launcher's own session (behind the guard:
-  // limits, session restarts, saved rules, chat deletes and the chat sweep all get their bearer from it).
-  const t3Cli = { command: config.command, env: config.extraEnv ?? {}, t3Home: config.t3Home };
-  limitsSession = guardedSession(launcherSession(t3Cli, { file: path.join(config.runDir, "launcher-t3-session.json"), log: note, room: () => freeBytes(config.t3Home) }), serverGuard, { log: note });
+  // The workers' shell watches, and the signed webhook posts, on connections checked as they open.
+  const watch = guardedWatch(limitsSession);
+  const post = postSignedBy(serverGuard);
   // Handoffs between Bots (handoffWorker.mjs): the ledger's one writer, with the same (guarded) session. Its
   // daily caps count in the install's (the owner's) zone, the routine clock's; else the host's.
   const hostZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -308,11 +336,11 @@ if (config.control) {
     }
   };
   // Each delivery goes into a new side chat of the receiving Bot, made over the same session (handoffWorker.mjs deliveryChat).
-  handoffWorker = createHandoffWorker({ paths: config.control.paths, t3Url: config.t3Url, session: limitsSession, connect: t3Connector({ url: config.t3Url, session: limitsSession }), log: note, timeZone: ownerZone, limits: { botStatus: (botId) => limits.botStatus(botId) } });
+  handoffWorker = createHandoffWorker({ watch, paths: config.control.paths, t3Url: config.t3Url, session: limitsSession, connect: t3Connector({ url: config.t3Url, session: limitsSession }), log: note, timeZone: ownerZone, limits: { botStatus: (botId) => limits.botStatus(botId) } });
   // Rooms (roomHost.mjs): every room's one writer and the only consumer of its seats' chats, same session.
   // Dev only: QA's fake agent speaks ACP, whose turns T3 records without tokens, so its rooms would pause every two turns.
   const devEstimated = config.dev ? Number.parseInt(process.env.OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW ?? "", 10) : Number.NaN;
-  roomHost = createRoomHost({ paths: config.control.paths, t3Url: config.t3Url, session: limitsSession, connect: t3Connector({ url: config.t3Url, session: limitsSession }), log: note, timeZone: ownerZone, limits: { botStatus: (botId) => limits.botStatus(botId) }, maxEstimatedInRow: Number.isInteger(devEstimated) && devEstimated > 0 ? devEstimated : null, fakeAgentAllowed: config.dev === true });
+  roomHost = createRoomHost({ watch, paths: config.control.paths, t3Url: config.t3Url, session: limitsSession, connect: t3Connector({ url: config.t3Url, session: limitsSession }), log: note, timeZone: ownerZone, limits: { botStatus: (botId) => limits.botStatus(botId) }, maxEstimatedInRow: Number.isInteger(devEstimated) && devEstimated > 0 ? devEstimated : null, fakeAgentAllowed: config.dev === true });
   // Automatic work: handoff and result runs, room handoff turns, and runs nobody can attribute (R5a).
   limits = createLimitsService({
     paths: config.control.paths,
@@ -331,6 +359,7 @@ if (config.control) {
     connect: t3Connector({ url: config.t3Url, session: limitsSession }),
     t3Url: config.t3Url,
     guard: () => serverGuard.check().ok,
+    post,
     log: note,
     intervalMs: devEventsIntervalMs({ dev: config.control.paths.dev === true }) ?? EVENTS_INTERVAL_MS,
   });
@@ -342,6 +371,7 @@ if (config.control) {
     connect: t3Connector({ url: config.t3Url, session: limitsSession }),
     t3Url: config.t3Url,
     guard: () => serverGuard.check().ok,
+    post,
     log: note,
     limits,
     reads: createReads({ paths: proactivePaths, overview: connectorsOverview, catalog: async () => (await Executor.executorCatalog(proactivePaths, Executor.readExecutorConfig(proactivePaths, { dev: proactivePaths.dev }).config)).apps ?? null }),
@@ -359,7 +389,7 @@ if (config.control) {
   const executorCatalog = () => Executor.executorCatalog(rulesPaths, Executor.readExecutorConfig(rulesPaths, { dev: rulesPaths.dev }).config);
   // "Allow for this site" reads what a computer confirm's token stands for from the browser host (made below; never spent).
   const computerTokenInfo = async (botId, token) => (await computerHost?.tokenInfo?.(botId, token)) ?? null;
-  rulesAnswerer = createRulesAnswerer({ paths: rulesPaths, t3Url: config.t3Url, session: limitsSession, claims: ruleClaims, log: note, executorCatalog, computerTokenInfo });
+  rulesAnswerer = createRulesAnswerer({ watch, paths: rulesPaths, t3Url: config.t3Url, session: limitsSession, claims: ruleClaims, log: note, executorCatalog, computerTokenInfo });
   const webOrigin = `http://${config.webHost ?? "127.0.0.1"}:${config.webPort}`;
   // Channels (channels/service.mjs; docs/hld/channels.md): one gateway child per surface holds its tokens and
   // no server credential; each host delivers into a Bot's "Slack" / "Telegram" chat with the same guarded
@@ -385,7 +415,7 @@ if (config.control) {
     readModels: () => readBotsModels(channelPaths),
     log: note,
     // The cards the launcher declined while nobody was there (awayDecline.mjs, read only): the reply names them.
-    hostOptions: { awayDeclines: (botId, threadId, runId) => awayDeclinesOf(channelPaths, botId, { threadId, runId }), closerOf: (botId, requestId) => closerOf(channelPaths, botId, requestId) },
+    hostOptions: { watch, awayDeclines: (botId, threadId, runId) => awayDeclinesOf(channelPaths, botId, { threadId, runId }), closerOf: (botId, requestId) => closerOf(channelPaths, botId, requestId) },
   });
   // Push notifications: the notifier runs its worker only while the config says push is on.
   try {
@@ -397,6 +427,7 @@ if (config.control) {
       logFile: path.join(path.dirname(config.logFile), "notifier.log"),
       runDir: config.runDir,
       guard: serverGuard,
+      revoker,
       note,
       // The third sink (docs/hld/channels.md §3.5): "Also send my notifications here".
       channelSink: { state: () => channels.pushSink(), push: (message, requestIds) => channels.push(message, requestIds), closed: (event) => channels.closed(event) },
@@ -420,6 +451,7 @@ if (config.control) {
     onOff: (change) => controlServer?.remoteOff?.(change),
     // A phone's bearer goes upstream only to this install's server.
     upstreamGuard: () => serverGuard.check().ok,
+    upstreamConnection: checkedConnection(serverGuard),
     // One origin: the router hands `/v1/*` to the launcher API and the rest to the web app, these listeners.
     destinations: { launcher: () => controlServer, web: () => webServer },
   });
@@ -490,7 +522,7 @@ if (config.control) {
       // Apps are on by default: Executor is set up, downloaded and started in the background.
       appsOnStart: true,
       // Claude Code and Codex picked up while this runs: the Bots instances written through a short server session (providerPickup.mjs).
-      providerSync: createProviderSync({ url: config.t3Url, t3: t3Cli, guard: serverGuard }),
+      providerSync: createProviderSync({ url: config.t3Url, t3: t3Cli, guard: serverGuard, revoker }),
       deviceSessions,
       // An approved browser's pairing goes to the server's port only while this install's server holds it.
       browserPairing: {

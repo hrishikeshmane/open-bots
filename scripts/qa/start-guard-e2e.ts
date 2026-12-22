@@ -11,9 +11,12 @@
 //   running    the server is killed and another program takes its port: no worker sends it a bearer,
 //              a ticket or an upgrade, the launcher's session is withdrawn, and once the port is free
 //              the server comes back with a new session;
+//   gone       the server is killed, and another program takes its port and leaves again before anyone
+//              looks: the session the launcher had is refused from the restarted server's first answer
+//              on, however it was let out (this script reads it from the launcher's own file);
 //   race       six `start`s at once on a fresh state leave one supervisor, and all six say it is up.
 //
-//   node scripts/qa/start-guard-e2e.ts [--t3-port 4981 --control-port 4982] [--only mid-start,running,race] [--keep]
+//   node scripts/qa/start-guard-e2e.ts [--t3-port 4981 --control-port 4982] [--only mid-start,running,gone,race] [--keep]
 //
 // It signals only what it started, by a pid it captured: its own children, the supervisors it saw
 // its own `start`s spawn, and the server its own state records; `openbots stop` does the rest.
@@ -35,7 +38,7 @@ const { values } = parseArgs({
   options: {
     "t3-port": { type: "string", default: "4981" },
     "control-port": { type: "string", default: "4982" },
-    only: { type: "string", default: "mid-start,running,race" },
+    only: { type: "string", default: "mid-start,running,gone,race" },
     keep: { type: "boolean", default: false },
   },
 });
@@ -44,7 +47,7 @@ const controlPort = Number(values["control-port"]);
 for (const port of [t3Port, controlPort]) {
   if (!Number.isInteger(port) || [3773, 3774, 4773, 4779, 5174].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779/5174 the shared dev server)`);
 }
-const CASES = ["mid-start", "running", "race"];
+const CASES = ["mid-start", "running", "gone", "race"];
 const only = values.only.split(",");
 for (const name of only) if (!CASES.includes(name)) throw new Error(`no case named ${name} (${CASES.join(", ")})`);
 
@@ -278,13 +281,14 @@ async function whileRunning(state: string, dir: string): Promise<void> {
     other.take();
     process.kill(server, "SIGKILL");
     await other.listening();
+    // Dropped as the server ended: before any worker looks at the port, so whether or not one did.
+    check("running: the session the other program might have seen is withdrawn", await until("the session to be dropped", () => session() !== first, 1_000).catch(() => false));
     // The saved rules' answerer and the handoff worker hold a watch open, so both reconnect meanwhile.
     const refused = (worker: string) => log().slice(before).includes(`${worker}: shell watch failed: nothing sent to the server's port: `);
     for (const worker of ["rules", "handoffs"]) {
       const turnedAway = await until(`the ${worker} worker to be turned away`, () => refused(worker), 60_000).catch(() => false);
       check(`running: the ${worker} worker is turned away before it sends anything`, turnedAway, log().slice(before).slice(-900));
     }
-    check("running: the session the other program might have seen is withdrawn", /server guard: .*listens on 127\.0\.0\.1:\d+.*withdrawn/.test(log().slice(before)));
     // Longer than the workers' retries, so each has tried again.
     await sleep(15_000);
     check("running: the other program got no credential, ticket or upgrade", other.leaked().length === 0, other.leaked());
@@ -297,6 +301,49 @@ async function whileRunning(state: string, dir: string): Promise<void> {
     check("running: once the port is free the server is back, with a new session", second !== null && serverOf(state) !== null, { second, server: serverOf(state) });
     const status = await openbots(state, ["status", "--json", ...PORTS], 60_000);
     check("running: status says it is running", (JSON.parse(status.out) as { readonly running?: boolean }).running === true, status);
+  } finally {
+    await other.stop();
+  }
+}
+
+async function goneBeforeAnyoneLooks(state: string, dir: string): Promise<void> {
+  const other = await squatter(dir);
+  const held = () => readJson<{ readonly sessionId?: string; readonly token?: string }>(path.join(state, "run", "launcher-t3-session.json"));
+  const log = () => readText(path.join(state, "logs", "supervisor.log"));
+  /** Whether the server takes `token`: null while it doesn't answer, or says it is still starting. */
+  const takes = async (token: string): Promise<boolean | null> => {
+    try {
+      const response = await fetch(`http://127.0.0.1:${t3Port}/api/auth/session`, { headers: { authorization: `Bearer ${token}`, connection: "close" }, signal: AbortSignal.timeout(2_000) });
+      const text = await response.text();
+      return response.status === 503 ? null : response.status === 200 && (JSON.parse(text) as { readonly authenticated?: boolean }).authenticated === true;
+    } catch {
+      return null;
+    }
+  };
+  try {
+    const up = await openbots(state, ["start", "--no-web", ...PORTS]);
+    if (up.code !== 0) throw new Error(`OpenBots did not start: ${up.out}${up.err}`);
+    const first = await until("the launcher's server session", () => (held()?.token === undefined ? null : held()), 60_000);
+    const old = first?.token ?? "";
+    check("gone: (witness) the server takes the launcher's session", (await takes(old)) === true);
+    const server = serverOf(state);
+    if (server === null) throw new Error("no server of this state is recorded");
+    const before = log().length;
+    other.take();
+    process.kill(server, "SIGKILL");
+    await other.listening();
+    await sleep(300);
+    await other.stop();
+    const answers: Array<boolean> = [];
+    for (const end = Date.now() + 60_000; Date.now() < end && answers.length < 100; await sleep(20)) {
+      const answer = await takes(old);
+      if (answer !== null) answers.push(answer);
+    }
+    check("gone: the old session is refused from the server's first answer on", answers.length === 100 && answers.every((taken) => !taken), { answers: answers.length, taken: answers.filter(Boolean).length });
+    const next = await until("a new launcher session", () => { const now = held(); return now?.token !== undefined && now.token !== old && now; }, 60_000).catch(() => null);
+    check("gone: the launcher goes on with a new one, which the server takes", next !== null && next !== false && (await takes(next.token ?? "")) === true);
+    const said = log().slice(before).split("\n").filter((line) => /could not be revoked|before its old session/.test(line));
+    check("gone: the log says nothing about it", said.length === 0, said);
   } finally {
     await other.stop();
   }
@@ -320,7 +367,7 @@ for (const name of only) {
   fs.mkdirSync(dir);
   const began = Date.now();
   try {
-    await (name === "mid-start" ? midStart(state, dir) : name === "running" ? whileRunning(state, dir) : race(state));
+    await (name === "mid-start" ? midStart(state, dir) : name === "running" ? whileRunning(state, dir) : name === "gone" ? goneBeforeAnyoneLooks(state, dir) : race(state));
   } catch (error) {
     crashed = true;
     say(`FAIL ${name}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);

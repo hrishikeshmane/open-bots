@@ -20,8 +20,10 @@ import * as crypto from "node:crypto";
 
 import * as Bots from "../control/bots.mjs";
 import { executorCatalog, readExecutorConfig } from "../control/executor.mjs";
+import { freshFetch } from "../control/freshFetch.mjs";
 import { GuardError } from "../control/fsguard.mjs";
 import { modelChoiceOf } from "../limits/models.mjs";
+import { checkedConnection } from "../serverGuard.mjs";
 import { loadEventsKit } from "./kit.mjs";
 import { callReadTool } from "./reads.mjs";
 import { EMPTY_STORE, EventsFileError, KEEP_POSTS, MAX_TRIGGERS, readTriggers, takeEventsLock, writeTriggers } from "./store.mjs";
@@ -58,6 +60,12 @@ export async function postSigned(url, body, secret, { fetchImpl = globalThis.fet
     return { status: 0, deliveryId: null };
   }
 }
+
+/**
+ * `postSigned` to this install's server only: on a connection checked as it opens (serverGuard.mjs
+ * `checkedConnection`), since the address holds the webhook's token. A refusal reads as no answer.
+ */
+export const postSignedBy = (guard) => (url, body, secret) => postSigned(url, body, secret, { fetchImpl: (target, init) => freshFetch(target, { ...init, createConnection: checkedConnection(guard) }) });
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const connectedApp = (app) => (app.status ?? (app.state === "connected" ? "connected" : app.state)) === "connected";

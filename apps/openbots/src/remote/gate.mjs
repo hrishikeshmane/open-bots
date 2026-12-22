@@ -406,8 +406,11 @@ export function createRateWindow({ limit = TOKEN_RATE_PER_MINUTE, windowMs = 60_
  * remote/config.mjs) or null; `pending()`: true while `openbots remote enable` runs its
  * self-test. `upstream`: the server's loopback port. `log(line)`: one line per refusal, already
  * redacted (method and at most two path segments, never a query or header value).
+ * `upstreamGuard()`: whether this install's server holds that port. `upstreamConnection`: makes each
+ * connection to it and checks its other end before the phone's bearer is written on it
+ * (serverGuard.mjs `checkedConnection`).
  */
-export function createGate({ upstreamPort, upstreamHost = "127.0.0.1", gatePort = () => GATE_DEFAULT_PORT, remote, pending = () => false, log = () => {}, tokenRate = createRateWindow(), sockets = new Set(), upstreamGuard = null }) {
+export function createGate({ upstreamPort, upstreamHost = "127.0.0.1", gatePort = () => GATE_DEFAULT_PORT, remote, pending = () => false, log = () => {}, tokenRate = createRateWindow(), sockets = new Set(), upstreamGuard = null, upstreamConnection = null }) {
   const port = typeof gatePort === "function" ? gatePort : () => gatePort;
   const refuse = (request, error) => {
     const status = error instanceof GateRefusal ? error.status : 502;
@@ -463,7 +466,7 @@ export function createGate({ upstreamPort, upstreamHost = "127.0.0.1", gatePort 
       method: request.method,
       path: `${target.pathname}${target.search}`,
       headers: upstreamHeaders(request, expected),
-      agent: false,
+      ...(upstreamConnection === null ? { agent: false } : { createConnection: upstreamConnection }),
     });
     upstream.setTimeout(120_000, () => upstream.destroy(new Error("upstream timeout")));
     upstream.on("response", (answer) => {
@@ -526,7 +529,7 @@ export function createGate({ upstreamPort, upstreamHost = "127.0.0.1", gatePort 
       method: "GET",
       path: `${target.pathname}${target.search}`,
       headers: upstreamHeaders(request, expected, { websocket: true }),
-      agent: false,
+      ...(upstreamConnection === null ? { agent: false } : { createConnection: upstreamConnection }),
     });
     upstream.setTimeout(30_000, () => upstream.destroy(new Error("upstream timeout")));
     let joined = false;
@@ -589,10 +592,10 @@ export function createGate({ upstreamPort, upstreamHost = "127.0.0.1", gatePort 
 }
 
 /** Starts the gate on 127.0.0.1:`port` (0: a free port, for tests); resolves to the http.Server. */
-export function startGate({ port = GATE_DEFAULT_PORT, host = "127.0.0.1", upstreamPort, remote, pending, log = () => {}, tokenRate, upstreamGuard = null } = {}) {
+export function startGate({ port = GATE_DEFAULT_PORT, host = "127.0.0.1", upstreamPort, remote, pending, log = () => {}, tokenRate, upstreamGuard = null, upstreamConnection = null } = {}) {
   let bound = port;
   const upgraded = new Set();
-  const gate = createGate({ upstreamPort, gatePort: () => bound, remote, pending, log, sockets: upgraded, upstreamGuard, ...(tokenRate ? { tokenRate } : {}) });
+  const gate = createGate({ upstreamPort, gatePort: () => bound, remote, pending, log, sockets: upgraded, upstreamGuard, upstreamConnection, ...(tokenRate ? { tokenRate } : {}) });
   const server = http.createServer({ requireHostHeader: true, joinDuplicateHeaders: false }, (request, response) => {
     try {
       gate.onRequest(request, response);
