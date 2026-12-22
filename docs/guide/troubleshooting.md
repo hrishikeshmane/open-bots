@@ -174,7 +174,8 @@ folder you own whose full path is 64 characters or less, run
 `OPEN_BOTS_HOME=<that folder> openbots setup`, and keep `OPEN_BOTS_HOME` set for every `openbots`
 command (put the `export` in your shell's rc file).
 
-**Setup says Bots' commands "can't run safely here yet", the app's first screen (or Settings › Computer › Sandbox and tools › Sandbox) flags the sandbox, or a Bot's reply fails with "The sandbox isn't ready" (`TOOLS_MISSING` under Details): Bot sessions refuse to start.**
+**Setup says Bots' commands "can't run safely here yet", the app's first screen (or Settings › Computer › Sandbox and tools › Sandbox) flags the sandbox, or a Bot's reply fails with "The sandbox isn't ready" (`TOOLS_MISSING` under Details).** Your Bots run no
+commands until it is fixed; with `bwrap` or `socat` missing altogether they don't start either.
 On Linux, `bwrap` or `socat` is missing or doesn't work, and OpenBots' own copies couldn't stand in
 (they are Linux x64 only). Setup's line names the command for your distro when it knows your package
 manager (`openbots setup --verbose` adds the reason). Install them

@@ -276,7 +276,7 @@ export function installedConnectorRules(connectorsDir, { mcpEntry = null, allowN
       }
       if (!allowNonRead && server.tools.some((tool) => NON_READ.has(tool?.class))) {
         suspended.push(botId);
-        problems.push(`${botId}: apps paused: its grant can send, change or delete, and Bash runs without the sandbox (or the sandbox is not required); nothing of its apps runs, reads included: make the grant read-only, restore or require the sandbox, or allow unsandboxed connectors`);
+        problems.push(`${botId}: apps paused: its grant can send, change or delete, and the sandbox isn't ready (or not required); nothing of its apps runs, reads included: make the grant read-only, restore or require the sandbox, or allow unsandboxed connectors`);
         continue;
       }
       for (const tool of server.tools) {

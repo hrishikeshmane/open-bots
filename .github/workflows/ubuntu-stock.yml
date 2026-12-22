@@ -21,6 +21,7 @@ on:
       - apps/openbots/src/control/botsRules.mjs
       - apps/openbots/src/control/providerPickup.mjs
       - scripts/verify-bot-command.mjs
+      - scripts/qa/refused-bwrap-e2e.ts
       - apps/openbots/src/prebuiltTools.mjs
       - apps/openbots/src/toolsCli.mjs
       - apps/openbots/src/setup.mjs
@@ -292,3 +293,10 @@ jobs:
           ob setup --yes --no-service --no-apps | tee "$dir/undone.txt"
           says_old "$dir/undone.txt"
           ob stop || true
+      - name: Bots and a conversation that were already there when it began, and when it ended
+        # The same through the real server: a turn asks for a command in a conversation already open,
+        # and in a Bot made meanwhile; then the step, its undo and a package update, nothing else done.
+        run: |
+          OPEN_BOTS_DEV=1 OPEN_BOTS_DEV_DIR="$RUNNER_TEMP/old/state" timeout 1200 node scripts/qa/refused-bwrap-e2e.ts --claude "$RUNNER_TEMP/providers/claude/bin/claude" | tee "$RUNNER_TEMP/existing.txt"
+          test "${PIPESTATUS[0]}" = 0
+          grep -q "this computer's own /usr/bin/bwrap" "$RUNNER_TEMP/existing.txt" || { echo "::error::it did not use Ubuntu's own bubblewrap"; exit 1; }

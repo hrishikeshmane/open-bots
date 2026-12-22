@@ -60,9 +60,33 @@ person recorded counts with the version kept beside its hash; anything else is a
   session starts Claude Code still tries that bwrap with `/bin/true` and the whole disk bound in
   place, before any command and with nothing for a Bot to plant.
 - The provider pickup looks every 30 seconds: a package update, the step or its undo changes the
-  answer, and it writes the settings again. It shuts the shell before it moves the Bots' PATH, and
-  opens it only after the server took the new PATH. A session already running takes the deny up
-  within seconds (`verify:bots-offline` (e-refused-live)); a PATH change ends its process anyway.
+  answer, and it writes the settings again. It shuts the shell before it moves the Bots' PATH. The
+  shell comes back only when both the PATH built now and the one the server's own settings hold for
+  the Bots are right (`refusedOnServerPath`, asked by every write of the Bots' settings, not only
+  the pickup's). So between an old bubblewrap appearing and the next look, up to 30 seconds, a
+  command can still run in it.
+- A conversation already open takes the deny up within seconds: Claude Code watches its settings
+  file (`verify:bots-offline` (e-refused-live)). A PATH change ends its process, and the next message
+  starts it again. `scripts/qa/refused-bwrap-e2e.ts` shows both through the real server.
+
+What reads the answer, and what each does with it. Only the first and the last three stop a command:
+
+| Reader | What it does when the sandbox isn't ready |
+| --- | --- |
+| The Bots' settings (`managedRules`) | deny the shell for a refused bwrap; anything else is left to Claude Code (below) |
+| `connectorSandboxPolicy` | pauses apps that send, change or delete; reads go on in a read-only grant |
+| The rules answerer (`ruleContext`) | saved command rules answer no card; the card waits for a person |
+| Setup, `openbots status`, `tools status`, the Sandbox row, the setup screen | words, and an exit code; they stop nothing |
+| `botRunBlocker` | words on a run that failed anyway; it never holds a message back |
+| Routines, events, handoffs, channels, group chats | don't read it: each starts a session on `claude-bots`, with those same settings (a seat adds denies of its own, never removes one) |
+| Codex Bots | their own trial (`codexSandboxTrial`), of the bwrap on their PATH; the app refuses to send while it fails |
+| A Bot's browser (`findSandboxTools`) | runs only in OpenBots' recorded or carried bwrap, else doesn't start |
+| Claude Code itself (2.1.352, measured) | no `bwrap` or no `socat`: refuses to start. One that fails, or a temp folder too long: starts, answers, and refuses every command |
+
+Codex takes the first `bwrap` on its PATH and never one that is root's first, and OpenBots' recorded
+tools come first there, so a Codex Bot runs OpenBots' build even with an old one of the
+distribution's installed. Without recorded tools (arm64, where there are none to install) it runs
+the distribution's, whatever its version.
 
 One order everywhere, for setup, `openbots status`, `tools status`, the Sandbox row, the setup
 screen and a refused run: what blocks and can be fixed first (the old bwrap, with its step), the

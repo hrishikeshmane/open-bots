@@ -444,7 +444,7 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
           ...base,
           status: "error",
           blocking: true,
-          summary: `Bots can't start: macOS's sandbox failed its check (${missing}).`,
+          summary: `Bots can't run commands: macOS's sandbox failed its check (${missing}).`,
           hint: "OpenBots may be running inside another sandbox. Start it from a plain Terminal or its service; this moves on by itself once the check passes.",
         });
       }
@@ -453,7 +453,8 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
         status: "error",
         blocking: true,
         // Under 25 words with the command to copy (QA v0.4 design note: it was 70); the guide has the rest.
-        summary: `Bots can't start: the sandbox needs ${missing}.`,
+        // Claude Code refuses to start only where a tool is absent; with one that doesn't work it starts and each command fails.
+        summary: (info?.sandbox.missing ?? []).some((entry) => entry === "bwrap" || entry === "socat") ? `Bots can't start: the sandbox needs ${missing}.` : `Bots can't run commands: the sandbox isn't ready (${missing}).`,
         hint: "Run this on the server (no root), or install them from your distro. Guide: docs/guide/sandbox-without-root.md.",
         commands: [`${cli} tools install`, "sudo apt install bubblewrap socat"],
       });
@@ -559,7 +560,7 @@ export function executorCheck(input: Pick<ReadinessInput, "executor" | "cli">, i
     // The remedy that fits: settings that escape the sandbox, a sandbox installed but optional, or missing tools.
     const escapes = info.connectors.escapes ?? [];
     const optionalOnly = info.sandbox.available && !info.sandbox.required;
-    const reason = escapes.length > 0 ? "the sandbox has exceptions" : optionalOnly ? "the sandbox is not required" : "Bash runs without the sandbox";
+    const reason = escapes.length > 0 ? "the sandbox has exceptions" : optionalOnly ? "the sandbox is not required" : info.sandbox.required ? "the sandbox isn't ready" : "Bash runs without the sandbox";
     const remedy =
       escapes.length > 0
         ? `Remove ${escapes.join(", ")} from the bots settings.json (they run commands outside the sandbox)`
@@ -567,7 +568,9 @@ export function executorCheck(input: Pick<ReadinessInput, "executor" | "cli">, i
           ? "Set the sandbox back to required (Settings › Computer › Sandbox and tools)"
           : seatbeltFailed(info)
             ? "Start OpenBots from a plain Terminal or its service, where macOS's sandbox passes its check"
-            : `Install ${info.sandbox.missing.join(" and ") || "bubblewrap and socat"} on the computer your Bots live on`;
+            : info.sandbox.missing.every((entry) => entry === "bwrap" || entry === "socat")
+              ? `Install ${info.sandbox.missing.join(" and ") || "bubblewrap and socat"} on the computer your Bots live on`
+              : "Do what the Sandbox row says (Settings › Computer › Sandbox and tools)";
     return check({
       ...base,
       status: "warning",

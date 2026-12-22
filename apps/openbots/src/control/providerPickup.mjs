@@ -7,12 +7,14 @@
 //   1. the Bots' settings (claude-bots) or config.toml (codex-bots) ensured first, so their write
 //      denies name the new dir before any session runs from it;
 //   2. each Bots instance whose managed environment T3 doesn't hold yet upserted with it, and one
-//      that doesn't exist yet registered once its CLI is found (Codex Bots appear with no Set up);
+//      that doesn't exist yet registered once its CLI is found (Codex Bots appear with no Set up),
+//      unless the server's settings, read again after the ensure, have it by then (setup or a
+//      script registered it while this look waited) or can't be read;
 //   3. the instances whose CLI changed probed again;
 //   4. the Bots' settings again when the bwrap Claude Code would run their commands in became one
 //      OpenBots takes, or stopped being one (a package update, the sandbox step with sudo or its
-//      undo): they deny the shell meanwhile (botsRules.mjs). Denied before 2, opened only after it,
-//      so no session still on the old PATH is given its shell back.
+//      undo): they deny the shell meanwhile (botsRules.mjs). Denied before 2; opened only once the
+//      server's own settings have the PATH it is right for (refusedOnServerPath).
 // T3 is only written through its own RPC (`sync`, a short session the supervisor mints and revokes).
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -22,7 +24,8 @@ import { loadScriptClient } from "../limits/kit.mjs";
 import { mintWithT3CliAsync, revokeWithT3CliAsync } from "../limits/t3.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
 import { codexProviderEnvironment } from "./codexBotsConfig.mjs";
-import { botsLauncherPlan, botsPath, cliInstallDirs, cliSearchPath, findOnPath, refusedClaudeBwrap, sandboxToolsBin } from "./sandbox.mjs";
+import { botsLauncherPlan, botsPath, cliInstallDirs, cliSearchPath, findOnPath, refusedClaudeBwrap, refusedOnServerPath, sandboxToolsBin } from "./sandbox.mjs";
+import { readOptions, readState } from "./botsSettingsState.mjs";
 import { isProviderEnvName, readOwnerProviderNames, withoutStaleProviderEnvironment, writeOwnerProviderNames } from "./sandboxProviderEnv.mjs";
 
 export const PICKUP_EVERY_MS = 30_000;
@@ -162,9 +165,20 @@ function asStored(current, wanted, sent) {
 export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null, busy = () => null, now = Date.now, holdMaxMs = PICKUP_HOLD_MAX_MS, platform = process.platform, refusedBwrap = null }) {
   const home = paths.homes?.[0];
   let last = null;
-  const refusedNow = () => (platform !== "linux" ? "null" : JSON.stringify(refusedBwrap ? refusedBwrap() : refusedClaudeBwrap(botsPath({ env, toolsBin: sandboxToolsBin(paths), home, installDirs: fixedDirs ?? cliInstallDirs() }))));
-  /** The bwrap the Bots' settings refuse (refusedClaudeBwrap, as text), as of the last whole look; at first as of this start, whose own ensure wrote them. */
-  let lastRefused = refusedNow();
+  /**
+   * Whether the Bots' shell must be shut (`must`: Claude Code would run a refused bwrap, on the PATH
+   * as built now or as the server holds it) and whether the settings as last written, by whoever
+   * wrote them, shut it (`is`). Compared with the file's own record on every look, never with this
+   * look's memory: an ensure in between (a new Bot's) may have written either. Every Bot locked down
+   * (nothing runs anyway), or the sandbox not required: nothing to do.
+   */
+  const shell = (settings) => {
+    const state = readState(paths.controlDir).managed;
+    if (platform !== "linux" || state?.lockdown === true || readOptions(paths.controlDir).sandbox !== "required") return { must: false, is: false };
+    const toolsBin = sandboxToolsBin(paths);
+    const refused = refusedBwrap ? refusedBwrap() : (refusedClaudeBwrap(botsPath({ env, toolsBin, home, installDirs: fixedDirs ?? cliInstallDirs() })) ?? refusedOnServerPath(settings, { toolsBin }));
+    return { must: refused !== null, is: state?.shellDenied === true };
+  };
   const sent = new Map();
   /** Instance id -> when its update was first held for a reply (epoch ms). */
   const heldSince = new Map();
@@ -182,9 +196,8 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     if (settings === null) return null;
     const instances = settings.providerInstances ?? {};
     // Settings and denies before T3 runs anything from a new place: claude-bots' on a change (or before it is registered), codex-bots' config before it is.
-    const refused = refusedNow();
-    const shellChanged = refused !== lastRefused;
-    if (found.claude && (changed.claude || !instances["claude-bots"] || (shellChanged && refused !== "null"))) await ensureBots();
+    const before = shell(settings);
+    if (found.claude && (changed.claude || !instances["claude-bots"] || (before.must && !before.is))) await ensureBots();
     if (found.codex && (changed.codex || !instances["codex-bots"])) await ensureCodex();
     const plan = botsLauncherPlan({ env, toolsBin: sandboxToolsBin(paths), home, serverHome: paths.serverHome, botTmp: paths.botTmpDir, installDirs, platform });
     const managed = {
@@ -227,6 +240,17 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
       due.push(upsert);
     }
     for (const instanceId of [...heldSince.keys()]) if (!upserts.some((upsert) => upsert.instanceId === instanceId)) heldSince.delete(instanceId);
+    // A registration was planned from the read at the top, before this look's awaits (the Bots'
+    // ensure can wait on the settings lock for seconds). Read again: an instance there now (setup
+    // registered it meanwhile), or settings unreadable now, is not written over; the next look
+    // plans from what is there. A write over it would replace a config a reply may be running on.
+    if (due.some((upsert) => upsert.created)) {
+      const fresh = readT3Settings(paths.t3SettingsFile);
+      for (let index = due.length - 1; index >= 0; index -= 1) {
+        const { created, instanceId } = due[index];
+        if (created && (fresh === null || (fresh.providerInstances ?? {})[instanceId] != null)) due.splice(index, 1);
+      }
+    }
     const upserted = new Set(due.map((upsert) => upsert.instanceId));
     const refresh = PICKUP_CLIS.filter(({ command, instanceId }) => upserted.has(instanceId) || (changed[command] && last !== null && instances[instanceId] && !held.includes(instanceId))).map(({ instanceId }) => instanceId);
     if (due.length > 0 || refresh.length > 0) {
@@ -237,9 +261,10 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
       for (const upsert of due) log(`providers: ${upsert.created ? "registered" : "updated"} ${upsert.instanceId}`);
     }
     if (plan.owner !== null) writeOwnerProviderNames(paths.controlDir, plan.owner);
-    if (found.claude && shellChanged && refused === "null") await ensureBots();
+    // The server's settings as they are now: the shell comes back only when both PATHs are right for it.
+    const left = shell(readT3Settings(paths.t3SettingsFile) ?? settings);
+    if (found.claude && !left.must && left.is) await ensureBots();
     last = signatures;
-    lastRefused = refused;
     return held.length > 0 ? { upserts: due, refresh, held } : { upserts: due, refresh };
   };
   return {

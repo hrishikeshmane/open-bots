@@ -79,7 +79,7 @@ describe("the AppArmor step on the Sandbox row", () => {
   it("a refused run says the same command", () => {
     const blocker = botRunBlocker(report(info({ available: false, missing: [REFUSED], fix })));
     expect(blocker).toMatchObject({ checkId: "sandbox", title: "The sandbox isn't ready", details: null });
-    expect(blocker?.message).toBe(`Bots can't start until the sandbox is ready: this computer's AppArmor blocks it. Run ${STEP} once on the computer your Bots run on, then try again.`);
+    expect(blocker?.message).toBe(`Bots can't run commands until the sandbox is ready: this computer's AppArmor blocks it. Run ${STEP} once on the computer your Bots run on, then try again.`);
   });
 
   it("takes only a well-formed step from the launcher", () => {

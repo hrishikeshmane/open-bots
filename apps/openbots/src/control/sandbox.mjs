@@ -393,6 +393,20 @@ export function refusedBwrap(file, { toolsBin = null, versionOf = bwrapVersionTe
 /** refusedBwrap for the Bots' PATH as built (botsPath): the bwrap Claude Code would run on it. */
 export const refusedClaudeBwrap = (built, options = {}) => refusedBwrap(claudeBwrap(built) ?? findOnPath("bwrap", built.value), { ...options, toolsBin: built.toolsBin });
 
+/**
+ * refusedBwrap for the PATH the server itself holds for the Bots (`settings`: its settings.json, the
+ * claude-bots instance's `environment`), which is what a session gets: after the step with sudo, the
+ * PATH built now already has OpenBots' copy first, and the server's has it only once the pickup
+ * wrote it. null without an instance or a PATH there.
+ */
+export function refusedOnServerPath(settings, { toolsBin = null, ownership = ownershipProblem, ...options } = {}) {
+  const environment = settings?.providerInstances?.["claude-bots"]?.environment;
+  const value = Array.isArray(environment) ? environment.find((entry) => entry?.name === "PATH")?.value : null;
+  if (typeof value !== "string" || value === "") return null;
+  const root = value.split(path.delimiter).filter((dir) => path.isAbsolute(dir) && ownership(dir, { owner: "root" }) === null);
+  return refusedBwrap(findOnPath("bwrap", root.join(path.delimiter)) ?? findOnPath("bwrap", value), { ...options, toolsBin });
+}
+
 /** The tools dir when it is usable (`checkToolsBin`), else null. */
 export function usableToolsBin(toolsBin) {
   return checkToolsBin(toolsBin).dir;
@@ -1034,7 +1048,7 @@ export function recordedSha256(file, binary, toolsBin) {
  * `bwrap (fails the sandbox trial: …)`, `socat (fails the relay trial: …)`, or `sandbox tools
  * changed: …` when the launcher's tools fail their check (fail closed, even with a system bwrap).
  * A recorded bwrap older than 0.12.0 (BWRAP_MIN_VERSION) is in `missing` as BWRAP_FLAW_MESSAGE,
- * so Bots don't start on it, unless this computer's own bwrap is 0.12.0 or newer: then the Bots use
+ * so it is off their PATH, unless this computer's own bwrap is 0.12.0 or newer: then the Bots use
  * that one (the tools dir is off their PATH) and it is a `warnings` entry. The bwrap Claude Code
  * would run being older than 0.12.0, or not saying its version, is `missing` too
  * (oldClaudeBwrapProblem) and `refusedBwrap` (refusedClaudeBwrap): distributions patch old versions,

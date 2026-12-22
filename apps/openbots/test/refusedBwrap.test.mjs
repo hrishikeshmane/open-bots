@@ -11,6 +11,7 @@ import { SHELL_TOOLS } from "../src/control/botsPolicy.mjs";
 import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
 import { OPTIONS_FILE } from "../src/control/botsSettingsState.mjs";
 import { controlPaths } from "../src/control/config.mjs";
+import { refusedOnServerPath } from "../src/control/sandbox.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { scratchDir } from "./scratch.mjs";
 import { writeExecutable } from "./sandboxStandIns.mjs";
@@ -40,6 +41,32 @@ describe("the Bots' settings while Claude Code would run a refused bwrap", { ski
       assert.deepEqual(shut, without, "the deny is the only difference");
       assert.equal(written("bubblewrap 0.12.0"), open);
     }
+  });
+
+  it("deny it while the PATH the server still holds leads to such a bwrap, though the one built now does not", () => {
+    // After the step with sudo: OpenBots' copy is first on the PATH built now, and the server has the one of before until the pickup writes it.
+    const old = path.join(root, "old");
+    writeExecutable(path.join(old, "bwrap"), "#!/bin/sh\necho 'bubblewrap 0.9.0'\n");
+    const versionOf = (file) => (file.startsWith(old) ? "bubblewrap 0.9.0" : "bubblewrap 0.13.1");
+    const serverHas = (value) => {
+      fs.mkdirSync(path.dirname(base.t3SettingsFile), { recursive: true });
+      fs.writeFileSync(base.t3SettingsFile, JSON.stringify({ providerInstances: { "claude-bots": { environment: [{ name: "PATH", value }] } } }));
+    };
+    const denied = () => {
+      ensureBotsSettings({ ...base, sandboxTrials: { trial: () => null, relayTrial: () => null, versionOf, rootTools: null } }, { env });
+      return JSON.parse(fs.readFileSync(path.join(base.claudeBotsDir, "settings.json"), "utf8")).permissions.deny.includes("Bash");
+    };
+    serverHas(`${old}:${bin}`);
+    assert.equal(denied(), true);
+    serverHas(`${bin}:${old}`);
+    assert.equal(denied(), false);
+    fs.rmSync(base.t3SettingsFile);
+    assert.equal(denied(), false, "no server settings yet: the PATH built now is what it will get");
+    // Claude Code takes a root-owned one ahead of the person's, whatever the order.
+    const ownership = (dir, { owner }) => (owner === "root" && dir === old ? null : "not root's");
+    const settings = { providerInstances: { "claude-bots": { environment: [{ name: "PATH", value: `${bin}:${old}` }] } } };
+    assert.equal(refusedOnServerPath(settings, { ownership, versionOf })?.file, path.join(old, "bwrap"));
+    for (const nothing of [null, {}, { providerInstances: { "claude-bots": { environment: [] } } }]) assert.equal(refusedOnServerPath(nothing, { versionOf }), null);
   });
 
   it("leave the shell to a person who turned the requirement off", () => {

@@ -125,7 +125,7 @@ export function SandboxPanel(props: { readonly info: BotsProviderInfo | null }) 
         ) : (
           info.sandbox.missing.map((tool) => (
             <Badge key={tool} variant="secondary">
-              {tool} missing
+              {tool === "bwrap" || tool === "socat" ? `${tool} missing` : `${/^[\w-]+/.exec(tool)?.[0] ?? "sandbox"} not usable`}
             </Badge>
           ))
         )}
@@ -135,7 +135,7 @@ export function SandboxPanel(props: { readonly info: BotsProviderInfo | null }) 
           <span className="block text-13 font-medium text-strong max-md:text-15">Require the sandbox</span>
           <span className="block text-12.5 text-muted-foreground max-md:text-13.5">
             {required
-              ? "Bots won't start where the sandbox can't run."
+              ? "Bots run no commands where the sandbox can't run."
               : info.sandbox.available
                 ? "Off, but the sandbox works here, so commands still run in it."
                 : "Off: commands run outside the sandbox here. Their permissions still apply; the sandbox's file and network limits don't."}
@@ -166,7 +166,7 @@ export function SandboxPanel(props: { readonly info: BotsProviderInfo | null }) 
             <AlertDialogTitle>Let Bots run without the sandbox?</AlertDialogTitle>
             <AlertDialogDescription>
               {info.sandbox.available
-                ? "The sandbox works on this computer, so commands stay in it. Bots would also start on computers where it doesn't."
+                ? "The sandbox works on this computer, so commands stay in it. Bots would also run commands on computers where it doesn't."
                 : `The sandbox can't run here (missing ${info.sandbox.missing.join(", ") || "its tools"}). Without it, Bots' commands run with your full access to files and the network, limited only by their permissions.`}
             </AlertDialogDescription>
           </AlertDialogHeader>

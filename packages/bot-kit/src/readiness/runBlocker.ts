@@ -6,14 +6,18 @@ import type { RunBlocker } from "./runFailure.ts";
 import type { ReadinessReport } from "./reportTypes.ts";
 import { LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "../bots/capacity.ts";
 
-/** The sandbox row's summary when AppArmor blocks it (the launcher sent a SandboxFix). */
-export const SANDBOX_APPARMOR_SUMMARY = "Bots can't start: this computer's AppArmor blocks their sandbox.";
+/**
+ * The sandbox row's summary when AppArmor blocks it (the launcher sent a SandboxFix). Claude Code
+ * starts all the same where a bwrap is found, and refuses each command itself; it refuses to start
+ * only with no bwrap at all (measured on 2.1.352).
+ */
+export const SANDBOX_APPARMOR_SUMMARY = "Bots can't run commands: this computer's AppArmor blocks their sandbox.";
 
 /**
  * The sandbox row's summary when OpenBots' folder is too deep for the sandbox (the launcher's
  * `botTmpTooLong` line in `missing`): no tool fixes a path, only a shorter folder does.
  */
-export const SANDBOX_FOLDER_TOO_LONG_SUMMARY = "Bots can't start: the folder OpenBots keeps its data in is too deep for their sandbox.";
+export const SANDBOX_FOLDER_TOO_LONG_SUMMARY = "Bots can't run commands: the folder OpenBots keeps its data in is too deep for their sandbox.";
 
 /**
  * The sandbox row's summary when the launcher's trial found that Claude Code's own seccomp stage
@@ -99,7 +103,7 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
       return {
         checkId: "sandbox",
         title: "The sandbox isn't ready",
-        message: `Bots can't start until the sandbox is ready: this computer's AppArmor blocks it. Run ${appArmorStep} once on the computer your Bots run on, then try again.`,
+        message: `Bots can't run commands until the sandbox is ready: this computer's AppArmor blocks it. Run ${appArmorStep} once on the computer your Bots run on, then try again.`,
         details: null,
         action: blocked.action,
         since: from,

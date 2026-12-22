@@ -285,6 +285,7 @@ export function managedRules(
   // Claude reads as a project server for every folder under $HOME), and every name seen since.
   const deniedMcp = unique([...(paths.injectedMcpServers ?? []), ...seenMcpServers]).filter((name) => !allowedMcp.has(name));
 
+  const shellDenied = options.sandbox === "required" && Boolean(sandbox.refusedBwrap);
   const deny = [
     ...T3_DENIED_TOOLS,
     // Fail closed: a guarded tool runs only while the hook entry is written and its probe answered.
@@ -301,7 +302,7 @@ export function managedRules(
     // `Agent` deny does not stop it (checked on 2.1.296).
     ...(agentToolReasons.length > 0 ? AGENT_TOOL_DENY : []),
     // Claude Code would run the Bots' commands in a bwrap OpenBots does not take: no commands.
-    ...(options.sandbox === "required" && sandbox.refusedBwrap ? SHELL_TOOLS : []),
+    ...(shellDenied ? SHELL_TOOLS : []),
   ];
   // Claude matches these with node-ignore, whose default ignores case: `agents.md` and `.CLAUDE/…`
   // are denied too, as a case-insensitive filesystem needs (verify:bots-offline (b-case), measured
@@ -441,6 +442,8 @@ export function managedRules(
     /** Denied names that cannot be `mcp__` permission rules (they contain `__`). */
     unsafeMcpNames: deniedMcp.filter((name) => !ruleSafe(name)),
     sandboxAvailable: sandbox.available,
+    /** Only while the shell is denied for a refused bwrap: what the provider pickup compares with now (providerPickup.mjs). */
+    ...(shellDenied ? { shellDenied } : {}),
     // The host's own instructions and skills stay out of Bot sessions (hostContext.mjs).
     claudeMdExcludes: hostMemoryExcludes(paths).globs,
     skillOverrides: unique(hostSkills.filter((name) => typeof name === "string" && name.length > 0 && name !== "__proto__")),
