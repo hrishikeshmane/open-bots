@@ -468,9 +468,9 @@ Claude Code 2.1.352 runs the runner's `/usr/bin/bwrap` (0.11.1, under Ubuntu's
 `bwrap-userns-restrict` profile) ahead of OpenBots' copy, and its seccomp stage is refused there
 ([sandbox.md](sandbox.md#which-bwrap-claude-code-runs)). That failed closed: no command ran. That
 bwrap is also older than OpenBots' floor, so OpenBots now refuses it. Removing Ubuntu's package
-there also removes Chrome and GNOME's image loaders, so the nightly's suite and safety jobs put
-OpenBots' pinned bwrap and socat in the AppArmor step's root-owned folder instead (no profile: the
-restriction is off on that runner), and that copy is the one Claude runs. bots-offline's check (e-bwrap)
+with apt there also removes Chrome and GNOME's image loaders, so the nightly's suite and safety jobs
+remove the package alone (`dpkg --remove --force-depends`), and OpenBots' recorded tools are the
+ones Claude runs, as on the runners before 2.1.352. bots-offline's check (e-bwrap)
 says which bwrap ran a Bot's command, and it fails when that is not the one the header names.
 `scripts/qa/offline-suites.mjs` puts each suite's header and summary on the run's page and calls a
 run with a SKIP line not a pass. A person still runs the matching suite at the times in the last
