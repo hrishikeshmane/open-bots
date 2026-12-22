@@ -103,6 +103,7 @@ fail](#checks-that-sometimes-fail).
 | `sidebar-rail-e2e.ts` | `--only sidebar-rail` | The sidebar and rail | the suite | 2 min (load 4-3, suite) |
 | `side-chats-e2e.ts` | `--only side-chats` | Side chats | the suite | 2 min (load 4-4, suite) |
 | `sign-in-state-e2e.ts` | `--only sign-in-state` | A browser knows whether it is signed in | the suite | 5 min (load 4-4, suite) |
+| `start-guard-e2e.ts` | `--only start-guard` | Another program on the server's port, mid-start and while running, gets no credential; six starts at once make one supervisor | the suite | 66 s (load 3), 22 checks |
 | `stream-faces-e2e.ts` | `--only stream-faces` | Faces get their players within 300 ms while replies stream: a chat opened mid-reply, another Bot starting, a group chat's next speaker, Tasks | the suite | 64 s (load 2), 6 checks |
 | `t3-builtins-e2e.ts` | `--only t3-builtins` | The server never runs its built-in instances on the user's homes | the suite | 34 s (load 4-3, suite) |
 | `tasks-e2e.ts` | `--only tasks` | The Tasks page | the suite | 70 s (load 6), 45 checks |
