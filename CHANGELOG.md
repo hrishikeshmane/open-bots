@@ -349,6 +349,10 @@ version with rough edges.
   every Bot down instead: a Bot can still answer you, but can't use its tools, and the app and
   setup say "Too many Bots to keep apart". Delete Bots or group chats you no longer use and your
   Bots work again by themselves.
+- **A Bot's edits stay in its folder while it works in two chats.** A command in one chat could
+  swap a folder for a link just as another chat saved a file there, and the file landed outside.
+  Edits and commands that run without asking now take turns in a Bot's folder, so a file may be
+  saved a moment later while a long command runs.
 - **On a Mac, a Bot in a group chat can't read your other Bots' memory.** Its shell could read
   their `MEMORY.md` and `USER.md` there; on Linux it never could.
 

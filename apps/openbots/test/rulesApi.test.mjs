@@ -166,6 +166,25 @@ describe("saved rules control API", () => {
     assert.equal((await request(port, { url: "/v1/bots/scout/rules/closers", token })).status, 400, "a thread is named");
   });
 
+  it("the session's edit grant is refused while a command may run in the Bot's folder, and holds the next one back", async () => {
+    const check = async () => (await request(port, { method: "POST", url: "/v1/bots/edit-check", token, body: { folder, files: [path.join(folder, "notes", "a.md")] } })).json;
+    const { folderTurns } = answerer;
+    const real = folderTurns.commandMayRun;
+    const noted = [];
+    const note = folderTurns.noteEdit;
+    folderTurns.noteEdit = (where) => noted.push(where);
+    try {
+      folderTurns.commandMayRun = async (where) => where === fs.realpathSync(folder);
+      assert.deepEqual(await check(), { allowed: false, reason: "a command is running in the Bot's folder", paths: [] });
+      assert.deepEqual(noted, []);
+      folderTurns.commandMayRun = async () => false;
+      assert.equal((await check()).allowed, true);
+      assert.deepEqual(noted, [fs.realpathSync(folder)]);
+    } finally {
+      Object.assign(folderTurns, { commandMayRun: real, noteEdit: note });
+    }
+  });
+
   it("Allow next time: a card whose session ended gives its rule and answers nothing; an open card can't use it", async () => {
     const target = path.join(folder, "notes", "n.md");
     answerer.setChat(chat("req-n", target, { live: false }));

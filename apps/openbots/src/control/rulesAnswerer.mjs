@@ -48,6 +48,7 @@ import { cardAction, editAction, fakeCard } from "./rulesLevel.mjs";
 import { awayEntries, createAwayDecliner } from "./awayDecline.mjs";
 import { createCodexTurnWatch } from "./codexTurnFailures.mjs";
 import { createSignInRefusalWatch } from "./signInRefusal.mjs";
+import { createFolderTurns } from "./folderTurns.mjs";
 import { ledgerAttribution } from "./handoffs.mjs";
 import { underRoomsRoot } from "./roomSeats.mjs";
 import { botsPath, sandboxToolsBin } from "./sandbox.mjs";
@@ -444,6 +445,35 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     return { botId, folder: root, botFolders: folders, identity };
   };
 
+  // An edit answered by itself and a command never go on in one Bot folder at once (folderTurns.mjs).
+  const folderTurns = createFolderTurns({
+    threadsIn: (folder) => {
+      if (lookups === null || !shellReady) return null;
+      const here = new Set([...projects.values()].filter((project) => canonicalPath(project.workspaceRoot) === folder).map((project) => project.id));
+      return [...threads.values()].filter((thread) => here.has(thread.projectId));
+    },
+    readChat: async (threadId) => {
+      if (lookups === null) throw new Error("not connected");
+      return lookups.threadChat(threadId);
+    },
+    stopped: () => stopping,
+  });
+
+  /**
+   * Answers `card` when its turn in the folder comes: at once for a call that touches no file here.
+   * `still()`: what was allowed is still true then (a link may have moved while it waited).
+   */
+  async function inTurn(threadId, requestId, bot, card, still, answer) {
+    const turn = { folder: bot.folder, threadId, requestId, nativeId: card.approval?.nativeId ?? null };
+    if (card.kind === "edit") {
+      const done = await folderTurns.edit(turn, async () => still() && answer());
+      if (!done) log(`rules: ${bot.botId}: ${requestId} left to the user (a command still runs in its folder, or its file moved)`);
+      return;
+    }
+    if (card.kind === "command") await folderTurns.command(turn, async () => still() && answer());
+    else await answer();
+  }
+
   // Cards nobody can answer where they were asked: declined after their wait (awayDecline.mjs). Not a room seat's.
   const away = createAwayDecliner({
     paths,
@@ -542,7 +572,8 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
         return;
       }
     }
-    await answerByLevel(threadId, requestId, bot, level, action, levelSummary(read, action, ctx));
+    const still = () => permissions.permissionVerdict(level, cardAction(read, ctx, { permissions, destination: ctx.destination ?? null }) ?? "other") === "run";
+    await inTurn(threadId, requestId, bot, read, still, () => answerByLevel(threadId, requestId, bot, level, action, levelSummary(read, action, ctx)));
   }
 
   /**
@@ -572,9 +603,14 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       log(`rules: ${bot.botId}: ${requestId} left to the user (${rawProblem})`);
       return;
     }
+    await inTurn(threadId, requestId, bot, card, () => decideRule([rule], card, ctx).rule !== undefined, () => sendByRule(threadId, requestId, bot, card, ctx, rule));
+  }
+
+  async function sendByRule(threadId, requestId, bot, card, ctx, rule) {
     // Stopped (or the session closed) while it looked: nothing is answered on a stale session.
-    if (stopping || lookups === null) return;
-    if (!claims.claim(threadId, requestId, "rule")) return;
+    if (stopping || lookups === null) return false;
+    if (!claims.claim(threadId, requestId, "rule")) return false;
+    let sent = false;
     try {
       const summary = qualifyCard(card, ctx).summary ?? null;
       const unattended = card.routineId !== null && card.routineId !== undefined;
@@ -585,6 +621,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       recordRuleUse(paths, bot.botId, { identity: bot.identity, ruleId: rule.id, threadId, requestId, summary, unattended, ...cap });
       await lookups.respond(threadId, requestId, "accept");
       answered += 1;
+      sent = true;
       // A send or a fetch in a routine's run: pushed, every one (the notifier; nothing is sent while push is off).
       if ((card.kind === "destination" || card.kind === "web-host") && unattended) {
         emitRuleEvent({ type: "rule-sent", botId: bot.botId, ruleId: rule.id, threadId, requestId, at: new Date().toISOString(), detail: RULE_PUSH_PHRASE[card.kind] ?? null }, log);
@@ -594,22 +631,26 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     } finally {
       claims.release(threadId, requestId, "rule");
     }
+    return sent;
   }
 
   /** Allow once because the Bot's level runs this action: recorded first (the feed's "Allowed" line), never twice. */
   async function answerByLevel(threadId, requestId, bot, level, action, summary) {
-    if (stopping || lookups === null) return;
-    if (!claims.claim(threadId, requestId, "rule")) return;
+    if (stopping || lookups === null) return false;
+    if (!claims.claim(threadId, requestId, "rule")) return false;
+    let sent = false;
     try {
       recordLevelUse(paths, { botId: bot.botId, level, action, threadId, requestId, summary });
       await lookups.respond(threadId, requestId, "accept");
       answeredByLevel += 1;
+      sent = true;
       log(`rules: ${bot.botId}: ${requestId} allowed by its level (${level}: ${action})`);
     } catch (error) {
       log(`rules: could not answer ${requestId} in ${threadId}: ${error?.message ?? error}`);
     } finally {
       claims.release(threadId, requestId, "rule");
     }
+    return sent;
   }
 
   /** QA only: a dev launcher's fake agent card, read by its words (bot-kit `fakeAction`). */
@@ -789,6 +830,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       controller?.abort();
     },
     inspect,
+    folderTurns,
     /** The live shell (Maps of its projects and threads, and its open session's reads), or null while not connected: the T3 guard's context. */
     shell: () => (lookups === null || !shellReady ? null : { projects, threads, lookups }),
     /**

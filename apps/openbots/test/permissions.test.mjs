@@ -166,6 +166,35 @@ describe("what a card is about", () => {
 });
 
 describe("the answerer at each level", () => {
+  it("an edit waits while another chat of the Bot runs a command, is checked again, and then answered", async () => {
+    const m = machine();
+    const file = path.join(m.folder, "notes", "a.md");
+    recordCall(m.paths, m.folder, "call-req-1", "Write", { file_path: file, content: "x" });
+    const beside = (status) => ({ ...editChat(file), pending: { approvals: [], questions: [] }, items: [{ kind: "command", id: "c-9", nativeId: "call-9", runId: "run-9", status, title: "Bash", command: "sleep 9" }] });
+    for (const swapped of [false, true]) {
+      let other = beside("running");
+      const answers = [];
+      const watch = async (_options, { signal, onOpen, onItem }) => {
+        onOpen({ threadChat: async (id) => (id === "thread-2" ? other : editChat(file)), respond: async (...args) => answers.push(args), pendingPreview: async () => null, runRoutineId: async () => null, routines: async () => [] });
+        onItem({ kind: "snapshot", projects: [{ id: "project-1", title: "Scout", workspaceRoot: m.folder }], threads: [{ id: "thread-1", projectId: "project-1", activeRunId: "run-1", pendingRuntimeRequest: { id: "req-1", kind: "file-change" } }, { id: "thread-2", projectId: "project-1", activeRunId: "run-9", pendingRuntimeRequest: null }] });
+        await new Promise((resolve) => signal.addEventListener("abort", resolve));
+      };
+      const answerer = createRulesAnswerer({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t" }, claims: createClaims(), watch, env: { PATH: "/usr/bin:/bin" } });
+      answerer.start();
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      assert.deepEqual(answers, [], "a command runs");
+      if (swapped) {
+        // What the command did: the folder is a link out of the Bot's folder now.
+        fs.renameSync(path.join(m.folder, "notes"), path.join(m.folder, "kept"));
+        fs.symlinkSync(m.root, path.join(m.folder, "notes"));
+      }
+      other = beside("completed");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      answerer.stop();
+      assert.deepEqual(answers, swapped ? [] : [["thread-1", "req-1", "accept"]], swapped ? "its file moved: the person's" : "the command is over");
+    }
+  });
+
   it("Ask for important things answers an edit in the Bot folder; Ask every time leaves it", async () => {
     const m = machine();
     const file = path.join(m.folder, "notes", "a.md");

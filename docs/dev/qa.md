@@ -49,6 +49,7 @@ fail](#checks-that-sometimes-fail).
 | `describe-e2e.ts` | `--only describe` | New Bot's catalog and Describe a Bot | the suite | 48 s (load 9-10, suite) |
 | `destinations-e2e.ts` | `--only destinations` | Visible scoping of where things go | the suite | 2 min (load 9-7, suite) |
 | `dock-e2e.ts` | `--only dock` | The decisions dock and folded turns | the suite | 4 min (load 4), 103 checks |
+| `edit-turns-e2e.ts` | `--only edit-turns` | Two chats of one Claude Bot at once: one runs 30 commands that swap a folder for a link out of the Bot's folder and back, the other saves 12 files there. No file is saved while a command runs, all are in the folder, none outside, and the level answers all of it (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 2 min (load 4-20), 7 checks |
 | `edited-draft-e2e.ts` | `--only edited-draft` | Drafts edited in place | the suite | 88 s (load 10-8, suite) |
 | `env-pointers-e2e.ts` | `--only env-pointers` | Set up registers the instances a launcher start writes | the suite | 29 s (load 11-11, suite) |
 | `failed-first-reply-e2e.ts` | `--only failed-first-reply` | A first reply that fails: the primary Bot's offer waits for one that goes through (PR #148) | the suite | 38 s (load 3-7), 13 checks |
@@ -1121,6 +1122,7 @@ kept in `unknown`; every request is in `log`.
 | --- | --- |
 | `claude-refused-e2e.ts` | The sign-in ends mid-chat: the card, its Sign in, status and Settings while refused and after signing in again, Try again once |
 | `claude-routine-signed-out-e2e.ts` | A routine due while signed out: fails once, Tasks lists it under Needs you in the card's words with the card's Sign in, nothing reruns by itself, Try again runs the routine (not the person's last message), then the old card drops its buttons and Tasks lets it go |
+| `edit-turns-e2e.ts` | Commands in one chat and saved files in another of the same Bot take turns: no file lands outside through a link that was not there when it was checked |
 | `claude-locked-down-e2e.ts` | The card and the sandbox before (the call that ran reads "Ran touch"); past Claude's settings limit the lock-down: no card, no tool offered, the witness command never runs and its step reads "Couldn't run touch". The filler folders are counted from the launcher's own record (a folder's share of the settings file follows this host's path lengths), at most 4 restarts and 4,000 folders; short of the lock-down it fails that one check |
 
 ## A Claude chat after a failed first run
