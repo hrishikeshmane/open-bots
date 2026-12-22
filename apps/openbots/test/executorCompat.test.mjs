@@ -13,6 +13,8 @@ import { compatLine, executorCompat, executorHostProblem, executorStatus } from 
 import { controlPaths } from "../src/control/config.mjs";
 import { compatTools, compatTrial, interpreterFiles, patchExecutorTree, systemLibDirs } from "../src/executorCompat.mjs";
 import { compatWords, managedRuntime } from "../src/executorCli.mjs";
+import { scratchDir } from "./scratch.mjs";
+import { baseEnv, cli } from "./standInServer.mjs";
 import { ensureExecutorRuntime, executorRuntimeDir, installedExecutorRuntime } from "../src/executorFetch.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 
@@ -199,6 +201,25 @@ describe("apps on an older Linux: the patched release", () => {
     await managedRuntime({ root }, { compat: { glibc: "2.26" }, tools, ensure });
     await managedRuntime({ root }, { compat: null, tools: () => assert.fail("not fetched on a new system"), ensure });
     assert.deepEqual(seen, [{ glibc: "/g", patchelf: "/p" }, null]);
+  });
+});
+
+describe("`openbots status` on an older Linux", () => {
+  it("says which system libraries the apps run with only with --verbose; the exit code and --json are as before", async () => {
+    const { setUpExecutor } = await import("../src/executorCli.mjs");
+    const base = scratchDir("openbots-compat-status-");
+    const state = path.join(base, "state");
+    setUpExecutor(controlPaths(resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: state } })), { port: 45998 });
+    const env = { ...baseEnv(), HOME: base, OPEN_BOTS_HOME: state, OPEN_BOTS_DEV_DIR: path.join(base, "dev"), OPEN_BOTS_EXECUTOR_COMPAT: "1" };
+    const plain = await cli(["status"], env);
+    assert.equal(plain.status, 1, plain.stderr);
+    assert.doesNotMatch(plain.stdout, /system libraries|glibc/);
+    const verbose = await cli(["status", "--verbose"], env);
+    assert.equal(verbose.status, 1);
+    assert.match(verbose.stdout, /^\[openbots\] apps: stopped; they run with OpenBots' own system libraries here \(glibc [\d.]+\)$/m);
+    const json = await cli(["status", "--json"], env);
+    assert.equal(json.status, 1);
+    assert.deepEqual(Object.keys(JSON.parse(json.stdout)), Object.keys(JSON.parse((await cli(["status", "--json", "--verbose"], env)).stdout)));
   });
 });
 

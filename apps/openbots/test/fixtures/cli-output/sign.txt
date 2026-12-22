@@ -3,4 +3,4 @@ exit 1
 --- stdout
 --- stderr
 [openbots] error: sign takes a share file: openbots sign <name>.openbots.json [--key ~/.ssh/id_ed25519] [--github <handle>]
-[openbots] USAGE: Run `openbots --help` for the commands and options.
+[openbots] Run `openbots --help` for the commands and options. (USAGE)

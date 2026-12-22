@@ -155,7 +155,7 @@ export function NewBotStep() {
 // A phone's chip is a 36px pill inside a clear 4px border: the tap is 44px (QA Q-17), the look and the gaps as before.
 const CHIP = "h-9 shrink-0 rounded-full border-transparent bg-control px-3.5 text-14 font-normal text-foreground hover:bg-control/80 data-pressed:bg-primary data-pressed:text-primary-foreground touch:h-11 max-md:border-4 max-md:bg-clip-padding md:h-7 finger:h-11 finger:min-w-11 finger:border-4 finger:bg-clip-padding md:min-w-0 md:px-3 md:text-13.5";
 
-/** The catalog (a search, category chips, a preview per template), "Start blank" and "Describe". */
+/** "Start blank", the catalog (a search, category chips, a preview per template) and "Describe". */
 function TemplateGallery() {
   const visibleBots = useBotDirectory().records.filter((record) => record.state?.placement.hidden !== true).length;
   const [query, setQuery] = useState("");
@@ -182,8 +182,12 @@ function TemplateGallery() {
 
   return (
     <div className="grid min-w-0 gap-8" data-testid="template-gallery">
+      {/* First, so who knows what they want never scrolls past every template. */}
+      <SettingsSection hideTitle title="Start blank">
+        <OwnRow description="Name, instructions and model. Nothing else." icon={<PlusIcon />} testId="template-blank" title="Start blank" to="/bots/new/blank" />
+      </SettingsSection>
       {/* T3's settings layout: a section title over one group of rows (the tiles are those rows). */}
-      <SettingsSection title="Start from a template" variant="plain">
+      <SettingsSection title="Or start from a template" variant="plain">
         <div className="grid min-w-0 gap-3">
           {/* Connect apps' search (T3's InputGroup) and the routine dialog's chips (T3's ToggleGroup). */}
           <SearchField label="Search templates" onValueChange={setQuery} ref={search} testId="template-search" value={query} />
@@ -210,8 +214,7 @@ function TemplateGallery() {
           {shown.length === 0 ? <EmptyState data-testid="template-none" line={query.trim() ? `No templates match “${query.trim()}”.` : "No templates here yet."} variant="inline" /> : null}
         </div>
       </SettingsSection>
-      <SettingsSection title="Or start your own">
-        <OwnRow description="Name, instructions and model. Nothing else." icon={<PlusIcon />} testId="template-blank" title="Start blank" to="/bots/new/blank" />
+      <SettingsSection title="More ways to start">
         {/* The quiet way into New room besides ⌘K (v0.5 QA design note): where you go to make
             something, and only once there are Bots enough for one. Nothing on the resting screens. */}
         {visibleBots >= MIN_ROOM_BOTS ? <OwnRow description="Two to six of your Bots in one conversation." icon={<UsersIcon />} testId="template-new-room" title="New group chat" to="/rooms/new" /> : null}
@@ -271,6 +274,8 @@ export function NewBotForm(props: { readonly template: BotTemplate | undefined }
   // The creation intro (bot-kit intro.ts); Settings › New Bots sets the default.
   const [skipIntro, setSkipIntro] = useState(() => !prefs.newBotIntro);
   const [saving, setSaving] = useState(false);
+  // The slug being made: it joins the list before this page is left, and is no other Bot with the name.
+  const [making, setMaking] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   // A refusal for room: its words get the link to a Bot to delete (./DeleteUnusedBotLink).
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -309,6 +314,7 @@ export function NewBotForm(props: { readonly template: BotTemplate | undefined }
           driver: providers.driverOf(draft.model.instanceId),
         },
       });
+      setMaking(plan.slug);
       const result = await createBot({ environmentId: directory.environmentId, control, plan, intro: !skipIntro });
       if (!result.ok) {
         setError(result.error);
@@ -362,7 +368,7 @@ export function NewBotForm(props: { readonly template: BotTemplate | undefined }
             />
           </FormSection>
         }
-        nameHint={sameNameHint(botsNamed(draft.name, directory.records))}
+        nameHint={sameNameHint(botsNamed(draft.name, directory.records, making))}
         onChange={update}
         provenModels={providers.proven}
         providers={providers.choices}

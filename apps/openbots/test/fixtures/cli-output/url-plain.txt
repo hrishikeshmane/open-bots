@@ -3,4 +3,4 @@ exit 1
 --- stdout
 --- stderr
 [openbots] error: the phone URL is off
-[openbots] REMOTE_OFF: Turn the phone address on with `openbots url`.
+[openbots] Turn the phone address on with `openbots url`. (REMOTE_OFF)

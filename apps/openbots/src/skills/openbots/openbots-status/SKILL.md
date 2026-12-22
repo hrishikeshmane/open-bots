@@ -15,8 +15,8 @@ access.
 
 ## Steps
 1. Run `openbots status --bots --json`. If it fails, read the two lines it
-   prints on stderr: the second starts with a status word (`SERVER_NOT_RUNNING`,
-   `NO_TOKEN`, ...) and says the next step. Tell the person that step in one
+   prints on stderr: the second says the next step and ends with a status word
+   in brackets (`(SERVER_NOT_RUNNING)`, `(NO_TOKEN)`, ...). Tell the person that step in one
    line. Don't retry in a loop, and don't start OpenBots unless they ask.
 2. For each Bot in `bots`, say in one line:
    - its name and its `health` word (`failing`, `paused`, `waiting`,

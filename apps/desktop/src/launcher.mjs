@@ -39,9 +39,9 @@ export const launcherModule = (launcher, file) => import(pathToFileURL(path.join
  */
 export const startArgs = (launcher) => ["start", "--quiet", ...(launcher.packaged ? ["--from-service"] : [])];
 
-/** The status word of a failed launcher command (`[openbots] SERVER_NOT_RUNNING: …`), or null. */
+/** The status word of a failed launcher command: it ends the line after the error (`[openbots] Start OpenBots: … (SERVER_NOT_RUNNING)`), or null. */
 export function failureWord(stderr) {
-  const match = /^\[openbots\] ([A-Z_]+): /mu.exec(stderr);
+  const match = /^\[openbots\] error: [^]*^\[openbots\] (?!error: ).*\(([A-Z][A-Z_]+)\)$/mu.exec(stderr);
   return match ? match[1] : null;
 }
 

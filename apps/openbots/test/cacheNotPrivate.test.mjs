@@ -23,7 +23,7 @@ describe("a download cache open to others", { skip: process.platform === "win32"
     assert.equal(started.status, 1, started.stdout + started.stderr);
     assert.match(started.stderr, new RegExp(`the download cache ${cache.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")} is open to others \\(mode 755\\)`));
     assert.ok(started.stderr.includes(`run \`chmod 700 ${cache}\``), started.stderr);
-    assert.match(started.stderr, /CACHE_NOT_PRIVATE: /);
+    assert.match(started.stderr, / \(CACHE_NOT_PRIVATE\)$/m);
     assert.doesNotMatch(started.stderr, /SERVER_MISSING|openbots setup/);
     // The check stays: nothing was taken from it, and its mode is the person's to change.
     assert.equal(fs.statSync(cache).mode & 0o777, 0o755);
