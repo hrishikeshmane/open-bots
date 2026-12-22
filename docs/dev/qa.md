@@ -1436,7 +1436,7 @@ rather than lingering; distributions other than the runner's Ubuntu with systemd
 
 ## A newcomer's first run, measured
 
-`node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun] [--installer --release-port N] [--service-default]`
+`node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun] [--installer --release-port N] [--service-default] [--sealed] [--whole [--stopped-for S]]`
 types the README's install command into a real pseudo-terminal in a throwaway `HOME` (so the
 launcher sees a person), answers any `[Y/n]` with Enter, then opens the link setup produced in
 headless Chrome and does what a person would until the first reply. It writes `transcript.txt`,
@@ -1472,6 +1472,14 @@ compare a change the same way on the same machine.
   (`release-server.mjs`: the tarball under its version, its `SHA256SUMS`, the release list and
   `install.sh`). `summary.json` then lists what the installer fetched, in order
   (`installerRequests`).
+- `--sealed` runs all of it in a network and mount namespace of its own (only loopback, the person's own
+  agent files covered; exit 2 where none can be made). Use it on any computer with a real Claude Code.
+  It needs `--seed-cache`.
+- `--whole` goes on after the first reply, in the same page and terminal: a second Bot by hand,
+  `openbots status`, `stop`, `status`, `start` (after `--stopped-for` seconds, 8 by default) and
+  `uninstall`. `summary.json` `whole` has each command's seconds and its longest silence with the words
+  before it, and each page's words. It fails when the page left open says to set up again after the
+  start.
 
 ## No-terminal QA (connect a browser, remote access without Tailscale, a stopped OpenBots)
 

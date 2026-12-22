@@ -7,7 +7,7 @@
 //
 //   node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports 4883,4894,4889 \
 //     --executor-port 4896 --stub-port 4897 [--scenario healthy|no-cli|signed-out|codex-only|busy-port|no-tools|ssh] \
-//     [--seed-cache] [--rerun] [--keep] [--installer --release-port 4870]
+//     [--seed-cache] [--rerun] [--keep] [--installer --release-port 4870] [--sealed] [--whole]
 //
 // Scenarios (each a fresh HOME):
 //   healthy    Claude Code installed and able to answer; a desktop session (the link is opened)
@@ -26,6 +26,15 @@
 // `curl -fsSL <release site>/install.sh | sh`, against a copy of the GitHub release site on
 // 127.0.0.1:--release-port (release-server.mjs: this tarball under its version, its SHA256SUMS,
 // the release list, and install.sh itself), through OPEN_BOTS_RELEASE_TEST_BASE_URL.
+//
+// --sealed runs all of it in a network and mount namespace of its own (fixtures/offline-namespace.mjs,
+// Linux): only loopback, and the person's own agent files covered. Use it wherever this computer has
+// a real Claude Code: nothing it starts can reach a model or read a real sign-in. Needs --seed-cache
+// (nothing can be downloaded in there); exits 2 where no namespace can be made.
+// --whole goes on after the first reply, in the same terminal and the same open page: a second Bot
+// by hand, `openbots status`, `stop` (what the page then says), `status`, `start` (the page back by
+// itself), and `uninstall`, answered as a person who wants it gone. `summary.whole` has each step's
+// seconds, its last line, and the longest wait with nothing said; every command's transcript is kept.
 //
 // --service-default measures what a real install does since setup turns the always-on service on by
 // default: OPEN_BOTS_SERVICE_DEFAULT=on with a FAKE service manager first on PATH (fake-systemctl.mjs
@@ -48,6 +57,7 @@ import { parseArgs } from "node:util";
 
 import { findNativeClaude } from "../lib/nativeClaude.mjs";
 import { launchChrome } from "./cdp.mjs";
+import { enterOfflineNamespace, insideOfflineNamespace, sealOfflineNamespace } from "./fixtures/offline-namespace.mjs";
 import { removeState } from "./removeState.mjs";
 
 const { values } = parseArgs({
@@ -65,8 +75,21 @@ const { values } = parseArgs({
     installer: { type: "boolean", default: false },
     "release-port": { type: "string" },
     "service-default": { type: "boolean", default: false },
+    sealed: { type: "boolean", default: false },
+    whole: { type: "boolean", default: false },
+    "stopped-for": { type: "string", default: "8" },
   },
 });
+if (values.sealed) {
+  if (!values["seed-cache"]) throw new Error("--sealed needs --seed-cache: nothing can be downloaded in there");
+  const refused = enterOfflineNamespace(import.meta.filename);
+  if (refused !== null) {
+    process.stdout.write(`SKIP  ${refused.skip}\n`);
+    process.exit(2);
+  }
+  const { covered } = sealOfflineNamespace();
+  process.stdout.write(`[journey] sealed: loopback only${covered.length > 0 ? `; covered ${covered.join(", ")}` : ""}\n`);
+}
 const SCENARIOS = ["healthy", "no-cli", "signed-out", "codex-only", "busy-port", "no-tools", "ssh"];
 if (!SCENARIOS.includes(values.scenario)) throw new Error(`--scenario is one of ${SCENARIOS.join(", ")}`);
 for (const name of ["tarball", "out", "ports", "executor-port", "stub-port"]) if (!values[name]) throw new Error(`--${name} is required`);
@@ -234,9 +257,18 @@ function typeCommand(command, { cwd, answers = [] }) {
     let answeredAt = -1;
     let seen = 0;
     const at = () => Math.round((Date.now() - t0) / 100) / 10;
+    // The longest wait in which the terminal showed nothing new, and the last words before it.
+    const quiet = { seconds: 0, after: "" };
+    let spokeAt = t0;
+    const hush = () => {
+      const seconds = Math.round((Date.now() - spokeAt) / 100) / 10;
+      if (seconds > quiet.seconds) Object.assign(quiet, { seconds, after: (partial.split("\r").pop().trim() || lines.findLast((line) => line.text.trim() !== "")?.text.trim()) ?? "(nothing yet)" });
+      spokeAt = Date.now();
+    };
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
       seen += chunk.length;
+      hush();
       partial += strip(chunk).replaceAll("\r\n", "\n");
       // A progress line redrawn in place counts once: only what follows the last carriage return stays.
       const parts = partial.split("\n");
@@ -258,8 +290,9 @@ function typeCommand(command, { cwd, answers = [] }) {
     const timer = setTimeout(() => child.kill("SIGKILL"), 20 * 60_000);
     child.on("close", (status) => {
       clearTimeout(timer);
+      hush();
       if (partial.trim() !== "") lines.push({ t: at(), text: partial.split("\r").pop() });
-      resolve({ lines, questions, status, seconds: at(), rawBytes: seen });
+      resolve({ lines, questions, status, seconds: at(), rawBytes: seen, quiet });
     });
   });
 }
@@ -304,8 +337,9 @@ const VIEWS = [
   ["390-light", 390, 844, false],
   ["390-dark", 390, 844, true],
 ];
-async function walk(link) {
-  const chrome = await launchChrome();
+async function walk(link, then = async () => {}) {
+  // Root of its own namespace (--sealed): Chrome's sandbox can't start there, and the namespace is the bound.
+  const chrome = await launchChrome(insideOfflineNamespace() ? { args: ["--no-sandbox"] } : {});
   const walked = { screens: [], questions: [], secondsToChat: null, secondsToComposer: null, secondsToReply: null, consoleErrors: [], end: null };
   try {
     const page = await chrome.newPage({ width: 1440, height: 900 });
@@ -402,10 +436,66 @@ async function walk(link) {
     walked.end ??= "timed out";
     walked.screenText = (await page.evaluate("document.body.innerText").catch(() => "")).slice(0, 3000);
     walked.consoleErrors = page.consoleErrors.slice(0, 20);
+    if (walked.end === "reply") await then({ page, shoot, typeInto, key });
   } finally {
     await chrome.close();
   }
   return walked;
+}
+
+/** `openbots …` typed in the terminal after the first run; its transcript, its time and its longest silence. */
+async function typedAfter(label, args, answers = []) {
+  const typed = await typeCommand(`openbots ${args}`, { cwd: home, answers });
+  const text = typed.lines.map((line) => `${String(line.t).padStart(6)}s  ${line.text}`).join("\n").replace(/(http\S+?\/pair)\S*/g, "$1…").replace(/(pairing code[^:]*: )\S+/g, "$1…");
+  fs.writeFileSync(path.join(out, `transcript-${label}.txt`), `$ openbots ${args}\n${text}\n`);
+  const row = { command: `openbots ${args}`, status: typed.status, seconds: typed.seconds, quiet: typed.quiet, questions: typed.questions, last: typed.lines.findLast((line) => line.text.trim() !== "")?.text.trim().replace(/(http\S+?\/pair)\S*/g, "$1…") ?? "" };
+  say(`$ ${row.command}: exit ${row.status}, ${row.seconds} s, longest silence ${row.quiet.seconds} s`);
+  return row;
+}
+/** The rest of a person's first day (--whole), in the page that has the first reply and the terminal. */
+async function restOfTheDay({ page, shoot, typeInto }) {
+  const whole = (summary.whole = {});
+  const said = () => page.evaluate("document.body.innerText").catch(() => "");
+  const timed = async (label, ready, seconds = 60) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < seconds * 1000) {
+      if (await page.evaluate(ready).catch(() => false)) break;
+      await sleep(50);
+    }
+    const row = { label, seconds: Math.round((Date.now() - t0) / 100) / 10, ready: Boolean(await page.evaluate(ready).catch(() => false)), says: (await said()).replace(/\s*\n\s*/g, " | ").slice(0, 1500) };
+    await shoot(label);
+    return row;
+  };
+  const composer = "(() => { const box = document.querySelector('[data-testid=composer-input]'); return !!box && !box.disabled; })()";
+  // A Bot of their own: New Bot in the sidebar, Start blank, a name, Create.
+  await page.click("[data-testid=toolbar-new-bot]");
+  whole.newBot = await timed("new-bot", "!!document.querySelector('[data-testid=new-bot]')", 15);
+  await page.click("[data-testid=template-blank]");
+  await page.waitFor("[data-testid=bot-name]");
+  await typeInto("[data-testid=bot-name]", "Scout");
+  whole.newBotForm = await timed("new-bot-form", "true", 5);
+  await page.evaluate("document.querySelector('[data-testid=new-bot-form]').requestSubmit(), 'noop'");
+  whole.newBotChat = await timed("new-bot-chat", `!document.querySelector('[data-testid=new-bot-form]') && ${composer}`, 30);
+  whole.status = await typedAfter("status", "status");
+  whole.stop = await typedAfter("stop", "stop");
+  whole.pageStopped = await timed("page-stopped", "/openbots start/.test(document.body.innerText)", 30);
+  whole.statusStopped = await typedAfter("status-stopped", "status");
+  // Stopped long enough that the open page's own retries have slowed down, as over a coffee.
+  await sleep(Number(values["stopped-for"]) * 1000);
+  // What the open page's setup row says from now on, each change with its time: a browser that was
+  // connected before the stop must never be told to connect again.
+  await page.evaluate("(() => { const t0 = Date.now(); let last = null; window.__rows = []; setInterval(() => { const said = document.querySelector('[data-testid=roster-readiness]')?.innerText ?? ''; if (said !== last) window.__rows.push([Date.now() - t0, (last = said)]); }, 50); return 'watching'; })()");
+  whole.start = await typedAfter("start", "start");
+  whole.pageBack = await timed("page-back", `!/openbots start/.test(document.body.innerText) && ${composer}`);
+  await sleep(25_000);
+  whole.setupRowAfterStart = await page.evaluate("window.__rows");
+  whole.checks = { "the open page never says to set up again after a stop and a start": whole.setupRowAfterStart.every(([, said]) => said === "") };
+  for (const [name, ok] of Object.entries(whole.checks)) {
+    say(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : ` ${JSON.stringify(whole.setupRowAfterStart)}`}`);
+    if (!ok) failed = true;
+  }
+  whole.uninstall = await typedAfter("uninstall", "uninstall", [[/./, "y"]]);
+  whole.leftAfterUninstall = fs.existsSync(home) ? fs.readdirSync(home).filter((name) => fs.existsSync(path.join(home, name))) : [];
 }
 
 // ---- the run ----------------------------------------------------------------------------------
@@ -449,6 +539,7 @@ try {
     downloadedBytes: Object.fromEntries(Object.keys(after).map((dir) => [dir, after[dir] - before[dir]])),
     firstLineAt: printed[0]?.t ?? null,
     lastLineAt: printed.at(-1)?.t ?? null,
+    quiet: setup.quiet,
   };
   say(`setup: exit ${setup.status}, ${setup.seconds} s, ${printed.length} lines, ${setup.questions.length} question(s)`);
 
@@ -460,7 +551,7 @@ try {
   for (const file of ["transcript.txt", "transcript-timed.txt"]) fs.writeFileSync(path.join(out, file), fs.readFileSync(path.join(out, file), "utf8").replace(/(http\S+?\/pair)\S*/g, "$1…").replace(/(pairing code[^:]*: )\S+/g, "$1…"));
   const link = openedLink ?? printedLink;
   if (link) {
-    summary.app = await walk(link);
+    summary.app = await walk(link, values.whole ? restOfTheDay : undefined);
     say(`app: ${summary.app.screens.length} screen(s), ended: ${summary.app.end}, first reply at ${summary.app.secondsToReply ?? "-"} s`);
   }
   summary.modelRequests = modelRequests;
