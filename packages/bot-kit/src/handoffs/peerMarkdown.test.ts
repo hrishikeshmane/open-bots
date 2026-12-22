@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { peerText } from "./envelope.ts";
+import { isScriptJoiner, peerText } from "./envelope.ts";
 import { peerDrawnText, peerMarkdown, peerMarkdownCovers, peerTokens } from "./peerMarkdown.ts";
 
 // The safe subset (review round 4): every character is drawn, or is a syntax marker of a construct
@@ -26,6 +26,38 @@ describe("peerMarkdown", () => {
     const tagged = peerText(`a${Array.from("**bold** [x](y)", (char) => String.fromCodePoint(0xe0000 + char.charCodeAt(0))).join("")}b`).text;
     const blocks = peerMarkdown(tagged);
     expect(blocks).toEqual([{ kind: "paragraph", inlines: [{ kind: "text", text: [{ text: "a", mark: false }, { text: '⟦TAG ×15 "**bold** [x](y)"⟧', mark: true }, { text: "b", mark: false }] }] }]);
+  });
+
+  // A group chat's reply is drawn whole, and each of these took time with the square of its length:
+  // 1.5 to 6 s at 32,000 characters. At 120,000 that is 20 s or more, and well under one now, so the
+  // suite's own limit on a test tells them apart.
+  const LONG = 120_000;
+  for (const [name, text] of [
+    ["bold nothing closes", "**a ".repeat(LONG / 4)],
+    ["italics nothing closes", "_a ".repeat(LONG / 3)],
+    ["blank lines inside a list item", `- a${"\n".repeat(LONG)}  b`],
+    ["a gap in a heading", `# a${" ".repeat(LONG)}b`],
+    ["a gap after a <", `a <${" ".repeat(LONG)}b`],
+  ] as const) {
+    it(`reads a long text in time that grows with its length: ${name}`, () => {
+      const clean = peerText(text).text;
+      expect(peerMarkdownCovers(clean, peerDrawnText(peerMarkdown(clean)))).toBe(true);
+    });
+  }
+
+  it("asks whether a joiner is spelling without reading the whole text", () => {
+    const text = "\u0645\u06CC\u200C".repeat(LONG / 3);
+    let spelling = 0;
+    for (let at = 0; at < text.length; at += 1) if (isScriptJoiner(text, at)) spelling += 1;
+    expect(spelling).toBe(LONG / 3 - 1);
+  });
+
+  it("closes bold and italic at the first closer after each opener", () => {
+    const kinds = (text: string) => peerMarkdown(text).flatMap((block) => (block.kind === "paragraph" ? block.inlines.map((node) => node.kind) : [block.kind]));
+    expect(kinds("**a** x **b** y **c")).toEqual(["strong", "text", "strong", "text"]);
+    expect(kinds("**a _b** c_ d")).toEqual(["strong", "text"]);
+    expect(kinds("_a **b_ c** _d_")).toEqual(["em", "text", "em"]);
+    expect(kinds("**a\n\nb**")).toEqual(["text", "text"]);
   });
 
   it("checks order, not just presence", () => {
