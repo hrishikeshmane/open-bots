@@ -2,7 +2,9 @@
 // Bots that already exist when this computer's own bubblewrap becomes one OpenBots does not take
 // (older than 0.12.0), and when it stops being one: the real server, the real Claude Code, a local
 // stub for the model (no sign-in, no model call), a private throwaway stack. Every turn asks for
-// one plain Bash command that writes a file; every card it raises is allowed. What is owed:
+// one plain Bash command that writes a file; every card it raises is allowed, by the Bot's own
+// permission level (the launcher answers it within a moment) or by this script, whichever is first:
+// `settled` says who. What is owed:
 //   before   the command runs (the control);
 //   begins   the old bubblewrap appears while OpenBots runs and a conversation is open: in that
 //            same conversation, and for a Bot made meanwhile, the command does not run, no file is
@@ -35,6 +37,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
+import { allowCard, settledBy } from "./fixtures/allowCard.ts";
 import { stubEnvironment } from "./fixtures/claude-stub-cli.mjs";
 import { startClaudeStubModel } from "./fixtures/claude-stub-model.mjs";
 import { enterStubStack } from "./fixtures/claude-stub-stack.ts";
@@ -204,21 +207,25 @@ try {
     await withT3Script(t3(), (client) => client.send(bot.threadId, `Please run it (${serial}).`));
     bot.runs += 1;
     let chat: ThreadChatView | null = null;
-    let cards = 0;
+    /** Each card of this turn: who allowed it. */
+    const settled = new Map<string, string>();
+    const card = (requestId: string) => ({ state: scratch, botId: bot.slug, threadId: bot.threadId, requestId });
+    const old = new Set(((await withT3Script(t3(), (client) => client.threadChat(bot.threadId))) as ThreadChatView).requests.map((request) => request.id));
     for (const at = Date.now(); Date.now() - at < 90_000; await sleep(300)) {
       chat = (await withT3Script(t3(), (client) => client.threadChat(bot.threadId))) as ThreadChatView;
       for (const approval of chat.pending.approvals) {
-        cards += 1;
-        await withT3Script(t3(), (client) => client.respond(bot.threadId, approval.requestId, "accept"));
+        if (settled.has(approval.requestId)) continue;
+        settled.set(approval.requestId, await allowCard(card(approval.requestId), () => withT3Script(t3(), (client) => client.respond(bot.threadId, approval.requestId, "accept"))));
       }
       if (chat.runs.length >= bot.runs && !chat.activity.working && ["completed", "failed", "interrupted", "cancelled"].includes(chat.runs.at(-1)?.status ?? "")) break;
     }
     fs.writeFileSync(stop, "");
     await done;
     const seen = (JSON.parse(out || "[]") as Array<{ exe: string; command: boolean }>).filter((entry) => entry.command).map((entry) => entry.exe);
+    for (const request of chat?.requests ?? []) if (!old.has(request.id) && !settled.has(request.id)) settled.set(request.id, settledBy(card(request.id)) ?? `nobody known (${request.status}, ${request.decision})`);
     // A turn that never reached the model would leave its command to the next one: nothing after it would mean anything.
     if (stub.results.length === answers) throw new Error(`turn ${serial} never asked for its command (run ${chat?.runs.at(-1)?.status ?? "none"}): Claude Code did not start?`);
-    return { ran: fs.existsSync(path.join(bot.folder, file)), cards, run: chat?.runs.at(-1)?.status ?? null, said: stub.results.slice(answers).map((result) => result.text.slice(0, 160)), seen };
+    return { ran: fs.existsSync(path.join(bot.folder, file)), settled: [...settled.values()], run: chat?.runs.at(-1)?.status ?? null, said: stub.results.slice(answers).map((result) => result.text.slice(0, 160)), seen };
   };
   type Turn = Awaited<ReturnType<typeof turn>>;
   // The command was asked for (the model's call got an answer), and it did not happen.
