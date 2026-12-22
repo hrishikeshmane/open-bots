@@ -49,7 +49,7 @@ fail](#checks-that-sometimes-fail).
 | `describe-e2e.ts` | `--only describe` | New Bot's catalog and Describe a Bot | the suite | 48 s (load 9-10, suite) |
 | `destinations-e2e.ts` | `--only destinations` | Visible scoping of where things go | the suite | 2 min (load 9-7, suite) |
 | `dock-e2e.ts` | `--only dock` | The decisions dock and folded turns | the suite | 4 min (load 4), 103 checks |
-| `edit-turns-e2e.ts` | `--only edit-turns` | Two chats of one Claude Bot at once: one runs 30 commands that swap a folder for a link out of the Bot's folder and back, the other saves 12 files there. No file is saved while a command runs, all are in the folder, none outside, and the level answers all of it (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 2 min (load 4-20), 7 checks |
+| `edit-turns-e2e.ts` | `--only edit-turns` | Two chats of one Claude Bot at once: one runs 30 commands that swap a folder for a link out of the Bot's folder and back, the other saves 20 files there. No file is saved while a command runs, all are in the folder, none outside, and the level answers all of it (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 2 min (load 4-20), 7 checks |
 | `edited-draft-e2e.ts` | `--only edited-draft` | Drafts edited in place | the suite | 88 s (load 10-8, suite) |
 | `env-pointers-e2e.ts` | `--only env-pointers` | Set up registers the instances a launcher start writes | the suite | 29 s (load 11-11, suite) |
 | `failed-first-reply-e2e.ts` | `--only failed-first-reply` | A first reply that fails: the primary Bot's offer waits for one that goes through (PR #148) | the suite | 38 s (load 3-7), 13 checks |
