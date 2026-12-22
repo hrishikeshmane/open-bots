@@ -161,7 +161,7 @@ describe("a credential goes out only on a connection to this install's server", 
     }
   });
 
-  it("a server that accepts nothing is waited for, then sent nothing", { skip: process.platform !== "linux" }, async () => {
+  it("a server that accepts nothing is waited for, then sent nothing", { skip: process.platform === "linux" ? false : "macOS names the listening process before anyone accepts: connectionPeer.test.mjs has this case there" }, async () => {
     const server = await program();
     process.kill(server.pid, "SIGSTOP");
     try {
