@@ -880,12 +880,16 @@ export function createRoomHost({
     const partial = !usage.complete;
     const reply = chat.items.findLast((item) => item.kind === "assistant" && item.runId === runId && !item.streaming) ?? null;
     const name = (await contextOf(spec, state)).names.get(turn.slug) ?? turn.slug;
+    const { isServerCutNotice } = await loadHandoffsKit();
+    const restarted = chat.items.some((item) => item.runId === runId && isServerCutNotice(item));
     const outcome =
       run.status === "completed"
         ? { kind: "replied", text: reply?.text ?? "", replyId: newRoomMessageId(now()), threadId: member.memberThreadId }
-        : run.status === "interrupted" && turn.stopped !== true
-          ? { kind: "failed", reason: `${name} was interrupted; nothing was posted.` }
-          : { kind: "failed", reason: `${name} stopped with an error; nothing was posted.` };
+        : restarted
+          ? { kind: "failed", reason: `OpenBots restarted before ${name} finished; nothing was posted.` }
+          : run.status === "interrupted" && turn.stopped !== true
+            ? { kind: "failed", reason: `${name} was interrupted; nothing was posted.` }
+            : { kind: "failed", reason: `${name} stopped with an error; nothing was posted.` };
     return { outcome, extras: { runId, threadId: member.memberThreadId, tokens, partial } };
   }
 

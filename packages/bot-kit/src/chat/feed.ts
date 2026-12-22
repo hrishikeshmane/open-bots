@@ -70,7 +70,8 @@ import { fallbackAnswering, fallbackAskingNotice, fallbackFeedMarks } from "../f
 import { isLiveItem, stepFor, type StepRow } from "./steps.ts";
 import { isLevelRuleId } from "../permissions/index.ts";
 import type { BotRowLayout, PeerSender, BotFeedRow, FeedOptions, AssistantItem } from "./feedRows.ts";
-import { modelNameKey, ALLOWED_BY_LEVEL, TIME_GAP_MS, timeCaption, TERMINAL_RUN, AWAY_DECLINED_TEXT, FRESH_BOUNDARY, NO_REPLY_TEXT, CODEX_GATE_CHECKING, CHANNEL_ATTRIBUTION, CHANNEL_PLACEHOLDER, looksLikeChannelFrame, handoffCardNote, isServerCutNotice, STEER_CUT_CHIP, steerCutReplies, defaultIsMemoryPath, memoryEditLine, unnamedTargetDetail, UNSAFE_FORM_NOTE, FILE_CONTENT_NOTE, clampWords, deriveWorkedFor, foldsWithTurn, COMPUTER_CONFIRM_TITLE, COMPUTER_CONFIRM_NO_SUMMARY } from "./feedRules.ts";
+import { modelNameKey, ALLOWED_BY_LEVEL, TIME_GAP_MS, timeCaption, TERMINAL_RUN, AWAY_DECLINED_TEXT, FRESH_BOUNDARY, NO_REPLY_TEXT, CODEX_GATE_CHECKING, CHANNEL_ATTRIBUTION, CHANNEL_PLACEHOLDER, looksLikeChannelFrame, handoffCardNote, STEER_CUT_CHIP, steerCutReplies, defaultIsMemoryPath, memoryEditLine, unnamedTargetDetail, UNSAFE_FORM_NOTE, FILE_CONTENT_NOTE, clampWords, deriveWorkedFor, foldsWithTurn, COMPUTER_CONFIRM_TITLE, COMPUTER_CONFIRM_NO_SUMMARY } from "./feedRules.ts";
+import { isServerCutNotice } from "./serverCut.ts";
 import { sameReads, sameOptions, onlyStreamedTextChanged, onlyRepliesChanged, dayCaptionHolds } from "./feedChanges.ts";
 import { capitalize, computerConfirmOfLink, approvalOutcomeDetail, editedDetail, editedBody, callSucceeded } from "./feedOutcomes.ts";
 import { type Pre, type BotRowOf, type DistributiveOmit, pendingRow, replyRows, streamingReplyRows, PEER_RUN, placePeerCaptions, ACKS, foldAcknowledgements } from "./feedParts.ts";
@@ -773,6 +774,7 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
               detail: formatClock(item.startedAt ?? item.updatedAt, options.locale, options.timeZone),
               tone: "default",
               more: item.text,
+              tag: "routine",
             });
             break;
           }
@@ -1527,7 +1529,8 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
     out.forEach((entry, index) => {
       if (entry.runId === null) return;
       lastRowOf.set(entry.runId, index);
-      if (SAYS.has(entry.row.kind)) spoke.add(entry.runId);
+      // The routine's own name above its run is what started it, not a word from the Bot.
+      if (SAYS.has(entry.row.kind) && !(entry.row.kind === "chip" && entry.row.tag === "routine")) spoke.add(entry.runId);
       if (entry.row.kind === "worked" || entry.row.kind === "steps" || entry.row.kind === "outcome") didWork.add(entry.runId);
     });
     const silent = [...didWork].filter((runId) => !spoke.has(runId) && runId !== activeRunId && runsById.get(runId)?.status === "completed");

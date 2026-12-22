@@ -75,6 +75,17 @@ const derive = (view: ThreadChatView, overrides: Partial<FeedOptions> = {}) => c
 const kinds = (rows: ReadonlyArray<BotFeedRow>) => rows.map((row) => row.kind);
 const chips = (rows: ReadonlyArray<BotFeedRow>) => rows.filter((row): row is Extract<BotFeedRow, { kind: "chip" }> => row.kind === "chip");
 
+describe("a routine that ran and said nothing", () => {
+  it("says it finished without replying: its own name above is not a word from the Bot", () => {
+    const rows = derive(chat([routineMessage(), tool("Read")]));
+    expect(chips(rows).map((chip) => chip.strong ?? chip.text)).toEqual(["Morning scan", "It finished without replying"]);
+    expect(rows.at(-1)).toMatchObject({ kind: "chip", tag: "no-reply" });
+    // Its reply, or any other line of the run's own, is a word from it.
+    expect(chips(derive(chat([routineMessage(), tool("Read"), say("All clear.")]))).filter((chip) => chip.tag === "no-reply")).toEqual([]);
+    expect(chips(derive(chat([routineMessage(), tool("Read"), say("You've hit your session limit · resets 4:10pm")]))).filter((chip) => chip.tag === "no-reply")).toEqual([]);
+  });
+});
+
 describe("quiet runs", () => {
   const quiet = () => chat([routineMessage(), say("Checking the inbox."), tool("Read"), say("NO_REPLY")]);
 

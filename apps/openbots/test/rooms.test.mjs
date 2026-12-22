@@ -726,6 +726,25 @@ describe("rooms: the budget (I12; Fable rooms r1 change 3)", () => {
     host.stop();
   });
 
+  it("a member cut by a restart is said so: neither its error nor somebody's Stop", async () => {
+    for (const [notice, said] of [[true, "OpenBots restarted before Chief of Staff finished; nothing was posted."], [false, "Chief of Staff stopped with an error; nothing was posted."]]) {
+      const m = machine();
+      const t3 = fakeT3(m);
+      const host = await hostOn(m, t3);
+      await host.create({ name: "Crew", bots: ["chief", "writer"], lead: "chief" });
+      await say(host, "crew", "go");
+      await host.tick();
+      const seat = await seatThread(m, "crew", "chief");
+      // What the server writes as it comes back (ProviderRuntimeRecoveryService): the run cancelled, its note beside it.
+      const run = t3.threads.get(seat).runs.at(-1);
+      if (notice) t3.threads.get(seat).items.push({ kind: "notice", id: `${run.id}:signal:server-recovery`, runId: run.id, message: "Cancelled because the server shut down before the provider work completed." });
+      t3.reply(seat, null, { status: "cancelled" });
+      await host.tick();
+      assert.equal((await lines(m, "crew")).findLast((line) => line.kind === "event")?.text, said);
+      host.stop();
+    }
+  });
+
   it("a partial turn's tokens are a lower bound: it waits for the total, then counts the larger of the bound and the estimate, and never toward the pause (round-4 review)", async () => {
     const m = machine();
     const t3 = fakeT3(m);
