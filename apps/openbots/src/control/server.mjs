@@ -788,7 +788,7 @@ export async function startControlServer({
           // An external Executor that didn't answer the start's look gets a few more looks first.
           if (atStart && result.declined !== "off" && !result.reachable && result.mode === "external") {
             const again = await lookAgainAtStart(mine, result.error ?? "Executor isn't answering yet");
-            if (again.outcome === "stopped" || run !== mine) return false;
+            if (again.outcome === "stopped") return false;
             result = again.outcome === "on" ? again.result : { ...result, error: again.error };
           }
           if (run !== mine) return false;

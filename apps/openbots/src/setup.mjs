@@ -59,6 +59,8 @@ import { setUpExecutor } from "./executorCli.mjs";
 import { defaultServiceRefusal, detectKind, serviceWords } from "./service.mjs";
 import { wslAlwaysOnWords, wslFoundText, wslRefusal } from "./wsl.mjs";
 import { hostEnvFile, mergeServiceEnv, readServiceEnv, serviceEnvChanges, serviceEnvFile, servicePath, writeServiceEnv } from "./serviceEnv.mjs";
+import { instanceBusy, onlyAdds } from "./control/providerPickup.mjs";
+import { readOwnerProviderNames, withoutStaleProviderEnvironment } from "./control/sandboxProviderEnv.mjs";
 import { MAC_DEV_TOOLS_MISSING, macDeveloperTools } from "./macDevTools.mjs";
 import { serverBotsAuth } from "./statusBlockers.mjs";
 import { readT3Settings } from "./t3Settings.mjs";
@@ -855,9 +857,13 @@ export async function appsStep(paths, { dev = false, check = false, noApps = fal
  * writes the Bots' config dir and settings (`POST /v1/bots-provider/ensure`), then the `claude-bots`
  * instance is registered with the server through the adapter's script client (T3 validates it;
  * skipped when the server's settings already hold exactly it), then the server's own probe says
- * whether the Bots are signed in. `{ configDir, authenticated, authLabel, problem }`.
+ * whether the Bots are signed in. The server ends every reply of an instance it rewrites, so a second
+ * setup follows the launcher's own rule (providerPickup.mjs `onlyAdds`): a write that only adds, while
+ * one of the Bots' chats has a turn or background work, is left to the launcher, which writes it once
+ * they are quiet (PICKUP_HOLD_MAX_MS at most). Anything taken away or changed is written now. The
+ * owner's own variables on the instance stay. `{ configDir, signedIn, authLabel, problem }`.
  */
-async function setUpBots(ctx, paths, { changes, refresh = false, probe = true, waitMs = ctx.probeWaitMs ?? PROBE_WAIT_MS }) {
+export async function setUpBots(ctx, paths, { changes, refresh = false, probe = true, waitMs = ctx.probeWaitMs ?? PROBE_WAIT_MS }) {
   try {
     await ctx.verifyTargets();
     const info = await controlPost(ctx, paths, "/v1/bots-provider/ensure");
@@ -866,32 +872,43 @@ async function setUpBots(ctx, paths, { changes, refresh = false, probe = true, w
     const instance = settings?.providerInstances?.[kit.BOTS_PROVIDER_INSTANCE_ID];
     // The control API's list, then the owner's Claude Code provider variables, which only the launcher reads (sandbox.mjs ownerProviderEnvironment).
     const listed = Array.isArray(info.providerEnvironment) ? info.providerEnvironment : [];
-    const environment = [...listed, ...(ownerProviderEnvironment({ home: ctx.layout.userHome }) ?? []).filter((entry) => !listed.some((each) => each.name === entry.name))];
+    const owner = ownerProviderEnvironment({ home: ctx.layout.userHome });
+    const environment = [...listed, ...(owner ?? []).filter((entry) => !listed.some((each) => each.name === entry.name))];
     // The server keeps a credential's value apart (its entry here is empty), so a credential is compared by name; a changed one is the launcher's next look to write.
     const stored = Array.isArray(instance?.environment) ? instance.environment : [];
+    // Less what the owner's Claude Code settings dropped (nothing is judged dropped while those can't be read).
+    const kept = withoutStaleProviderEnvironment(stored, environment, owner === null ? new Set() : readOwnerProviderNames(paths.controlDir));
+    const inPlace = instance?.driver === "claudeAgent" && instance?.enabled !== false && instance?.config?.homePath === info.configDir;
     const configured =
-      instance?.driver === "claudeAgent" &&
-      instance?.enabled !== false &&
-      instance?.config?.homePath === info.configDir &&
+      inPlace &&
+      kept.length === stored.length &&
       kit.botsEnvironmentMatches(stored, environment.filter((entry) => entry.sensitive !== true)) &&
       environment.every((entry) => entry.sensitive !== true || stored.some((each) => each?.name === entry.name && each.sensitive === true));
     const session = issueSession(ctx);
     try {
-      const { withT3Script } = await loadScriptClient();
+      const { withT3Script } = await (ctx.loadScriptClient ?? loadScriptClient)();
       const options = { url: ctx.t3Url, token: session.token };
-      if (!configured) {
-        await withT3Script(options, (t3) => t3.upsertProviderInstance(kit.BOTS_PROVIDER_INSTANCE_ID, kit.botsProviderInstanceConfig(info.configDir, environment, true)));
+      const wanted = kit.botsInstanceEnvironment(kept, environment);
+      // A credential's stored value is empty here: the same name counts as the same value, as above.
+      const current = stored.map((entry) => (entry?.sensitive === true && !entry.value ? { ...entry, value: environment.find((each) => each.name === entry.name)?.value ?? "" } : entry));
+      const held =
+        !configured &&
+        inPlace &&
+        onlyAdds(current, wanted, new Set((owner ?? []).map((entry) => entry.name))) &&
+        instanceBusy(await withT3Script(options, (t3) => t3.listThreads).then((threads) => ({ threads: new Map(threads.map((thread) => [thread.id, thread])) }), () => null), kit.BOTS_PROVIDER_INSTANCE_ID) === true;
+      if (!configured && !held) {
+        await withT3Script(options, (t3) => t3.upsertProviderInstance(kit.BOTS_PROVIDER_INSTANCE_ID, kit.botsProviderInstanceConfig(info.configDir, wanted, true)));
         changes.push("Bots' instance");
       }
       // A server that just started answers with its cached last probe first (QA MVP: "not yet" for a
       // Bedrock login that worked): signed in settles it; anything else waits for a probe that
       // finished after this asked (or 45 s).
       // An install that was set up before and whose last probe said signed in: nothing to wait for.
-      if (configured && !refresh && serverBotsAuth(ctx.layout) === "authenticated") return { configDir: info.configDir, signedIn: true, authLabel: null, problem: null };
+      if ((configured || held) && !refresh && serverBotsAuth(ctx.layout) === "authenticated") return { configDir: info.configDir, signedIn: true, authLabel: null, problem: null };
       // No CLI to probe: the app's first screen installs it, and says so.
       if (!probe) return { configDir: info.configDir, signedIn: null, authLabel: null, problem: null };
       const asked = Date.now();
-      let probing = refresh || !configured;
+      let probing = refresh || !(configured || held);
       if (probing) await withT3Script(options, (t3) => t3.refreshProvider(kit.BOTS_PROVIDER_INSTANCE_ID)).catch(() => {});
       let status = null;
       let settled = false;

@@ -184,7 +184,7 @@ describe("the launcher's look at an external Executor as it starts, again", () =
     const waits = [];
     const wait = (ms, signal) =>
       new Promise((resolve) => {
-        waits.push({ ms, end: () => resolve(true) });
+        waits.push({ ms, signal, end: () => resolve(true) });
         signal.addEventListener("abort", () => resolve(false), { once: true });
       });
     const api = await launcher(machine(url), { lookAgainMs: [5_000, 10_000], wait });
@@ -192,7 +192,9 @@ describe("the launcher's look at an external Executor as it starts, again", () =
       (await api.call(1)).resolve(UNREACHABLE(url));
       await until("the look again's wait", () => waits.length === 1);
       assert.equal(waits[0].ms, 5_000);
+      assert.equal(waits[0].signal.aborted, false);
       assert.equal((await api.post("/v1/executor/turn-on")).json.state, "starting");
+      assert.equal(waits[0].signal.aborted, true, "the start's wait ends with the person's turn-on, not up to 30 s later");
       const pressed = await api.call(2);
       assert.equal(pressed.options.hostProblem, undefined, "a person's turn-on is the full one");
       pressed.resolve({ ...UNREACHABLE(url), reachable: true, error: null });
@@ -204,6 +206,29 @@ describe("the launcher's look at an external Executor as it starts, again", () =
       assert.equal(waits.length, 1);
       assert.equal((await api.get()).turnOn.state, "on");
       assert.deepEqual(api.lines.filter((line) => line.startsWith("apps: on") || line.startsWith("apps: not")), ["apps: on"]);
+    } finally {
+      api.server.close();
+    }
+  });
+
+  it("a wait that ended just as a person pressed Turn on changes nothing of theirs: no look, no failure said", async () => {
+    const url = "http://127.0.0.1:9";
+    // A wait whose time was up as the turn-on came: it says so, whatever its signal does after.
+    const waits = [];
+    const wait = (_ms, signal) => new Promise((resolve) => waits.push({ signal, end: () => resolve(true) }));
+    const api = await launcher(machine(url), { lookAgainMs: [5_000, 10_000], wait });
+    try {
+      (await api.call(1)).resolve(UNREACHABLE(url));
+      await until("the look again's wait", () => waits.length === 1);
+      await api.post("/v1/executor/turn-on");
+      const pressed = await api.call(2);
+      waits[0].end();
+      for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(api.calls.length, 2, "the run that gave way looks no more");
+      assert.equal((await api.get()).turnOn.state, "starting", "the person's turn-on is still what the page reads");
+      assert.ok(!api.lines.some((line) => line.startsWith("apps: not started")), api.lines.join("\n"));
+      pressed.resolve({ ...UNREACHABLE(url), reachable: true, error: null });
+      await api.state("on");
     } finally {
       api.server.close();
     }

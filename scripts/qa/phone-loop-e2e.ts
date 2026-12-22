@@ -86,7 +86,7 @@ let failures = 0;
 let pageErrors: ReadonlyArray<string> = [];
 let pageErrorsSeen = 0;
 function check(label: string, ok: boolean, detail?: unknown) {
-  for (; pageErrorsSeen < pageErrors.length; pageErrorsSeen += 1) say(`     page error before this check: ${pageErrors[pageErrorsSeen]!.slice(0, 300)}`);
+  for (; pageErrorsSeen < pageErrors.length; pageErrorsSeen += 1) say(`     page error before this check: ${pageErrors[pageErrorsSeen]}`);
   say(`${ok ? "ok  " : "FAIL"} ${label}${!ok && detail !== undefined ? `\n     ${JSON.stringify(detail)?.slice(0, 600)}` : ""}`);
   if (!ok) failures += 1;
   return ok;
@@ -647,7 +647,14 @@ try {
   // Chrome reports as a CORS error (the server's own startup guard, D81; cold-cache and bring-in
   // narrow the same line). Every other error still fails this.
   const starting = /\/\.well-known\/t3\/environment' from origin .* blocked by CORS policy/;
-  check("no page errors (but the restarting server's CORS-less 503)", page.consoleErrors.filter((line) => !/Failed to load resource|net::ERR/.test(line) && !starting.test(line)).length === 0, page.consoleErrors.slice(0, 5));
+  const unexpected = page.consoleErrors.filter((line) => !/Failed to load resource|net::ERR/.test(line) && !starting.test(line));
+  check("no page errors (but the restarting server's CORS-less 503)", unexpected.length === 0, unexpected.slice(0, 5));
+  // A refusal of the launcher's (seen once on /v1/stream after its restart): what Chrome read, and what the launcher logged then.
+  if (unexpected.length > 0) {
+    for (const line of page.corsRefusals().filter((entry) => !entry.includes("/.well-known/t3/environment"))) say(`     refused: ${line}`);
+    const log = path.join(scratch, "logs", "supervisor.log");
+    if (fs.existsSync(log)) for (const line of fs.readFileSync(log, "utf8").split("\n").filter((entry) => /control API|stopp|server started|error/i.test(entry)).slice(-25)) say(`     launcher: ${line.slice(0, 240)}`);
+  }
 } catch (error) {
   check(`run finished (${(error as Error).message})`, false);
 } finally {
