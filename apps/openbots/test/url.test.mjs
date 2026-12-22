@@ -76,6 +76,7 @@ describe("openbots url", () => {
   let server;
   let port;
   const minted = [];
+  let revokeFails = false;
 
   before(async () => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-url-")));
@@ -97,7 +98,13 @@ describe("openbots url", () => {
       enabledAt: new Date().toISOString(),
       verifiedAt: new Date().toISOString(),
     }));
-    const deviceSessions = { mintPairing: (id) => (minted.push(id), { credential: `pairing-for-${id}` }), revokeSessions: () => 1 };
+    const deviceSessions = {
+      mintPairing: (id) => (minted.push(id), { credential: `pairing-for-${id}` }),
+      revokeSessions: () => {
+        if (revokeFails) throw new Error("no answer");
+        return 1;
+      },
+    };
     server = await startControlServer({ port: 0, paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, ensureOnStart: false, deviceSessions });
     port = server.address().port;
   });
@@ -168,6 +175,24 @@ describe("openbots url", () => {
     const { ctx } = context();
     await assert.rejects(() => createRemoteCli(ctx).pairPhone(), /remote access is off: `npm run openbots -- url` turns it on/);
     await assert.rejects(() => createRemoteCli(context({ plain: true }).ctx).url(), /the phone URL is off/);
+  });
+
+  it("devices --revoke-all says signed out of the server only when every phone's session ended", async () => {
+    const claimOne = () => server.devices.claim({ code: server.devices.mintCode().code, label: "Pixel", origin: `https://${HOST}` });
+    const { ctx, said } = context({ "revoke-all": true });
+    claimOne();
+    await createRemoteCli(ctx).devices();
+    assert.match(said.at(-1), /signed out of the launcher and the server/);
+    revokeFails = true;
+    try {
+      const { device } = claimOne();
+      said.length = 0;
+      await createRemoteCli(ctx).devices();
+      assert.doesNotMatch(said[0], /and the server/);
+      assert.match(said[1], new RegExp(`${device.id}: its server session wasn't revoked`));
+    } finally {
+      revokeFails = false;
+    }
   });
 
   it("devices --revoke with an id no phone has says so with the CLI's next step, not the app's", async () => {
