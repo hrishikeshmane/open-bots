@@ -354,7 +354,7 @@ version with rough edges.
   `env -S`, `find -exec`, `tar --to-command` or `python3 -c` asks, and so do `git checkout` of a
   file, `zip -m` and a file outside the Bot's folder reached through `..` or a link. Before, each
   ran without asking. A command that can't be read, or not quickly, asks too. What a program or a
-  script does by itself is not read: `make clean`, a script file, an editor's own commands, or code
+  script does by itself is not read: `make clean`, a script file, an editor's own delete, or code
   that replaces a file still run without asking, inside the Bot's sandbox.
 - **On a Mac, a Bot in a group chat can't read your other Bots' memory.** Its shell could read
   their `MEMORY.md` and `USER.md` there; on Linux it never could.

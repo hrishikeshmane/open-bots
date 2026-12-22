@@ -35,7 +35,7 @@ reason to answer:
    the known words for it in code on the line (`python3 -c`, `ruby -e`). So does a place outside
    the folder, and so does a command that can't be read, or not within the reading's budget
    (`readingBudget.mjs`: steps and time, since the launcher answers nothing else meanwhile). What a
-   program or script does by itself is not read (`make clean`, a script file, `vim -c`, code that
+   program or script does by itself is not read (`make clean`, a script file, an editor's own delete, code that
    builds a name or replaces a file, `: > x`, `cp /dev/null x`): the sandbox is what holds that. A
    web card is classed by the
    tool Claude recorded. A connector call takes the class connectors-mcp gave the tool.
