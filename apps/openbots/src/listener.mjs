@@ -307,13 +307,13 @@ const netstatAsync = () =>
 /**
  * Who holds the far end of ONE open connection, this process's from 127.0.0.1:`localPort` to
  * 127.0.0.1:`port`: `ours` (one of `pids`), `other`, `waiting` (nobody has accepted it yet), `gone`
- * (closed at that end), or `unknown` (it can't be read here), each but `ours` with a `reason`. Unlike a look at who listens, this can't be
+ * (closed at that end, or the process there is ending), or `unknown` (it can't be read here), each but `ours` with a `reason`. Unlike a look at who listens, this can't be
  * out of date: an accepted connection stays with the process that accepted it, whoever takes the
  * port next. Linux: the far end is a row of its own in /proc/net/tcp{,6}, whose inode is 0 until a
  * process accepts it. macOS: netstat names the pid (the listener's until it is accepted, and a
  * listener that closes takes its unaccepted connections with it).
  */
-export async function connectionPeer(port, localPort, { pids, procRoot = "/proc", platform = process.platform, netstat = netstatAsync } = {}) {
+export async function connectionPeer(port, localPort, { pids, uid = process.getuid?.() ?? null, procRoot = "/proc", platform = process.platform, netstat = netstatAsync } = {}) {
   if (platform === "linux") {
     const rows = socketRows(procRoot);
     if (rows === null) return { peer: "unknown", reason: "no /proc/net here" };
@@ -330,6 +330,9 @@ export async function connectionPeer(port, localPort, { pids, procRoot = "/proc"
     const held = socketHolders(inodes, pids, { procRoot });
     if (inodes.every((inode) => held.has(`socket:[${inode}]`))) return { peer: "ours", reason: null };
     const holders = processesHolding(inodes, { procRoot });
+    // Ours by its user and held by nobody: the process that accepted it is ending, as our server does at a
+    // restart. (Another user's processes can't be read, so theirs is told by the uid.)
+    if (holders.length === 0 && ends.every((fields) => Number(fields[7]) === uid)) return { peer: "gone", reason: "the process at the other end is ending" };
     return { peer: "other", reason: `another process (${holders.length > 0 ? pidList(holders) : "pid unknown"}) accepted the connection to 127.0.0.1:${port}` };
   }
   if (platform === "darwin") {

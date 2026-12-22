@@ -156,6 +156,25 @@ describe("who listens on a loopback port (/proc; security review of FI-03)", () 
     assert.equal(checkListener(4861, { pids: [700], uid: me, platform: "darwin", run: (command) => (command === "/usr/sbin/netstat" ? { status: 0, stdout: unknown } : { status: 1, stdout: "" }) }).supported, false);
   });
 
+  it("says who holds the far end of one connection on Linux: ours, another's, nobody yet, or a process that is ending", async () => {
+    const near = `${v4("127.0.0.1")}:${(4861).toString(16).toUpperCase().padStart(4, "0")}`;
+    const end = (localPort, state, uid, inode) => `   0: ${near} ${v4("127.0.0.1")}:${localPort.toString(16).toUpperCase().padStart(4, "0")} ${state} 00000000:00000000 00:00000000 00000000 ${String(uid).padStart(5)}        0 ${inode} 1 0000000000000000 100 0 0 10 0`;
+    const procRoot = fakeProc({
+      tcp: [
+        end(50000, "01", me, 211),
+        end(50001, "01", me, 212),
+        end(50002, "01", me, 0),
+        end(50003, "01", me, 213), // held by nobody of this user's: its process is ending
+        end(50004, "01", 4242, 214), // another user's, whose processes can't be read
+        end(50005, "08", me, 211),
+      ],
+      pids: { 700: { sockets: [211] }, 900: { sockets: [212] } },
+    });
+    const at = async (localPort) => (await connectionPeer(4861, localPort, { pids: [700], uid: me, procRoot, platform: "linux" })).peer;
+    assert.deepEqual([await at(50000), await at(50001), await at(50002), await at(50003), await at(50004), await at(50005), await at(50006)], ["ours", "other", "waiting", "gone", "other", "gone", "waiting"]);
+    fs.rmSync(procRoot, { recursive: true, force: true });
+  });
+
   it("says who holds the far end of one connection on macOS, in both of netstat's tables", async () => {
     const tables = [
       { header: "Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)          rxbytes      txbytes  rhiwat  shiwat          process:pid    state  options", who: (pid) => `node:${pid}  00102 00000108` },

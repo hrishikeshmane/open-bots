@@ -290,7 +290,8 @@ gate and the signed webhook posts. The launcher's `loadScriptClient()` refuses a
 notifier's are dropped at once and revoked before the server is started again
 (`limits/sessionRevoker.mjs`), so one that did reach another program is refused from the server's
 first answer on. A revoke that fails holds the start for 10 s at most; then the server starts, the
-launcher uses a new session, and the revoke is tried until it works, by the next launcher too
+launcher uses a new session, and the revoke is tried until it works (the log says a failure at once, and a wait for
+a server that is ending or starting only after 30 s), by the next launcher too
 (`run/sessions-to-revoke.json`: ids, never a bearer). A phone's and a browser's own sessions are not
 ended by a restart: for those the checked connection is all there is.
 

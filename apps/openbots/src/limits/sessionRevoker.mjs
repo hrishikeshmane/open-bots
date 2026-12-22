@@ -15,6 +15,8 @@ export const REVOKE_HOLD_MS = 10_000;
 const RETRY_FIRST_MS = 500;
 const RETRY_MAX_MS = 60_000;
 const ATTEMPT_MS = 10_000;
+/** How long a revoke may wait for a server that is ending or starting before the log says so. */
+export const QUIET_WAIT_MS = 30_000;
 
 const idsIn = (file) => {
   try {
@@ -27,10 +29,18 @@ const idsIn = (file) => {
 
 /**
  * `revoke(id, timeoutMs)`: one run of the CLI, rejecting when it failed. `file`: the ids still to
- * revoke (ids, never bearers), so the next launcher goes on with them. `mayRun()`: whether a run is
- * safe now (no server of ours runs, or it holds its port).
+ * revoke (ids, never bearers), so the next launcher goes on with them.
+ *
+ * `server()`: this install's server now. A run is safe, and made, only with `none` (it doesn't run)
+ * and `ours` (it runs and holds its port). Not with `away` (it runs, and nobody holds the port: it is
+ * starting, or ended a moment ago) nor `taken` (another program holds the port).
+ *
+ * The log says a revoke failed at once with `none`. While the server runs, a run that can't be made,
+ * or that a server still starting turns away, is a wait and not a failure: said only after
+ * QUIET_WAIT_MS. `taken` is said at the second look in a row (RETRY_FIRST_MS apart): at the first,
+ * the server may have ended this moment, which the launcher hears a little after the port is free.
  */
-export function createSessionRevoker({ revoke, file = null, mayRun = () => true, log = () => {}, now = () => Date.now() }) {
+export function createSessionRevoker({ revoke, file = null, server = () => "none", log = () => {}, now = () => Date.now() }) {
   const pending = new Set(file === null ? [] : idsIn(file));
   /** The runs going on, by id. */
   const runs = new Map();
@@ -39,6 +49,12 @@ export function createSessionRevoker({ revoke, file = null, mayRun = () => true,
   let timer = null;
   let tries = 0;
   let complained = false;
+  /** Since when a revoke has waited for the server, and how many looks in a row found another program on its port. */
+  let waitingSince = null;
+  let taken = 0;
+  /** Which look this is (several ids may be tried in one), and the last one that found the port taken. */
+  let looks = 0;
+  let lastTaken = -1;
   /** While a start is held: a run must be over by then, and none begins after it until `started()`: one still going keeps the server's database, and the server would not start. */
   let holdUntil = Infinity;
 
@@ -58,12 +74,19 @@ export function createSessionRevoker({ revoke, file = null, mayRun = () => true,
     log(`server session: the old session could not be revoked yet (${reason}). The launcher no longer uses it, and tries again until it is revoked.`);
   };
 
+  const wait = (reason) => {
+    waitingSince ??= now();
+    if (now() - waitingSince >= QUIET_WAIT_MS) complain(reason);
+  };
+
   const finish = () => {
     clearTimeout(timer);
     timer = null;
     tries = 0;
     if (complained) log("server session: the old session is revoked");
     complained = false;
+    waitingSince = null;
+    taken = 0;
     const done = waiters;
     waiters = [];
     for (const tell of done) tell(true);
@@ -72,13 +95,23 @@ export function createSessionRevoker({ revoke, file = null, mayRun = () => true,
   const attempt = async (id) => {
     const left = Math.min(ATTEMPT_MS, holdUntil - now());
     if (left <= 0) return;
-    if (!mayRun()) return complain("this install's server doesn't hold its port");
+    const state = server();
+    if (state === "taken") {
+      if (looks !== lastTaken) taken += 1;
+      lastTaken = looks;
+      if (taken > 1) complain("another program holds the server's port");
+      return;
+    }
+    taken = 0;
+    if (state === "away") return wait("this install's server doesn't answer on its port");
     try {
       await revoke(id, left);
       pending.delete(id);
       save();
     } catch (error) {
-      complain(String(error?.message ?? error));
+      const reason = String(error?.message ?? error);
+      if (state === "none") complain(reason);
+      else wait(reason);
     }
   };
 
@@ -93,6 +126,7 @@ export function createSessionRevoker({ revoke, file = null, mayRun = () => true,
           if (runs.size > 0 || timer !== null) return;
           timer = setTimeout(() => {
             timer = null;
+            looks += 1;
             for (const each of pending) void run(each);
           }, Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** tries));
           timer.unref?.();

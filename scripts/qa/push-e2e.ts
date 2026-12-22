@@ -116,7 +116,7 @@ let worker = null as ChildProcess | null;
 const workerLog = path.join(scratch, "worker.log");
 
 /** The private stack's server: the only process the worker sends its bearer to. */
-const serverPid = () => (JSON.parse(fs.readFileSync(path.join(paths.root, "run", "state.json"), "utf8")) as { t3Pid: number }).t3Pid;
+const serverPid = () => (JSON.parse(fs.readFileSync(path.join(stackRoot, "run", "state.json"), "utf8")) as { t3Pid: number }).t3Pid;
 
 function startWorker(): Promise<void> {
   const configFile = path.join(scratch, "worker.json");

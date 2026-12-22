@@ -288,11 +288,15 @@ const serverGuard = createServerGuard({ port: Number(new URL(config.t3Url).port)
 const t3Cli = { command: config.command, env: config.extraEnv ?? {}, t3Home: config.t3Home };
 if (config.control) {
   // The server's CLI writes the database itself with no server running; else it goes through the port.
-  const mayRevoke = () => child === null || serverGuard.check().ok;
-  revoker = createSessionRevoker({ revoke: revokeWithT3CliAsync(t3Cli), file: path.join(config.runDir, "sessions-to-revoke.json"), mayRun: mayRevoke, log: note });
+  const serverNow = () => {
+    if (child === null) return "none";
+    const verdict = serverGuard.check();
+    return verdict.ok ? "ours" : verdict.exposed ? "taken" : "away";
+  };
+  revoker = createSessionRevoker({ revoke: revokeWithT3CliAsync(t3Cli), file: path.join(config.runDir, "sessions-to-revoke.json"), server: serverNow, log: note });
   // The launcher's own session, behind the guard: limits, session restarts, saved rules, chat deletes and the
   // chat sweep all get their bearer from it.
-  limitsSession = guardedSession(launcherSession(t3Cli, { file: path.join(config.runDir, "launcher-t3-session.json"), log: note, room: () => freeBytes(config.t3Home), revoker, mayRevokeNow: mayRevoke }), serverGuard, { log: note });
+  limitsSession = guardedSession(launcherSession(t3Cli, { file: path.join(config.runDir, "launcher-t3-session.json"), log: note, room: () => freeBytes(config.t3Home), revoker, mayRevokeNow: () => ["none", "ours"].includes(serverNow()) }), serverGuard, { log: note });
 }
 writeWhole(config.pidFile, `${process.pid}\n`);
 // With a session an earlier launcher left, the server waits for its revoke; else it starts at once.

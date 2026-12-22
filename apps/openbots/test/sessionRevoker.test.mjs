@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
-import { createSessionRevoker } from "../src/limits/sessionRevoker.mjs";
+import { createSessionRevoker, QUIET_WAIT_MS } from "../src/limits/sessionRevoker.mjs";
 import { launcherSession } from "../src/limits/t3.mjs";
 import { freePorts } from "./freePorts.mjs";
 import { scratchDir } from "./scratch.mjs";
@@ -75,16 +75,68 @@ describe("the revoker", () => {
     await until("it tries on", () => runs.length > before);
   });
 
-  it("runs the CLI only when that is safe (a server of ours that doesn't hold its port would send another program a session)", async () => {
-    let safe = false;
-    const runs = [];
-    const revoker = createSessionRevoker({ revoke: async (id) => runs.push(id), mayRun: () => safe });
-    assert.equal(await revoker.add("s1"), false);
+  /** A revoker on a clock of the test's, its server in `box.state`. */
+  function rig({ state, fail = () => null }) {
+    const box = { state, at: 0, runs: 0, lines: [] };
+    box.revoker = createSessionRevoker({
+      now: () => box.at,
+      server: () => box.state,
+      log: (line) => box.lines.push(line),
+      revoke: async () => {
+        box.runs += 1;
+        const why = fail(box);
+        if (why !== null) throw new Error(why);
+      },
+    });
+    return box;
+  }
+
+  it("a server that ended or is starting is waited for in silence, and never sent anything; then it is revoked", async () => {
+    const box = rig({ state: "away" });
+    assert.equal(await box.revoker.add("s1"), false);
     await sleep(700);
-    assert.deepEqual(runs, []);
-    safe = true;
-    await until("it runs", () => revoker.pending().length === 0);
-    assert.deepEqual(runs, ["s1"]);
+    assert.equal(box.runs, 0, "no run while nobody of ours holds the port");
+    box.state = "ours";
+    await until("it is revoked", () => box.revoker.pending().length === 0);
+    assert.equal(box.runs, 1);
+    assert.deepEqual(box.lines, []);
+  });
+
+  it("a server that has just begun to listen turns the CLI away: that is a wait too", async () => {
+    const box = rig({ state: "ours", fail: ({ runs }) => (runs < 3 ? "ServerAlreadyRunningError: a server already owns it" : null) });
+    await box.revoker.add("s1");
+    await until("it is revoked", () => box.revoker.pending().length === 0);
+    assert.equal(box.runs, 3);
+    assert.deepEqual(box.lines, []);
+  });
+
+  it("a wait that goes on past the limit is said, once", async () => {
+    const box = rig({ state: "away" });
+    await box.revoker.add("s1");
+    await sleep(600);
+    assert.deepEqual(box.lines, []);
+    box.at = QUIET_WAIT_MS;
+    await until("it is said", () => box.lines.length > 0);
+    await sleep(2_500);
+    assert.equal(box.lines.length, 1, box.lines.join("\n"));
+    assert.match(box.lines[0], /could not be revoked yet \(this install's server doesn't answer on its port\)/);
+  });
+
+  it("another program on the port is said at the second look, and nothing is run", async () => {
+    const box = rig({ state: "taken" });
+    await Promise.all([box.revoker.add("s1"), box.revoker.add("s2")]);
+    assert.deepEqual(box.lines, [], "the first look: the server may have ended this moment");
+    await until("it is said", () => box.lines.length > 0, 3_000);
+    assert.match(box.lines[0], /could not be revoked yet \(another program holds the server's port\)/);
+    assert.equal(box.runs, 0);
+  });
+
+  it("another program there for one look only is not said: the server had ended, and the CLI revokes", async () => {
+    const box = rig({ state: "taken" });
+    await box.revoker.add("s1");
+    box.state = "none";
+    await until("it is revoked", () => box.revoker.pending().length === 0);
+    assert.deepEqual(box.lines, []);
   });
 
   it("a session an earlier launcher left in its file (it was killed) is dropped and revoked, never used", async () => {
