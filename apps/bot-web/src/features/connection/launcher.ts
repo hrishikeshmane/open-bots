@@ -88,7 +88,8 @@ export type ActionResult = { readonly ok: true } | { readonly ok: false; readonl
  * to probe its login: the owner's own Claude Code login, which the Bots read (launcher sandbox.mjs
  * `ownerLoginStore`) and never write. A dev launcher without `--with-claude`
  * (`devWithClaude: false`) keeps real Claude off: the instance is registered off and not probed
- * (real-Claude QA RC2-03).
+ * (real-Claude QA RC2-03). An update the launcher holds until the Bots' replies are done
+ * (`instanceWaits`) is left to it, its probe too: writing the instance now would end them.
  */
 export async function setUpBots(environmentId: EnvironmentId): Promise<ActionResult> {
   const control = readLauncherControl(environmentId);
@@ -104,9 +105,11 @@ export async function setUpBots(environmentId: EnvironmentId): Promise<ActionRes
     configDir: ensured.value.configDir,
     environment: ensured.value.providerEnvironment,
     enabled,
+    waits: ensured.value.instanceWaits === true,
   });
   if (!registered.ok) return { ok: false, error: registered.error };
-  if (enabled) await runCommand(t3.servers.refreshProviders, { environmentId, instanceId: BOTS_PROVIDER_INSTANCE_ID });
+  const left = ensured.value.instanceWaits === true && !registered.value.changed;
+  if (enabled && !left) await runCommand(t3.servers.refreshProviders, { environmentId, instanceId: BOTS_PROVIDER_INSTANCE_ID });
   // The ensure's report was read before T3 had the instance: read it again now, or readiness
   // keeps "T3's text generation instance is not set up yet" until the next Re-check (FI-09).
   await refreshLauncher();

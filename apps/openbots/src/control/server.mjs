@@ -846,7 +846,7 @@ export async function startControlServer({
     // t3StartedAt: when the supervisor last started T3 (ISO), so bot-web can tell requests a
     // restart cut off (T3 cancels them as its sessions close, just before) from other ends.
     ["GET", ["v1", "health"], () => ({ ok: true, api: CONTROL_API_VERSION, launcher: launcherVersion, t3Version: t3Version ?? null, dev: Boolean(dev), t3StartedAt: t3StartedAt() ?? null, stopping: stopping() ?? null, disk: diskWord(diskSpace) })],
-    ...botsProviderRoutes({ paths, readJson, ensure, refreshPersonas }),
+    ...botsProviderRoutes({ paths, readJson, ensure, refreshPersonas, instanceWaits: async (instanceId) => (await pickup?.waits(instanceId)) ?? false }),
     ...executorRoutes({ paths, readJson, query, executorConfig, executorLive, allowedOrigin, devHostProblem, startTurnOn, turnOnState: () => turnOn }),
     ...connectorsRoutes({ paths, readJson, query }),
     ...notifyRoutes({ paths, readJson, notifications, presence }),
