@@ -338,6 +338,7 @@ export async function runSetup(ctx) {
 async function setupSteps(ctx, { out, liveRow }) {
   const { layout, values, version } = ctx;
   const devTools = ctx.devTools ?? macDeveloperTools;
+  const sandboxSupport = ctx.sandboxSupport ?? botsSandboxSupport;
   const check = values.check === true;
   // Every row where nobody is waiting on it (a script, CI, the desktop app's progress screen reads
   // them) or it was asked for; a person at a terminal reads only what changed or needs them.
@@ -381,7 +382,7 @@ async function setupSteps(ctx, { out, liveRow }) {
   print(`OpenBots ${version}${check ? " (checking only: nothing changes)" : ""}`);
 
   // 1. This computer, the ports, the install, the server.
-  const release = osRelease();
+  const release = (ctx.osRelease ?? osRelease)();
   if (!["linux", "darwin"].includes(process.platform)) return stop(`OpenBots runs on Linux and macOS, not ${process.platform}.`);
   // The chat server brings its own runtime; the launcher itself is tested on Node 24.
   const oldNode = nodeRefusal();
@@ -458,7 +459,7 @@ async function setupSteps(ctx, { out, liveRow }) {
     warn(SAFETY, `can't run safely from a folder this deep: set OPEN_BOTS_HOME to a shorter one, then run \`openbots setup\` again${full ? ` (${tooLong})` : ""}`);
   } else if (process.platform === "darwin") {
     // Part of macOS: nothing to install, only the trial (sandbox.mjs seatbeltTrial).
-    const support = botsSandboxSupport(paths);
+    const support = sandboxSupport(paths);
     if (support.available) ok("Sandbox", "macOS's sandbox passed its check", false);
     else {
       sandboxReady = false;
@@ -467,13 +468,13 @@ async function setupSteps(ctx, { out, liveRow }) {
     // Apple's git and python3 are stand-ins until its command line tools are installed (macDevTools.mjs).
     if (devTools({ platform: process.platform }).state === "missing") warn("Mac tools", MAC_DEV_TOOLS_MISSING);
   } else {
-    let support = botsSandboxSupport(paths);
+    let support = sandboxSupport(paths);
     let why = null;
     let prebuilt = true;
     if (!support.available && !check) {
       live(SAFETY, "getting the tools they run with");
       try {
-        const result = await ensureSandboxTools(layout, { from: values["tools-from"] ?? null });
+        const result = await (ctx.sandboxTools ?? ensureSandboxTools)(layout, { from: values["tools-from"] ?? null });
         if (result.action === "installed") changes.push("sandbox tools");
         if (result.action === "trial-failed") why = result.problem;
         if (result.action === "unsupported") {
@@ -483,7 +484,7 @@ async function setupSteps(ctx, { out, liveRow }) {
       } catch (error) {
         why = String(error?.message ?? error);
       }
-      support = botsSandboxSupport(paths);
+      support = sandboxSupport(paths);
     }
     if (support.available && nestedUsernsRefused(support)) warn(SAFETY, sandboxSetupLine({ support, why, release, full }));
     else if (support.available) ok("Sandbox", `bubblewrap and socat passed the sandbox check${support.binaries?.bwrap ? ` (${short(path.dirname(support.binaries.bwrap))})` : ""}`, false);
