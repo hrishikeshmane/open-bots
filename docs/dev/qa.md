@@ -197,6 +197,7 @@ fail](#checks-that-sometimes-fail).
 | `soak-probe.mjs` | run by soak.mjs (a worker thread) | The soak's probe of the launcher's event loop; keeps every answer over 50 ms with its time (`launcherSlow`) for soak-prof's `read` | used by other scripts | runs inside the scripts that use it |
 | `soak-prof.mjs` | `node scripts/qa/soak-prof.mjs attach --pid PID --expect supervisor.mjs --out DIR --minutes 130`, `stop …`, `read --out DIR [--samples FILE]` | A CPU profile of a running launcher for hours, and every block over 50 ms with its stack | by hand | ~15 ms of the launcher's thread a 20 s chunk |
 | `soak-lib.mjs` | imported | The soak's readings and summary, and `profileBlocks` (soak-prof's reading of a CPU profile's blocks) | used by other scripts | runs inside the scripts that use it |
+| `phoneHand.mjs` | imported | Real touches on a 390 page: what is under the finger, what jumps, the keyboard's height | used by other scripts | runs inside first-run-journey `--phone` |
 | `phoneAudit.mjs` | imported | The phone's rules (overflow, targets, input zoom) checked in a page | used by other scripts | runs inside the scripts that use it |
 
 ## Behind a proxy (`proxy-record.mjs`)
@@ -1445,7 +1446,7 @@ rather than lingering; distributions other than the runner's Ubuntu with systemd
 
 ## A newcomer's first run, measured
 
-`node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun] [--installer --release-port N] [--service-default] [--sealed] [--whole [--stopped-for S]]`
+`node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun] [--installer --release-port N] [--service-default] [--sealed] [--whole [--stopped-for S] | --phone]`
 types the README's install command into a real pseudo-terminal in a throwaway `HOME` (so the
 launcher sees a person), answers any `[Y/n]` with Enter, then opens the link setup produced in
 headless Chrome and does what a person would until the first reply. It writes `transcript.txt`,
@@ -1489,6 +1490,12 @@ compare a change the same way on the same machine.
   `uninstall`. `summary.json` `whole` has each command's seconds and its longest silence with the words
   before it, and each page's words. It fails when the page left open says to set up again after the
   start.
+- `--phone` walks the same install on a 390x844 touch screen instead: pairing, the first reply, New
+  Bot, its first reply, a file, Settings, Tasks and back. Every press is a real touch where a finger
+  would land (`scripts/qa/phoneHand.mjs`), and the keyboard takes its height off the screen while a
+  field has the focus. `summary.json` `phone` has each press, each layout shift nobody pressed for,
+  and the phone audit of every screen. It fails on a press with too little room, a shift, or an audit
+  finding. Chrome has no iOS keyboard, no Safari toolbar and no WebKit: those need a real phone.
 
 ## No-terminal QA (connect a browser, remote access without Tailscale, a stopped OpenBots)
 

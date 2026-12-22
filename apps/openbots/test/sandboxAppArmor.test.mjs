@@ -271,6 +271,12 @@ describe("what setup, status and the tools command say", () => {
     const line = sandboxSetupLine({ support, release: { ID: "ubuntu" }, has: () => true });
     assert.equal(line, `can't run safely here yet: this computer's AppArmor blocks their sandbox. Run \`sudo sh ${script}\` once (it lets only OpenBots' own sandbox tool through), then \`openbots setup\` again`);
     assert.match(sandboxSetupLine({ support, release: { ID: "ubuntu" }, has: () => true, full: true }), /kernel\.apparmor_restrict_unprivileged_userns is 1; undo: `sudo sh .* --remove`; bwrap \(fails the sandbox trial/);
+    // No package of the distro's (Amazon Linux 2): the command that tries again and says what fails, then the guide.
+    const guide = "https://github.com/hrishikeshmane/open-bots/blob/main/docs/guide/sandbox-without-root.md";
+    const amazon = { support: { ...support, fix: null }, release: { ID: "amzn", VERSION_ID: "2" }, has: () => true };
+    assert.equal(sandboxSetupLine(amazon), `can't run safely here yet: run \`openbots tools install\` (if it says they can't run here, see ${guide}), then \`openbots setup\` again`);
+    // None for this computer (arm64): only the guide.
+    assert.equal(sandboxSetupLine({ ...amazon, prebuilt: false }), `can't run safely here yet: see ${guide}, then \`openbots setup\` again`);
     // Without the rule (Debian, a 22.04): the distro's packages, as before.
     assert.equal(sandboxSetupLine({ support: { ...support, fix: null }, release: { ID: "ubuntu" }, has: () => true }), "can't run safely here yet: run `sudo apt-get install -y bubblewrap socat`, then `openbots setup` again");
   });

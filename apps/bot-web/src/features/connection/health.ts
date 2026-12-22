@@ -1,6 +1,6 @@
 /**
  * Connection health for the UI (bot-kit's `connectionHealth` over the
- * adapter's connection state): a down server reads "Server unreachable", a
+ * adapter's connection state): a down server reads "OpenBots' server isn't answering", a
  * revoked session "Not authorized", instead of "Connecting…" forever.
  * Also the T3-version skew of a server and links into the server's own web UI.
  */

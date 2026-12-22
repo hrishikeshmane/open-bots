@@ -11,6 +11,7 @@ import { CheckIcon, LaptopIcon, PlusIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { setActiveEnvironment, useActiveEnvironment, useSavedEnvironments, type SavedEnvironment } from "../../connection/hooks";
+import { useReachCause } from "../../lib/reach";
 import { shortHostLabel, useServerHealth } from "./health";
 import { HealthDot } from "./ui";
 
@@ -52,6 +53,8 @@ export function ComputerMenu(props: { readonly className: string; readonly child
 function ComputerItem(props: { readonly environment: SavedEnvironment; readonly active: boolean }) {
   const { environment, active } = props;
   const health = useServerHealth(environment);
+  // The page's cause is the computer's in use; another one has only its own state.
+  const cause = useReachCause();
   return (
     <MenuItem data-active={active || undefined} data-state={health.state} data-testid="sidebar-computer-item" onClick={() => setActiveEnvironment(environment.environmentId)}>
       <HealthDot state={health.state} />
@@ -59,7 +62,7 @@ function ComputerItem(props: { readonly environment: SavedEnvironment; readonly 
         <span className="block truncate" dir="auto" title={environment.label}>
           {shortHostLabel(environment.label)}
         </span>
-        {health.state === "connected" ? null : <span className="block truncate text-xs text-muted-foreground">{health.label}</span>}
+        {health.state === "connected" ? null : <span className="block truncate text-xs text-muted-foreground">{(active ? cause : null) ?? health.label}</span>}
       </span>
       {active ? <CheckIcon aria-label="In use" className="text-foreground" /> : null}
     </MenuItem>

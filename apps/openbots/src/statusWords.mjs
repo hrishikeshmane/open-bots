@@ -1,7 +1,7 @@
 // Status words (research 28 §5 item 6, after T3 Tots' NO_TOKEN / T3_NOT_RUNNING / HASH_MISMATCH):
 // every failure the owner can hit says ONE stable word and the one next step, never a stack
 // (`--verbose` shows it). The CLI prints `[openbots] error: <what happened>` then
-// `[openbots] <WORD>: <next step>` on stderr (stdout stays empty, `--json` too); the control API
+// `[openbots] <next step> (<WORD>)` on stderr (stdout stays empty, `--json` too); the control API
 // adds `word` to every error body (a GuardError's own, else its HTTP status's).
 //
 // This table is the code's half of docs/guide/troubleshooting.md "Status words": the same words with
@@ -87,6 +87,9 @@ export const knownWord = (word) => (typeof word === "string" && Object.hasOwn(ST
 
 /** The next step for `word`. */
 export const nextStep = (word) => STATUS_WORDS[knownWord(word)];
+
+/** The line a person reads under what happened: the next step, then the word a script or a bug report goes by. */
+export const stepLine = (word) => `[openbots] ${nextStep(word)} (${knownWord(word)})`;
 
 /** An error carrying its status word (`error.word`), for a module whose caller prints it. */
 export class StatusError extends Error {
@@ -174,8 +177,8 @@ function repeatsStep(tail, step) {
 
 /**
  * A one-line message without the next step its word's line says anyway: "this install isn't
- * running; `openbots start` starts it" is "this install isn't running" above "SERVER_NOT_RUNNING:
- * Start OpenBots: `openbots start` …". The message says what happened, the word line the step. A
+ * running; `openbots start` starts it" is "this install isn't running" above "Start OpenBots:
+ * `openbots start` … (SERVER_NOT_RUNNING)". The message says what happened, the word line the step. A
  * clause that says something the step doesn't (another command, a "then", other words) stays.
  */
 export function withoutRepeatedStep(text, word) {
@@ -196,5 +199,5 @@ export function failureText(message, word, { verbose = false } = {}) {
   const known = knownWord(word);
   const raw = message instanceof Error ? (verbose && message.stack ? message.stack : message.message) : String(message ?? "");
   const text = withoutRepeatedStep(verbose ? raw : raw.split("\n").filter((line) => !/^\s+at\s/u.test(line)).join("\n").trim(), known);
-  return { text, word: known, next: STATUS_WORDS[known], lines: `[openbots] error: ${text}\n[openbots] ${known}: ${STATUS_WORDS[known]}\n` };
+  return { text, word: known, next: STATUS_WORDS[known], lines: `[openbots] error: ${text}\n${stepLine(known)}\n` };
 }

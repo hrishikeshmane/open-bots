@@ -3,4 +3,4 @@ exit 1
 --- stdout
 --- stderr
 [openbots] error: service takes install, show, status, restart or uninstall, not "go"
-[openbots] USAGE: Run `openbots --help` for the commands and options.
+[openbots] Run `openbots --help` for the commands and options. (USAGE)

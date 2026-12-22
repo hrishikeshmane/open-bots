@@ -152,7 +152,7 @@ On Linux with glibc < 2.35 (`executor.mjs` `executorCompat`; `OPEN_BOTS_EXECUTOR
 checked release's interpreter-bearing executables (executor, workerd, git) are patched in staging to the pinned
 bookworm glibc the server's compat uses (`executorCompat.mjs`, `executorCli.mjs` `managedRuntime`; its own runtime dir
 `…-glibc-compat`, stamp names the glibc), then `executor --version` and `workerd --version` must pass; setup says
-`compatLine`, `status` "apps: running with OpenBots' own system libraries", `GET /v1/executor` `compat`. Executor
+`compatLine`, `status --verbose` "apps: running with OpenBots' own system libraries", `GET /v1/executor` `compat`. Executor
 binds 127.0.0.1 itself (hard-coded) and checks the Host header, so a container route would need a forwarder.
 One install and one start at a time per state dir, across processes (research 32): every ensure holds
 `<state>/executor/run/install.lock` and every sidecar start, stop, restart and off holds `run/sidecar.lock`
