@@ -83,7 +83,7 @@ describe("chatSafetyLine (simplify-v04 change 3)", () => {
     const important = bot({ level: "important", rules: 2 });
     expect(important.mode).toBe("Asks for important things");
     expect(important.label).toBe("Asks for important things · 2 rules · No apps");
-    expect(important.description).toBe("Reads, searches, edits in its folder and app changes run. Sending, deleting, paying and commands outside its folder ask. Also without asking: what 2 saved rules allow. No apps.");
+    expect(important.description).toBe("Reads, searches, edits in its folder and makes changes in your apps without asking. Asks before sending, deleting, paying, and commands outside its folder. Also without asking: what 2 saved rules allow. No apps.");
     expect(important.asksFirst).toBe(true);
     expect(bot({ level: "ask" }).label).toBe("Asks every time · No apps");
     expect(bot({ level: "everything", access: null }).label).toBe("Acts without asking");

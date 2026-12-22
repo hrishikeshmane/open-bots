@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { suiteEnd } from "../qa/e2eEnd.mjs";
+import { skipSaid, suiteEnd } from "../qa/e2eEnd.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const left = { count: 2, names: ["userdata/", "userdata/state.sqlite"], holders: ["pid 4242 [cwd] node server.mjs"], said: [] };
@@ -27,10 +27,31 @@ test("a leftover a script only said (its own state left: line) fails the run too
   assert.match(lines[2], /^LEFT\s+rooms-e2e\.ts\s+state left: \/tmp\/x/);
 });
 
-test("nothing left and nothing failed exits 0, with the counts only", () => {
-  const { code, lines } = suiteEnd([passed("dock-e2e.ts"), { script: "computer-e2e.ts", status: "skip" }], { out: "/runs/1" });
+test("nothing left, nothing failed and nothing skipped exits 0, with the counts only", () => {
+  const { code, lines } = suiteEnd([passed("dock-e2e.ts")], { out: "/runs/1" });
   assert.equal(code, 0);
-  assert.deepEqual(lines, [JSON.stringify({ pass: 1, fail: 0, timeout: 0, skip: 1, notRun: 0, quarantined: 0, scratchLeft: 0 })]);
+  assert.deepEqual(lines, [JSON.stringify({ pass: 1, fail: 0, timeout: 0, skip: 0, notRun: 0, quarantined: 0, scratchLeft: 0 })]);
+});
+
+test("every skipped script is named with its reason, by name; one that failed checks first says so", () => {
+  const rows = [{ script: "refused-codex-bwrap-e2e.ts", status: "skip", failed: 3, why: "this computer's Codex 0.144.3 is too old" }, passed("dock-e2e.ts"), { script: "computer-e2e.ts", status: "skip", why: "no native Claude here" }, { script: "rules-e2e.ts", status: "skip" }, { script: "tasks-e2e.ts", status: "skip", failed: 1, why: "gone" }];
+  const { code, lines } = suiteEnd(rows, { out: "/runs/1" });
+  assert.equal(code, 0, "a skip alone fails no run, as before");
+  assert.deepEqual(lines.slice(1), [
+    "skipped, so nothing is known about these 4 scripts:",
+    "SKIP    computer-e2e.ts  no native Claude here",
+    "SKIP    refused-codex-bwrap-e2e.ts  AFTER 3 FAILED CHECKS (read its log): this computer's Codex 0.144.3 is too old",
+    "SKIP    rules-e2e.ts  it said nothing",
+    "SKIP    tasks-e2e.ts  AFTER 1 FAILED CHECK (read its log): gone",
+  ]);
+  assert.equal(suiteEnd([rows[2]], { out: "/runs/1" }).lines[1], "skipped, so nothing is known about this script:");
+});
+
+test("what a skipped script said: its last SKIP line, else its last line, and how many checks failed before it", () => {
+  assert.deepEqual(skipSaid("PASS  a\nFAIL  b  (x)\n  FAIL  c\nSKIP  first\nSKIP  Codex is too old\nkept /x\n"), { reason: "Codex is too old", failed: 2 });
+  assert.deepEqual(skipSaid("[openbots] FAIL  a\n[openbots] SKIP: no namespace here\n"), { reason: "no namespace here", failed: 1 });
+  assert.deepEqual(skipSaid("no native Codex here: nothing to check\n\n"), { reason: "no native Codex here: nothing to check", failed: 0 });
+  assert.deepEqual(skipSaid("\n"), { reason: "it said nothing", failed: 0 });
 });
 
 test("a failure or a timeout exits 1 with the re-run line; a quarantined script alone does not", () => {
@@ -52,6 +73,12 @@ test("a script its retired lanes never ran fails the run and is named; one not r
   const noLanes = suiteEnd([passed("dock-e2e.ts"), { script: "ftux-e2e.ts", status: "not run", why: "needs 6 ports in a row; no lane left had them" }], { out: "/runs/3" });
   assert.equal(noLanes.code, 0, "not run with no lane retired: as before");
   assert.ok(!noLanes.lines.some((line) => line.startsWith("not run because")));
+});
+
+test("e2e-all gives a skipped row the script's own reason, not its FAIL lines", () => {
+  const source = fs.readFileSync(path.join(here, "..", "qa", "e2e-all.mjs"), "utf8");
+  assert.match(source, /const skip = skipSaid\(text\);[^]*status === "skip" \? skip\.reason/);
+  assert.match(source, /failed: summary && status !== "skip" \?/);
 });
 
 test("e2e-all ends with suiteEnd's lines and code, nothing of its own", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { sortAccessClients, toAccessClient, type AccessClientView } from "./access.ts";
+import { sortAccessClients, toAccessClient, toSignedInNow, type AccessClientView } from "./access.ts";
 
 const session = (overrides: Record<string, unknown> = {}, client: Record<string, unknown> = {}) =>
   ({
@@ -47,11 +47,15 @@ describe("signed-in devices (T3's access stream)", () => {
     expect(toAccessClient(session({}, { label: undefined, os: undefined, browser: undefined, deviceType: "tablet" }))?.name).toBe("A tablet");
   });
 
-  it("leaves out the launcher's own sessions and agent clients", () => {
-    for (const label of ["openbots-notifier", "openbots-launcher", "openbots-scripts", "openbots-setup"]) {
-      expect(toAccessClient(session({}, { label }))).toBeNull();
+  it("leaves out only the sessions the computer issued to itself, never one that calls itself that", () => {
+    for (const label of ["openbots-notifier", "openbots-launcher", "openbots-scripts", "openbots-setup", undefined]) {
+      expect(toAccessClient(session({ subject: "cli-issued-session" }, { label, deviceType: "bot" }))).toBeNull();
     }
-    expect(toAccessClient(session({}, { label: undefined, deviceType: "bot" }))).toBeNull();
+    expect(toAccessClient(session({ subject: "cli" }, { label: "t3 cli", deviceType: "bot" }))).toBeNull();
+    // A label and a device type are what the client said: a paired one can't hide behind them.
+    expect(toAccessClient(session({ subject: "one-time-token" }, { label: "openbots-launcher" }))).toMatchObject({ sessionId: "s1", name: "openbots-launcher" });
+    expect(toAccessClient(session({ subject: "one-time-token" }, { label: undefined, deviceType: "bot" }))).toMatchObject({ sessionId: "s1", kind: "unknown" });
+    expect(toAccessClient(session({ subject: "mcp-client" }, { label: "An agent", deviceType: "bot" }))).toMatchObject({ name: "An agent" });
   });
 
   it("marks a phone paired through remote access with its launcher device", () => {
@@ -68,5 +72,13 @@ describe("signed-in devices (T3's access stream)", () => {
       view("recent", { lastSeenAt: "2026-11-07T00:00:00.000Z" }),
     ]);
     expect(sorted.map((client) => client.sessionId)).toEqual(["me", "live", "recent", "old"]);
+  });
+
+  it("one fresh answer: every device and every unused link, and nothing from a later event", () => {
+    const payload = { pairingLinks: [{ id: "link-1", label: "openbots-device:dev_0123456789abcdef" }, { id: "link-2" }], clientSessions: [session({ sessionId: "other" }), session({ sessionId: "me", current: true }), session({ sessionId: "cli", subject: "cli-issued-session" })] };
+    const now = toSignedInNow({ version: 1, revision: 1, type: "snapshot", payload } as never);
+    expect(now?.clients.map((client) => client.sessionId)).toEqual(["me", "other"]);
+    expect(now?.openLinks).toEqual([{ id: "link-1", launcherDeviceId: "dev_0123456789abcdef", launcherBrowserId: null }, { id: "link-2", launcherDeviceId: null, launcherBrowserId: null }]);
+    expect(toSignedInNow({ version: 1, revision: 2, type: "clientRemoved", payload: { sessionId: "other" } } as never)).toBeNull();
   });
 });

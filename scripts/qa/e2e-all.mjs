@@ -42,7 +42,7 @@ import { parseArgs } from "node:util";
 import { seedSandboxTools } from "../lib/privateStack.mjs";
 
 import { QUARANTINE, applyQuarantine, quarantineProblems } from "./e2eQuarantine.mjs";
-import { suiteEnd } from "./e2eEnd.mjs";
+import { skipSaid, suiteEnd } from "./e2eEnd.mjs";
 import { scratchLeftOf, suiteLeftLine } from "./removeState.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -380,8 +380,9 @@ async function runOne(script, lane) {
   const summary = [...text.matchAll(/\{"checks":\s*(\d+),\s*"failed":\s*(\d+)\}/g)].at(-1);
   const status = timedOut ? "timeout" : code === 0 ? "pass" : code === 2 ? "skip" : "fail";
   const tail = text.trim().split("\n").slice(-3).join(" / ").slice(-400);
-  const why = status === "pass" ? "" : fails.length > 0 ? fails.slice(0, 6).map((line) => line.trim().slice(0, 260)).join(" ;; ") : tail;
-  return applyQuarantine({ script, status, exit: code, seconds: Math.round((Date.now() - started) / 1000), checks: summary ? Number(summary[1]) : text.split("\n").filter((line) => /^\s*ok\b/.test(line)).length + fails.length || undefined, failed: summary ? Number(summary[2]) : fails.length || undefined, why, load: [Math.round(loadAtStart), Math.round(os.loadavg()[0])], ...(stopped.length > 0 ? { stoppedStacks: stopped } : {}), ...(left.length > 0 ? { laneLeftBusy: left } : {}), ...(scratchLeft ? { scratchLeft } : {}) }, fails);
+  const skip = skipSaid(text);
+  const why = status === "pass" ? "" : status === "skip" ? skip.reason.slice(0, 400) : fails.length > 0 ? fails.slice(0, 6).map((line) => line.trim().slice(0, 260)).join(" ;; ") : tail;
+  return applyQuarantine({ script, status, exit: code, seconds: Math.round((Date.now() - started) / 1000), checks: summary ? Number(summary[1]) : text.split("\n").filter((line) => /^\s*ok\b/.test(line)).length + fails.length || undefined, failed: summary && status !== "skip" ? Number(summary[2]) : (status === "skip" ? skip.failed : fails.length) || undefined, why, load: [Math.round(loadAtStart), Math.round(os.loadavg()[0])], ...(stopped.length > 0 ? { stoppedStacks: stopped } : {}), ...(left.length > 0 ? { laneLeftBusy: left } : {}), ...(scratchLeft ? { scratchLeft } : {}) }, fails);
 }
 
 // A quarantined script runs after the others (e2eQuarantine.mjs); a list with a nameless entry stops the run.

@@ -14,6 +14,7 @@ import { diskFullText, diskProblem } from "../diskSpace.mjs";
 import { cleanEnv } from "../env.mjs";
 import { readInstall } from "../install.mjs";
 import { checkListener, processGroup, processInfo } from "../listener.mjs";
+import { liveLine } from "../liveLine.mjs";
 import { withLock } from "../lock.mjs";
 import { redactShared } from "../logRedact.mjs";
 import { assertIsolated, canonicalPath, homeShort, REPO_ROOT, resolveLayout } from "../paths.mjs";
@@ -83,7 +84,11 @@ export function createCliContext(argv, env, { version }) {
     },
   };
   cli.cliWords = (text) => (cli.devCli ? String(text).replaceAll("`openbots ", "`npm run openbots -- ") : text);
-  cli.say = (message) => void (cli.hushed || (cli.progressToStderr ? process.stderr : process.stdout).write(cli.cliWords(`[openbots] ${message}\n`)));
+  // A wait of seconds says so at a terminal (`start`, `stop`): one line, gone when the next one comes.
+  const waiting = liveLine((text) => process.stdout.write(text));
+  cli.live = (message) => void (cli.hushed || cli.progressToStderr || !process.stdout.isTTY || waiting.show(`[openbots] ${message}`));
+  cli.clearLive = () => waiting.clear();
+  cli.say = (message) => void (waiting.clear(), cli.hushed || (cli.progressToStderr ? process.stderr : process.stdout).write(cli.cliWords(`[openbots] ${message}\n`)));
   /**
    * Every failure ends here: what happened, then its status word and the one next step
    * (statusWords.mjs, docs/guide/troubleshooting.md), never a stack unless `--verbose`. On stderr
@@ -94,6 +99,7 @@ export function createCliContext(argv, env, { version }) {
       process.stdout.write("[openbots] stopped while starting\n");
       process.exit(0);
     }
+    waiting.clear();
     let text = message;
     for (const hook of cli.beforeDie.splice(0).reverse()) {
       try {
@@ -243,7 +249,7 @@ export function readState(cli) {
 export function stateLine(cli) {
   const inside = path.resolve(cli.layout.t3Home) === path.join(cli.layout.root, cli.layout.dev ? "t3home" : "t3");
   // `~/…` as `status` says it (mac-pass: `start` printed the full path, `status` the short one).
-  return inside ? `state ${homeShort(cli.layout.root)} (the server's data and the Bot folders are in it)` : `state ${homeShort(cli.layout.root)}; server data ${homeShort(cli.layout.t3Home)}`;
+  return inside ? `your Bots, their files and chats are in ${homeShort(cli.layout.root)}` : `your Bots and their files are in ${homeShort(cli.layout.root)}, their chats in ${homeShort(cli.layout.t3Home)}`;
 }
 
 /** The server's log `logs` shows: logs/server.log, or the older logs/t3.log if that is newer (or the only one). */

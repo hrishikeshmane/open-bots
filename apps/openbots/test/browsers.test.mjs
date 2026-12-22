@@ -184,6 +184,18 @@ describe("each browser's own launcher token", () => {
     assert.equal((await as(a, { url: "/v1/health" })).status, 200);
   });
 
+  it("Sign out others voids a link nobody used yet: it signs no browser in afterwards", async () => {
+    const mint = () => request(port, { method: "POST", url: "/v1/pairing/tickets", headers: { authorization: `Bearer ${master}`, ...json }, body: {} });
+    const redeem = (ticket) => request(port, { method: "POST", url: "/v1/pairing/redeem", headers: { ...json, origin: WEB, "user-agent": CHROME }, body: { ticket } });
+    const a = await pairBrowser();
+    const before = await mint();
+    assert.equal((await as(a, { method: "DELETE", url: "/v1/browsers" })).status, 200);
+    const late = await redeem(before.json.ticket);
+    assert.equal(late.status, 410);
+    assert.equal(late.json.code, "ticket_expired");
+    assert.equal((await redeem((await mint()).json.ticket)).status, 200, "a link made afterwards works");
+  });
+
   it("a signed-out browser's open stream ends", async () => {
     const a = await pairBrowser();
     const b = await pairBrowser();
