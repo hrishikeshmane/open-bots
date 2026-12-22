@@ -3,8 +3,8 @@
 // validateSourceUrl and control/customApps.mjs checkRemoteUrl can't take DNS's answer first
 // (boundedLookup.mjs) and must see what the hosts file says. The same getaddrinfo now runs in a
 // short-lived child process (childLookup.mjs): what is checked is unchanged, a lookup in flight
-// no longer holds the exit, the child is killed at its deadline and at the exit, and no answer in
-// time is refused (never read as "no such name").
+// no longer holds the exit, the child is killed at its deadline and at the exit (and ends by itself
+// when this process is killed outright), and no answer in time is refused (never read as "no such name").
 import assert from "node:assert/strict";
 import { spawn as nodeSpawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -109,6 +109,29 @@ describe("the system's lookup in a child process", () => {
 
   it("a child that can't start is unanswered, never a name that does not exist", { timeout: 20_000 }, async () => {
     await assert.rejects(systemLookupInChild({ execPath: path.join(root, "no-such-node") })("public.test"), (error) => error.code === LOOKUP_UNANSWERED);
+  });
+});
+
+describe("a launcher killed outright (SIGKILL: no exit hook, no deadline)", () => {
+  it("its lookup child, held in getaddrinfo, ends by itself", { timeout: 20_000 }, async () => {
+    const script = path.join(root, "killed.mjs");
+    fs.writeFileSync(script, `const { systemLookupInChild } = await import(${src("childLookup.mjs")});\nsystemLookupInChild()("slow.test").catch(() => {});\n`);
+    // The child's lookup is a fifo nobody writes, so nothing but its own end of the pipe can end it.
+    const parent = nodeSpawn(process.execPath, [script], { stdio: "ignore", env: { ...process.env, NODE_OPTIONS: `--import ${preload("orphan", { hang: true })}` } });
+    const pids = () => fs.readdirSync(path.join(root, "pids"));
+    let child = null;
+    try {
+      for (let waited = 0; waited < 10_000 && pids().length === 0; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
+      child = Number(pids()[0]);
+      assert.ok(child > 0, "the lookup child started");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(alive(child), true, "it is still asking");
+      parent.kill("SIGKILL");
+      assert.deepEqual(await leftRunning(), [], "gone with its parent");
+    } finally {
+      parent.kill("SIGKILL");
+      if (child !== null && alive(child)) process.kill(child, "SIGKILL");
+    }
   });
 });
 

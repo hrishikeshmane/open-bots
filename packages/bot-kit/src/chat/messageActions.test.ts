@@ -65,10 +65,16 @@ describe("reactions", () => {
     expect(decodeReactions(null)).toEqual(EMPTY_REACTIONS);
     expect(decodeReactions("not json")).toEqual(EMPTY_REACTIONS);
     expect(decodeReactions(JSON.stringify({ reactions: { a: { emoji: "💩", at: 1 }, b: { emoji: "👍", at: "x" }, c: { emoji: "👀", at: 5 } } })).reactions).toEqual({ c: { emoji: "👀", at: 5 } });
-    let doc = EMPTY_REACTIONS;
-    for (let n = 0; n < MAX_REACTIONS + 5; n += 1) doc = toggleReaction(doc, `k${n}`, "👍", n);
+    // A stored document over the cap, then a reaction on a full one: the oldest go, each time.
+    const stored = Object.fromEntries(Array.from({ length: MAX_REACTIONS + 3 }, (_, n) => [`k${n}`, { emoji: "👍", at: n }]));
+    let doc = decodeReactions(JSON.stringify({ reactions: stored }));
     expect(Object.keys(doc.reactions)).toHaveLength(MAX_REACTIONS);
-    expect(doc.reactions.k0).toBeUndefined();
+    expect(doc.reactions.k2).toBeUndefined();
+    expect(doc.reactions.k3).toBeDefined();
+    for (const n of [MAX_REACTIONS + 3, MAX_REACTIONS + 4]) doc = toggleReaction(doc, `k${n}`, "👍", n);
+    expect(Object.keys(doc.reactions)).toHaveLength(MAX_REACTIONS);
+    expect(doc.reactions.k4).toBeUndefined();
+    expect(doc.reactions.k5).toBeDefined();
     expect(doc.reactions[`k${MAX_REACTIONS + 4}`]).toBeDefined();
   });
 });
