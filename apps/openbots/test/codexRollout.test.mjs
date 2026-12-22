@@ -334,6 +334,77 @@ describe("a Bot folder reached through a symlinked home (RC3-02)", () => {
   });
 });
 
+describe("a patch is judged by the files Codex writes", () => {
+  const body = (lines) => `*** Begin Patch\n${lines}\n*** End Patch`;
+  const heredoc = (lines, before = "") => `${before}apply_patch <<'EOF'\n${body(lines)}\nEOF\n`;
+  const shell = (cmd, extra = {}) => ({ type: "function_call", name: "exec_command", arguments: JSON.stringify({ cmd, ...extra }) });
+  const tool = (lines) => ({ type: "custom_tool_call", name: "apply_patch", input: body(lines) });
+  function bot() {
+    const s = scratch();
+    const out = path.join(s.root, "outside");
+    fs.mkdirSync(out);
+    fs.mkdirSync(path.join(s.bot, "notes"), { recursive: true });
+    fs.symlinkSync(out, path.join(s.bot, "way-out"));
+    return { ...s, out, judge: (payload) => classifyFileChange({ payload, cwd: s.bot }, { botFolders: [s.bot] }) };
+  }
+
+  it("follows a `cd` before the patch, however it is quoted", () => {
+    const { bot: folder, out, judge } = bot();
+    for (const word of [out, `'${out}'`, `"${out}"`]) {
+      const verdict = judge(shell(heredoc("*** Add File: x.md\n+x", `cd ${word} && `)));
+      assert.deepEqual([verdict.verdict, verdict.paths], ["protected", [path.join(out, "x.md")]], word);
+    }
+    assert.equal(judge(shell(heredoc("*** Add File: settings.json\n+{}", "cd .claude && "))).verdict, "protected");
+    assert.match(judge(shell(heredoc("*** Add File: x.md\n+x", "cd way-out && "))).reason, /way-out is a symlink/);
+    assert.match(judge(shell(heredoc("*** Add File: x.md\n+x", "cd way-out/.. && "))).reason, /uses "\.\."/);
+    // After the call's own working folder, and for the older spelling of the command.
+    assert.equal(judge(shell(heredoc("*** Add File: x.md\n+x", "cd notes && "), { workdir: out })).verdict, "protected");
+    assert.equal(judge(shell(heredoc("*** Add File: x.md\n+x", `cd ${out} && `).replace("apply_patch", "applypatch"))).verdict, "protected");
+    for (const [before, extra, file] of [["cd notes && ", {}, "notes/x.md"], ["cd 'my notes' && ", {}, "my notes/x.md"], ["cd b && ", { workdir: "notes" }, "notes/b/x.md"], [`cd ${folder} && `, { workdir: "notes" }, "x.md"]]) {
+      const fair = judge(shell(heredoc("*** Add File: x.md\n+x", before), extra));
+      assert.deepEqual([fair.verdict, fair.paths], ["allowed", [path.join(folder, file)]], before);
+    }
+  });
+
+  it("allows nothing in a script it can't read as Codex does", () => {
+    const { out, judge } = bot();
+    const add = "*** Add File: x.md\n+x";
+    for (const before of [`cd "$NOPE${out}" && `, `cd ${out.replace("/", "\\/")} && `, `cd ' notes' && `, `cd "notes " && `, `cd \u00a0notes && `, `cd notes &&\n`, `cd notes; `, "cd a && cd b && ", "# a comment\n", "true && "]) {
+      const verdict = judge(shell(heredoc(add, before)));
+      assert.deepEqual([verdict.verdict, verdict.paths], ["unknown", []], JSON.stringify(before));
+    }
+    assert.equal(judge(shell(`${heredoc(add)}echo after\n`)).verdict, "unknown");
+    assert.equal(judge({ type: "custom_tool_call", name: "another_tool", input: body(add) }).verdict, "unknown");
+    for (const args of [{ cmd: heredoc(add) }, { command: heredoc(add) }]) assert.equal(judge({ type: "function_call", name: "another_tool", arguments: JSON.stringify(args) }).verdict, "unknown");
+  });
+
+  it("counts a file line with any white space before it, and none with a hidden character in its name", () => {
+    const { bot: folder, out, judge } = bot();
+    const fair = "*** Add File: fair.md\n+x\n";
+    for (const space of [" ", "\t", "\u00a0", "\u2003", "\u0085", "\u3000"]) {
+      for (const payload of [tool(`${fair}${space}*** Add File: ${out}/x.md\n+x`), shell(heredoc(`${fair}${space}*** Add File: ${out}/x.md\n+x`))]) {
+        assert.deepEqual([judge(payload).verdict, judge(payload).paths], ["protected", [path.join(folder, "fair.md"), path.join(out, "x.md")]], JSON.stringify(space));
+      }
+    }
+    assert.equal(judge(tool(`*** Update File: MEMORY.md\n*** Move to: ${out}/x.md\u3000\r\n@@\n-a\n+b`)).paths[1], path.join(out, "x.md"));
+    for (const hidden of ["\u2028", "\u2029", "\u0085", "\r", "\t", "\u0001"]) {
+      assert.deepEqual(judge(tool(`${fair}*** Add File: no${hidden}te.md\n+x`)).verdict, "unknown", JSON.stringify(hidden));
+      assert.equal(judge(tool(`${fair}*** Add File: ${out}/no${hidden}te.md\n+x`)).verdict, "unknown", JSON.stringify(hidden));
+    }
+  });
+
+  it("reads what the call runs, never another argument beside it", () => {
+    const { out, judge } = bot();
+    const fair = "*** Add File: fair.md\n+x";
+    const away = heredoc(`*** Add File: ${out}/x.md\n+x`);
+    for (const decoy of [{ input: body(fair) }, { command: heredoc(fair) }, { patch: body(fair) }]) assert.equal(judge(shell(away, decoy)).verdict, "protected", Object.keys(decoy)[0]);
+    const older = (command) => ({ type: "function_call", name: "shell", arguments: JSON.stringify({ command, cmd: heredoc(fair), input: body(fair) }) });
+    assert.equal(judge(older(["bash", "-lc", away])).verdict, "protected");
+    assert.equal(judge(older(["bash", "-lc", heredoc(fair)])).verdict, "allowed");
+    assert.equal(judge(older(["bash", "-lc", heredoc(fair), "x"])).verdict, "unknown");
+  });
+});
+
 describe("an accepted patch's new folders (QA RC4-01)", () => {
   const patchCall = (callId, body) => call(callId, "exec_command", { cmd: `apply_patch <<'P'\n*** Begin Patch\n${body}\n*** End Patch\nP\n` });
 

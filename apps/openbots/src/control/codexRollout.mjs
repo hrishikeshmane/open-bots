@@ -200,12 +200,20 @@ export function classifyCommandCall(found) {
   return { verdict: "sandboxed", reason: "it runs in the sandbox", tool };
 }
 
-/** What each target line of an apply_patch text does, and its path, in order. */
+/**
+ * What each target line of an apply_patch text does, and its path, in order. Codex trims every line
+ * before it looks for a header (Unicode white space, codex 0.166 `streaming_parser.rs`), so an
+ * indented header counts here too, wherever it stands: one line too many only refuses more.
+ */
 export function patchOperations(text) {
   const out = [];
   for (const line of String(text).split("\n")) {
-    const match = /^\*\*\* (Add File|Update File|Delete File|Move to): (.+?)\s*$/.exec(line);
-    if (match) out.push({ op: match[1], target: match[2] });
+    const match = /^\p{White_Space}*\*\*\* (Add File|Update File|Delete File|Move to): (.+)$/su.exec(line);
+    if (match === null) continue;
+    // By hand: a pattern anchored at the end would try every space of a long run.
+    let end = match[2].length;
+    while (end > 0 && /\p{White_Space}/u.test(match[2][end - 1])) end -= 1;
+    if (end > 0) out.push({ op: match[1], target: match[2].slice(0, end) });
   }
   return out;
 }
@@ -213,14 +221,39 @@ export function patchOperations(text) {
 /** The file paths an apply_patch text touches (Add, Update, Delete and Move to lines). */
 export const patchTargets = (text) => patchOperations(text).map((entry) => entry.target);
 
-/** The patch text of a call: an `apply_patch` heredoc in a shell call, or the apply_patch tool's input. */
-export function patchTextOf(payload) {
-  if (payload?.type === "custom_tool_call" && typeof payload.input === "string") return payload.input;
+/** The script a shell call runs: `cmd` (exec_command), or `command` (older tools: a string, or `[shell, flag, script]`). */
+function scriptOf(payload, args) {
+  if (!SHELL_TOOLS.has(payload?.name)) return null;
+  if (payload.name === "exec_command") return args.cmd;
+  return Array.isArray(args.command) ? (args.command.length === 3 ? args.command[2] : null) : args.command;
+}
+
+/**
+ * The only shell scripts Codex takes as a patch (codex 0.166 apply-patch `invocation.rs`): the whole
+ * script is one `apply_patch` heredoc, after at most one `cd <folder> &&`. The folder in any other
+ * spelling than a plain word or plain quotes is left out: Codex takes it literally, not as a shell.
+ */
+const PATCH_SCRIPT = /^\s*(?:cd[ \t]+(?:([^\s\p{Cc}"'`$\\~*?[\]{}<>|&;()#!]+)|"([^"`$\\\p{Cc}]+)"|'([^'\p{Cc}]+)')[ \t]*&&[ \t]*)?(?:apply_patch|applypatch)[ \t]*<<-?[ \t]*(["']?)([\w.-]+)\4[ \t]*\n(.*)\n[ \t]*\5\s*$/su;
+
+/**
+ * The patch a call carries, read as Codex reads it: `{ text, cd }`, or null when it is none, or one
+ * OpenBots can't read exactly. From the apply_patch tool, or from the script a shell call runs and
+ * never from another argument beside it, which Codex ignores.
+ */
+export function patchOf(payload) {
+  if (payload?.type === "custom_tool_call") return payload.name === "apply_patch" && typeof payload.input === "string" ? { text: payload.input, cd: null } : null;
   const args = parseArguments(payload);
-  if (args === null) return null;
-  if (typeof args.input === "string" && /\*\*\* Begin Patch/.test(args.input)) return args.input;
-  const cmd = typeof args.cmd === "string" ? args.cmd : Array.isArray(args.command) ? args.command.join(" ") : null;
-  return cmd !== null && /\*\*\* Begin Patch/.test(cmd) ? cmd : null;
+  const script = args === null ? null : scriptOf(payload, args);
+  const match = typeof script === "string" ? PATCH_SCRIPT.exec(script) : null;
+  if (match === null) return null;
+  const cd = match[1] ?? match[2] ?? match[3] ?? null;
+  return cd !== null && cd !== cd.trim() ? null : { text: match[6], cd };
+}
+
+/** The folders that move a call from its session's: its `workdir`, then its patch's `cd` (Codex joins them in that order). */
+function movesOf(payload, patch) {
+  const workdir = parseArguments(payload)?.workdir;
+  return [workdir, patch?.cd].filter((dir) => typeof dir === "string");
 }
 
 /**
@@ -284,25 +317,27 @@ function folderSpelling(cwd, folder) {
  * Every comparison is made in one spelling, the canonical one (RC3-02: the session's cwd is the
  * typed `/home/…` path, the Bot folders are resolved): the session's cwd and the Bot folders go
  * through canonicalPath; each target is resolved as Codex resolves it (against the recorded cwd and
- * the call's workdir), then re-rooted on the canonical folder when it lies under the folder's
+ * the call's workdir and `cd`), then re-rooted on the canonical folder when it lies under the folder's
  * typed spelling, else resolved itself. protectedPatchPath then walks the re-rooted path from the
  * canonical folder with lstat, so a symlink on the way is still refused, not followed.
  */
 export function classifyFileChange(found, { botFolders = [] } = {}) {
   if (found === null) return { verdict: "unknown", reason: "no such call in the session's recent log", paths: [] };
-  const text = patchTextOf(found.payload);
-  if (text === null) return { verdict: "unknown", reason: "the call carries no patch OpenBots can read", paths: [] };
-  const args = parseArguments(found.payload) ?? {};
+  const patch = patchOf(found.payload);
+  if (patch === null) return { verdict: "unknown", reason: "the call carries no patch OpenBots can read", paths: [] };
   const cwd = found.cwd;
   if (typeof cwd !== "string" || !path.isAbsolute(cwd)) return { verdict: "unknown", reason: "the session's folder is not known", paths: [] };
-  const base = typeof args.workdir === "string" ? path.resolve(cwd, args.workdir) : cwd;
-  const operations = patchOperations(text);
+  const moves = movesOf(found.payload, patch);
+  const base = path.resolve(cwd, ...moves);
+  const operations = patchOperations(patch.text);
   const targets = operations.map((entry) => entry.target);
   const typed = targets.map((target) => path.resolve(base, target));
   if (typed.length === 0) return { verdict: "unknown", reason: "the patch names no file", paths: typed };
+  // A line break or a control character in a name: not the path a person would read on the card.
+  if (targets.some((target) => /[\p{Cc}\p{Zl}\p{Zp}]/u.test(target))) return { verdict: "unknown", reason: "a file's name in the patch has a hidden character", paths: typed };
   // `..` is resolved here by the text, but by the OS after any link before it (`notes/link/../x`
   // lands next to the link's target): the lexical path would not be where the file goes.
-  const dotted = [...targets, ...(typeof args.workdir === "string" ? [args.workdir] : [])].find((entry) => entry.split(/[\\/]+/).includes(".."));
+  const dotted = [...targets, ...moves].find((entry) => entry.split(/[\\/]+/).includes(".."));
   if (dotted !== undefined) return { verdict: "protected", reason: `${dotted} uses "..", which a link on the way could send anywhere`, paths: typed };
   const session = canonicalPath(cwd);
   const folder = botFolders.map((dir) => canonicalPath(dir)).find((dir) => isInside(session, dir)) ?? null;
@@ -376,10 +411,11 @@ export function codexApprovalCheck(paths, { callId, kind, folder, prepare = fals
     if (cwd === null) return { verdict: "unknown", reason: "the session's folder is not known", ...(kind === "file-change" ? { paths: [] } : {}) };
     if (cwd !== asking) return { verdict: "unknown", reason: "the call comes from another session, not the asking Bot's", ...(kind === "file-change" ? { paths: [] } : {}) };
   }
-  // A working folder that makes Codex pass over the bwrap it runs here: the call would run in another one.
-  const workdir = found === null ? undefined : parseArguments(found.payload)?.workdir;
-  if (typeof workdir === "string" && hidesBwrap(path.resolve(found.cwd, workdir))) {
-    return { verdict: "unknown", reason: `its working folder ${workdir} holds this computer's sandbox tool, which Codex then passes over`, ...(kind === "file-change" ? { paths: [] } : {}) };
+  // A working folder that makes Codex pass over the bwrap it runs here: the call would run in another
+  // one. Each folder on the way: a script that only looks like a patch runs as a command in `workdir`.
+  const moves = found === null ? [] : movesOf(found.payload, patchOf(found.payload));
+  if (moves.some((_, index) => hidesBwrap(path.resolve(found.cwd, ...moves.slice(0, index + 1))))) {
+    return { verdict: "unknown", reason: `its working folder ${moves.join(", then ")} holds this computer's sandbox tool, which Codex then passes over`, ...(kind === "file-change" ? { paths: [] } : {}) };
   }
   if (kind === "file-change") {
     const verdict = classifyFileChange(found, { botFolders: [asking] });
@@ -443,7 +479,7 @@ export function codexCallResult(paths, { callId, folder }, { botFolders = [], no
   if (found === null) return { found: false, reason: "no such call in the session's recent log" };
   const cwd = typeof found.cwd === "string" && path.isAbsolute(found.cwd) ? canonicalPath(found.cwd) : null;
   if (cwd !== asking) return { found: false, reason: "the call comes from another session, not the asking Bot's" };
-  if (patchTextOf(found.payload) !== null) {
+  if (patchOf(found.payload) !== null) {
     // In the asking folder's spelling (the chat shows paths relative to it), the classifier's canonical one otherwise.
     const files = classifyFileChange(found, { botFolders: [asking] }).paths.map((file) => (isInside(file, asking) ? path.join(folder, path.relative(asking, file)) : file));
     return { found: true, kind: "file-change", paths: files };
