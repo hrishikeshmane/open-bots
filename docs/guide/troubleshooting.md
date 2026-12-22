@@ -400,9 +400,10 @@ tools the Bots use. On arm64 there are no pinned tools yet, so setup offers no s
 CVE-2026-87766, and Claude Code runs it for the Bots' commands".** Claude Code 2.1.352 and later run
 a `bwrap` from a folder root owns ahead of OpenBots' own build, so your distribution's bubblewrap is
 the one that would sandbox your Bots, and that version has a known flaw. OpenBots doesn't start Bots
-on it. Update your distribution's `bubblewrap` package to 0.12.0 or newer, or remove it (on Ubuntu
-and Debian: `sudo apt-get remove bubblewrap`; other software that needs it, such as Flatpak, goes
-with it), then run `openbots setup` again: OpenBots' own build is then the one Claude Code runs.
+on it. Update your distribution's `bubblewrap` package to 0.12.0 or newer, or remove it, then run
+`openbots setup` again: OpenBots' own build is then the one Claude Code runs. Read what removing it
+takes with it first (`sudo apt-get remove --simulate bubblewrap`): on Ubuntu 26.04 it also removes
+Google Chrome and GNOME's image loaders (`glycin-loaders`), and on most desktops Flatpak.
 On Ubuntu with its user-namespace restriction on, the step in
 [Ubuntu: AppArmor blocks the sandbox](#ubuntu-apparmor-blocks-the-sandbox) puts OpenBots' copy in a
 root-owned folder ahead of it instead (but see the next section: on that road every command still fails today).
