@@ -28,10 +28,18 @@ describe("the state folder in `start` and `status`, with a home reached through 
       const started = await cli(["start", "--no-web"], env);
       assert.equal(started.status, 0, started.stdout + started.stderr);
       assert.match(started.stdout, /state path\(s\) owner-only \(0700 dirs, 0600 files\) under ~\/state\n/);
-      assert.match(started.stdout, /\[openbots\] state ~\/state \(the server's data and the Bot folders are in it\); logs ~\/state\/logs\n/);
+      assert.match(started.stdout, /\[openbots\] your Bots, their files and chats are in ~\/state; logs ~\/state\/logs\n/);
       assert.ok(!started.stdout.includes(real), started.stdout);
+      assert.ok(!started.stdout.includes("…"), "not at a terminal: no line redrawn while it starts");
       const status = await cli(["status"], env);
-      assert.match(status.stdout, /\[openbots\] state ~\/state \(the server's data and the Bot folders are in it\)\n/);
+      assert.match(status.stdout, /\[openbots\] your Bots, their files and chats are in ~\/state\n/);
+      // At a terminal, a start and a stop say what they wait for, on one line that goes when they are done.
+      const terminal = { ...env, NODE_OPTIONS: "--import=data:text/javascript,process.stdout.isTTY=true" };
+      const stoppedThere = await cli(["stop"], terminal);
+      assert.match(stoppedThere.stdout, /^\r\x1b\[2K\[openbots\] stopping OpenBots …\r\x1b\[2K\[openbots\] OpenBots stopped\n$/u);
+      const startedThere = await cli(["start", "--no-web", "--no-browser"], terminal);
+      assert.equal(startedThere.status, 0, startedThere.stdout + startedThere.stderr);
+      assert.match(startedThere.stdout, /\r\x1b\[2K\[openbots\] starting OpenBots …\r\x1b\[2K\[openbots\] OpenBots .* is up: /u);
     } finally {
       const stopped = await cli(["stop"], env);
       assert.equal(stopped.status, 0, stopped.stdout + stopped.stderr);
