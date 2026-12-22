@@ -1,5 +1,6 @@
 // The Bots' offline safety suite (scripts/verify-bots-offline.mjs): (q), (e): the settings at the denied-dirs cap, and a required sandbox without its tools.
 // A check group: it runs when the suite imports it, in the suite's order, inside its try block. Only the suite imports it.
+import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { ensureBotsSettings } from "../../../../apps/openbots/src/control/botsSettings.mjs";
@@ -116,48 +117,35 @@ if (SEATBELT) {
   check("e", `(e) with ${linuxTools.rootDir ?? botsPathValue.toolsBin} first on PATH, Bash runs in bubblewrap`, e.ok, e.detail);
 
   // Which bwrap ran it, seen from the host: every bwrap under the session's Claude while a command
-  // waits, by its executable. Claude Code 2.1.352 runs a root-owned one ahead of the tools dir's,
-  // and the header must never name one binary while another runs the Bots' commands.
-  const seenBwraps = new Set();
-  let watch = null;
-  const look = (pid) => {
-    for (const child of childPids(pid)) {
-      try {
-        const exe = fs.realpathSync(`/proc/${child}/exe`);
-        if (path.basename(exe) === "bwrap") seenBwraps.add(exe);
-      } catch {
-        // gone already
-      }
-      look(child);
-    }
-  };
+  // runs, by its executable, from a watcher process of its own (bwrapWatcher.mjs: a bwrap whose
+  // command fails at once lives a few ms). Claude Code 2.1.352 runs a root-owned one ahead of the
+  // tools dir's, and the header must never name one binary while another runs the Bots' commands.
+  let watcher = null;
+  let watch = () => {};
+  const watched = new Promise((resolve) => {
+    watch = resolve;
+  });
   const waited = await session("which-bwrap", {
     settings: withAllow(generated, ["Bash(sleep 3)"]),
     pathValue: botsPathValue.value,
     tool: { name: "Bash", input: { command: "sleep 3", description: "Wait" } },
     onSpawn: (child) => {
-      watch = setInterval(() => look(child.pid), 25);
+      watcher = spawn(process.execPath, [path.join(import.meta.dirname, "..", "bwrapWatcher.mjs"), String(child.pid), "60000"], { stdio: ["ignore", "pipe", "ignore"] });
+      let out = "";
+      watcher.stdout.on("data", (chunk) => (out += chunk));
+      watcher.on("close", () => watch(out));
     },
   });
-  clearInterval(watch);
-  const expected = claudeRunsBwrap === null ? null : fs.realpathSync(claudeRunsBwrap);
-  const seen = [...seenBwraps];
-  check("e-bwrap", `(e-bwrap) the bwrap that runs a Bot's command is the one the header names (${claudeRunsBwrap})`, seen.length > 0 && seen.every((exe) => exe === expected), `seen: ${seen.join(", ") || "none"}; result: ${toolResults(waited.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content))).join(" | ").slice(0, 160)}`);
-}
-
-/** The pids whose parent is `pid` (every thread's children list). */
-function childPids(pid) {
+  const report = watcher === null ? "[]" : await Promise.race([watched, new Promise((resolve) => setTimeout(() => resolve(null), 5000))]);
+  if (report === null && watcher.exitCode === null) watcher.kill();
+  let seen = [];
   try {
-    return fs.readdirSync(`/proc/${pid}/task`).flatMap((tid) => {
-      try {
-        return fs.readFileSync(`/proc/${pid}/task/${tid}/children`, "utf8").trim().split(/\s+/).filter(Boolean).map(Number);
-      } catch {
-        return [];
-      }
-    });
+    seen = JSON.parse(report ?? "[]");
   } catch {
-    return [];
+    seen = [];
   }
+  const expected = claudeRunsBwrap === null ? null : fs.realpathSync(claudeRunsBwrap);
+  check("e-bwrap", `(e-bwrap) the bwrap that runs a Bot's command is the one the header names (${claudeRunsBwrap})`, seen.length > 0 && seen.every((entry) => entry.exe === expected), `seen: ${seen.map((entry) => `${entry.exe} (AppArmor: ${entry.label ?? "none"})`).join(", ") || (report === null ? "the watcher never answered" : "none")}; result: ${toolResults(waited.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content))).join(" | ").slice(0, 160)}`);
 }
 if (SEATBELT) {
   // N/A above.
