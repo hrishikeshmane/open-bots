@@ -130,9 +130,11 @@ export function codexVersion(bin) {
  * The native Codex binary: `--codex <path>`, else `$OPEN_BOTS_CODEX_NATIVE` (or host.env's: hostSettings.mjs; the binary a wrapper
  * around `codex` runs, what the launcher pins: codexVerify.mjs), a hint: stale (a version manager's update
  * removed it), the newest sibling version, else what the wrapper is seen to run, as the launcher
- * resolves it (codexVerify.mjs codexNativeResolution, said on stderr); unnamed, the one a wrapper `codex` first
- * on PATH is seen to run (paths.mjs wrappedNativeBinary); else the first `codex` on PATH
- * that reports itself as `codex-cli`. `{ bin, version, wrapper }`: `wrapper` is the `codex` on
+ * resolves it (codexVerify.mjs codexNativeResolution, said on stderr); unnamed, each `codex` on PATH in
+ * order (what it is seen to run when it is a wrapper: paths.mjs wrappedNativeBinary; else itself), the first
+ * that reports itself as `codex-cli` and is new enough for Codex Bots. An older one is taken only
+ * when there is no other, so an old install first on PATH never hides a current one (which one
+ * was passed over is said). `--codex` and the setting are the caller's choice, whatever their age. `{ bin, version, wrapper }`: `wrapper` is the `codex` on
  * PATH when it is not that binary (a wrapper in front of it), else null. `version`: a test's stand-in.
  */
 export function findNativeCodex({ explicit, env = process.env, pathValue = process.env.PATH ?? "", version: versionOf = codexVersion, say = (line) => process.stderr.write(`${line}\n`) } = {}) {
@@ -155,21 +157,28 @@ export function findNativeCodex({ explicit, env = process.env, pathValue = proce
     const note = codexNativeNote(resolution);
     if (note !== null && !explicit) say(`[openbots] ${note}`);
     if (resolution.path !== null) candidates.push(resolution.path);
-  } else if (first !== undefined) {
-    // Unnamed: the binary a wrapper `codex` first on PATH is seen to run, as the launcher finds it (resolveCodex).
-    const seen = wrappedNativeBinary(first, "codex");
-    if (seen !== null) candidates.push(seen);
   }
-  candidates.push(...onPath);
-  for (const bin of candidates) {
+  const chosen = candidates.length;
+  for (const file of onPath.filter(executable)) {
+    const seen = wrappedNativeBinary(file, "codex");
+    candidates.push(...(seen === null ? [] : [seen]), file);
+  }
+  let older = null;
+  for (const [index, bin] of candidates.entries()) {
     // A `#!` script is a wrapper, never the binary to stamp (the launcher reads it as one with no native binary).
     if (!executable(bin) || isShebangScript(bin)) continue;
     const version = versionOf(bin);
     if (version === null) continue;
     const real = fs.realpathSync(bin);
-    return { bin: real, version, wrapper: first !== undefined && fs.realpathSync(first) !== real ? first : null };
+    const found = { bin: real, version, wrapper: first !== undefined && fs.realpathSync(first) !== real ? first : null };
+    if (index >= chosen && codexOlderThan(version)) {
+      older ??= found;
+      continue;
+    }
+    if (older !== null) say(`[openbots] Codex: using ${version} (${real}); ${older.version} comes first on PATH but is older than Codex Bots need (${CODEX_BOTS_MIN_VERSION})`);
+    return found;
   }
-  return null;
+  return older;
 }
 
 /**

@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useShell } from "../../app/shell/ShellContext";
 import { useIsPhoneCredential } from "../../connection/control";
 import { ownerDisplayName, useOwnerName } from "../../lib/owner";
+import { useTroubleWords } from "../../lib/reach";
 import { useActiveServer } from "../connection/health";
 import { useRegistry } from "../settings/useRegistry";
 import { toast } from "~/lib/toast";
@@ -27,6 +28,8 @@ import { HostAvatar, openConnectAppsFor, useConnectApps } from "./parts";
  */
 export function AccountFooterRow() {
   const { environment, health } = useActiveServer();
+  // The face's dot, in words: what the notice says.
+  const trouble = useTroubleWords(health);
   const owner = useOwnerName();
   const [open, setOpen] = useState(false);
   const [forget, setForget] = useState(false);
@@ -98,15 +101,15 @@ export function AccountFooterRow() {
       <>
         <Menu onOpenChange={setOpen} open={open}>
           <MenuTrigger
-            aria-label={appsLine === null ? `Account: ${name}` : `Account: ${name}, ${appsLine}`}
+            aria-label={[`Account: ${name}`, trouble, appsLine].filter((part) => part !== null).join(", ")}
             className="press relative grid size-12 place-items-center rounded-xl outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-row-hover"
             data-testid="account-button"
-            title={appsLine ?? name}
+            title={trouble ?? appsLine ?? name}
           >
             <HostAvatar className="size-9! text-12.5!" dot="problems" size="row" />
             {appsLine !== null ? <span aria-hidden="true" className="absolute end-1.5 top-1.5 size-2.5 rounded-full bg-warning shadow-[0_0_0_2px_var(--sidebar)]" data-testid="apps-attention-dot" /> : null}
             <span className="sr-only" data-state={health.state} data-testid="connection-status">
-              {health.label}
+              {trouble ?? health.label}
             </span>
           </MenuTrigger>
           {menu}
@@ -134,14 +137,14 @@ export function AccountFooterRow() {
       <div className="flex min-h-9 min-w-0 items-center gap-2 px-0.5" data-state="connect-apps" data-testid="account-row">
         <Menu onOpenChange={setOpen} open={open}>
           <MenuTrigger
-            aria-label={`Account: ${name}`}
+            aria-label={trouble === null ? `Account: ${name}` : `Account: ${name}, ${trouble}`}
             className="press finger-hit relative shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring data-popup-open:ring-2 data-popup-open:ring-border"
             data-testid="account-button"
-            title={name}
+            title={trouble ?? name}
           >
             <HostAvatar className="size-9! border-0! bg-pill! text-13! font-semibold! text-strong!" dot="problems" size="row" />
             <span className="sr-only" data-state={health.state} data-testid="connection-status">
-              {health.label}
+              {trouble ?? health.label}
             </span>
           </MenuTrigger>
           {menu}

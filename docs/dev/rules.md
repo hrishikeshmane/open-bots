@@ -190,7 +190,7 @@ it; exported as `@open-bots/bot-kit/<area>` via `src/<area>/index.ts`). It compi
 
 **Every owner-facing failure says a status word** (`apps/openbots/src/statusWords.mjs`
 `STATUS_WORDS`: word → one next step; research 28 §5 item 6). The CLI's `die(message, WORD)`
-prints `[openbots] error: …` then `[openbots] WORD: <next step>` on stderr (stdout stays empty,
+prints `[openbots] error: …` then `[openbots] <next step> (WORD)` on stderr (stdout stays empty,
 `--json` too), never a stack unless `--verbose` (an uncaught error is `INTERNAL`); a module
 throws `new StatusError(WORD, …)` (or sets `error.word`) and the caller passes
 `wordOf(error, FALLBACK)`. The control API adds `word` to every error body (`httpWord`: the

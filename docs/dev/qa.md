@@ -35,8 +35,8 @@ fail](#checks-that-sometimes-fail).
 | `claude-refused-e2e.ts` | `--only claude-refused` | A Claude Bot's sign-in refused mid-chat: the card, its Sign in, what `openbots status`, the setup row and Settings' Claude row say while it is refused and after signing in again, Try again once (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 4 min (load 4-67), 23 checks |
 | `claude-routine-signed-out-e2e.ts` | `--only claude-routine-signed-out` | A routine due while signed out fails once, nothing reruns by itself, Try again runs the routine (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 3 min (load 8-10), 16 checks |
 | `claude-stale-session-e2e.ts` | `--only claude-stale-session` | A stale Claude session recovers (stub model) | the suite | 34 s (load 6-6, suite) |
-| `codex-bots-stub-e2e.ts` | `--only codex-bots-stub` | Codex Bots' approval gate (stub model); skips (exit 2) when the dev root's Codex stamp names another Codex, or (as the two below) when the Codex found is older than the server's own and refuses codex-bots' config | the suite | 2 min (load 6-11, suite) |
-| `codex-computer-e2e.ts` | `--only codex-computer` | A Codex Bot's computer (stub model); skips (exit 2) when the Codex found is older than the server's own (`SERVER_CODEX_VERSION`) and refuses codex-bots' config.toml | the suite | 27 s (load 6-6, suite) |
+| `codex-bots-stub-e2e.ts` | `--only codex-bots-stub` | Codex Bots' approval gate (stub model); a computer without the offline suite's stamp for this Codex gets a stand-in in the run's own throwaway state; skips (exit 2), as the two below, when the only Codex found is older than the server's own and refuses codex-bots' config | the suite | 2 min (load 6-11, suite) |
+| `codex-computer-e2e.ts` | `--only codex-computer` | A Codex Bot's computer (stub model); skips (exit 2) when the only Codex found is older than the server's own (`SERVER_CODEX_VERSION`) and refuses codex-bots' config.toml | the suite | 27 s (load 6-6, suite) |
 | `codex-honesty-e2e.ts` | `--only codex-honesty` | A Codex Bot says what it did (stub model); the same skip | the suite | 69 s (load 6-8, suite) |
 | `cache-bfcache-e2e.ts` | `--only cache-bfcache` | The cold-start cache after a page left while it was still opening it (a full Chrome: skips, exit 2, with only the headless shell) | the suite | 94 s (load 12-7, suite) |
 | `cold-cache-e2e.ts` | `--only cold-cache` | The cold-start cache | the suite | 2 min (load 6-10, suite) |
@@ -69,7 +69,7 @@ fail](#checks-that-sometimes-fail).
 | `lost-answer-e2e.ts` | `--only lost-answer` | An answer lost with the page is sent again | the suite | 69 s (load 5-4, suite) |
 | `missed-run-e2e.ts` | `--only missed-run` | A missed routine run | the suite | 14 min (load 4-1, suite) |
 | `model-picker-e2e.ts` | `--only model-picker` | The model picker | the suite | 63 s (load 4-4, suite) |
-| `new-chat-live-e2e.ts` | `--only new-chat-live` | A new chat's first reply shows live (`--codex`: on real Codex; skips, exit 2, when the Codex found is older than Codex Bots need, `SERVER_CODEX_VERSION`) | the suite | 29 s (load 4-5, suite) |
+| `new-chat-live-e2e.ts` | `--only new-chat-live` | A new chat's first reply shows live (`--codex`: on real Codex; skips, exit 2, when the only Codex found is older than Codex Bots need, `SERVER_CODEX_VERSION`) | the suite | 29 s (load 4-5, suite) |
 | `no-terminal-e2e.ts` | `--only no-terminal` | The no-terminal paths | the suite | 57 s (load 4-5, suite) |
 | `persona-refresh-e2e.ts` | `--only persona-refresh` | A persona or memory edit reaches the next turn | the suite | 2 min (load 5-6, suite) |
 | `phone-loop-e2e.ts` | `--only phone-loop` | The installable app and Web Push | the suite | 5 min (load 5-5, suite) |
@@ -135,7 +135,7 @@ fail](#checks-that-sometimes-fail).
 | `custom-api-real.ts` | `node scripts/qa/custom-api-real.ts --t3-port … --control-port … --web-port … --shots DIR` | Add your own API against the pinned real Executor, offline | by hand | 70 s (load 38), all checks pass |
 | `proxy-record.mjs` | `node scripts/qa/proxy-record.mjs --port P --log F.jsonl` (stop it with `kill <pid>`), then `--summary F.jsonl` | What a person's proxy sees: each CONNECT host and bytes; nothing to this computer, no plain request ([Behind a proxy](#behind-a-proxy-proxy-recordmjs)) | by hand | setup + start + tools install: 30 s (load 11), 5 hosts |
 | `executor-shapes-real.mjs` | `node scripts/qa/executor-shapes-real.mjs --port N` | The pinned Executor still answers the shapes OpenBots reads (for `npm run executor:bump`) | by hand | 20 s (load 32), all checks pass |
-| `perf.ts` | `node scripts/qa/perf.ts --label NAME --t3-port … --control-port … --web-port … [--runs 5]` | Load, open, scroll, stream, reconnect timings on the production build; `--only tasks` the Tasks page at many rows, alone, on its own `--state`; `--cpu-profile DIR` a CPU profile of each measured stream and Tasks wheel; `--trace DIR` a DevTools trace of each (read with trace-frames.mjs) | by hand | 11 min (load 25→17), --runs 1 --profiles fast |
+| `perf.ts` | `node scripts/qa/perf.ts --label NAME --t3-port … --control-port … --web-port … [--runs 5] [--bots 30 --chats 200]` | Load, open, scroll, stream, reconnect timings on the production build; `--only tasks` the Tasks page at many rows, alone, on its own `--state`; `--chats N` seeds a long history (N chats over the Bots' own and side chats) for perf-vs-t3; `--cpu-profile DIR` a CPU profile of each measured stream and Tasks wheel; `--trace DIR` a DevTools trace of each (read with trace-frames.mjs) | by hand | 11 min (load 25→17), --runs 1 --profiles fast |
 | `perf-profile.mjs` | `node scripts/qa/perf-profile.mjs FILE.cpuprofile --dist apps/bot-web/dist` | Where a perf.ts CPU profile's time went, by source function | by hand | 1 s (load 17), on perf.ts --cpu-profile |
 | `trace-frames.mjs` | `node scripts/qa/trace-frames.mjs FILE.trace.json [--slow 34]` | A perf.ts `--trace` frame by frame: main-thread time by phase (script, style, layout, paint, composite, gc) for every frame and the slow ones | by hand | 0.2 s (load 8), on a 2,000-row Tasks wheel trace (13 MB) |
 | `frame-budget.mjs` | `node scripts/qa/frame-budget.mjs --web-port W --bot SLUG --seed`, then `--chat … --only …` (stack up) | Long tasks, dropped frames and renders per scenario | by hand | 57 s (load 11), --only load,switch,palette,scroll after --seed (547 s, 24 replies) |
@@ -190,13 +190,14 @@ fail](#checks-that-sometimes-fail).
 | `soak.mjs` | `node scripts/qa/soak.mjs --out DIR --state DIR [--minutes 30]` (ports 7083/7089/7094/7085 by default; give your own) | What grows over hours of ordinary use: processes, the launcher's thread, the page, the state folder, sockets; then a clean stop and a second start ([A soak](#a-soak-what-grows-over-hours)) | by hand | 30 min and 2 h runs, one stack and one Chrome |
 | `soak-heap.mjs` | `node --max-old-space-size=6000 scripts/qa/soak-heap.mjs detached FILE`, `diff A B`, `holders FILE REGEX [--skip REGEX]` | A soak's heap snapshots: detached DOM nodes by tag, what grew between two, and the shortest path that holds a node | by hand | 20 s a snapshot (100 MB) |
 | `bots-settings-bytes.mjs` | `node scripts/qa/bots-settings-bytes.mjs <checkout> <bots> [--shape base\|past-limit\|last-resort\|folder-over] [--keep DIR] [--files DIR]` (`--help`) | The bots settings ensure's time (first run, then two that change nothing) and a hash of every file it writes and each Bot folder's `.git` stand-in, on a scratch host with two home spellings, a group chat, a Bot with its Computer off and three `.git`s as sessions leave them; the shapes add the shared lock-down, the last resort, and a Bot folder's file set aside and its lock-down: two checkouts with the same hash write the same bytes. `--files DIR` writes each run's per-file hashes (`DIR/run-<n>.txt`), so two checkouts compare file by file | by hand | 1 s at 12 Bots, 16 s at 400 (one shape) |
-| `perf-vs-t3.ts` | `node scripts/qa/perf-vs-t3.ts [--runs 3] [--only load,routes,switch,settings,sidebar,typing,idle,start,panel,memory] [--web LABEL=DIR] [--no-reference] [--net MBPS,RTT] [--reduced-motion] [--cpu-profile DIR] [--load-profile DIR] [--typing-trace DIR]` (after `perf.ts --bots 30 --keep-running`) | OpenBots' web app against the server's own reference client, same stack and data; typing on a fixed clock; `panel` and `memory` only when named ([Performance](performance.md)) | by hand | 34 s (load 6), --runs 1 --only load,switch, after a perf.ts seed (327 s) |
+| `perf-vs-t3.ts` | `node scripts/qa/perf-vs-t3.ts [--runs 3] [--only load,routes,switch,walk,settings,sidebar,typing,idle,start,panel,memory] [--web LABEL=DIR] [--no-reference] [--net MBPS,RTT] [--reduced-motion] [--cpu-profile DIR] [--load-profile DIR] [--typing-trace DIR]` (after `perf.ts --bots 30 --keep-running`) | OpenBots' web app against the server's own reference client, same stack and data; typing on a fixed clock; `walk` twenty taps on twenty Bots, then the page's memory; `panel` and `memory` only when named ([Performance](performance.md)) | by hand | 34 s (load 6), --runs 1 --only load,switch, after a perf.ts seed (327 s) |
 | `wsl-e2e.mjs` | `node scripts/qa/wsl-e2e.mjs --tarball T --ports S,W,C --release-port R` (`--not-wsl-ok` on plain Linux) | OpenBots inside WSL 2: install.sh, start, a fake-agent turn, the Windows browser opener | CI (the Windows WSL workflow) | 35 s (load 1), --not-wsl-ok on Linux: steps 2, 3, 5 pass |
 | `wsl-ci.sh` | `sh scripts/qa/wsl-ci.sh <tarball dir> <OUT>` (inside WSL) | Sets up a fresh Ubuntu in WSL and runs wsl-e2e | CI (the Windows WSL workflow) | not run here: only inside WSL |
 | `systemd-e2e.mjs` | `node scripts/qa/systemd-e2e.mjs --on-a-throwaway-runner --tarball T` | Always on under a real systemd user manager: install, restart, stop, uninstall ([Always on](#always-on-against-a-real-systemd-ci-runners-only)) | CI (the always-on workflow); in the suite it always skips (exit 2): it runs only with `--on-a-throwaway-runner` on a GitHub runner | about 4½ min on a runner; it makes a user, so never on a computer you use |
 | `soak-probe.mjs` | run by soak.mjs (a worker thread) | The soak's probe of the launcher's event loop; keeps every answer over 50 ms with its time (`launcherSlow`) for soak-prof's `read` | used by other scripts | runs inside the scripts that use it |
 | `soak-prof.mjs` | `node scripts/qa/soak-prof.mjs attach --pid PID --expect supervisor.mjs --out DIR --minutes 130`, `stop …`, `read --out DIR [--samples FILE]` | A CPU profile of a running launcher for hours, and every block over 50 ms with its stack | by hand | ~15 ms of the launcher's thread a 20 s chunk |
 | `soak-lib.mjs` | imported | The soak's readings and summary, and `profileBlocks` (soak-prof's reading of a CPU profile's blocks) | used by other scripts | runs inside the scripts that use it |
+| `phoneHand.mjs` | imported | Real touches on a 390 page: what is under the finger, what jumps, the keyboard's height | used by other scripts | runs inside first-run-journey `--phone` |
 | `phoneAudit.mjs` | imported | The phone's rules (overflow, targets, input zoom) checked in a page | used by other scripts | runs inside the scripts that use it |
 
 ## Behind a proxy (`proxy-record.mjs`)
@@ -1186,10 +1187,13 @@ it reconnect and checks the first shell and thread subscribe frames carry a non-
 Chrome profile) pairs and chooses Sign out others: the first must say so with no reload and hold no
 chat, shell, server config, Bot directory or Bot name; reloaded with the computer up, and again
 with it stopped, it must show the signed-out screen and none of the chats' words or the Bots'
-names. The second browser, still signed in and with the computer stopped, must paint its last chat;
+names. Between the two, a third browser pairs and the second presses Sign out others again with every
+answer to its `subscribeAuthAccess` held back 6 s, so its Devices page has only the launcher's rows and
+no server session to end: it may say "Every other device is signed out." only with the third signed
+out. The second browser, still signed in and with the computer stopped, must paint its last chat;
 with its last confirmed connection set 8 days back it must show nothing and hold nothing. Last,
 with the computer back, it keeps again, and Disconnect this browser must leave the cache database
-empty and no kept Bot directory. 28 checks; lines, `observed.json` and shots go to `--out`.
+empty and no kept Bot directory. 31 checks; lines, `observed.json` and shots go to `--out`.
 
 ## The cache after a page kept in the back/forward cache
 
@@ -1248,7 +1252,10 @@ own result stays what its checks said). The folder is then removed.
 
 Output: one line per script as it ends (`PASS`, `FAIL` with its first failures, `SKIP` for exit 2,
 "this host lacks something", or `TIMEOUT`, with seconds and the host load at start and end), the whole
-table again at the end, and `DIR/results.md` and `results.json`. `DIR/<script>.log` is the script's
+table again at the end, and `DIR/results.md` and `results.json`. The last lines name every skipped script
+with its own reason, for a skip is no result; one that failed checks before it decided to skip reads
+`AFTER N FAILED CHECKS`: read its log, a defect can hide behind the reason. The Codex a script runs is
+`$OPEN_BOTS_CODEX_NATIVE`, else the first on PATH new enough for Codex Bots (`findNativeCodex`). `DIR/<script>.log` is the script's
 output, `DIR/<script>/` its screenshots. It exits 1 on any fail, timeout or scratch left. A timeout at a host load
 far above the core count is not a result: rerun it (`--rerun`). `t3-dedicated-home` reads the real home
 and the owner's own sign-ins, so it runs only with `--with-real-home`.
@@ -1262,7 +1269,9 @@ required check. To count a check that fails now and then on clean runners, dispa
 and `repeat` N: each of the four runners runs those scripts N times in a row, one at a time, and
 uploads each run's results under `e2e-part-K/run-<i>/` (`gh workflow run e2e-nightly.yml --ref
 <branch> -f part=e2e -f only=<script> -f repeat=5` counts it 20 times). Each runner first runs `openbots tools install` (OpenBots' pinned sandbox tools, as a
-person's setup does) and lifts Ubuntu's user-namespace restriction (a throwaway runner). Each runner uploads `e2e-part-K`: results.md and only the failing scripts' logs and
+person's setup does), lifts Ubuntu's user-namespace restriction (a throwaway runner), and installs
+Claude Code (on PATH) and the pinned server's Codex (named in `OPEN_BOTS_CODEX_NATIVE`, not on PATH), so
+the scripts that need them run there. Each runner uploads `e2e-part-K`: results.md and only the failing scripts' logs and
 screenshots, through `scripts/qa/e2e-artifacts.mjs`, which masks every pairing link, bearer and
 credential shape and refuses to upload when one is left (the artifacts are public). A check that
 is not yet stable on a runner can be quarantined in `scripts/qa/e2eQuarantine.mjs` with its script,
@@ -1306,7 +1315,7 @@ means read from the code and not yet shown by a run.
 | `phone-loop-e2e.ts` | "no page errors (but the restarting server's CORS-less 503)", on a `GET /v1/stream` of the launcher's after its restart | 1 of 6 here (once in a whole-suite run, 0 of 5 alone or in a one-script suite); 0 of 80 on runners | Not traced: Chrome's reason was cut off (300 characters kept, and the address alone is longer). Chrome prints a CORS line only for an answer it read without the header, never for a connection refused or closed. In 24 stops and starts with four clients asking all through, about 49,600 answers all had the header. A failure now prints the reason, the status and headers Chrome read (the preflight's too) and the launcher's log. What a person sees while it lasts (refusals forced): no error, "Connect this browser to your computer" as the next setup step, and what the launcher keeps is missing (OpenBot's first messages); the stream comes back by itself, 3 s after the refusals ended, with no reload. |
 | `chat-claude-fixes-e2e.ts` | "…it reads 'Not answered'" (only the earlier Stop's "Stopped before you answered" is there) | about 4 of 30 runs alone on one machine; 5 of 5 on `main` under load | Fixed. The data was right; one render was missing. The typing hold (`features/chat/typingHold.ts`) woke itself with one `setTimeout` keyed on its release time, and a timer can fire a moment early: that render still held, worked out the same time and armed nothing, so a finished reply kept its working line until any other render (27 to 30 s). The self-answer hold (`selfAnsweredHold.ts`) had the same flaw. Both now wake through `useWakeAt` (`lib/wakeAt.ts`), which arms again until the time has passed; `typingHold.test.tsx` and `selfAnsweredHold.test.tsx` fail with the old wake. After: 20 of 20 runs passed. |
 | `chat-polish-e2e.ts` | "the link opens the chat at that reply, rung and marked data-linked" (`inView: false`, with the 2.5 s of samples taken from 50 ms later all in view) | 1 of 40 on runners one at a time (`main`, 2026-12-18) | Fixed in the script. The app marks the linked row the moment it renders and puts it back in view while the chat settles (rows above it measuring, the feed keeping to the bottom), at 300 and 900 ms (`scrollToLinkedMessage`, lib/cards.ts); the script read it once 250 ms after the mark. It now waits, up to 2 s, for the row to come into view first. With the app's scroll to the row taken out, 4 checks fail. A person may see the chat move once in its first 300 ms on a slow load (not measured on a phone). |
-| `cold-cache-e2e.ts` | "computer stopped, confirmed a minute ago: the second browser still shows its last chat" (and "computer back…") | 2 of 12 runs on a runner once, then 0 of 24 | Not traced: the second browser's cache database did not exist then (`exists: false`). The check now records what it kept right after the sign-out and when it paints nothing. (The sign-out phase's own failures, 3 of 12, were a product gap, fixed: Sign out other browsers missed a session opened just before the press.) |
+| `cold-cache-e2e.ts` | "computer stopped, confirmed a minute ago: the second browser still shows its last chat" (and "computer back…") | 2 of 12 runs on a runner once, then 0 of 24 | Not traced: the second browser's cache database did not exist then (`exists: false`). The check now records what it kept right after the sign-out and when it paints nothing. (The sign-out phase's own failures, 3 of 12 on a runner and later once in 8 whole-suite rounds, were a product gap, fixed: Sign out others read the sessions to end from the page's live list, and said it was done when the server's list had not come within two seconds. It asks the server now, and again after. The held-back list in the script forces that case every run.) |
 | `computer-e2e.ts` | "panel: Take over in the tab hands the browser to the owner" (controller `agent`, and four checks after it) | one script at a time: alone at load 20 to 50, 7 of 8 on one tree and 8 of 8 on `main`; under 56 busy loops (load 57 to 89) 3 of 4 on `main`, 2 of 4 on another tree | Fixed in the script. The panel's Take over is disabled until its stream is connected (`ComputerTab.tsx`), the script clicked it with `el.click()` (nothing happens on a disabled button), and under load the panel still said "Connecting…" then. The script now waits for it to be pressable, as its own check ("panel: Take over can be pressed once the stream is connected"), and prints how long that took after the first frame; with that wait, 4 of 4 at the same load. Every other click in it on a control that can be disabled waits the same way. |
 | `computer-e2e.ts` | "panel: Give back in the tab hands it back to the Bot" | about 1 in 6 runs before a fix; once in a whole-suite run on a runner (the server said "agent", the tab did not follow in 15 s); then 0 of 40 on runners (repeat, two lanes) and 0 of 6 here at load 48 to 102 | One cause was found and fixed: a frame reply that left before Give back could put "you" back as the controller (`launcherComputer.test.ts` "a frame from before a Give back never puts control back to you"). A second race, found by reading and fixed: a Give back pressed before the panel's stream connected goes straight to the launcher, and the stream's first poll, read before the release landed, said "you" with no newer frame to follow (`postComputerInput` counts both; "a Give back sent outside the stream never lets a poll from before it put control back to you"). Whether that was the runner's sighting is not shown: it never came back. The check prints the server's and the tab's view when it fails. |
 | `handoffs-e2e.ts` | none: every check passed, then `ENOTEMPTY` removing its state folder | once in a whole-suite run on a runner | Fixed in the launcher. With push on, the notifier revokes its server session as OpenBots stops, a run of the server's CLI that outlived `openbots stop` (orphaned, in the supervisor's process group) and wrote the server's database for about 0.3 s, recreating `t3home/userdata` under a folder being removed: 40 of 40 runner runs had it running at stop's return, 1 of 40 recreated the folder afterwards. `stop` now waits for the supervisor's whole process group (bounded, says what is left) and the supervisor waits for the revoke (`cli.test.mjs` "returns once that child is gone…", `notify.test.mjs` "stop() resolves only once its session's revoke has finished"). Every script removes its scratch with `removeState`, and the suite names what one leaves ("scratch left"). |
@@ -1438,7 +1447,7 @@ rather than lingering; distributions other than the runner's Ubuntu with systemd
 
 ## A newcomer's first run, measured
 
-`node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun] [--installer --release-port N] [--service-default]`
+`node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun] [--installer --release-port N] [--service-default] [--sealed] [--whole [--stopped-for S] | --phone]`
 types the README's install command into a real pseudo-terminal in a throwaway `HOME` (so the
 launcher sees a person), answers any `[Y/n]` with Enter, then opens the link setup produced in
 headless Chrome and does what a person would until the first reply. It writes `transcript.txt`,
@@ -1474,6 +1483,20 @@ compare a change the same way on the same machine.
   (`release-server.mjs`: the tarball under its version, its `SHA256SUMS`, the release list and
   `install.sh`). `summary.json` then lists what the installer fetched, in order
   (`installerRequests`).
+- `--sealed` runs all of it in a network and mount namespace of its own (only loopback, the person's own
+  agent files covered; exit 2 where none can be made). Use it on any computer with a real Claude Code.
+  It needs `--seed-cache`.
+- `--whole` goes on after the first reply, in the same page and terminal: a second Bot by hand,
+  `openbots status`, `stop`, `status`, `start` (after `--stopped-for` seconds, 8 by default) and
+  `uninstall`. `summary.json` `whole` has each command's seconds and its longest silence with the words
+  before it, and each page's words. It fails when the page left open says to set up again after the
+  start.
+- `--phone` walks the same install on a 390x844 touch screen instead: pairing, the first reply, New
+  Bot, its first reply, a file, Settings, Tasks and back. Every press is a real touch where a finger
+  would land (`scripts/qa/phoneHand.mjs`), and the keyboard takes its height off the screen while a
+  field has the focus. `summary.json` `phone` has each press, each layout shift nobody pressed for,
+  and the phone audit of every screen. It fails on a press with too little room, a shift, or an audit
+  finding. Chrome has no iOS keyboard, no Safari toolbar and no WebKit: those need a real phone.
 
 ## No-terminal QA (connect a browser, remote access without Tailscale, a stopped OpenBots)
 
@@ -1507,8 +1530,9 @@ loopback client) while the second's keeps working. Units: launcher `browserReque
 
 Build bot-web, then
 `node scripts/qa/remote-e2e.ts [--t3-port 4851 --control-port 4852 --web-port 5251 --gate-port 4853 --router-port 4854] [--serve-port 18651 --user-serve-port 18652] [--shots DIR]`
-(about 2 minutes, 73 checks: `openbots url` and its coexistence and Funnel refusals, the router's
-adversarial paths through Serve, the phone flows on one origin under its CSP, `url off` and `stop`
+(about 2 minutes, 78 checks: `openbots url` and its coexistence and Funnel refusals, the router's
+adversarial paths through Serve, the phone flows on one origin under its CSP, Sign out this phone with
+the computer out of reach and then back, `url off` and `stop`
 removing the mapping they made, Settings' switch turning it back on through `POST /v1/remote/on`,
 `start` bringing it back). OFFLINE: a private stack, a fake
 `tailscale` CLI (`scripts/qa/fake-tailscale.mjs`, its state a JSON file; `OPEN_BOTS_TAILSCALE`

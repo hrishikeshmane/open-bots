@@ -1298,7 +1298,7 @@ try {
   check("8: the Learning chip leaves Research Analyst and Study Buddy", JSON.stringify(chipped) === JSON.stringify(["template-create-research-analyst", "template-create-study-buddy"]), chipped);
   const form = m5b.get("form") as { fields: Array<string>; hidden: Array<string>; more: boolean; asks: string | null } | undefined;
   check("8: Customize: name, what it does, one avatar button and the model; the rest under More options", form?.fields.length === 4 && form.hidden.length === 0 && form.more, form);
-  check("8/S4: the form keeps its one line saying what asks first (the default level's: sending, deleting, paying, commands outside its folder)", /Sending, deleting, paying and commands outside its folder ask\./.test(form?.asks ?? ""), form?.asks);
+  check("8/S4: the form keeps its one line saying what asks first (the default level's: sending, deleting, paying, commands outside its folder)", /Asks before sending, deleting, paying, and commands outside its folder\./.test(form?.asks ?? ""), form?.asks);
   const oneTap = m5b.get("one-tap") as { path: string; composer: boolean; asks: string | null } | undefined;
   check("8: one tap on a tile made the Bot and opened its chat, not the Apps page", oneTap?.path === "/bots/research-analyst" && oneTap.composer, oneTap);
   check("8/S4: …and its panel names its level, 'Asks for important things'", oneTap?.asks === "Asks for important things", oneTap?.asks);

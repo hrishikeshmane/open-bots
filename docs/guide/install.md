@@ -353,8 +353,8 @@ What it does, in order:
    setup never waits for it. Setup says something about apps only when they couldn't start; then
    apps start the next time OpenBots starts, or now with `openbots executor start`. Executor needs
    glibc 2.35: on an older Linux (Amazon Linux 2 has 2.26) it runs with OpenBots' own system
-   libraries ([Older Linux](#older-linux-glibc-older-than-228)), and `openbots status` says "apps:
-   running with OpenBots' own system libraries". Where even that can't run (musl, such as Alpine)
+   libraries ([Older Linux](#older-linux-glibc-older-than-228)), and `openbots status --verbose` says
+   so. Where even that can't run (musl, such as Alpine)
    apps are skipped. `--no-apps` turns apps off for scripts and CI: nothing downloads, and OpenBots
    leaves them off until you turn them on. `--executor-port N` picks its port (default 4312).
 6. **Always on.** Setup keeps OpenBots running after a restart: it installs a user service
@@ -563,12 +563,12 @@ brief me** or **Not now**. An offer you leave unanswered stays, and the next one
 <img src="../showcase/new-bot-templates-1440-dark.png" width="560" alt="The New Bot dialog: Import, a search, categories, the model the Bots run on, then the templates, starting with Chief of Staff, Inbox Triage, Expense Manager and Research Analyst">
 
 1. Press **+** (New Bot), next to Search at the top of the sidebar.
-2. Tap a template (14 of them, like Chief of Staff, Inbox Triage or Travel Planner; search or pick
-   a category) to see what it makes, then **Create** makes it. **Customize**, in the same preview,
-   opens a short form first
-   (name, what it does, avatar, model; the rest under **More options**). **Start blank** starts
-   from nothing. Either form keeps what you typed if the page reloads, until the Bot is made or
-   you close the tab. **Describe the Bot you want** drafts one from a sentence (one model call); you
+2. **Start blank**, at the top, makes one from nothing. Or tap a template under it (14 of them, like
+   Chief of Staff, Inbox Triage or Travel Planner; search or pick a category) to see what it makes,
+   then **Create** makes it. **Customize**, in the same preview, opens a short form first
+   (name, what it does, avatar, model; the rest under **More options**). Either form keeps what you
+   typed if the page reloads, until the Bot is made or you close the tab. **Describe the Bot you
+   want**, under the templates, drafts one from a sentence (one model call); you
    check the draft before it's made, and it arrives paused, with no apps.
 3. The Bot's chat opens with a short hello: what it does and one way to start. It asks you
    nothing and makes no model call, so just write to it when you're ready. **Skip intro** (in
@@ -839,7 +839,8 @@ delete `~/.openbots/control/token` and run `openbots restart`.
 ## Paired browsers
 
 `openbots sessions` lists every browser paired with this install: its label, when it paired, when
-it was last seen, and its session id. `openbots sessions --revoke <id>` signs one out, and ends its key to OpenBots with it.
+it was last seen, and its session id. `openbots sessions --revoke <id>` ends its key to OpenBots, then its session, and says it is signed
+out only once the server no longer lists it; otherwise it says what is left, and exits 1.
 
 The web app's **Forget** (Settings › Advanced › Servers) only drops the server from that browser. Its session
 stays valid for up to 30 days unless you revoke it.

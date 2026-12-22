@@ -84,6 +84,18 @@ async function openPreview(router: AnyRouter, id: string) {
   return where(router);
 }
 
+describe("New Bot's gallery", () => {
+  it("offers Start blank before every template, and Describe after them", async () => {
+    await mount("/bots/new");
+    const order = [...document.querySelectorAll<HTMLElement>("[data-testid=template-gallery] :is(a, button)")].map((control) => control.dataset.testid ?? "");
+    const rows = order.flatMap((id, index) => (id.startsWith("template-create-") ? [index] : []));
+    expect(rows).toHaveLength(14);
+    expect(order[0]).toBe("template-blank");
+    expect(order.filter((id) => id === "template-blank")).toHaveLength(1);
+    expect(order.at(-1)).toBe("template-describe");
+  });
+});
+
 describe("Back on New Bot's template preview", () => {
   it("closes the preview and keeps New Bot open; a second Back closes New Bot; Forward reopens each in turn", async () => {
     const router = await mount("/");

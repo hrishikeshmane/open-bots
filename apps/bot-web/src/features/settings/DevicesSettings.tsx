@@ -11,11 +11,12 @@
  * phone paired through remote access is one row however many sessions it renewed into, signed out
  * through the launcher (that also stops its pushes). A browser's launcher token (its own, from its
  * pairing link: the launcher's browsers.mjs) is joined to its server session by the pairing's label,
- * so its Sign out ends both, and "Sign out others" ends every other browser's token too. On a
+ * so its Sign out ends both, and "Sign out others" ends every other browser's token too. What either
+ * says comes from the server's answer afterwards, never from this list (signOut.ts). On a
  * phone: this phone, and Sign out this phone.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { remoteSwitch, type BrowserView, type DeviceCode, type DeviceView, type RemoteSetup, type RemoteStatus } from "@open-bots/bot-kit/control";
+import { phoneNotTold, remoteSwitch, signOutPhone, type BrowserView, type DeviceCode, type DeviceView, type RemoteSetup, type RemoteStatus } from "@open-bots/bot-kit/control";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Switch } from "@open-bots/bot-ui/components/switch";
@@ -24,7 +25,7 @@ import type { AccessClientView, EnvironmentId } from "@open-bots/t3-adapter";
 import { QrCode } from "@open-bots/t3-adapter/shared/qrCode";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronDownIcon, MonitorIcon, SmartphoneIcon, TabletIcon } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 
 import { launcherControlClient, setLauncherControl, useIsPhoneCredential, useLauncherControl } from "../../connection/control";
 import { t3 } from "../../connection/client";
@@ -35,6 +36,7 @@ import { runCommand } from "../../lib/commands";
 import { forgetDeviceSelf, useDeviceSelf } from "../../lib/devices";
 import { CodeText, CommandLine, launcherCli, PHONE_HIT } from "../connection/ui";
 import { ConfirmDialog, NEEDS_CONTROLS, NEEDS_UPDATE, Row, SECONDARY, Section } from "./rows";
+import { oneLine, othersLine, signOutEveryOther, signOutOne, type SignedInServer, type SignOutOutcome } from "./signOut";
 
 import { appLocale } from "@open-bots/bot-kit/locale";
 import { scrollTravel } from "@open-bots/bot-ui/lib/inputModality";
@@ -209,6 +211,9 @@ export interface DeviceItem {
   readonly phone: DeviceView | null;
   /** A browser's own launcher token, ended with its sign-ins. */
   readonly browser: BrowserView | null;
+  /** The launcher's id of this phone or browser, from whichever list named it: the two come apart, so either can be missing. */
+  readonly deviceId: string | null;
+  readonly browserId: string | null;
 }
 
 const later = (a: string | null, b: string | null): string | null => ((Date.parse(b ?? "") || 0) > (Date.parse(a ?? "") || 0) ? b : a);
@@ -266,15 +271,17 @@ function deviceItems(clients: ReadonlyArray<AccessClientView>, phones: ReadonlyA
       sessionIds,
       phone,
       browser,
+      deviceId,
+      browserId: browser?.id ?? client.launcherBrowserId,
     });
   }
   for (const phone of phones) {
     if (atDevice.has(phone.id)) continue;
-    items.push({ key: phone.id, name: phone.label, kind: "mobile", current: false, connected: false, lastSeenAt: phone.lastSeenAt ?? null, signedInAt: phone.createdAt, described: null, ipAddress: null, sessionIds: [], phone, browser: null });
+    items.push({ key: phone.id, name: phone.label, kind: "mobile", current: false, connected: false, lastSeenAt: phone.lastSeenAt ?? null, signedInAt: phone.createdAt, described: null, ipAddress: null, sessionIds: [], phone, browser: null, deviceId: phone.id, browserId: null });
   }
   for (const browser of browsers) {
     if (joined.has(browser.id)) continue;
-    items.push({ key: browser.id, name: browser.label, kind: "desktop", current: browser.current, connected: false, lastSeenAt: browser.lastSeenAt, signedInAt: browser.createdAt, described: browser.label, ipAddress: null, sessionIds: [], phone: null, browser });
+    items.push({ key: browser.id, name: browser.label, kind: "desktop", current: browser.current, connected: false, lastSeenAt: browser.lastSeenAt, signedInAt: browser.createdAt, described: browser.label, ipAddress: null, sessionIds: [], phone: null, browser, deviceId: null, browserId: browser.id });
   }
   return items;
 }
@@ -396,7 +403,7 @@ export const DeviceRow = memo(function DeviceRow(props: { readonly item: DeviceI
 }, (before, after) => before.now === after.now && before.title === after.title && before.onSignOut === after.onSignOut && sameDevice(before.item, after.item));
 
 function sameDevice(a: DeviceItem, b: DeviceItem): boolean {
-  return a.key === b.key && a.name === b.name && a.kind === b.kind && a.current === b.current && a.connected === b.connected && a.lastSeenAt === b.lastSeenAt && a.signedInAt === b.signedInAt && a.described === b.described && a.ipAddress === b.ipAddress && a.sessionIds.length === b.sessionIds.length && a.browser?.id === b.browser?.id;
+  return a.key === b.key && a.name === b.name && a.kind === b.kind && a.current === b.current && a.connected === b.connected && a.lastSeenAt === b.lastSeenAt && a.signedInAt === b.signedInAt && a.described === b.described && a.ipAddress === b.ipAddress && a.sessionIds.length === b.sessionIds.length && a.browserId === b.browserId && a.deviceId === b.deviceId;
 }
 
 /** What a confirm dialog is about to sign out or turn off (one dialog for the whole list). */
@@ -417,9 +424,9 @@ function pendingCopy(pending: Pending): { readonly title: string; readonly descr
       };
     case "others":
       return {
-        title: pending.count === 1 ? "Sign out the other device?" : `Sign out all ${pending.count} other devices?`,
+        title: pending.count === 0 ? "Sign out every other device?" : pending.count === 1 ? "Sign out the other device?" : `Sign out all ${pending.count} other devices?`,
         description: "They can't reach OpenBots until they connect again with a new link or code. Phones stop getting notifications. This device stays signed in.",
-        confirm: pending.count === 1 ? "Sign out" : `Sign out ${pending.count}`,
+        confirm: pending.count <= 1 ? "Sign out" : `Sign out ${pending.count}`,
       };
     case "remote-off":
       return {
@@ -439,42 +446,17 @@ function pendingCopy(pending: Pending): { readonly title: string; readonly descr
 const NO_PHONES: ReadonlyArray<DeviceView> = [];
 const NO_BROWSERS: ReadonlyArray<BrowserView> = [];
 
-/** Signs out each of a browser's sign-ins through the server: null, or what went wrong. */
-/**
- * Sign out other browsers, past the list on screen: each other browser's sessions, then, while the
- * server's list catches up (a few looks over two seconds), any other session it shows that was not
- * signed out yet. A browser that reloaded just before the press had a session the list didn't
- * show yet, and it stayed signed in (cold-cache-e2e on a runner, 3 of 12). Its launcher token is
- * ended first, so no new session can start meanwhile. Returns the names it couldn't sign out.
- */
-export async function signOutOtherSessions(
-  read: () => ReadonlyArray<Pick<DeviceItem, "name" | "current" | "sessionIds" | "phone">>,
-  revoke: (sessionIds: ReadonlyArray<string>) => Promise<string | null>,
-  options: { readonly looks?: number; readonly everyMs?: number; readonly wait?: (ms: number) => Promise<void> } = {},
-): Promise<ReadonlyArray<string>> {
-  const { looks = 4, everyMs = 500, wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)) } = options;
-  const done = new Set<string>();
-  const failed = new Set<string>();
-  for (let look = 0; look <= looks; look += 1) {
-    if (look > 0) await wait(everyMs);
-    for (const item of read()) {
-      if (item.current || item.phone !== null) continue;
-      const fresh = item.sessionIds.filter((id) => !done.has(id));
-      if (fresh.length === 0) continue;
-      for (const id of fresh) done.add(id);
-      if ((await revoke(fresh)) !== null) failed.add(item.name);
-    }
-  }
-  return [...failed];
-}
+/** The server's part of a sign-out (signOut.ts), through the adapter. */
+const signedInServer = (environmentId: EnvironmentId): SignedInServer => ({
+  read: () => runCommand(t3.access.signedIn, { environmentId }),
+  endSession: (sessionId) => runCommand(t3.access.revokeClient, { environmentId, sessionId }),
+  endLink: (linkId) => runCommand(t3.access.revokeLink, { environmentId, linkId }),
+});
+const NO_SERVER: SignOutOutcome = { kind: "unknown", error: "this browser isn't connected" };
 
-async function revokeSessions(environmentId: EnvironmentId, sessionIds: ReadonlyArray<string>): Promise<string | null> {
-  for (const sessionId of sessionIds) {
-    const result = await runCommand(t3.access.revokeClient, { environmentId, sessionId });
-    if (!result.ok) return result.error;
-  }
-  return null;
-}
+/** A launcher key that couldn't be ended: why, or null. A 404 is one already gone, or a launcher from before such keys. */
+const keyError = (result: { readonly ok: true } | { readonly ok: false; readonly status: number; readonly error: string } | undefined): string | null =>
+  result === undefined ? "OpenBots isn't connected here" : result.ok || result.status === 404 ? null : result.error;
 
 /** The computer's view: remote access, Pair a phone, every signed-in device. */
 function ComputerDevices() {
@@ -487,6 +469,8 @@ function ComputerDevices() {
 
   const [busy, setBusy] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  // A sign-out didn't finish: Sign out others stays on the page to press again, whatever the list shows.
+  const [unfinished, setUnfinished] = useState(false);
   // The dialog keeps its last target while it fades out.
   const [pending, setPending] = useState<Pending | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -508,9 +492,6 @@ function ComputerDevices() {
   // A launcher from before per-browser tokens answers 404: no browser tokens to show or end.
   const browsers = (browsersNow.status === "ready" ? browsersNow.value?.browsers : null) ?? NO_BROWSERS;
   const items = useMemo(() => deviceRows(access.clients, phones, browsers), [access.clients, phones, browsers]);
-  // The list as it is now, for a sign-out that keeps looking after the press (signOutOtherSessions).
-  const latest = useRef(items);
-  latest.current = items;
   // The open code was used: the phone it paired names it (`codeId`); another code's phone doesn't count.
   useEffect(() => {
     if (code?.id === undefined) return;
@@ -541,32 +522,26 @@ function ComputerDevices() {
   // Over every row, so two rows that share a name say when each was paired even behind Show all.
   const titles = useMemo(() => deviceTitles(items), [items]);
   const signOut = async (item: DeviceItem) => {
-    if (item.phone !== null) {
-      const result = await client?.devices.revoke(item.phone.id);
-      setMessage(result?.ok ? `${item.name} is signed out${result.value.sessionsProblem ? `, but its server session wasn't revoked (${result.value.sessionsProblem})` : ""}.` : (result?.error ?? "Couldn't sign it out."));
-    } else {
-      // Its launcher token first: then it can't reach OpenBots even while its session is being ended.
-      const token = item.browser === null ? null : await client?.browsers.revoke(item.browser.id);
-      const tokenFailed = token !== null && token !== undefined && !token.ok && token.status !== 404 ? token.error : null;
-      const failed = environment === null ? null : await revokeSessions(environment.environmentId, item.sessionIds);
-      setMessage(failed === null && tokenFailed === null ? `${item.name} is signed out.` : (failed ?? tokenFailed));
-    }
+    // Its launcher key first: then it can't reach OpenBots, or make itself a new link, while its session is being ended.
+    const key = item.deviceId !== null ? keyError(await client?.devices.revoke(item.deviceId)) : item.browserId !== null ? keyError(await client?.browsers.revoke(item.browserId)) : null;
+    const outcome = environment === null ? NO_SERVER : await signOutOne(signedInServer(environment.environmentId), item);
+    if (outcome.kind !== "done" || key !== null) setUnfinished(true);
+    setMessage(oneLine(item.name, outcome, key));
   };
   const signOutOthers = async () => {
-    const failed: Array<string> = [];
-    // Every other browser's launcher token, and the one every browser shared before, at once.
-    const tokens = await client?.browsers.signOutOthers();
-    if (tokens !== undefined && !tokens.ok && tokens.status !== 404) failed.push("your other browsers");
-    // Browsers through the server, one by one: its own "revoke others" would sign the launcher out too.
-    if (environment !== null) failed.push(...(await signOutOtherSessions(() => latest.current, (sessionIds) => revokeSessions(environment.environmentId, sessionIds))));
-    // Phones through the launcher, which also voids open codes and stops their pushes.
-    if (others.some((item) => item.phone !== null)) {
-      const result = await client?.devices.revokeAll();
-      if (!result?.ok) failed.push("your phones");
-    }
+    // Every other browser's launcher key (and the one every browser shared before, and links not used
+    // yet) and every phone, whatever the list shows: it may not have come yet. The launcher also voids
+    // open codes and stops the phones' pushes.
+    const browsersError = keyError(await client?.browsers.signOutOthers());
+    const phonesError = keyError(await client?.devices.revokeAll());
+    // Then the server, whose answer is what the words say. Its own "revoke others" would sign the launcher's workers out too.
+    const outcome = environment === null ? NO_SERVER : await signOutEveryOther(signedInServer(environment.environmentId));
+    const labels = new Map(phones.map((phone) => [phone.id, phone.label]));
+    const keysError = browsersError ?? phonesError;
     setCode(null);
     setShowAll(false);
-    setMessage(failed.length === 0 ? "Every other device is signed out." : `Couldn't sign out ${failed.join(", ")}. Try again.`);
+    setUnfinished(outcome.kind !== "done" || keysError !== null);
+    setMessage(othersLine(outcome, keysError, (left) => labels.get(left.launcherDeviceId ?? "") ?? left.name));
   };
   const turnOff = async () => {
     const result = await client?.remote.off();
@@ -660,7 +635,7 @@ function ComputerDevices() {
             title={`${items.length - shown.length} more`}
           />
         ) : null}
-        {others.length > 0 ? (
+        {others.length > 0 || unfinished ? (
           <Row
             control={
               <Button className={SECONDARY} data-testid="devices-sign-out-others" onClick={() => ask({ kind: "others", count: others.length })} size="xs" variant="ghost">
@@ -692,6 +667,8 @@ function ComputerDevices() {
   );
 }
 
+const waitMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 /** A phone's view: this phone, and Sign out this phone. */
 function ThisPhone() {
   const self = useDeviceSelf();
@@ -705,11 +682,12 @@ function ThisPhone() {
   const signOut = async () => {
     if (control === null) return;
     setBusy(true);
-    const result = await launcherControlClient(control)?.devices.signOut();
-    if (result && !result.ok && result.status !== 401) {
+    const client = launcherControlClient(control);
+    const result = client === null ? null : await signOutPhone(client.devices.signOut, waitMs);
+    if (result !== null && !result.told) {
       setBusy(false);
       setConfirmOpen(false);
-      return setError(result.error);
+      return setError(phoneNotTold(result.error));
     }
     forgetDeviceSelf();
     setLauncherControl(control.environmentId, null);

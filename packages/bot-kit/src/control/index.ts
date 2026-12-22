@@ -37,6 +37,7 @@ export { askToConnectBrowser, type BrowserRequest, type BrowserRequestAsk, type 
 export { type BotFolderEntry, type BotFolderInfo, type BotsListing, type BotTranscriptsInfo, type BotTranscriptsRemoval, memoryApiMissing, type MemoryFileRead, type MemoryFileWrite, MISSING_MEMORY_FILE, type PageEntry, uploadSegment } from "./folders.ts";
 export { type HandoffList, handoffList, handoffSettingsOf } from "./handoffs.ts";
 export { CONTROL_API_VERSION, type ControlHealth, normalizeControlHealth } from "./health.ts";
+export { phoneNotTold, type PhoneSignOut, signOutPhone } from "./phoneSignOut.ts";
 export { type BringInAnswer, type BringInRecord } from "./owner.ts";
 export { type RemoteFix, type RemoteSwitch, remoteSwitch, setupNeeds, TAILSCALE_DNS_SETTINGS, TAILSCALE_DOWNLOAD } from "./remoteSwitch.ts";
 export { newRoomMessageId, normalizeRoomLines, normalizeRoomSearch, normalizeRoomView, roomAsShown, type RoomLine, type RoomLineKind, type RoomMemberView, type RoomSearchHit, type RoomSearchValue, roomsListOf, type RoomsListValue, type RoomView } from "./rooms.ts";
