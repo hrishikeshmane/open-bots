@@ -358,7 +358,7 @@ try {
         const box = button.getBoundingClientRect();
         return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
       })()`)) as { readonly x: number; readonly y: number };
-      if (values.break === "reachable") await addStyle(tab, "[data-launcher-fed] { pointer-events: auto !important; }");
+      if (values.break === "reachable") await addStyle(tab, ":root[data-catching-up=now] [data-launcher-fed] { pointer-events: auto !important; }");
       await front(away);
       await sleep(6_000);
       const answered = await control.handoffs.decline(id);
