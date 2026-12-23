@@ -69,12 +69,15 @@ describe("what reads every Bot gives the launcher's thread back", () => {
 
   it("the Codex config's three passes over the folders (their files, the scan, the computers)", async () => {
     fs.mkdirSync(paths.codexBotsDir, { recursive: true });
+    const ensure = () => ensureCodexBotsConfigAsync(paths, { env: { PATH: "/usr/bin:/bin" }, trial: false });
+    // Once before: then no folder's file is due, and no wait for the disk is counted as a turn given back.
+    await ensure();
     // Every look at the clock is past a slice, so each place that may give the thread back does.
     const now = performance.now;
     let clock = 0;
     performance.now = () => (clock += 1_000);
     try {
-      const { turns } = await turnsDuring(() => ensureCodexBotsConfigAsync(paths, { env: { PATH: "/usr/bin:/bin" }, trial: false }));
+      const { turns } = await turnsDuring(ensure);
       assert.ok(turns >= BOTS * 3, `${turns} turns for ${BOTS} folders`);
     } finally {
       performance.now = now;

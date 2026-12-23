@@ -243,7 +243,7 @@ process.exit(3);
     assert.doesNotMatch(code, /^(const .*await|await )/m);
   });
 
-  it("the caller's own pass begins only once the worker thread has ended", async () => {
+  it("the caller's own pass begins only once the worker's code has ended, its exit handlers too", async () => {
     const left = path.join(root, "left.txt");
     const slow = path.join(root, "slow-end.mjs");
     fs.writeFileSync(slow, `import * as fs from "node:fs";\nprocess.on("exit", () => { const until = Date.now() + 300; while (Date.now() < until); fs.writeFileSync(${JSON.stringify(left)}, "ended"); });\nthrow new Error("no memory");\n`);

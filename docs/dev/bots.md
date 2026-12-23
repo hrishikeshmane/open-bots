@@ -284,7 +284,7 @@ launcher's thread holds the lock. What keeps it the same pass:
   pass's rules as the person's own.
 - With no worker (no memory for it, or it ended without an answer), the pass runs on the launcher's
   thread as before and the log says so: the settings are always written. It begins only once the
-  worker thread has ended, and first puts back the settings of before when the worker was cut between
+  worker's code has ended, and first puts back the settings of before when the worker was cut between
   them and their record.
 - The worker's file loads and runs everything in a later turn: a worker thread that ends while its
   own file is still being evaluated can take the whole process with it (Node 26).
