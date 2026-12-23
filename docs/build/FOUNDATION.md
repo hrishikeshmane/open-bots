@@ -53,6 +53,13 @@ specs as T3's apps/web uses). Two pnpm 11 defaults had to be handled:
   `@noble/hashes` (T3's catalog, used by its `shared` package) verify SSH signatures on share
   files in pure TS (`bots/signature.ts`: ssh-ed25519, ecdsa-sha2-nistp256), and `yaml` (T3's
   catalog, used by its server) reads BotMRR Markdown's frontmatter (`bots/mausbot.ts`).
+- The adapter's `ws` (`catalog:`, 8.22.0, as T3's server uses it; 2026-12-22, approved by name): the
+  launcher must know who is at the other end of a connection before it writes a bearer or a ticket
+  on it (`serverGuard.mjs` `checkedConnection`), and Node's built-in `WebSocket` takes no connection
+  of the caller's. `ws` does, by its public `createConnection`. The built-in one would need Node's
+  internal copy of undici, which sits under another global name in Node 24 than in Node 26. Only
+  `checkedTransport.ts` imports it and only `script.ts` imports that (`check-layers.mjs`), so it is
+  in the launcher's bundled kit and in no app's. Its optional native add-ons are not installed.
 - bot-mobile's expo modules beyond the first version's: `expo-blur` (the translucent surface under
   the chat's floating composer and a wide window's chat bar, as T3 mobile's `GlassBackdrop`) and
   `expo-splash-screen` (the launch screen; its config plugin is the only way Expo 58 sets one). Both

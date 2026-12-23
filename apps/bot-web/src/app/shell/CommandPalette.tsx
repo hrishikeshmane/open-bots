@@ -241,7 +241,7 @@ const PaletteRow = memo(
         {item.command.detail ? <span className="shrink-0 text-xs text-muted-foreground">{item.command.detail}</span> : null}
         {item.command.shortcut && props.keys ? (
           // Grok's keycap: 18px, 11px text, a step lighter than the row it sits on.
-          <CommandShortcut className="inline-flex h-[18px] min-w-7 items-center justify-center rounded-[5px] bg-control px-[5px] text-11 tracking-normal text-muted-foreground tabular-nums dark:in-data-highlighted:bg-foreground/[0.05]">
+          <CommandShortcut className="inline-flex h-[18px] min-w-7 items-center justify-center rounded-[5px] bg-control px-[5px] text-11 tracking-normal text-muted-foreground tabular-nums in-data-highlighted:bg-keycap-lit">
             {formatChord(item.command.shortcut)}
           </CommandShortcut>
         ) : null}

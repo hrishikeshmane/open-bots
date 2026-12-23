@@ -1,0 +1,21 @@
+{
+  "https://github.com/tree-sitter/tree-sitter/archive/refs/tags/v0.26.3.tar.gz": "7f4a7cf0a2cd217444063fe2a4d800bc9d21ed609badc2ac20c0841d67166550",
+  "https://registry.npmjs.org/tree-sitter-json/-/tree-sitter-json-0.24.8.tgz": "39e96d1e4231d200562ebd69105151cd43f58dda4b18a0e9a62fe2991da35b9c",
+  "https://registry.npmjs.org/tree-sitter-html/-/tree-sitter-html-0.23.2.tgz": "6b024fc38fce2b4807d0ac35023487da682a15cd986ba2ee9d6c25feff9392ed",
+  "https://registry.npmjs.org/tree-sitter-css/-/tree-sitter-css-0.23.2.tgz": "7dd088805e0f206d6b15d13ce717f9be89b9ff023efcc7970ca5a9064aa45aba",
+  "https://registry.npmjs.org/@tree-sitter-grammars/tree-sitter-markdown/-/tree-sitter-markdown-0.3.2.tgz": "f582346e65479e1d6d025e9b785421f623eb549390c550899005fd6f7f37d739",
+  "https://registry.npmjs.org/@tree-sitter-grammars/tree-sitter-yaml/-/tree-sitter-yaml-0.7.1.tgz": "30dbdc539dcfa905252a0d1772270d457d58ceddfa3d6a4fac564f02837241ba",
+  "https://registry.npmjs.org/tree-sitter-go/-/tree-sitter-go-0.23.4.tgz": "8779d20d322b4319ad8c833ea72ecb6d109cf1fec8979bdcdb5315a2e511dd2c",
+  "https://registry.npmjs.org/tree-sitter-java/-/tree-sitter-java-0.23.5.tgz": "6b6c1b62605f9d8bb80efd2ebe5951a87b182faafa3eeb67c460a667818551b6",
+  "https://registry.npmjs.org/tree-sitter-javascript/-/tree-sitter-javascript-0.23.1.tgz": "90e80b25a67517a4daf6ad751557bee21efbda7b7a5a554897933245d1734398",
+  "https://registry.npmjs.org/tree-sitter-python/-/tree-sitter-python-0.23.6.tgz": "aab5b860d93dbf84b37fed532f7dacc0468ede5387d0c74911d68f964287662a",
+  "https://registry.npmjs.org/tree-sitter-c/-/tree-sitter-c-0.23.5.tgz": "20edb0872863769947f5c10839ca5420909a991bc79eb55666b74f0c11305c89",
+  "https://registry.npmjs.org/tree-sitter-rust/-/tree-sitter-rust-0.23.2.tgz": "085f2e9cedb916c466b53180d6e4287148e309593e61ea92e2c4b01904d193bb",
+  "https://registry.npmjs.org/tree-sitter-bash/-/tree-sitter-bash-0.23.3.tgz": "10f4d67f56e07bc6cc34c49afb34e232269c1e0a19933880dfdb5dd738a8fc7d",
+  "https://registry.npmjs.org/tree-sitter-typescript/-/tree-sitter-typescript-0.23.2.tgz": "0fdf63c35930a75885145d75ee63cb879da2d49db9bfe454bd8e60b08ba778a1",
+  "https://registry.npmjs.org/tree-sitter-cpp/-/tree-sitter-cpp-0.23.4.tgz": "615d152f70e7a6bed8f15a93c3c0c264c40dc71c1b6a1445646fff9439e776bc",
+  "https://registry.npmjs.org/tree-sitter-swift/-/tree-sitter-swift-0.7.0.tgz": "e0a20f341d10c0a8338c151b72abead83400945c36386def0785c6c189116e39",
+  "https://registry.npmjs.org/tree-sitter-php/-/tree-sitter-php-0.24.2.tgz": "fdd22530d3845540ba74a1199d3f67204a608c99994bb423645d3f0cfdaead94",
+  "https://registry.npmjs.org/tree-sitter-ruby/-/tree-sitter-ruby-0.23.1.tgz": "1f0f0c100e31ddf650962ebb1f1fb8420bdbabccd49582f6e731ea7478db639d",
+  "https://registry.npmjs.org/tree-sitter-c-sharp/-/tree-sitter-c-sharp-0.23.1.tgz": "19c59068a19ff74b688c0985a19382503fc16b27f2b44b392aed908106700805"
+}

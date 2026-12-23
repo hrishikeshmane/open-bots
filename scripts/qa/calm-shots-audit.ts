@@ -28,6 +28,12 @@ const PHONE_TARGET_EXCEPTIONS: ReadonlyArray<{ readonly shot: RegExp; readonly t
   { shot: /./, testid: /^composer-input$/, reason: "the composer's surface around its field focuses the field" },
 ];
 
+/**
+ * Text under WCAG AA contrast that is so on purpose, each with its reason. Empty: a colour that falls
+ * under is moved at its token. A new entry needs the reason the words need not be read there.
+ */
+const CONTRAST_EXCEPTIONS: ReadonlyArray<{ readonly shot: RegExp; readonly text: RegExp; readonly reason: string }> = [];
+
 // ---- page functions (plain JS: serialized with toString and run in the page) --------------------
 
 /**
@@ -273,7 +279,8 @@ export function auditPage(minTarget: number) {
       }
     }
   }
-  const low = [];
+  const low: Array<{ text: string; ratio: number; size: number; ink: string; on: string; at: string }> = [];
+  const hex = ({ r, g, b }: Rgba) => `#${[r, g, b].map((channel) => Math.round(Math.min(255, Math.max(0, channel))).toString(16).padStart(2, "0")).join("")}`;
   const seen = new Set();
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -284,6 +291,9 @@ export function auditPage(minTarget: number) {
     seen.add(element);
     if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
     if (element.closest("[aria-hidden=true],.sr-only,[disabled],[aria-disabled=true],[data-disabled]")) continue;
+    // Part of a control that is switched off, as WCAG leaves it out: inside an inert block, or the
+    // label of a disabled control (a settings row's title beside its disabled switch).
+    if (element.closest("[inert]") || element.closest("label")?.querySelector(":disabled,[aria-disabled=true],[data-disabled]")) continue;
     const range = document.createRange();
     range.selectNodeContents(node);
     if (!inView(range.getBoundingClientRect())) continue;
@@ -299,7 +309,7 @@ export function auditPage(minTarget: number) {
     const ratio = (hi + 0.05) / (lo + 0.05);
     const size = parseFloat(style.fontSize);
     const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
-    if (ratio < (large ? 3 : 4.5)) low.push({ text: text.slice(0, 40), ratio: Math.round(ratio * 100) / 100, size });
+    if (ratio < (large ? 3 : 4.5)) low.push({ text: text.slice(0, 40), ratio: Math.round(ratio * 100) / 100, size, ink: hex(ink), on: hex(bg), at: describe(element.closest("[data-testid],[data-slot]") ?? element) });
   }
   // One primary action per screen: visible, enabled buttons filled with the primary token.
   const probe = document.createElement("span");
@@ -321,7 +331,7 @@ export function auditPage(minTarget: number) {
   // (bot-ui Button's default and destructive variants, or anything drawn like them) whose smallest
   // corner radius is under half its height. Disabled ones count (a disabled Save is still drawn); a
   // chosen chip is a state, as for one primary.
-  probe.style.background = "var(--destructive)";
+  probe.style.background = "var(--destructive-fill)";
   document.body.append(probe);
   const destructiveFill = getComputedStyle(probe).backgroundColor;
   probe.remove();
@@ -582,7 +592,10 @@ export async function probeSelfCheck(): Promise<Array<string>> {
   <p style="position: absolute; left: 110px; top: 490px; margin: 0; color: color-mix(in srgb, black 30%, white)">Pale mix</p>
   <p style="position: absolute; left: 200px; top: 490px; margin: 0; color: oklch(0.8 0 0)">Pale oklch</p>
   <p style="position: absolute; left: 20px; top: 512px; margin: 0; color: black; background: color-mix(in oklab, black 80%, white)">Dark mix</p>
-  <p style="position: absolute; left: 110px; top: 512px; margin: 0; color: color-mix(in srgb, black 90%, white)">Dark enough</p>`;
+  <p style="position: absolute; left: 110px; top: 512px; margin: 0; color: color-mix(in srgb, black 90%, white)">Dark enough</p>
+  <div inert style="position: absolute; left: 210px; top: 512px; color: #aaa">Pale inert</div>
+  <label style="position: absolute; left: 290px; top: 512px; color: #aaa">Pale off<input type="checkbox" disabled></label>
+  <label style="position: absolute; left: 20px; top: 370px; width: 90px; color: #aaa">Pale on<input type="checkbox" data-testid="on" style="display: block; margin: 0; width: 44px; height: 44px"></label>`;
   const browser = (await launchChrome()) as { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void };
   try {
     const page = await browser.newPage({ width: 390, height: 844, mobile: true });
@@ -604,7 +617,7 @@ export async function probeSelfCheck(): Promise<Array<string>> {
     const wantEmpty = ["Porto [26x26 empty]"];
     if ((found.emptyRoom ?? []).join() !== wantEmpty.join()) problems.push(`empty room ${JSON.stringify(found.emptyRoom ?? null)}, want ${JSON.stringify(wantEmpty)}`);
     // The contrast finder reads a colour however the page wrote it (color-mix, oklch), as text and as its background.
-    const wantLow = ["Dark mix", "Pale mix", "Pale oklch", "Pale rgb"];
+    const wantLow = ["Dark mix", "Pale mix", "Pale oklch", "Pale on", "Pale rgb"];
     const low = found.lowContrast.map((entry) => entry.text).toSorted();
     if (low.join() !== wantLow.join()) problems.push(`low contrast ${JSON.stringify(low)}, want ${JSON.stringify(wantLow)}`);
     // The app's own rule on a page shaped like a question card at a coarse pointer: the chip goes and
@@ -635,13 +648,17 @@ export function tasteRules(counts: Record<string, unknown>, baseline: Record<str
   // The taste rules, from each shot's audit: one primary in view, one title edge per settings group, no sideways scroll.
   const broken: Array<{ shot: string; rule: string; what: string }> = [];
   for (const [shot, entry] of Object.entries(counts)) {
-    const found = (entry as { audit?: { primaries?: Array<string>; squareFilled?: Array<string>; hitTargets?: Array<{ control: string; testid: string; w: number; h: number; hitW: number; hitH: number }>; mixedIcons?: Array<string>; splitActions?: Array<string>; wrapped?: Array<string>; sideways?: number; clipped?: Array<string>; cut?: Array<string>; unreachable?: Array<string>; keyHints?: Array<string>; emptyRoom?: Array<string> } }).audit;
+    const found = (entry as { audit?: { primaries?: Array<string>; lowContrast?: Array<{ text: string; ratio: number; ink: string; on: string; at: string }>; squareFilled?: Array<string>; hitTargets?: Array<{ control: string; testid: string; w: number; h: number; hitW: number; hitH: number }>; mixedIcons?: Array<string>; splitActions?: Array<string>; wrapped?: Array<string>; sideways?: number; clipped?: Array<string>; cut?: Array<string>; unreachable?: Array<string>; keyHints?: Array<string>; emptyRoom?: Array<string> } }).audit;
     if (!found) continue;
     if ((found.primaries?.length ?? 0) > 1) broken.push({ shot, rule: "one primary", what: found.primaries!.join(" | ") });
     for (const text of found.squareFilled ?? []) broken.push({ shot, rule: "filled buttons are pills", what: text });
     for (const target of found.hitTargets ?? []) {
       const excused = PHONE_TARGET_EXCEPTIONS.find((exception) => exception.shot.test(shot) && exception.testid.test(target.testid));
       if (!excused) broken.push({ shot, rule: "phone targets", what: `${target.control}: hits ${target.hitW}x${target.hitH} (box ${target.w}x${target.h})` });
+    }
+    for (const low of found.lowContrast ?? []) {
+      if (CONTRAST_EXCEPTIONS.some((exception) => exception.shot.test(shot) && exception.text.test(low.text))) continue;
+      broken.push({ shot, rule: "text contrast", what: `"${low.text}": ${low.ratio}:1 (${low.ink} on ${low.on}) in ${low.at}` });
     }
     for (const rows of found.mixedIcons ?? []) broken.push({ shot, rule: "settings icons", what: `no icon tile: ${rows}` });
     for (const text of found.splitActions ?? []) broken.push({ shot, rule: "actions together", what: `words between a card's buttons: ${text}` });

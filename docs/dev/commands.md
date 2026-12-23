@@ -16,7 +16,7 @@ Submodule checkout + overlay mount + filtered pnpm install + the pinned server (
 
 ### `npm run setup:mobile`
 
-Installs the opt-in packages too (`apps/bot-mobile`'s Expo/React Native toolchain, from T3's lockfile; ~2 min the first time). Until then `typecheck`/`test`, and so `npm run check`, skip it and say so; every pull request's `phone` job runs both. `node scripts/overlay.mjs install --opt-in --ignore-scripts` installs what those two need and runs no package's install script; a native build needs `npm run setup:mobile`. The app's own commands: apps/bot-mobile/README.md.
+Installs the opt-in packages too (`apps/bot-mobile`'s Expo/React Native toolchain, from T3's lockfile; ~2 min the first time). Until then `typecheck`/`test`, and so `npm run check`, skip it and say so; every pull request's `phone` job runs both. `node scripts/overlay.mjs install --opt-in --ignore-scripts` installs what those two need and runs no package's install script; a native build needs `npm run setup:mobile`. It also puts the C sources of the phone's code parsers in place for a native build, each download checked against a sha256 in `scripts/phone-parsers/pins.json` (`scripts/lib/phoneParsers.mjs`); the library's own install script, which fetches them unchecked, never runs. The app's own commands: apps/bot-mobile/README.md.
 
 ### `npm run dev`
 
@@ -92,8 +92,6 @@ No workflow runs these:
 - The e2e scripts `e2e-all.mjs --list` marks "not run", bar the package and WSL ones, which have workflows of their own; `t3-dedicated-home-e2e.ts`, which reads the real home; and the scripts [QA](qa.md) runs by hand (`card-race.ts`, `bots-lifecycle.ts`, `first-run-journey.mjs`).
 - Measurements and screenshots (`perf*`, `soak*`, `frame-budget.mjs`, the `*-screens.ts` and `*-shots.ts` other than `calm-shots.ts`): read by a person.
 - `packages/connectors-mcp`'s `integration` and `scripts/qa/executor-shapes-real.mjs`: they need a real Executor.
-- A typecheck of `scripts/**/*.ts`: Node runs them with their types stripped, and they have no tsconfig.
-- The launcher tests behind `OPEN_BOTS_E2E=1` (`test/cli.test.mjs`). They need work first: they start a server the tests' scratch home doesn't have, and stop at `SERVER_MISSING`.
 
 ### `node scripts/scan-private.mjs [--release]`
 

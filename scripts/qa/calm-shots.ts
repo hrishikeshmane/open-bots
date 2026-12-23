@@ -36,7 +36,8 @@
 //                 primary button in view, a filled button that is not a pill, a phone target a finger
 //                 hits in under 44 px (PHONE_TARGET_EXCEPTIONS names the few on purpose), a settings group
 //                 whose rows disagree about the icon tile, a line of words between a card's stacked
-//                 buttons, a short button label on two lines, or a page that scrolls sideways; with
+//                 buttons, a short button label on two lines, text under WCAG AA contrast (4.5:1, or 3:1
+//                 for large text; CONTRAST_EXCEPTIONS is empty), or a page that scrolls sideways; with
 //                 --baseline, also words cut off by a box (clipped) or a label cut short (an ellipsis,
 //                 a clamp) that the baseline's same shot did not have
 //     [--baseline DIR]  an earlier run's DIR (counts.json): its clipped and cut words are the ones allowed

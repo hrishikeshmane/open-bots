@@ -106,6 +106,7 @@ fail](#checks-that-sometimes-fail).
 | `sidebar-rail-e2e.ts` | `--only sidebar-rail` | The sidebar and rail | the suite | 2 min (load 4-3, suite) |
 | `side-chats-e2e.ts` | `--only side-chats` | Side chats | the suite | 2 min (load 4-4, suite) |
 | `sign-in-state-e2e.ts` | `--only sign-in-state` | A browser knows whether it is signed in | the suite | 5 min (load 4-4, suite) |
+| `start-guard-e2e.ts` | `--only start-guard` | Another program on the server's port, mid-start and while running, gets no credential; the session from before a crash is refused from the restarted server's first answer on; the server killed while the launcher works, and an ordinary restart, add no line to the log; six starts at once make one supervisor | the suite | 3 min (load 6-12), 30 checks |
 | `stream-faces-e2e.ts` | `--only stream-faces` | Faces get their players within 300 ms while replies stream: a chat opened mid-reply, another Bot starting, a group chat's next speaker, Tasks | the suite | 64 s (load 2), 6 checks |
 | `t3-builtins-e2e.ts` | `--only t3-builtins` | The server never runs its built-in instances on the user's homes | the suite | 34 s (load 4-3, suite) |
 | `tasks-e2e.ts` | `--only tasks` | The Tasks page | the suite | 70 s (load 6), 45 checks |
@@ -566,7 +567,8 @@ destructive fill) whose corners are less than half its height ("filled buttons a
 D142.3), a phone target a finger hits in less than 44 px ("phone targets"), a Settings group whose
 rows disagree about the icon tile (their titles start at two places), a line of words between a
 card's stacked buttons on a phone, a button label of three words or fewer broken over two lines,
-a page wider than its window, a shortcut chip (a `kbd` on a button, a menu item or a palette row) where the main pointer is coarse ("no key hints on touch"; an option's letter, `kbd[data-mark]`, is its mark and stays), or a box inside a control that takes room and draws nothing because all it held is hidden ("no empty room": a hidden mark whose column stays). `--strict` exits 1 when any is broken; with no `--widths` it shoots
+a page wider than its window, text under 4.5:1 against what is behind it (3:1 when large; "text contrast": fix it at its token in
+theme.css; words in a disabled control or behind an open dialog are left out, as WCAG does, and `CONTRAST_EXCEPTIONS` is empty), a shortcut chip (a `kbd` on a button, a menu item or a palette row) where the main pointer is coarse ("no key hints on touch"; an option's letter, `kbd[data-mark]`, is its mark and stays), or a box inside a control that takes room and draws nothing because all it held is hidden ("no empty room": a hidden mark whose column stays). `--strict` exits 1 when any is broken; with no `--widths` it shoots
 1440, 390, a phone on its side (844x390) and a touch tablet (`1024x768-touch`: touch, a tablet's
 insets, the desktop layout), so a finger's 44 px holds wherever the screen is touched.
 The nightly workflow's `calm-audit` job runs `--strict --audit --dialogs` at the four shapes on a

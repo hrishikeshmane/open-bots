@@ -593,6 +593,16 @@ exit 0
     assert.deepEqual(fs.readFileSync(calls, "utf8").trim().split("\n"), ["auth session issue", "auth session revoke"]);
   });
 
+  it("hands its session to the launcher's revoker, which tries until it is revoked", async () => {
+    const command = path.join(root, "t3-mints");
+    executable(command, `#!/bin/sh\necho '{"token":"tok","sessionId":"sess","expiresAt":"2099-01-01T00:00:00.000Z"}'\n`);
+    const { createProviderSync } = await import("../src/control/providerPickup.mjs");
+    const revoked = [];
+    const sync = createProviderSync({ url: "http://127.0.0.1:1", t3: { command, env: { PATH: process.env.PATH }, t3Home: root }, guard: { check: () => ({ ok: true }) }, revoker: { add: async (id) => revoked.push(id) } });
+    await sync({ upserts: [], refresh: [] });
+    assert.deepEqual(revoked, ["sess"]);
+  });
+
   it("refuses before any run of the CLI when this install's server does not hold the port", async () => {
     const { createProviderSync } = await import("../src/control/providerPickup.mjs");
     const sync = createProviderSync({ url: "http://127.0.0.1:1", t3: { command: path.join(root, "absent"), env: {}, t3Home: root }, guard: { check: () => ({ ok: false, reason: "another server" }) } });

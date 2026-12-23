@@ -39,6 +39,7 @@ import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
 
 import { toThreadChatView } from "./chatView.ts";
+import { requestOver, webSocketOver, type CreateConnection, type HttpAnswer, type HttpRequestInit } from "./checkedTransport.ts";
 import { runDraftTurn, type DraftTurnInput, type DraftTurnResult } from "./draftTurn.ts";
 import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
 import { userMessagesIn } from "./olderMessages.ts";
@@ -103,6 +104,12 @@ export interface ScriptOptions {
    * without it a codex-bots command or file change is never accepted (fail closed).
    */
   readonly codexApprovalCheck?: CodexApprovalCheck;
+  /**
+   * Opens the connection each request and the session's socket go out on (checkedTransport.ts). The
+   * launcher always gives one: it checks that its own server is at the other end before the bearer
+   * or the ticket is written. Without it (QA scripts, tests): Node's own `fetch` and `WebSocket`.
+   */
+  readonly connection?: CreateConnection;
 }
 
 /** Every failure of the script client, T3's included (message only, the cause attached). */
@@ -139,8 +146,20 @@ export interface RecordedThreadItem {
  */
 const TICKET_TIMEOUT_MS = 15_000;
 
-async function httpJson(origin: string, headers: Record<string, string>, method: string, path: string, body?: unknown, timeoutMs?: number): Promise<unknown> {
-  const response = await fetch(`${origin}${path}`, {
+type Send = (url: string, init: HttpRequestInit) => Promise<HttpAnswer>;
+
+const sendOver = (connection: CreateConnection | undefined): Send => (connection === undefined ? fetch : (url, init) => requestOver(connection, url, init));
+
+const layerWebSocketOver = (connection: CreateConnection | undefined) =>
+  connection === undefined
+    ? Socket.layerWebSocketConstructorGlobal
+    : Layer.succeed(Socket.WebSocketConstructor)((url, protocols) => {
+        if (protocols !== undefined && typeof protocols !== "string" && !Array.isArray(protocols)) throw new TypeError("no handshake headers on a checked connection");
+        return webSocketOver(connection, url, protocols) as unknown as ReturnType<Socket.WebSocketConstructor["Service"]>;
+      });
+
+async function httpJson(send: Send, origin: string, headers: Record<string, string>, method: string, path: string, body?: unknown, timeoutMs?: number): Promise<unknown> {
+  const response = await send(`${origin}${path}`, {
     method,
     headers,
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -150,8 +169,8 @@ async function httpJson(origin: string, headers: Record<string, string>, method:
   return response.json();
 }
 
-async function httpText(origin: string, headers: Record<string, string>, path: string): Promise<string> {
-  const response = await fetch(`${origin}${path}`, { headers });
+async function httpText(send: Send, origin: string, headers: Record<string, string>, path: string): Promise<string> {
+  const response = await send(`${origin}${path}`, { headers });
   if (!response.ok) throw new Error(`GET ${path} failed: ${response.status} ${await response.text()}`);
   return response.text();
 }
@@ -202,8 +221,9 @@ function makeClient(options: ScriptOptions) {
     "Content-Type": "application/json",
     [ORCHESTRATION_PROTOCOL_HEADER]: String(ORCHESTRATION_PROTOCOL_VERSION),
   };
+  const send = sendOver(options.connection);
   const http = (method: string, path: string, body?: unknown, timeoutMs?: number) =>
-    Effect.tryPromise({ try: () => httpJson(origin, headers, method, path, body, timeoutMs), catch: scriptError });
+    Effect.tryPromise({ try: () => httpJson(send, origin, headers, method, path, body, timeoutMs), catch: scriptError });
   return Effect.gen(function* () {
     const ticket = yield* http("POST", "/api/auth/websocket-ticket", undefined, options.ticketTimeoutMs ?? TICKET_TIMEOUT_MS).pipe(Effect.flatMap(decodeTicket), Effect.mapError(scriptError));
     const socketUrl = `${origin.replace(/^http/, "ws")}/ws?orchestrationProtocol=${ORCHESTRATION_PROTOCOL_VERSION}&wsTicket=${encodeURIComponent(ticket.ticket)}`;
@@ -212,7 +232,7 @@ function makeClient(options: ScriptOptions) {
       RpcClient.Protocol,
       RpcClient.makeProtocolSocket({ pingTimeout: "15 seconds", retryTransientErrors: false }),
     ).pipe(
-      Layer.provide(Socket.layerWebSocket(socketUrl).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal))),
+      Layer.provide(Socket.layerWebSocket(socketUrl).pipe(Layer.provide(layerWebSocketOver(options.connection)))),
       Layer.provide(RpcSerialization.layerJson),
     );
     // Built into the caller's scope, so the socket stays open until withT3Script returns.
@@ -544,7 +564,7 @@ function makeClient(options: ScriptOptions) {
        * way bot-web's `usage.backfillAtom` reads it (QA of the usage count beyond T3's live window).
        */
       threadRecordUsage: (threadId: string) =>
-        Effect.tryPromise({ try: () => httpText(origin, headers, `/api/orchestration/threads/${encodeURIComponent(threadId)}`), catch: scriptError }).pipe(
+        Effect.tryPromise({ try: () => httpText(send, origin, headers, `/api/orchestration/threads/${encodeURIComponent(threadId)}`), catch: scriptError }).pipe(
           Effect.flatMap((text) => usageOfThreadRecord(text).pipe(Effect.mapError(scriptError))),
         ),
       /**

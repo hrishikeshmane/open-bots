@@ -129,6 +129,7 @@ Scripts and tests:
 - `OPEN_BOTS_QA_FOCUS_PULSE=1`: browser.mjs and `scripts/qa/cdp.mjs` send every page a window `focus` event every 2.5 s, as a person switching back to the tab does (`e2e-all.mjs --focus-pulse` sets it). Off by default, so a read that only a refocus retries still shows as a failure.
 - `OPEN_BOTS_QA_CLAUDE_VERSION`: the version the stand-in `claude` (`scripts/qa/fixtures/claude-stand-in.cjs`, connect-claude-e2e's) reports (default 2.1.332).
 - `OPEN_BOTS_QA_OFFLINE_INSIDE=1`, `OPEN_BOTS_QA_REAL_HOME`, `OPEN_BOTS_QA_NATIVE_CLAUDE` (internal): set by `scripts/qa/fixtures/offline-namespace.mjs` and `claude-stub-stack.ts` on the copy of a real-Claude browser script they run inside its own network namespace: that it is the copy inside, the home whose agent files it covers, and the Claude Code binary it runs ([Testing and QA](qa.md)).
+- `OPENBOTS_PHONE_PARSERS` (internal): `scripts/lib/phoneParsers.mjs` hands the phone library's copy step the files it already checked, by address (`scripts/phone-parsers/pinned-fetch.mjs`).
 - `OPEN_BOTS_QA_NATIVE_CODEX` (internal): the same for `scripts/qa/refused-codex-bwrap-e2e.ts`: the native Codex binary its copy inside the namespace runs.
 - `OPEN_BOTS_QA_SLACK_APP_TOKEN`, `OPEN_BOTS_QA_SLACK_BOT_TOKEN`, `OPEN_BOTS_QA_TELEGRAM_BOT_TOKEN`: `scripts/qa/channels-real.ts` ([Testing and QA](qa.md)).
 - `OPEN_BOTS_QA_MAX_TURNS`: `scripts/qa/handoff-session-allow-real.ts`'s real turns (default 6).
@@ -136,7 +137,6 @@ Scripts and tests:
 - `OPEN_BOTS_SYNC_UI_T3_ROOT`, `OPEN_BOTS_SYNC_UI_PACKAGE_DIR`: the T3 checkout and the bot-ui folder `scripts/sync-ui.mjs` works on (its tests point them at scratch copies).
 - `OPEN_BOTS_FAKE_FIXTURES`: the fake agent's recorded fixtures bot-kit's feed tests replay (default `packages/fake-agent/fixtures`).
 - `OPEN_BOTS_FEED_SEEDS=all`: bot-kit's `chat/feed.incremental.test.ts` checks all 60 generated chats, not its eight (about 20 s more; CI sets it, so every push checks all 60; run it yourself after a change to `chat/feed.ts` or one of its parts, `feedRows.ts`, `feedRules.ts`, `feedChanges.ts`, `feedParts.ts`, `feedOutcomes.ts`).
-- `OPEN_BOTS_E2E=1`: the launcher's `test/cli.test.mjs` also runs its end-to-end cases (the server-port squatter).
 - `OPEN_BOTS_TEST_TOOLS_BIN`: a real bwrap and socat for `test/sandbox.test.mjs`.
 - `OPEN_BOTS_TEST_HOST_LOG=<file>`: `apps/openbots/test/standInPath.mjs` appends every stand-in call and every fixed port a launcher test listens on or connects to (a survey aid; `scripts/test/hostIsolation.test.mjs` proves it).
 - Internal: `OPEN_BOTS_TEST_STAND_INS` (`test/standInPath.mjs`'s folder of stand-in `claude` and `codex`), `OPEN_BOTS_TEST_HOME` (its scratch home: `test/cliOutput.test.mjs` plants a person's files there only when it is the process's own home), `OPEN_BOTS_OFFLINE_E2E_INSIDE` (server-offline-e2e inside its network namespace), `OPEN_BOTS_CODEX_VERIFY_RETRY` (verify:codex-bots-offline's one retry run).

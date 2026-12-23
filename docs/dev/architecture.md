@@ -36,6 +36,7 @@ fails again once that entry no longer matches anything, so the list only shrinks
 | No React, no Node built-ins, no bot-ui; from the adapter only `types`, `ids`, `policy`, `editGrant`, `checks`, `copy` (pure text, no imports) | `packages/bot-kit` (tests may use Node and fixtures) | bot-kit runs in the browser, on the phone and in the launcher; its tsconfig has no DOM lib, so DOM globals fail its typecheck |
 | From the adapter only `types`, `shared/*`, `client-runtime/*`, `voice`; never connectors-mcp or the fake agent | `packages/bot-ui/src` | bot-ui draws what it is given; it never holds the client that talks to the server |
 | No React, no bot-kit, no bot-ui | `packages/t3-adapter/src` (its contract tests may reach bot-kit by path) | the adapter is the bottom layer |
+| Only `checkedTransport.ts` imports `ws`, only `script.ts` imports that, and neither the web app nor the phone app imports `t3-adapter/script` | `packages/*`, `apps/bot-web`, `apps/bot-mobile`, tests too | the launcher's WebSocket client takes a connection it has checked; it belongs in no app's bundle |
 | Only its own files and Node | `apps/openbots/src`, `bin` | the launcher ships with no dependencies; shared TypeScript arrives through `src/kit.mjs` |
 | Only its own files | `apps/desktop/src` | the desktop app talks to the launcher over HTTP |
 | Web and phone share only packages, and neither imports the desktop app or the launcher; the phone never imports bot-ui | `apps/bot-web/src`, `apps/bot-mobile/src`, tests too | bot-ui is DOM components |
