@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // How long the launcher goes without answering while it writes the Bots' settings: a real launcher
-// and server on a scratch state, `--folders` Bot folders made by hand, and GET /v1/health asked
-// every 20 ms from a thread of its own. The longest answer is the longest silence: every Bot's
-// permission check and every page waits that long. Enough folders and the settings pass what Claude
+// and server on a scratch state, `--folders` Bot folders made by hand, and GET /v1/health and
+// the web app's page asked every 20 ms, each from a thread of its own. The longest answer is the
+// longest silence: every Bot's permission check and every page waits that long. The two ports differ
+// at a start: the web app's opens before the first pass, the API's after it. Enough folders and the settings pass what Claude
 // reads, so the launcher writes the lock-down instead (docs/dev/bots.md); the output says which.
 //
 //   node scripts/qa/launcher-silence.ts [--folders 1,300,1355] [--runs 3]
-//     [--t3-port 4965] [--control-port 4966] [--max-silence MS]
+//     [--t3-port 4965] [--control-port 4966] [--web-port 4967] [--max-silence MS]
 //
 // For each count, per run: the launcher restarted with that many folders and probed until it has
 // written nothing for 20 s (its own ensures at a start), then through one ensure asked for (as a Bot
@@ -32,6 +33,7 @@ const { values } = parseArgs({
     runs: { type: "string", default: "3" },
     "t3-port": { type: "string", default: "4965" },
     "control-port": { type: "string", default: "4966" },
+    "web-port": { type: "string", default: "4967" },
     "max-silence": { type: "string" },
     keep: { type: "boolean", default: false },
   },
@@ -40,7 +42,8 @@ const counts = values.folders.split(",").map(Number);
 const runs = Number(values.runs);
 const t3Port = Number(values["t3-port"]);
 const controlPort = Number(values["control-port"]);
-for (const port of [t3Port, controlPort]) if (!Number.isInteger(port) || [3773, 3774, 4773, 4779, 5174].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779/5174 the shared dev server)`);
+const webPort = Number(values["web-port"]);
+for (const port of [t3Port, controlPort, webPort]) if (!Number.isInteger(port) || [3773, 3774, 4773, 4779, 5174].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779/5174 the shared dev server)`);
 if (!counts.every((count, index) => Number.isInteger(count) && count > 0 && count > (counts[index - 1] ?? 0))) throw new Error("--folders: rising counts, for example 1,300,1355");
 
 const say = (text: string) => process.stdout.write(`${text}\n`);
@@ -108,7 +111,11 @@ const openbots = (...args: ReadonlyArray<string>) =>
     child.stderr.on("data", (chunk) => (err += String(chunk)));
     child.once("close", (code) => (code === 0 ? resolve() : reject(new Error(`openbots ${args[0]}: exit ${code}: ${err.slice(-600)}`))));
   });
-const started = ["--no-web", "--port", String(t3Port), "--control-port", String(controlPort), "--with-claude"];
+/** A page of its own: the launcher's web server is what is asked, whatever it serves, so no build is needed. */
+const webRoot = path.join(root, "web");
+fs.mkdirSync(webRoot);
+fs.writeFileSync(path.join(webRoot, "index.html"), "<!doctype html><title>page</title>\n");
+const started = ["--web-root", webRoot, "--web-port", String(webPort), "--port", String(t3Port), "--control-port", String(controlPort), "--with-claude"];
 const url = `http://127.0.0.1:${controlPort}`;
 const token = () => fs.readFileSync(path.join(state, "control", "token"), "utf8").trim();
 type Size = { readonly bytes: number; readonly folders: number; readonly locked?: boolean };
@@ -147,8 +154,8 @@ let failed = false;
 const stop = () => spawnSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", "stop"], { env, cwd: root, stdio: "ignore" });
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => (idle.kill(), stop(), removeState(root), process.exit(1)));
 try {
-  say("| Bot folders | run | written | silence after a start, longest (ms) | in all (ms) | over 50 ms | silence in an ensure asked for, longest (ms) | in all (ms) | that ensure (ms) | an idle server, longest (ms): after the start, in the ensure | load |");
-  say("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+  say("| Bot folders | run | written | silence after a start, longest (ms) | in all (ms) | over 50 ms | silence in an ensure asked for, longest (ms) | in all (ms) | the web page: after a start, longest (ms) | in all (ms) | in the ensure, longest (ms) | that ensure (ms) | an idle server, longest (ms): after the start, in the ensure | load |");
+  say("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
   await openbots("start", ...started);
   await ensure();
   for (let run = 1; run <= runs; run += 1) {
@@ -156,21 +163,23 @@ try {
     for (const count of counts) {
       for (let index = 0; index < count; index += 1) fs.mkdirSync(path.join(state, "projects", `filler-bot-${String(index).padStart(4, "0")}`), { recursive: true });
       const probe = new Worker(PROBE, { eval: true, workerData: { url: `${url}/v1/health`, token: token() } });
+      const page = new Worker(PROBE, { eval: true, workerData: { url: `http://127.0.0.1:${webPort}/`, token: "none" } });
       const beside = new Worker(PROBE, { eval: true, workerData: { url: `http://127.0.0.1:${idlePort}/`, token: "none" } });
       const ask = (of: Worker) => new Promise<Seen>((resolve) => (of.once("message", resolve), of.postMessage("take")));
-      const take = () => Promise.all([ask(probe), ask(beside)]);
+      const take = () => Promise.all([ask(probe), ask(page), ask(beside)]);
       await openbots("restart", ...started);
       await quiet(count);
-      const [start, startBeside] = await take();
+      const [start, startPage, startBeside] = await take();
       const took = await ensure();
       await sleep(500);
-      const [asked, askedBeside] = await take();
+      const [asked, askedPage, askedBeside] = await take();
       probe.postMessage("stop");
+      page.postMessage("stop");
       beside.postMessage("stop");
       const size = record();
-      if (start.answers === 0 || size.folders !== count) throw new Error(`the launcher answered ${start.answers} times and counted ${size.folders} of ${count} folders`);
-      longest = Math.max(longest, start.longest, asked.longest);
-      say(`| ${count} | ${run} | ${size.locked === true ? "lock-down" : "in full"}, ${size.bytes} bytes in full | ${Math.round(start.longest)} | ${inAll(start)} | ${start.slow.join(", ") || "none"} | ${Math.round(asked.longest)} | ${inAll(asked)} | ${took} | ${Math.round(startBeside.longest)}, ${Math.round(askedBeside.longest)} | ${load()} |`);
+      if (start.answers === 0 || startPage.answers === 0 || size.folders !== count) throw new Error(`the launcher answered ${start.answers} times, its web page ${startPage.answers} times, and counted ${size.folders} of ${count} folders`);
+      longest = Math.max(longest, start.longest, asked.longest, startPage.longest, askedPage.longest);
+      say(`| ${count} | ${run} | ${size.locked === true ? "lock-down" : "in full"}, ${size.bytes} bytes in full | ${Math.round(start.longest)} | ${inAll(start)} | ${start.slow.join(", ") || "none"} | ${Math.round(asked.longest)} | ${inAll(asked)} | ${Math.round(startPage.longest)} | ${inAll(startPage)} | ${Math.round(askedPage.longest)} | ${took} | ${Math.round(startBeside.longest)}, ${Math.round(askedBeside.longest)} | ${load()} |`);
     }
   }
 } catch (error) {
