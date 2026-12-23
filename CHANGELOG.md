@@ -358,10 +358,10 @@ version with rough edges.
 - **An open page no longer hands its sign-in to another program.** While the chat server was down,
   a program that took its port got this browser's sign-in from the page's own retries. The page now
   asks OpenBots first and sends nothing unless it proves that its own server is there. If another
-  program has the port, the page says so and which command names it. Reload pages you had open
-  before the update. The same goes for the port
-  OpenBots itself answers on while it is stopped. This doesn't cover everything: an instant between that
-  check and the send, and reloading a page while OpenBots is stopped.
+  program has the port, the page says so and which command names it. The same goes for the port
+  OpenBots itself answers on while it is stopped. Reload pages you had open before the update. This
+  doesn't cover everything: an instant between that check and the send, and reloading a page while
+  OpenBots is stopped.
 - **A browser OpenBots no longer knows says so and connects again.** One unused for 60 days, for
   example, now says "OpenBots doesn't recognize this browser" and offers **Connect this browser**.
   `openbots status` also says when another program answers where OpenBots' own service belongs.
