@@ -296,8 +296,10 @@ holds the order, the bytes, the stop and the fallback.
 What else reads every Bot on the launcher's thread gives it back every few Bots (`listBotsInTurns`,
 `refreshAgentsFilesInTurns`, the Codex config's steps), and the kits its workers need are loaded
 before it listens (`kitPreload.mjs`): loading the server's client alone held it for 0.5 s from a
-checkout. Measured, one run each, longest silence at 1, 301, 600, 1,200 and 1,500 folders: 92, 174,
-101, 150 and 158 ms (before: 0.8, 1.5, 4.8, 8.7 and 16.7 s).
+checkout. A look at who holds the server's port reads the system's connection tables off the thread
+(`checkListenerAway`, `connectionPeer`): 25 to 33 ms each with 6,200 rows before, 2 ms now. Measured,
+three runs each at 1, 301, 600, 1,200, 1,356 and 1,500 folders, the longest silence of all: 61, 72,
+101, 94, 117 and 130 ms (before, at 1,356: 10.6 s).
 
 ## What each ensure costs, and a layout that would not grow with the square of the Bots
 
