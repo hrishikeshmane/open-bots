@@ -7,7 +7,9 @@
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, vi } from "vite-plus/test";
+
+import { oneTestAtATime } from "../../lib/oneTest.testing";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -39,9 +41,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const { test, step } = oneTestAtATime();
+
 /** Lets the chunk's dynamic import settle. */
 const settle = async () => {
-  for (let i = 0; i < 4; i += 1) await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+  for (let i = 0; i < 4; i += 1) await step(() => new Promise((resolve) => setTimeout(resolve, 10)));
 };
 /**
  * Opens the panel (its section) and says whether its first commit showed the loading lines: the
@@ -59,7 +63,7 @@ async function opensWithLoadingLines() {
 }
 
 describe("preloadBotPanelWhenIdle", () => {
-  it("fetches nothing in the caller's task: until the idle moment the panel would still show its loading lines", async () => {
+  test("fetches nothing in the caller's task: until the idle moment the panel would still show its loading lines", async () => {
     const { preloadBotPanelWhenIdle, PANEL_IDLE_TIMEOUT_MS } = await import("./lazyPanel");
     preloadBotPanelWhenIdle();
     await settle();
@@ -68,7 +72,7 @@ describe("preloadBotPanelWhenIdle", () => {
     expect(await opensWithLoadingLines()).toBe(true);
   });
 
-  it("fetches the chunk at the next idle moment, asked once however often: the panel then draws in its first commit", async () => {
+  test("fetches the chunk at the next idle moment, asked once however often: the panel then draws in its first commit", async () => {
     const { preloadBotPanelWhenIdle } = await import("./lazyPanel");
     preloadBotPanelWhenIdle();
     preloadBotPanelWhenIdle();
@@ -80,7 +84,7 @@ describe("preloadBotPanelWhenIdle", () => {
     expect(await opensWithLoadingLines()).toBe(false);
   });
 
-  it("waits a moment instead where the browser has no idle callbacks", async () => {
+  test("waits a moment instead where the browser has no idle callbacks", async () => {
     vi.useFakeTimers();
     (window as { requestIdleCallback?: unknown }).requestIdleCallback = undefined;
     const { preloadBotPanelWhenIdle, PANEL_IDLE_FALLBACK_MS } = await import("./lazyPanel");
@@ -91,7 +95,7 @@ describe("preloadBotPanelWhenIdle", () => {
     expect(await opensWithLoadingLines()).toBe(false);
   });
 
-  it("not before that moment", async () => {
+  test("not before that moment", async () => {
     vi.useFakeTimers();
     (window as { requestIdleCallback?: unknown }).requestIdleCallback = undefined;
     const { preloadBotPanelWhenIdle, PANEL_IDLE_FALLBACK_MS } = await import("./lazyPanel");
@@ -102,7 +106,7 @@ describe("preloadBotPanelWhenIdle", () => {
     expect(await opensWithLoadingLines()).toBe(true);
   });
 
-  it("shows the loading lines when the panel opens with nothing asked before (the control), then the panel", async () => {
+  test("shows the loading lines when the panel opens with nothing asked before (the control), then the panel", async () => {
     expect(await opensWithLoadingLines()).toBe(true);
     await settle();
     expect(host!.querySelector("[data-testid=bot-panel-section]")).not.toBeNull();
@@ -134,7 +138,7 @@ describe("usePanelContentsWait", () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
   });
 
-  it("makes the contents wait on a page that opened with the panel beside a loading chat, until that chat asks for the panel's code at idle", async () => {
+  test("makes the contents wait on a page that opened with the panel beside a loading chat, until that chat asks for the panel's code at idle", async () => {
     window.localStorage.setItem("openbots:details-open", "true");
     const { withOpenPanel, preloadBotPanelWhenIdle } = await import("./lazyPanel");
     await withOpenPanel(() => Promise.resolve("chat"))();
@@ -146,7 +150,7 @@ describe("usePanelContentsWait", () => {
     expect(now()).toBe(false);
   });
 
-  it("never waits when the panel was not open with the page (it opens after the chat)", async () => {
+  test("never waits when the panel was not open with the page (it opens after the chat)", async () => {
     const { withOpenPanel } = await import("./lazyPanel");
     await withOpenPanel(() => Promise.resolve("chat"))();
     expect((await contentsWait())()).toBe(false);
