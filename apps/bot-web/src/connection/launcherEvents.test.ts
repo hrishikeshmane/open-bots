@@ -343,3 +343,75 @@ describe("a page put away in the back/forward cache", () => {
     off();
   });
 });
+
+describe("a tab nobody is looking at", () => {
+  /** A page's window and document (the hub listens on them when it starts), and its health topic read. */
+  async function tab(visibilityState: "visible" | "hidden") {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const doc = Object.assign(new EventTarget(), { visibilityState: visibilityState as string });
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("document", doc);
+    const stub = launcher();
+    const { healthTopic } = await import("./launcherTopics");
+    const registry = AtomRegistry.make();
+    const atom = healthTopic.atom(control(), true);
+    const off = registry.subscribe(atom, () => {}, { immediate: true });
+    await vi.advanceTimersByTimeAsync(100);
+    const signals = () => stub.fetchStub.mock.calls.map(([, init]) => (init as RequestInit).signal!);
+    const see = (next: "visible" | "hidden") => {
+      doc.visibilityState = next;
+      doc.dispatchEvent(new Event("visibilitychange"));
+    };
+    return { stub, off, see, open: () => signals().filter((signal) => !signal.aborted).length, value: () => registry.get(atom) };
+  }
+
+  it("lets its stream go (six of them are all the browser's connections to the launcher), keeps what it shows, and opens it again when seen", async () => {
+    const { HIDDEN_HOLD_MS } = await import("./launcherEvents");
+    const t = await tab("visible");
+    t.stub.streams[0]!.push("snapshot", { seq: 1, topics: { "/v1/health": ok({ launcher: "a" }) } });
+    await vi.waitFor(() => expect(t.value()).toMatchObject({ status: "ready" }));
+    await vi.advanceTimersByTimeAsync(HIDDEN_HOLD_MS * 2);
+    expect(t.open(), "a tab in view keeps it").toBe(1);
+    t.see("hidden");
+    await vi.advanceTimersByTimeAsync(HIDDEN_HOLD_MS - 1);
+    expect(t.open(), "a glance at another tab changes nothing").toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.open()).toBe(0);
+    expect(t.value()).toEqual({ status: "ready", value: expect.objectContaining({ launcher: "a" }) });
+    expect(t.stub.gets, "no request of its own instead").toEqual([]);
+    t.see("visible");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.open()).toBe(1);
+    await vi.advanceTimersByTimeAsync(HIDDEN_HOLD_MS * 2);
+    expect(t.open(), "seen again: it stays").toBe(1);
+    t.off();
+  });
+
+  it("seen again within the moment, keeps the stream it has", async () => {
+    const { HIDDEN_HOLD_MS } = await import("./launcherEvents");
+    const t = await tab("visible");
+    t.see("hidden");
+    await vi.advanceTimersByTimeAsync(HIDDEN_HOLD_MS - 100);
+    t.see("visible");
+    await vi.advanceTimersByTimeAsync(HIDDEN_HOLD_MS * 2);
+    expect(t.stub.streamCalls()).toBe(1);
+    expect(t.open()).toBe(1);
+    t.off();
+  });
+
+  it("opened in the background, reads its page, lets go, and hears of changes at each beat", async () => {
+    const { HIDDEN_BEAT_MS, HIDDEN_HOLD_MS } = await import("./launcherEvents");
+    const t = await tab("hidden");
+    t.stub.streams[0]!.push("snapshot", { seq: 1, topics: { "/v1/health": ok({ launcher: "a" }) } });
+    await vi.waitFor(() => expect(t.value()).toMatchObject({ status: "ready" }));
+    await vi.advanceTimersByTimeAsync(HIDDEN_HOLD_MS);
+    expect(t.open()).toBe(0);
+    await vi.advanceTimersByTimeAsync(HIDDEN_BEAT_MS);
+    expect(t.open()).toBe(1);
+    t.stub.streams[1]!.push("snapshot", { seq: 1, topics: { "/v1/health": ok({ launcher: "b" }) } });
+    await vi.waitFor(() => expect(t.value()).toEqual({ status: "ready", value: expect.objectContaining({ launcher: "b" }) }));
+    await vi.advanceTimersByTimeAsync(HIDDEN_HOLD_MS);
+    expect(t.open()).toBe(0);
+    t.off();
+  });
+});

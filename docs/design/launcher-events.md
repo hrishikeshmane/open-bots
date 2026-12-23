@@ -104,6 +104,13 @@ after every write under `/v1/devices` and on every heartbeat.
   (60 s) re-reads every watched topic with plain GETs. While the launcher is unreachable the hub
   retries the stream with backoff (1 s to 30 s) and on `online`/`visibilitychange`.
 
+A browser allows six connections to one HTTP/1.1 server, across all its tabs, and a stream holds one
+for as long as it is open. So a tab nobody is looking at (`visibilityState` hidden) lets its stream
+go after 5 s and opens it for 5 s once a minute (its title and favicon count who needs you); it
+opens at once when the tab is seen, and starts with a snapshot. Before, six open tabs held all six:
+every other request of every tab (a Save, a page's own read) waited for as long as they stayed open.
+Six windows in view at the same time still do.
+
 Writes keep their direct answers (`apply`), so the screen never waits for the stream to echo a
 change it caused.
 

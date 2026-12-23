@@ -5,7 +5,9 @@
  * sandbox and an imported Bot's ceiling as on Bot settings → Apps), or the sign-in page. Apps not
  * running (still getting ready, turned off, or stopped): one tap starts them here (the card shows
  * how far). After a save the Bot's sessions restart (RC-02), so its next turn has the app;
- * Continue says so to it. The block itself grants nothing.
+ * Continue says so to it, and waits for that restart: the card reads "has Gmail" as soon as the
+ * grant is in, and a message sent then ran without the app, or was cut off by the restart itself.
+ * The block itself grants nothing.
  */
 import { accessList, addAppErrorText, appsElsewhere, appsOffLine, appsSetupLine, canTurnOn, connectorApp, continueMessage, failedCallTitle, parseAppRequest, type AppRequestState } from "@open-bots/bot-kit/connectors";
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
@@ -16,6 +18,7 @@ import { useEffect, useMemo, useState } from "react";
 import { botPath } from "../../app/shell/selection";
 
 import { useIsPhoneCredential } from "../../connection/control";
+import { restartBotSessions } from "../../lib/bots/sessions";
 import { refreshCatalogFresh, refreshConnectors, turnOnApps, useExecutor } from "../../lib/connectors";
 import { AppMark } from "../connectors/parts";
 import { useConnectFlow } from "../connectors/useConnectFlow";
@@ -53,10 +56,12 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ readonly waiting: number } | null>(null);
+  // Save is under way: the grant may show already, the Bot's chat hasn't restarted yet.
+  const [saving, setSaving] = useState(false);
   const [continued, setContinued] = useState(() => continuedHere(row.key));
   // Continue is for what this card did (its Save or its sign-in), never an app the Bot already had.
   const [signedInHere, setSignedInHere] = useState(false);
-  const acted = saved !== null || signedInHere;
+  const acted = saved !== null || signedInHere || saving;
   // Apps not running: one tap starts them right here (the launcher's route is computer only).
   const phone = useIsPhoneCredential();
   const executor = useExecutor();
@@ -100,6 +105,10 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
     if (context === null) return;
     setBusy(true);
     setError(null);
+    // A chat that was busy at Save still waits for its restart: now, if it is quiet, before the message starts its turn.
+    if (saved !== null && saved.waiting > 0 && context.projectId !== null) {
+      await restartBotSessions({ environmentId: context.environmentId, projectId: context.projectId, slug: context.slug, homeThreadId: context.homeThreadId });
+    }
     const sent = await context.send(continueMessage(tile.label, classes));
     setBusy(false);
     if (!sent) return setError("The message didn't go: send it yourself from the chat.");
@@ -186,7 +195,7 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
           subtitle: continued ? "Told the Bot to go on" : !acted ? "Nothing to do here" : saved !== null && saved.waiting > 0 ? "It picks the app up once its chat is quiet" : "Its next turn starts with the app",
           line: state.line,
           tone: "done",
-          actions: continued || !acted ? [] : [{ label: "Continue", onClick: () => void doContinue(state.classes), tone: "primary", busy, testId: "app-request-continue" }],
+          actions: continued || !acted ? [] : [{ label: "Continue", onClick: () => void doContinue(state.classes), tone: "primary", busy: busy || saving, testId: "app-request-continue" }],
         };
         break;
     }
@@ -201,7 +210,9 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
           botName={botName}
           context={context}
           onOpenChange={setDialog}
+          onSaving={setSaving}
           onSaved={(report) => {
+            setSaving(false);
             setSaved(report);
             setDialog(false);
           }}

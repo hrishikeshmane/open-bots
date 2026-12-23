@@ -18,6 +18,10 @@ const device = { phone: false };
 const NOT_RUNNING = { configured: false, mode: null, url: null, version: null, reachable: false, error: null, keyFile: null, dataDir: null, protection: null, sidecar: null, findings: [], problems: [], turnOn: { state: "idle", error: null, at: null } };
 const executor: { value: object } = { value: NOT_RUNNING };
 let refreshGate: Promise<void> = Promise.resolve();
+/** The Bot's sessions restarting: held until a test lets go, and what it found. */
+let restartGate: Promise<void> = Promise.resolve();
+let restartWaiting = 0;
+const saveAnswer: { value: object } = { value: { ok: true, value: { snapshot: "s", tools: { read: 1, ask: 0 } } } };
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
@@ -31,7 +35,7 @@ vi.mock("../../lib/connectors", () => ({
   refreshCatalogFresh: async () => undefined,
   saveAppGrant: async (slug: string, entry: GrantDraft) => {
     calls.saved.push({ slug, entry });
-    return { ok: true, value: { snapshot: "s", tools: { read: 1, ask: 0 } } };
+    return saveAnswer.value;
   },
   startConnect: async () => ({ ok: false, error: "no", status: 0 }),
   connectionSettled: async () => undefined,
@@ -48,7 +52,8 @@ vi.mock("../../connection/control", () => ({ useIsPhoneCredential: () => device.
 vi.mock("../../lib/bots/sessions", () => ({
   restartBotSessions: async () => {
     calls.restarts += 1;
-    return { applied: 1, waiting: 0, background: 0, failed: 0 };
+    await restartGate;
+    return { applied: 1, waiting: restartWaiting, background: 0, failed: 0 };
   },
 }));
 
@@ -100,6 +105,7 @@ function context(fields: Partial<AppChatContext> & { readonly saved?: ReadonlyAr
 }
 const request = (json: string): Extract<BotFeedRow, { kind: "app-request" }> => ({ kind: "app-request", key: "app:item-1:0", itemId: "item-1", runId: "run-1", index: 0, json, refused: null, header: null, continues: false }) as never;
 const GMAIL = '{"app":"gmail","why":"To read your unread mail.","access":["read","send"]}';
+const READ = '{"app":"gmail","why":"To read your unread mail.","access":["read"]}';
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
@@ -121,6 +127,9 @@ afterEach(async () => {
   device.phone = false;
   executor.value = NOT_RUNNING;
   refreshGate = Promise.resolve();
+  restartGate = Promise.resolve();
+  restartWaiting = 0;
+  saveAnswer.value = { ok: true, value: { snapshot: "s", tools: { read: 1, ask: 0 } } };
   window.sessionStorage.clear();
 });
 const $ = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
@@ -155,6 +164,44 @@ describe("app request card", () => {
     const had = context({ saved: [{ slug: "gmail", classes: ["read", "outbound"] }] });
     await render(createElement(AppRequestRow, { context: had, row: request(GMAIL) }));
     expect($("app-request-card")?.dataset.state).toBe("done");
+    expect($("app-request-continue")).toBeNull();
+  });
+
+  /** Save pressed on the card's editor, then the launcher's news of the grant (it can come before Save is done). */
+  const saveThenGranted = async (sent: Array<string>) => {
+    const send = async (text: string) => (sent.push(`${text} [after ${calls.restarts} restarts]`), true);
+    await render(createElement(AppRequestRow, { context: context({ send }), row: request(READ) }));
+    await click($("app-request-give"));
+    await click($("app-grant-save"));
+    await act(async () => root!.render(createElement(AppRequestRow, { context: context({ send, saved: [{ slug: "gmail", classes: ["read"] }] }), row: request(READ) })));
+  };
+
+  it("Continue waits while the Bot's chat restarts for the app: a message sent then would be cut off", async () => {
+    let restarted = () => {};
+    restartGate = new Promise<void>((resolve) => (restarted = resolve));
+    const sent: Array<string> = [];
+    await saveThenGranted(sent);
+    expect($("app-request-card")?.dataset.state).toBe("done");
+    expect($("app-request-continue")?.getAttribute("aria-busy")).toBe("true");
+    await click($("app-request-continue"));
+    expect(sent).toEqual([]);
+    await act(async () => restarted());
+    expect($("app-request-continue")?.getAttribute("aria-busy")).toBeNull();
+    await click($("app-request-continue"));
+    expect(sent).toEqual(["I gave you access to Gmail (read). Please go on. [after 1 restarts]"]);
+  });
+
+  it("a chat that was busy at Save restarts before Continue's message goes", async () => {
+    restartWaiting = 1;
+    const sent: Array<string> = [];
+    await saveThenGranted(sent);
+    await click($("app-request-continue"));
+    expect(sent).toEqual(["I gave you access to Gmail (read). Please go on. [after 2 restarts]"]);
+  });
+
+  it("a Save that failed leaves no waiting Continue", async () => {
+    saveAnswer.value = { ok: false, error: "The launcher didn't answer.", status: 0 };
+    await saveThenGranted([]);
     expect($("app-request-continue")).toBeNull();
   });
 

@@ -64,7 +64,7 @@ import type {
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { launcherControlClient, readLauncherControl, useLauncherControl } from "../../connection/control";
-import { followTopic } from "../../connection/launcherEvents";
+import { followTopic, HIDDEN_HOLD_MS } from "../../connection/launcherEvents";
 
 export type Loadable<A> =
   | { readonly status: "no-control" }
@@ -575,16 +575,31 @@ function openLive() {
   void run();
 }
 
-// Put away in the back/forward cache, the page's feed closes (it would hold one of the browser's six
-// connections to the launcher; launcherEvents.ts), and opens again if the page is shown.
+// Put away in the back/forward cache, or in a tab nobody has looked at for a moment, the page's feed
+// closes (it would hold one of the browser's six connections to the launcher; launcherEvents.ts), and
+// opens again when the page is shown, with the catalog read again for what it missed.
 if (typeof window !== "undefined") {
-  window.addEventListener("pagehide", (event) => {
-    if (!(event as PageTransitionEvent).persisted) return;
+  const close = () => {
     liveAbort?.abort();
     liveAbort = null;
+  };
+  const shown = () => {
+    if (liveUsers === 0 || liveAbort !== null) return;
+    openLive();
+    void refreshConnectors("catalog");
+    void refreshConnectors("available");
+  };
+  window.addEventListener("pagehide", (event) => {
+    if ((event as PageTransitionEvent).persisted) close();
   });
   window.addEventListener("pageshow", (event) => {
-    if ((event as PageTransitionEvent).persisted && liveUsers > 0 && liveAbort === null) openLive();
+    if ((event as PageTransitionEvent).persisted) shown();
+  });
+  let hold: ReturnType<typeof setTimeout> | null = null;
+  document.addEventListener("visibilitychange", () => {
+    if (hold !== null) clearTimeout(hold);
+    hold = document.visibilityState === "hidden" ? setTimeout(close, HIDDEN_HOLD_MS) : null;
+    if (document.visibilityState !== "hidden") shown();
   });
 }
 

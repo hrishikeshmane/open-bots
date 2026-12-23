@@ -34,6 +34,8 @@ interface DialogProps {
   /** What the Bot said it needs: shown, never applied. */
   readonly wants: ReadonlyArray<ToolClassName>;
   readonly signedIn: boolean;
+  /** Save began, and ended without `onSaved` (it failed): the card's Continue waits in between. */
+  readonly onSaving: (saving: boolean) => void;
   readonly onSaved: (report: { readonly waiting: number }) => void;
 }
 
@@ -102,10 +104,12 @@ function GrantEditorBody(props: DialogProps) {
     if (draft === null) return;
     setBusy(true);
     setError(null);
+    props.onSaving(true);
     // Only this app's entry, over the grant as the launcher has it now.
     const outcome = await saveAppGrant(context.slug, draft);
     if (!outcome.ok) {
       setBusy(false);
+      props.onSaving(false);
       setError(outcome.code === "sandbox_required" ? `${outcome.error} Turn off write, send and delete to give read now.` : outcome.error);
       return;
     }

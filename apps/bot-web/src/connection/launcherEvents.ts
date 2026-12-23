@@ -87,6 +87,14 @@ export const FALLBACK_POLL_MS = 60_000;
 const SILENCE_MS = 50_000;
 /** A topic nobody reads any more is dropped from the stream this much later (a route change re-reads it). */
 const LINGER_MS = 2_000;
+/**
+ * A tab nobody is looking at holds the stream only this long, then opens it again for as long once
+ * every HIDDEN_BEAT_MS (its title still counts who needs you). Each open stream is one of the six
+ * connections a browser allows to the launcher: with six tabs open, every other request of every
+ * tab (a Save, a page's own read) waited for as long as they stayed open.
+ */
+export const HIDDEN_HOLD_MS = 5_000;
+export const HIDDEN_BEAT_MS = 60_000;
 /** Topics added within this long open one stream together (a page mounting its parts). */
 const GATHER_MS = 50;
 
@@ -143,6 +151,7 @@ function makeHub(initial: LauncherControl): Hub {
   let failures = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let linger: ReturnType<typeof setTimeout> | null = null;
+  let hold: ReturnType<typeof setTimeout> | null = null;
 
   /** Every update a topic took; a read applies only if none came while it was out (it would be older). */
   const versions = new Map<string, number>();
@@ -227,6 +236,29 @@ function makeHub(initial: LauncherControl): Hub {
     later(delay, reconnect);
   }
 
+  /** Closes the open stream without a word: every topic keeps its answer. */
+  const letGo = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    const open = abort;
+    abort = null;
+    streaming = "";
+    open?.abort();
+  };
+
+  /** In a hidden tab: the stream goes in a moment, and comes back for its next beat (or as the tab is seen, `wake`). */
+  const restSoon = () => {
+    if (hold !== null) clearTimeout(hold);
+    hold = null;
+    if (typeof document === "undefined" || document.visibilityState !== "hidden") return;
+    hold = setTimeout(() => {
+      hold = null;
+      if (abort === null) return;
+      letGo();
+      later(HIDDEN_BEAT_MS, reconnect);
+    }, HIDDEN_HOLD_MS);
+  };
+
   function reconnect() {
     if (timer !== null) clearTimeout(timer);
     timer = null;
@@ -237,6 +269,7 @@ function makeHub(initial: LauncherControl): Hub {
     if (topics.length === 0) return;
     const mine = new AbortController();
     abort = mine;
+    restSoon();
     void run(mine, topics);
   }
 
@@ -261,6 +294,7 @@ function makeHub(initial: LauncherControl): Hub {
     };
     window.addEventListener("online", wake);
     document.addEventListener("visibilitychange", wake);
+    document.addEventListener("visibilitychange", restSoon);
     // A page kept in the back/forward cache (a full Chrome keeps the last few) keeps its fetches
     // open: its stream would hold one of the six connections the browser allows to the launcher
     // until it is evicted, and a few of them leave a newer page's requests queued with nothing
@@ -268,12 +302,7 @@ function makeHub(initial: LauncherControl): Hub {
     // that keeps nothing, an unload, needs nothing: Chrome ends that page's fetches itself.)
     window.addEventListener("pagehide", (event) => {
       if (!(event as PageTransitionEvent).persisted) return;
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
-      const open = abort;
-      abort = null;
-      streaming = "";
-      open?.abort();
+      letGo();
     });
     window.addEventListener("pageshow", (event) => {
       if ((event as PageTransitionEvent).persisted) wake();
