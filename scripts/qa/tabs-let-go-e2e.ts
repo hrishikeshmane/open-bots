@@ -506,7 +506,8 @@ try {
     await internal.goto("chrome://discards/");
     await front(a);
     const holds = await within(3_000, async () => (await places(b)) === 1 && a.open() === 1);
-    await a.page.evaluate("document.title = 'discard me', 'noop'");
+    // The name Chrome's page lists it by. It stays: the app writes its count there, and the handoff just sent is answered about now.
+    await a.page.evaluate("document.title = 'discard me', Object.defineProperty(document, 'title', { set: () => undefined, configurable: true }), 'noop'");
     await sleep(1_500);
     await chrome.send("Target.activateTarget", { targetId: internal.targetId });
     const hiddenAt = Date.now();
