@@ -40,7 +40,8 @@ export interface ServerPortQuestion {
   readonly token: string;
   /** The page's origin, which the browser puts on the request itself. */
   readonly origin: string;
-  readonly serverPort: number;
+  /** Or `launcher`: is it this browser's own launcher that answers there (`yes`, `still`, `ended`)? */
+  readonly serverPort: number | "launcher";
   /** An earlier answer's (ServerPortReply): is it still that server? */
   readonly since?: ProofSince | undefined;
 }
@@ -73,7 +74,7 @@ export async function askServerPort(
     const response = await fetchImpl(`${launcher.origin}/v1/browsers/proof`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id, nonce, ...(question.since ? { since: question.since } : {}) }),
+      body: JSON.stringify({ id, nonce, ...(question.serverPort === "launcher" ? { about: "launcher" } : {}), ...(question.since ? { since: question.since } : {}) }),
       redirect: "error",
       signal: AbortSignal.timeout(PROOF_TIMEOUT_MS),
     });

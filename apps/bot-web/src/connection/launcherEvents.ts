@@ -22,11 +22,12 @@
  * slow poll instead, and a store following a topic falls back to its own beat there.
  */
 import { useAtomValue } from "@effect/atom-react";
-import type { ControlResult } from "@open-bots/bot-kit/control";
+import { makeControlClient, type ControlResult } from "@open-bots/bot-kit/control";
 import { Atom } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
 
 import { launcherControlClient, readLauncherControl, useLauncherControl, type LauncherControl } from "./control";
+import { askForStream, LauncherNotProved } from "./launcherGate";
 import { limited, wantPlace, type PlaceState } from "./launcherPlaces";
 
 /** A topic's answer on the wire: the GET's result. */
@@ -246,13 +247,18 @@ function makeHub(initial: LauncherControl): Hub {
   /** `once`: the snapshot only, then the connection is let go (a tab with no place). */
   async function run(mine: AbortController, topics: ReadonlyArray<string>, once: boolean) {
     let silence: ReturnType<typeof setTimeout> | null = null;
+    let ended = () => {};
+    let stuck = false;
     const heard = () => {
       if (silence !== null) clearTimeout(silence);
       silence = setTimeout(() => mine.abort(), SILENCE_MS);
     };
     if (!once && limited(control)) setTrouble("stuck", STUCK_MS);
     try {
-      const opened = await launcherControlClient(current())!.stream(topics, { signal: mine.signal });
+      const key = current();
+      const asked = await askForStream(key);
+      mine.signal.throwIfAborted();
+      const opened = await makeControlClient({ ...key, fetch: asked.fetch }).stream(topics, { signal: mine.signal });
       if (!opened.ok) {
         // An older launcher has no stream: read the topics with plain GETs, slowly.
         if (opened.status === 404 || opened.status === 405) {
@@ -264,7 +270,10 @@ function makeHub(initial: LauncherControl): Hub {
         throw new Error(opened.error);
       }
       heard();
-      if (!once) setTrouble(null);
+      if (!once) {
+        ended = asked.opened();
+        setTrouble(null);
+      }
       failures = 0;
       const reader = opened.value.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
@@ -285,16 +294,18 @@ function makeHub(initial: LauncherControl): Hub {
           }
         }
       }
-    } catch {
+    } catch (error) {
+      stuck = error instanceof LauncherNotProved && error.stuck;
       // offline, the launcher restarting or refusing the stream (a 503, a token it no longer takes), or a silent stream
     } finally {
+      ended();
       if (silence !== null) clearTimeout(silence);
     }
     if (abort !== mine) return;
     abort = null;
     streaming = "";
     // It answered, if only with a no: nothing keeps this tab from the launcher.
-    if (!once) setTrouble(null);
+    if (!once) setTrouble(stuck && limited(control) ? "stuck" : null);
     dispatch({ type: "lost" });
     // Meanwhile each topic is read on its own: its value, or the GET's own failure (unreachable, a refused token).
     readAll();

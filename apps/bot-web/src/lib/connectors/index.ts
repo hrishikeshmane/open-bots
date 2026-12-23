@@ -64,6 +64,7 @@ import type {
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { launcherControlClient, readLauncherControl, useLauncherControl } from "../../connection/control";
+import { launcherFetch } from "../../connection/launcherGate";
 import { wantPlace } from "../../connection/launcherPlaces";
 import { followTopic } from "../../connection/launcherEvents";
 
@@ -552,7 +553,7 @@ function openLive() {
   const run = async () => {
     while (!abort.signal.aborted) {
       try {
-        const response = await fetch(`${control.url.replace(/\/+$/, "")}/v1/executor/live`, { headers: { authorization: `Bearer ${control.token}`, accept: "text/event-stream" }, signal: abort.signal });
+        const response = await launcherFetch(control)(`${control.url.replace(/\/+$/, "")}/v1/executor/live`, { headers: { authorization: `Bearer ${control.token}`, accept: "text/event-stream" }, signal: abort.signal });
         if (!response.ok || response.body === null) throw new Error(`live ${response.status}`);
         retry = 1_000;
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();

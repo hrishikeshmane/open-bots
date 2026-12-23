@@ -4,12 +4,11 @@
  * notice with New Bot; then, while the note is fresh, the create's project if the server makes it
  * late. An overlay that renders nothing.
  */
-import { makeControlClient } from "@open-bots/bot-kit/control";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { t3 } from "../../connection/client";
-import { useLauncherControl } from "../../connection/control";
+import { launcherControlClient, useLauncherControl } from "../../connection/control";
 import { cutCreateFailedTitle, cutCreateTitle, refreshBotDirectory, settleCutCreates, useCreatesInProgress } from "../../lib/bots";
 import { runCommand } from "../../lib/commands";
 import { toast } from "../../lib/toast";
@@ -22,7 +21,7 @@ export function CutCreateFinisher() {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (environmentId === null || control === null || creating === null || listedAt === null) return;
-    const client = makeControlClient(control);
+    const client = launcherControlClient(control)!;
     void settleCutCreates(
       { environmentId, device: control.device, listedAt, creating: JSON.parse(creating), projects: projectIds === "" ? [] : projectIds.split("\n") },
       {

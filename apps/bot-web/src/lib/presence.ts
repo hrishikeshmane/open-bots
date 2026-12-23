@@ -21,6 +21,7 @@ import { useEffect } from "react";
 import { botPath } from "../app/shell/selection";
 
 import { readLauncherControl } from "../connection/control";
+import { launcherFetch } from "../connection/launcherGate";
 
 /** Under half the launcher's 45 s (notify/presence.mjs PRESENCE_TTL_MS): a lost report is covered by the next. */
 export const PRESENCE_EVERY_MS = 20_000;
@@ -100,7 +101,7 @@ function report(slug: string | null, threadId: string | null, options: { readonl
     focused: options.gone ? false : document.hasFocus(),
     idleMs: idleSince(lastInput, Date.now()),
   });
-  void fetch(`${control.url}/v1/presence`, {
+  void launcherFetch(control)(`${control.url}/v1/presence`, {
     method: "PUT",
     headers: { authorization: `Bearer ${control.token}`, "content-type": "application/json" },
     body: JSON.stringify(body),

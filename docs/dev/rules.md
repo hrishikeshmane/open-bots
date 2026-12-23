@@ -344,6 +344,11 @@ or a no: nothing is sent.
   spelling nobody thought of is asked about.
 - **A browser on this computer without a launcher key sends nothing** and reads as signed out: it
   can't ask. So a pairing code alone connects only another device.
+- **The launcher's own port is asked too, before this browser's launcher key goes there**
+  (`apps/bot-web/src/connection/launcherGate.ts`; `about: "launcher"` in the same question). A call that
+  carries the key goes through `launcherControlClient()` or `launcherFetch(key)`, never a plain `fetch`
+  or a client of its own. While the event stream is open to the launcher process that answered, calls
+  ask nothing.
 - A page anywhere else (a phone, through remote access) never asks: the launcher's gate checks that
   road itself.
 
@@ -361,8 +366,9 @@ or a no: nothing is sent.
 - **Connecting while another program sits on the launcher's port.** That program can answer the page
   with a link of its own. It gets nothing this browser had, but the browser is then connected to it, and
   what is typed there from then on goes to it.
-- **The launcher's own port.** The page still sends its launcher key there on a retry without a
-  proof, so a program that takes that port while OpenBots is stopped gets it.
+- **The launcher's port has the same moment** between its proof and the key. And a link's one-time
+  ticket, a code typed on the Connect page and the old shared key's one swap go there without a proof:
+  the browser has no key of its own yet to check one with.
 - **A reload while OpenBots is stopped.** A program on the web app's port can then serve its own page
   on our address, and that page can read both keys from the browser's storage. (Read in the code, not
   tried.)
