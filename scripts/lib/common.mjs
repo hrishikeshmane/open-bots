@@ -106,6 +106,9 @@ export const PNPM_ENV = {
   // every `pnpm run` would otherwise start an unfiltered install that pulls
   // Electron and Expo and rewrites the lockfile. `npm run setup` owns installs.
   pnpm_config_verify_deps_before_run: "false",
+  // The phone's markdown library downloads parser sources in its install script, checked against no
+  // digest: that one script never runs (phoneParsers.mjs fetches the same files, checked).
+  pnpm_config_global_pnpmfile: path.join(repoRoot, "scripts", "phone-parsers", "skip-install-script.cjs"),
 };
 
 export function runPnpm(args, options = {}) {

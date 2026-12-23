@@ -39,6 +39,7 @@ import {
   runPnpm,
   t3Root,
 } from "./lib/common.mjs";
+import { restorePhoneParsers } from "./lib/phoneParsers.mjs";
 
 const MARKER = ".open-bots-overlay";
 /** Entries of our packages that are never mounted (build output, caches, the reverse link). */
@@ -257,9 +258,9 @@ export function dropStaleTestCaches({ commit = capture("git", ["rev-parse", "HEA
 }
 
 /**
- * What `install` hands pnpm. `ignoreScripts` leaves out every package's install script: one of the
- * phone's libraries downloads parser sources in its own, checked against no digest, and only a
- * native build needs them. CI's phone job installs this way.
+ * What `install` hands pnpm. `ignoreScripts` leaves out every package's install script, and with it
+ * the phone's code parsers (phoneParsers.mjs), which only a native build needs: CI's phone job
+ * installs this way and downloads nothing beside the packages.
  */
 export function installArgs({ optIn = false, ignoreScripts = false } = {}) {
   return [
@@ -293,6 +294,7 @@ export async function install({ attempts = 3, optIn = false, ignoreScripts = fal
   }
   const stale = dropStaleTestCaches();
   if (stale.length > 0) log(`vendor/t3code moved since the last install: dropped ${stale.length} test cache(s) of the old commit`);
+  if (!ignoreScripts) await restorePhoneParsers();
   log("install done; vendor/t3code is clean");
 }
 
