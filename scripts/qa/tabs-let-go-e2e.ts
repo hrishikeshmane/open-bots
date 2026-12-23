@@ -44,7 +44,7 @@ const { values } = parseArgs({
     "only-cost": { type: "boolean", default: false },
     out: { type: "string", default: path.join(os.tmpdir(), "tabs-let-go") },
     keep: { type: "boolean", default: false },
-    /** Breaks the card shown again, to see its check fail: missing, covered, outside, dead, undrawn or late. */
+    /** Breaks something, to see its check fail: the card shown again (missing, covered, outside, dead, undrawn or late), a hidden tab that keeps its stream (keeps), or another window's process ended (other). */
     break: { type: "string", default: "" },
   },
 });
@@ -124,31 +124,53 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
 
 async function newTab(url: string, tab: boolean): Promise<Tab> {
   const page = await chrome!.newPage({ width: 1280, height: 860, tab });
-  const open = new Set<string>();
+  // Each stream with the document that opened it: one of a document the tab has left is no longer the tab's, whatever
+  // order Chrome tells of the leaving and of the stream in.
+  const open = new Map<string, string>();
+  let document = "";
   const calls: Array<{ at: number; what: string }> = [];
   const topics: Array<ReadonlyArray<string>> = [];
   let asked = 0;
   page.on((message: { method?: string; params?: Record<string, unknown> }) => {
-    const params = message.params as { requestId?: string; request?: { url: string; method: string }; frame?: { parentId?: string } } | undefined;
+    const params = message.params as { requestId?: string; loaderId?: string; request?: { url: string; method: string }; frame?: { parentId?: string; loaderId: string } } | undefined;
     if (message.method === "Network.requestWillBeSent" && params?.request?.url.startsWith(`http://127.0.0.1:${ports.control}/`)) {
       const at = new URL(params.request.url).pathname;
       calls.push({ at: Date.now(), what: `${params.request.method} ${at}` });
       if (at === "/v1/stream") topics.push(new URL(params.request.url).searchParams.getAll("topic").sort());
       if (at === "/v1/stream") {
         asked += 1;
-        open.add(params.requestId!);
+        open.set(params.requestId!, params.loaderId ?? "");
       }
     }
     if (message.method === "Network.loadingFinished" || message.method === "Network.loadingFailed") open.delete(params!.requestId!);
-    if (message.method === "Page.frameNavigated" && params?.frame?.parentId === undefined) open.clear();
+    if (message.method === "Page.frameNavigated" && params?.frame !== undefined && params.frame.parentId === undefined) document = params.frame.loaderId;
   });
   await page.goto(url);
-  return { page, open: () => open.size, asked: () => asked, calls, topics };
+  return { page, open: () => [...open.values()].filter((by) => by === document).length, asked: () => asked, calls, topics };
 }
 const front = (tab: Tab) => chrome!.send("Target.activateTarget", { targetId: tab.page.targetId });
 const visibility = (tab: Tab) => tab.page.evaluate("document.visibilityState") as Promise<string>;
 const trouble = (tab: Tab) => tab.page.evaluate("document.querySelector('[data-testid=live-updates-notice]')?.dataset.trouble ?? null") as Promise<string | null>;
 const holding = (tabs: ReadonlyArray<Tab>) => tabs.filter((tab) => tab.open() > 0).length;
+/** The process that draws a tab, as Chrome's own trace names it. Which one was busy just now doesn't say: on a loaded machine they all are. */
+async function processOf(tab: Tab): Promise<number> {
+  let pid: number | undefined;
+  let complete = false;
+  const stop = tab.page.on((message: { method?: string; params?: { value?: Array<{ name: string; args?: { data?: { frames?: Array<{ frame: string; processId?: number }> } } }> } }) => {
+    if (message.method === "Tracing.tracingComplete") complete = true;
+    if (message.method !== "Tracing.dataCollected") return;
+    for (const event of message.params?.value ?? []) if (event.name === "TracingStartedInBrowser") pid = event.args?.data?.frames?.find((frame) => frame.frame === tab.page.targetId)?.processId ?? pid;
+  });
+  await tab.page.send("Tracing.start", { traceConfig: { includedCategories: ["disabled-by-default-devtools.timeline"], excludedCategories: ["*"] }, transferMode: "ReportEvents" });
+  await tab.page.send("Tracing.end", {});
+  await within(10_000, () => complete);
+  stop();
+  if (pid === undefined) throw new Error("Chrome's trace doesn't name the window's process");
+  // Only ever a window's process of the browser this run started.
+  const renderers = ((await chrome!.send("SystemInfo.getProcessInfo")) as { processInfo: Array<{ type: string; id: number }> }).processInfo.filter((process) => process.type === "renderer");
+  if (!renderers.some((process) => process.id === pid)) throw new Error("not this browser's window process");
+  return pid;
+}
 /** The places the launcher's own spelling has, as the browser's locks say. */
 const places = (tab: Tab) => tab.page.evaluate("navigator.locks.query().then((all) => all.held.filter((lock) => /^openbots:launcher-place:\\d+:\\d$/.test(lock.name)).length)") as Promise<number>;
 
@@ -186,7 +208,7 @@ const stage = (how: string) => {
   };
   const style = `const style = document.head.appendChild(Object.assign(document.createElement("style"), { textContent: ${JSON.stringify(css[how] ?? "")} }));`;
   if (how === "dead") return "addEventListener('click', (event) => event.stopImmediatePropagation(), true), 'noop'";
-  if (css[how] === undefined) throw new Error(`--break ${how}: missing, covered, outside, dead, undrawn or late`);
+  if (css[how] === undefined) throw new Error(`--break ${how}: missing, covered, outside, dead, undrawn, late, keeps or other`);
   return `(() => { ${style} ${how === "late" ? "document.addEventListener('visibilitychange', () => setTimeout(() => style.remove(), 1500));" : ""} return "noop"; })()`;
 };
 
@@ -257,8 +279,13 @@ try {
     // ---- tabs
     const states = await Promise.all(tabs.map(visibility));
     check("tabs: nine real tabs, the last in view and the others hidden (what this checks)", states.filter((state) => state === "visible").length === 1 && states.at(-1) === "visible", states);
+    // As a tab that Chrome still calls visible: it never lets go.
+    if (values.break === "keeps") await tabs[0]!.page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     await sleep(6_000);
-    check("tabs: only the one in view holds a stream", holding(tabs) === 1 && last.open() === 1, tabs.map((tab) => tab.open()));
+    // The browser's own locks beside the count: more than one place is a hidden tab that kept its; one place and two streams is a stream without a place.
+    const taken = await places(last);
+    check("tabs: only the one in view holds a stream", holding(tabs) === 1 && last.open() === 1 && taken === 1, { open: tabs.map((tab) => tab.open()), places: taken });
+    if (values.break === "keeps") await tabs[0]!.page.send("Emulation.setFocusEmulationEnabled", { enabled: false });
     check("tabs: it says nothing of it", (await trouble(last)) === null);
     const from = last.calls.length;
     await last.page.goto(`${web}/settings`);
@@ -290,7 +317,7 @@ try {
       await front(b);
       await sleep(400);
     }
-    check("tabs: six times back and forth between two tabs opens and closes nothing", a.asked() === before[0] && b.asked() === before[1] && a.open() === 1 && b.open() === 1, { before, after: [a.asked(), b.asked()], ...(a.asked() + b.asked() > before[0]! + before[1]! ? { last: [a, b].map((tab) => tab.topics.slice(-2)) } : {}) });
+    check("tabs: six times back and forth between two tabs opens and closes nothing", a.asked() === before[0] && b.asked() === before[1] && a.open() === 1 && b.open() === 1, { before, after: [a.asked(), b.asked()], open: [a.open(), b.open()], places: await places(b), ...(a.asked() + b.asked() > before[0]! + before[1]! ? { last: [a, b].map((tab) => tab.topics.slice(-2)) } : {}) });
     // Back in a tab hidden for longer: live again how soon.
     const back: Array<number> = [];
     for (let round = 0; round < 3; round += 1) {
@@ -342,7 +369,7 @@ try {
     await front(b);
     await sleep(6_000);
     await a.page.evaluate("window.__frames = [], 'noop'");
-    if (values.break) await a.page.evaluate(stage(values.break));
+    if (values.break && !["keeps", "other"].includes(values.break)) await a.page.evaluate(stage(values.break));
     // The tab's picture as the browser composes it, frame by frame.
     const film: Array<{ readonly at: number; readonly width: number; readonly data: string }> = [];
     const stopFilm = a.page.on((message: { method?: string; params?: { data: string; sessionId: number; metadata: { timestamp: number; deviceWidth: number } } }) => {
@@ -448,16 +475,19 @@ try {
     await goes("closed", (tab) => tab.page.close(), 2_000);
     // Its process ended, as a crash or a full memory ends it. Not DevTools' Page.crash: in Chrome 159 on a runner that
     // process was still ending after 40 s, and a process that hasn't ended keeps its place and its connection.
+    const holder = windows.find((tab) => tab.open() > 0)!;
+    const pid = await processOf(values.break === "other" ? windows.at(-1)! : holder);
+    const crashed = new Set<Tab>();
+    for (const tab of windows) tab.page.on((message: { method?: string }) => void (message.method === "Inspector.targetCrashed" && crashed.add(tab)));
+    await Promise.all(windows.map((tab) => tab.page.send("Inspector.enable", {})));
     await goes("crashed", async (tab) => {
-      const renderers = async () => new Map(((await chrome!.send("SystemInfo.getProcessInfo")) as { processInfo: Array<{ type: string; id: number; cpuTime: number }> }).processInfo.filter((process) => process.type === "renderer").map((process) => [process.id, process.cpuTime]));
-      const before = await renderers();
-      await tab.page.evaluate("(() => { const end = performance.now() + 600; while (performance.now() < end); return 'noop'; })()");
-      // The one that was busy just now is this window's.
-      const [pid] = [...(await renderers())].sort((x, y) => y[1] - (before.get(y[0]) ?? y[1]) - (x[1] - (before.get(x[0]) ?? x[1])))[0]!;
-      const command = fs.existsSync("/proc/self/cmdline") ? fs.readFileSync(`/proc/${pid}/cmdline`, "utf8") : "--type=renderer";
-      if (!command.includes("--type=renderer")) throw new Error("not this browser's window process");
+      if (tab !== holder) throw new Error("another window holds the first stream now");
       process.kill(pid, "SIGKILL");
-    }, 3_000).then((tab) => tab.page.close());
+    }, 2_000);
+    // Chrome's own word for it: this window's process, and no other's.
+    const word = await within(2_000, async () => crashed.size > 0);
+    check("windows: the one that crashed is the one that held the stream", word.ok && crashed.size === 1 && crashed.has(holder), { crashed: crashed.size, holder: crashed.has(holder) });
+    await holder.page.close();
     await goes("hidden by another tab", async (tab) => {
       await tab.page.send("Emulation.setFocusEmulationEnabled", { enabled: false });
       // A link that opens a new tab, as a person's click does: it comes in front, in the same window.
