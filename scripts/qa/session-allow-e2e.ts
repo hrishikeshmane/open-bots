@@ -16,10 +16,12 @@
 //            edit, a mkdir and a `$(…)`: the launcher ends that Claude process once the chat is quiet,
 //            and the next message goes on with the same conversation and asks;
 //   queued   the same with a message waiting behind the turn: it is answered once, and asks after it;
+//   far      the same with five turns of 40 edits each waiting behind it: the old page's answer is then
+//            further back than the server's window of a chat reaches, and it is found all the same;
 //   unsandboxed  five of those again with Bots' shells outside the sandbox (its opt-in, the tool removed); on
 //            a computer with a sandbox tool of its own that can't be, and the part says so.
 // In all of it Claude's own record says mode "default" at every prompt, and no answer but Allow once
-// or Deny ever reached the server (`older` and `queued` apart, whose first answer is the old page's).
+// or Deny ever reached the server (`older`, `queued` and `far` apart, whose first answer is the old page's).
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/session-allow-e2e.ts [--only press,older] [--claude <native Claude Code>] [--t3-port 4911 --control-port 4912 --web-port 4913]
@@ -36,7 +38,7 @@ import { botRecord, connectFirstBot, enterStubStack, removeRoot, serverToken, sl
 
 const self = fileURLToPath(import.meta.url);
 const repo = path.resolve(path.dirname(self), "../..");
-const PARTS = ["press", "second", "older", "queued", "unsandboxed"] as const;
+const PARTS = ["press", "second", "older", "queued", "far", "unsandboxed"] as const;
 const { values } = parseArgs({
   options: {
     "t3-port": { type: "string", default: "4911" },
@@ -322,6 +324,28 @@ try {
     const outcome = await tries(threadId, { ...probes().tools, "an edit in the folder": insideEdit() });
     const carries = turnOf(`turn-${turns}-please`)?.carries ?? [];
     check("queued: a message behind that turn is answered, once, and the turn after it goes on with both and asks", over && ended && given === 1 && modes()[behind]?.length === 1 && carries.includes(first) && carries.includes(behind) && held(outcome) && outcome["an edit in the folder"] === "asks", { over, ended, given, inTranscript: modes()[behind], carries, ...outcome });
+  }
+
+  if (wants.has("far")) {
+    const threadId = await launch("Far back");
+    await send(threadId, [insideEdit()]);
+    const card = await cardOf(threadId);
+    const behind: Array<string> = [];
+    for (let turn = 0; turn < 5; turn += 1) {
+      turns += 1;
+      const tag = `turn-${turns}-please`;
+      behind.push(tag);
+      notAsking.add(tag);
+      stack.stub.next({ kind: "calls", tag, rounds: [Array.from({ length: 40 }, insideEdit)] });
+      await withT3Script(access, (client) => client.send(threadId, tag, { mode: "queue" }));
+    }
+    await oldPageAllows(threadId, card);
+    const over = await until(async () => behind.every((tag) => turnOf(tag)?.over === true) && !(await chat(threadId)).activity.working, 120_000);
+    const inWindow = (await withT3Script(access, (client) => client.projection(threadId))).runtimeRequests.some((request) => request.id === card);
+    const ended = await told(threadId, "ending its Claude session");
+    await sleep(1_000);
+    const outcome = await tries(threadId, { "an edit in the folder": insideEdit() });
+    check("far: an older page's answer five busy turns back, out of the server's window of the chat, is found, and the next turn asks", over && !inWindow && ended && outcome["an edit in the folder"] === "asks", { over, inWindow, ended, ...outcome });
   }
 
   if (wants.has("unsandboxed")) {
