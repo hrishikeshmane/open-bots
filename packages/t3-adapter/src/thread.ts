@@ -277,6 +277,8 @@ export type EditCheck = (input: { readonly folder: string; readonly files: Reado
 export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions = {}) {
   const devBots = () => (typeof options.devBotProvider === "function" ? options.devBotProvider() : options.devBotProvider === true);
   const { atomRuntime, threads, threadState, server, catalog } = rt.core;
+  /** Before a command's own checks: one that waits for the first connection must not go on what was true before the wait. */
+  const firstConnection = wrapCommand(rt.core.firstConnection, (environmentId: EnvironmentId) => ({ environmentId, input: null }), () => undefined);
   const keyOf = (environmentId: EnvironmentId, threadId: ThreadId) => JSON.stringify([environmentId, threadId]);
 
   const summaryFamily = Atom.family((key: string) => {
@@ -463,9 +465,10 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
     return projection === null ? null : toThreadChatView(projection);
   };
   /** A command that first asks `check` (with the registry); a refusal never reaches T3. */
-  const gated = <I, A>(command: T3Command<I, A>, check: (registry: AtomRegistry.AtomRegistry, input: I) => string | null): T3Command<I, A> => ({
+  const gated = <I extends { readonly environmentId: EnvironmentId }, A>(command: T3Command<I, A>, check: (registry: AtomRegistry.AtomRegistry, input: I) => string | null): T3Command<I, A> => ({
     label: command.label,
     run: async (registry, input) => {
+      await firstConnection.run(registry, input.environmentId);
       const problem = check(registry, input);
       return problem === null ? command.run(registry, input) : failure(new Error(problem));
     },
@@ -676,6 +679,7 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
         if (answering.has(slot)) return failure(new Error("This card is already being answered"));
         answering.add(slot);
         try {
+          await firstConnection.run(registry, input.environmentId);
           const chat = chatNow(registry, input.environmentId, input.threadId);
           const folder = folderNow(registry, input.environmentId, input.threadId);
           // "Allow edits this session" on a Claude file change: kept for the session (editGrant.ts), when the launcher allows its files.

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-vi.mock("../connection/control", () => ({ launcherControlClient: () => null }));
-vi.mock("../connection/client", () => ({ t3: { routines: { runNow: { label: "run-now" } } } }));
+const { launcher } = vi.hoisted(() => ({ launcher: { current: null as unknown } }));
+vi.mock("../connection/control", () => ({ launcherControlClient: () => launcher.current }));
+vi.mock("../connection/client", () => ({ t3: { routines: { runNow: { label: "run-now" } }, servers: { firstConnection: { label: "first-connection" } } } }));
 vi.mock("./commands", () => ({ runCommand: vi.fn() }));
 
 const { codexSendRefusal, runRoutineNowChecked } = await import("./codexBots");
@@ -16,11 +17,36 @@ describe("Run now on a routine whose own model this host lacks (QA-2 B3 review)"
     expect(refused).toEqual({ ok: false, error: expect.stringContaining("claude-opus-4-1 isn't available on this computer") });
     expect(runCommand).not.toHaveBeenCalled();
   });
+  it("starts it once however often it is pressed while the first press is on its way", async () => {
+    vi.mocked(runCommand).mockClear();
+    let answer: (result: unknown) => void = () => undefined;
+    vi.mocked(runCommand).mockImplementationOnce(() => new Promise((resolve) => void (answer = resolve)) as never);
+    const presses = [runRoutineNowChecked(input("claude-haiku-5-5")), runRoutineNowChecked(input("claude-haiku-5-5"))];
+    await Promise.resolve();
+    answer({ ok: true, value: undefined });
+    expect(await Promise.all(presses)).toEqual([{ ok: true }, { ok: true }]);
+    expect(runCommand).toHaveBeenCalledTimes(1);
+    vi.mocked(runCommand).mockResolvedValue({ ok: true, value: undefined } as never);
+    await runRoutineNowChecked(input("claude-haiku-5-5"));
+    expect(runCommand).toHaveBeenCalledTimes(2);
+    vi.mocked(runCommand).mockClear();
+  });
   it("runs one on a model that works here (or when the host's models aren't known)", async () => {
     vi.mocked(runCommand).mockResolvedValue({ ok: true, value: undefined } as never);
     expect(await runRoutineNowChecked(input("claude-haiku-5-5"))).toEqual({ ok: true });
     expect(await runRoutineNowChecked({ ...input("claude-opus-4-1"), models: null })).toEqual({ ok: true });
     expect(runCommand).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Run now on a Codex Bot's routine", () => {
+  it("looks into the folder after the wait for the first connection, not before", async () => {
+    const order: Array<string> = [];
+    launcher.current = { codexFolderCheck: async () => (order.push("folder"), { ok: true, value: { names: [] } }) };
+    vi.mocked(runCommand).mockImplementation((async (command: { label: string }) => (order.push(command.label), { ok: true, value: undefined })) as never);
+    await runRoutineNowChecked({ environmentId: "env-1" as never, id: "task-1", model: { instanceId: "codex-bots", model: "gpt" }, slug: "chief" });
+    expect(order).toEqual(["first-connection", "folder", "run-now"]);
+    launcher.current = null;
   });
 });
 

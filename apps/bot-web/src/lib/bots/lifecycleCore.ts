@@ -344,7 +344,9 @@ export function makeLifecycle(deps: LifecycleDeps) {
    */
   async function changedSince(input: { readonly environmentId: EnvironmentId; readonly control: ControlClient; readonly record: BotRecord; readonly workspaceRoot: string }): Promise<string | null> {
     const { record } = input;
-    const [state, botJson] = await Promise.all([input.control.botState(record.slug), deps.readBotJson(input.environmentId, input.workspaceRoot)]);
+    // bot.json first: its read can wait for the server's connection, and the state read beside it would be old by then.
+    const botJson = await deps.readBotJson(input.environmentId, input.workspaceRoot);
+    const state = await input.control.botState(record.slug);
     if (!state.ok && state.status !== 404) return `Couldn't check the Bot before saving: ${state.error}`;
     if (!botJson.ok) return `Couldn't read bot.json before saving: ${botJson.error}`;
     const stateMoved = record.state === null ? state.ok : !state.ok || bareRevision(state.etag) !== bareRevision(record.stateRevision);

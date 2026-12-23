@@ -10,8 +10,10 @@
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import { ErrorCard } from "@open-bots/bot-ui/chat/Cards";
 import { ChatCardButton } from "@open-bots/bot-ui/chat/ChatCard";
+import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Link } from "@tanstack/react-router";
 import { RotateCcwIcon } from "lucide-react";
+import { useState } from "react";
 
 import { settingsLink } from "../settings/sections";
 import { ModelUnavailableCard, type ModelSwitchAction } from "./ModelSwitch";
@@ -21,18 +23,27 @@ type ErrorRow = Extract<BotFeedRow, { kind: "error" }>;
 export function FailureCard(props: {
   readonly row: ErrorRow;
   readonly modelSwitch: ModelSwitchAction | null | undefined;
-  readonly onRetry: () => void;
+  readonly onRetry: () => void | Promise<void>;
   /** Tried again or moved on since (a later failure, message or answered run): no Try again, no Sign in. */
   readonly settled?: boolean | undefined;
   /** The Settings row of the provider this chat runs on, where Sign in lands (its row opens, Sign in again focused); else the providers. */
   readonly signInRow?: "claude" | "codex" | undefined;
 }) {
+  const [trying, setTrying] = useState(false);
+  const tryAgain = async () => {
+    setTrying(true);
+    try {
+      await props.onRetry();
+    } finally {
+      setTrying(false);
+    }
+  };
   const row = props.settled && props.row.canRetry ? { ...props.row, canRetry: false } : props.row;
-  if (row.action === "switch-model") return <ModelUnavailableCard action={props.modelSwitch} onRetry={props.onRetry} row={row} />;
+  if (row.action === "switch-model") return <ModelUnavailableCard action={props.modelSwitch} onRetry={() => void tryAgain()} row={row} trying={trying} />;
   const retry = (tone: "primary" | "ghost") =>
     row.canRetry ? (
-      <ChatCardButton data-testid="error-retry" onClick={props.onRetry} tone={tone}>
-        <RotateCcwIcon className="size-3.5" />
+      <ChatCardButton busy={trying} data-testid="error-retry" onClick={() => void tryAgain()} tone={tone}>
+        {trying ? <Spinner className="size-3.5" /> : <RotateCcwIcon className="size-3.5" />}
         Try again
       </ChatCardButton>
     ) : null;
