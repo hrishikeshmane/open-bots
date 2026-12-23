@@ -256,10 +256,23 @@ function useOwnerSkills(): ReadonlyArray<SkillView> {
   return useMemo(() => ownerSkills((info?.providers ?? []).map((provider) => provider.skills)), [info]);
 }
 
+/**
+ * The cards last drawn, while their lists are read again or apps are stopped or starting again: the
+ * grid, its chips and an app's page stay as they are instead of going away and coming back. Apps
+ * turned off are not set up any more: then the cards are the one-tap apps again.
+ */
+function useDrawnCards(status: ExecutorStatus, cards: ReadonlyArray<AppCard> | null): ReadonlyArray<AppCard> | null {
+  const [drawn, setDrawn] = useState<ReadonlyArray<AppCard> | null>(null);
+  const stopped = status.configured && !status.reachable && drawn !== null;
+  if (!stopped && cards !== null && cards !== drawn) setDrawn(cards);
+  return stopped ? drawn : (cards ?? drawn);
+}
+
 function AppsViews(props: { readonly status: ExecutorStatus }) {
   const dialog = useAppsDialog();
   const view = currentView(dialog);
-  const { cards, error, apps } = useAppCards(props.status);
+  const { cards: read, error, apps } = useAppCards(props.status);
+  const cards = useDrawnCards(props.status, read);
   const skills = useOwnerSkills();
   switch (view.kind) {
     case "yours":
@@ -339,10 +352,13 @@ function Grid(props: {
   const sections = useMemo(() => (props.cards === null || url !== null ? [] : catalogSections(props.cards, { query, group, pinned })), [props.cards, query, group, url, pinned]);
   const skillsFound = useMemo(() => (url === null ? searchSkills(props.skills, query) : []), [props.skills, query, url]);
   // Pills only for categories that have apps (none of them leads to an empty list).
-  const present = useMemo(() => (props.cards === null ? null : groupsWithApps(props.cards)), [props.cards]);
-  const pills = APP_GROUPS.filter((entry) => present === null || present.has(entry.id));
-  const more = MORE_GROUPS.filter((entry) => present === null || present.has(entry.id));
-  const short = props.cards !== null && props.cards.length <= ONE_LIST_MAX;
+  const present = useMemo(() => groupsWithApps(props.cards ?? []), [props.cards]);
+  const pills = APP_GROUPS.filter((entry) => present.has(entry.id));
+  const more = MORE_GROUPS.filter((entry) => present.has(entry.id));
+  // The chips wait until the apps are known, so they are never drawn and taken away again; once
+  // drawn they stay (a catalog that got short would close the More menu, or leave no way back to All).
+  const [chips, setChips] = useState(false);
+  if (!chips && props.cards !== null && props.cards.length > ONE_LIST_MAX && present.size > 1) setChips(true);
   const only = sections.length === 1 ? sections[0] : undefined;
   const single = only !== undefined && only.id !== "recommended" ? only : null;
   // A search that finds nothing before apps are set up (QA Q-12): only the one-tap apps are listed,
@@ -415,7 +431,7 @@ function Grid(props: {
         {/* No diagnostics here (the keys file, the launcher's findings): Settings › Advanced › Apps has them. */}
         {stopped ? <AppsStopped status={props.status} /> : null}
         {/* The chips: one row that never wraps (it scrolls sideways on a phone), More for the rest and Add your own API. A short catalog is one list: nothing to filter. */}
-        {!short && pills.length + more.length > 1 ? (
+        {chips ? (
           <div className="-mx-1 -my-1 flex items-center gap-2 overflow-x-auto px-1 py-1 [scrollbar-width:none] max-sm:-mx-6 max-sm:px-6">
             <ToggleGroup aria-label="Categories" className="shrink-0 gap-2" onValueChange={(value) => pick((value[0] as AppGroupId | "all" | undefined) ?? "all")} value={[MORE_GROUPS.some((entry) => entry.id === group) ? "" : group]} variant="default">
               <Toggle className={PILL} data-group="all" data-testid="apps-chip" value="all" variant="pill">

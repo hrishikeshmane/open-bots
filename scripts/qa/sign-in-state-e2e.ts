@@ -13,9 +13,11 @@
 //            "Connect a browser?" (asking it to approve itself), the computer's browser open beside
 //            them is not asked about a code no screen shows, and no request is left waiting on the
 //            launcher afterwards. A third open the link cold; a third first open unpaired and get the
-//            link while their ask is still open (`--hold-ms`: an init script holds the launcher's
-//            answer that long), the race behind the QA run's 7 in 16; a third show their code first,
-//            so the computer IS asked while it shows, and must stop asking once the link signs them in.
+//            link while their ask is still open (an init script keeps the launcher's answer from
+//            that page for good, however long the link takes to make), the race behind the QA run's 7 in 16; a
+//            third show their code first, so the computer IS asked while it shows, and must stop asking
+//            once the link signs them in. Each says whether its code was ever on screen, and a run whose
+//            case turned into another one fails. `--hold-ms`: how long every other answer is held.
 //            Every ask a page makes is logged with the page it was on.
 //   gone     a browser that asked and then closed its tab: its request leaves the computer's list.
 //   others   a browser cannot withdraw a request it did not make (the id without its secret, or
@@ -109,10 +111,14 @@ const pairLink = () => {
 
 /**
  * Logs every call a page makes to the launcher's browser requests (method, path, the page it was
- * on), in sessionStorage so a reload keeps it; and with `hold`, holds the launcher's answer to an
- * ask that long.
+ * on) and any code it showed, in sessionStorage so a reload keeps it; holds the launcher's answer to
+ * an ask `hold` ms; with `neverAnswered` the page that asks first never gets it (it leaves still asking).
  */
-const askLog = (hold: number) => `(() => {
+const askLog = (hold: number, neverAnswered: boolean) => `(() => {
+  new MutationObserver(() => {
+    const code = document.querySelector("[data-testid=connect-browser-code]");
+    if (code !== null) sessionStorage.setItem("qa:code", code.textContent);
+  }).observe(document, { subtree: true, childList: true });
   const real = window.fetch;
   const KEY = "qa:asks";
   window.fetch = function (input, init) {
@@ -124,6 +130,9 @@ const askLog = (hold: number) => `(() => {
         list.push({ method, path: new URL(url).pathname, page: location.pathname, at: Date.now() });
         sessionStorage.setItem(KEY, JSON.stringify(list));
       } catch {}
+      if (${neverAnswered} && location.pathname === "/" && method === "POST" && /\\/browser-requests$/.test(new URL(url).pathname)) {
+        return real.apply(this, arguments).then(() => new Promise(() => {}));
+      }
       if (${hold} > 0 && method === "POST" && /\\/browser-requests$/.test(new URL(url).pathname)) {
         return real.apply(this, arguments).then((response) => new Promise((resolve) => setTimeout(() => resolve(response), ${hold})));
       }
@@ -194,17 +203,18 @@ try {
     let selfPrompt = 0;
     let deskPrompt = 0;
     let leftWaiting = 0;
+    const otherCase: Array<{ run: number; mode: string; code: boolean; askedAtHome: boolean }> = [];
     for (let run = 1; run <= total; run += 1) {
       const fresh = await chrome();
       const page = await fresh.newPage({ width: 1440, height: 900 });
-      await page.send("Page.addScriptToEvaluateOnNewDocument", { source: askLog(hold) });
       // Every third run the page first opens unpaired (it asks for a code) and gets its link while
       // that ask is still held open; every other third it shows its code first, then gets the link.
       // The rest open the link cold.
       const mode = run % 3 === 1 ? "cold" : run % 3 === 2 ? "in-flight" : "shown";
+      await page.send("Page.addScriptToEvaluateOnNewDocument", { source: askLog(hold, mode === "in-flight") });
       if (mode !== "cold") {
         await page.goto(`${web}/`, { wait: false });
-        if (mode === "in-flight") await until("the page asks", async () => JSON.parse(((await page.evaluate(`sessionStorage.getItem("qa:asks")`).catch(() => null)) as string | null) ?? "[]").length, (count) => count > 0, 20_000).catch(() => undefined);
+        if (mode === "in-flight") await until("the page asks", async () => JSON.parse(((await page.evaluate(`sessionStorage.getItem("qa:asks")`).catch(() => null)) as string | null) ?? "[]").length, (count) => count > 0, 20_000);
         else await page.waitFor("[data-testid=connect-browser-code]", { timeout: 30_000 });
         const link = pairLink();
         // In the same tab, as a person pastes it into the address bar.
@@ -224,13 +234,17 @@ try {
       const where = (await page.evaluate("location.pathname")) as string;
       const asks = JSON.parse(((await page.evaluate(`sessionStorage.getItem("qa:asks")`)) as string | null) ?? "[]") as Array<{ method: string; path: string; page: string }>;
       const opened = asks.filter((entry) => entry.method === "POST" && entry.path.endsWith("/browser-requests"));
+      const code = (await page.evaluate(`sessionStorage.getItem("qa:code")`)) as string | null;
+      // Only an open-but-unanswered ask is "in-flight", only a code on screen "shown".
+      const askedAtHome = opened.some((entry) => entry.page === "/");
+      if (mode === "shown" ? code === null : code !== null || (mode === "in-flight") !== askedAtHome) otherCase.push({ run, mode, code: code !== null, askedAtHome });
       const left = await waitingCount(desk);
       if (opened.length > 0) asked += 1;
       if (sawSelf) selfPrompt += 1;
       // A code that showed was rightly asked about; any other prompt, or one still up once the link signed the page in, is not.
       if (mode === "shown" ? deskUp : sawDesk) deskPrompt += 1;
       if (left !== 0) leftWaiting += 1;
-      say(`     pairing ${run} (${mode}): landed ${where}; asks ${JSON.stringify(asks.map((entry) => `${entry.method} ${entry.path.replace("/v1/pairing/browser-requests", "") || "/"} on ${entry.page}`))}; self prompt ${sawSelf}; desk prompt ${sawDesk}${mode === "shown" ? ` (still up at the end: ${deskUp})` : ""}; waiting after ${left}`);
+      say(`     pairing ${run} (${mode}): landed ${where}; asks ${JSON.stringify(asks.map((entry) => `${entry.method} ${entry.path.replace("/v1/pairing/browser-requests", "") || "/"} on ${entry.page}`))}; self prompt ${sawSelf}; code shown ${code !== null}; desk prompt ${sawDesk}${mode === "shown" ? ` (still up at the end: ${deskUp})` : ""}; waiting after ${left}`);
       if (shots && (sawSelf || sawDesk)) await page.screenshot(path.join(shots, `links-${run}.png`));
       fresh.close();
       chromes.splice(chromes.indexOf(fresh), 1);
@@ -241,6 +255,7 @@ try {
     }
     say(`     ${total} link pairings: ${asked} asked for a code on the way in, ${selfPrompt} asked to approve themselves, ${deskPrompt} prompted the computer's browser about a code no screen showed, ${leftWaiting} left a request waiting`);
     check(`${total} link pairings in a row: none shows "Connect a browser?" to itself`, selfPrompt === 0, { selfPrompt });
+    check(`…each was the case it stands for: a code on screen in every "shown" one and in no other, an ask still open in every "in-flight" one`, otherCase.length === 0, otherCase);
     check(`…and the computer's browser is never asked about a code no screen shows`, deskPrompt === 0, { deskPrompt });
     check(`…and none leaves a code request waiting on the launcher`, leftWaiting === 0, { leftWaiting });
   }

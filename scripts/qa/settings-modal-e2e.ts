@@ -218,7 +218,7 @@ try {
       };
     })()`) as Promise<{ path: string; hash: string; historyLength: number; modal: boolean; section: string | null; sameNode: boolean; draft: string | null; scrollTop: number | null; inert: boolean | null }>;
   const markChat = async (page: Page, draft: string) => {
-    await page.waitFor("[data-testid=composer-input]", { timeout: 30_000 });
+    await page.waitFor("[data-testid=composer-input]:not(:disabled)", { timeout: 30_000 });
     await sleep(1500);
     await page.evaluate(`(() => {
       const input = document.querySelector("[data-testid=composer-input]");

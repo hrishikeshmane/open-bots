@@ -27,6 +27,8 @@
 //            the step 2 frames later (2 px), and the new first row holds still; a fast flick (big
 //            wheel deltas): some row with content is in the view in every frame.
 //   memory   five round trips top to bottom and back: DOM nodes and JS heap after GC, flat (10 %).
+// A page that does not answer is asked why (whyNoAnswer): its main thread busy (and where), its frames
+// stopped, or a loop still going with frames coming; a wait for a frame that never comes ends by itself.
 //   stream   a long reply streamed at the bottom: its bottom in view every frame and the bottom gap
 //            steady frame to frame (the designed glide taken out); a wheel up mid-stream stops the
 //            follow at once and shows "Jump to latest"; a new reply then says "New messages"; the
@@ -252,7 +254,22 @@ const PROBE = String.raw`(() => {
     seen: () => gate.seen,
   };
   fw.feed = () => document.querySelector('[data-testid="main-pane"] [data-testid="chat-feed"]') || document.querySelector('[data-testid="chat-feed"]') || document.querySelector('[data-testid="room-feed"]');
-  fw.frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(performance.now())));
+  // Every wait for a frame, told apart from outside (whyNoAnswer): how many came, and the step a loop is at.
+  fw.pulse = { frames: 0, at: performance.now(), note: "" };
+  /** The next frame. None for 10 s while the main thread is free: it says so and ends, instead of waiting on. */
+  fw.frame = () => new Promise((resolve, reject) => {
+    let timer = 0, asked = 0;
+    const wait = () => {
+      asked = performance.now();
+      timer = setTimeout(() => {
+        // Late by a second: the main thread was held, so the frame had no chance either. Give it one.
+        if (performance.now() - asked > 11000) return wait();
+        reject(new Error("no frame for 10 s: frames stopped (the main thread is free, the page " + document.visibilityState + ")"));
+      }, 10000);
+    };
+    wait();
+    requestAnimationFrame(() => { clearTimeout(timer); fw.pulse.frames += 1; fw.pulse.at = performance.now(); resolve(fw.pulse.at); });
+  });
   /** The feed's visible part: under a phone's floating header, above the floating composer (its padding). */
   fw.view = (feed) => {
     const box = feed.getBoundingClientRect();
@@ -530,7 +547,30 @@ async function typeMessage(page: Page, text: string) {
 }
 type Stats = { wrappers: number; elements: number; spacers: number; spacersWithChildren: number; unique: number; mounted: number; placeholders: number; placeholdersWithChildren: number; placeholdersFlat: number; messages: number; busy: boolean; more: boolean; st: number; sh: number; ch: number; gap: number };
 type Anchor = { key: string; index: number; top: number; height: number; placeholder: boolean; partial?: boolean } | null;
-const ev = <T = any>(page: Page, expression: string): Promise<T> => page.evaluate(expression) as Promise<T>;
+const ev = <T = any>(page: Page, expression: string): Promise<T> =>
+  (page.evaluate(expression) as Promise<T>).catch(async (error: Error) => {
+    throw /no answer within/.test(error.message) ? new Error(`${error.message}: ${await whyNoAnswer(page)}`) : error;
+  });
+/**
+ * Why a page did not answer: its main thread busy (then what runs there), frames that stopped, or a
+ * loop still going with its frames coming. The three look the same from here without asking.
+ */
+async function whyNoAnswer(page: Page): Promise<string> {
+  const within = <T>(what: Promise<T>, ms: number) => Promise.race([what, sleep(ms).then(() => null)]).catch(() => null);
+  const read = `(async () => { const from = { ...__fw.pulse }; await new Promise((resolve) => setTimeout(resolve, 1000)); let drawn = false; requestAnimationFrame(() => { drawn = true; }); await new Promise((resolve) => setTimeout(resolve, 2000)); return { drawn, frames: __fw.pulse.frames - from.frames, note: from.note, state: document.visibilityState }; })()`;
+  const free = (await within(page.evaluate(read), 10_000)) as { drawn: boolean; frames: number; note: string; state: string } | null;
+  if (free !== null) return free.drawn ? `the main thread is free and frames come (${free.frames} of the loop's in 3 s): the loop goes on${free.note ? `, ${free.note}` : ""}` : `the main thread is free but no frame comes in 2 s: frames stopped (the page is ${free.state})`;
+  // Busy: V8 stops at the next statement and says where it is.
+  const where = new Promise<string>((resolve) => {
+    page.on((message: { method?: string; params?: { callFrames?: Array<{ functionName: string; url: string; location: { lineNumber: number } }> } }) => {
+      if (message.method === "Debugger.paused") resolve((message.params?.callFrames ?? []).slice(0, 12).map((frame) => `${frame.functionName || "(anonymous)"} ${frame.url.split("/").at(-1)}:${frame.location.lineNumber + 1}`).join(" < "));
+    });
+  });
+  await within(page.send("Debugger.pause"), 2_000);
+  const stack = await within(where, 10_000);
+  await within(page.send("Debugger.resume"), 2_000);
+  return `the main thread is busy: ${stack ?? "not in a script (style, layout or paint)"}`;
+}
 const stats = (page: Page) => ev<Stats>(page, "__fw.stats()");
 const COMPOSER = `(document.querySelector('[data-testid="main-pane"] [data-testid="composer-input"]') || document.querySelector('[data-testid="composer-input"]'))`;
 
@@ -575,6 +615,8 @@ async function newChrome() {
 async function newPage(chrome: Awaited<ReturnType<typeof launchChrome>>, options: { width: number; height: number; reduced?: boolean }): Promise<Page> {
   const page: Page = await chrome.newPage({ width: options.width, height: options.height });
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: PROBE });
+  // On before a page can hang (it can't be turned on after): whyNoAnswer pauses it.
+  await page.send("Debugger.enable");
   if (options.reduced) await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "reduce" }] });
   pairUrl = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", ports.web))?.[0] ?? null;
   if (!pairUrl) throw new Error("no pairing link");
@@ -1093,11 +1135,13 @@ try {
     const roundTrip = `(async () => {
       const feed = __fw.feed();
       let held = 0, stuck = false, mountedMax = 0, frames = 0;
+      const from = performance.now();
       for (const down of [true, false]) {
         held = 0;
-        const from = performance.now();
         while (held < 3) {
-          if (performance.now() - from > 120000) { stuck = true; break; }
+          // Both ways within what this script waits for an answer (60 s): a trip that never ends says so itself.
+          if (performance.now() - from > 55000) { stuck = true; break; }
+          __fw.pulse.note = (down ? "down" : "up") + " at " + Math.round(feed.scrollTop) + " of " + feed.scrollHeight;
           feed.scrollTop = down ? feed.scrollTop + feed.clientHeight : Math.max(0, feed.scrollTop - feed.clientHeight);
           await __fw.frame();
           frames += 1;

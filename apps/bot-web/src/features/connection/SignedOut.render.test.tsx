@@ -57,6 +57,7 @@ vi.mock("../../connection/launcherEvents", async (importOriginal) => ({
   useLauncherTopic: () => ({ status: "ready", value: { requests: [{ id: "opr_0123456789abcdef", origin: "http://127.0.0.1:5174", agent: "Chrome on Linux", createdAt: "", expiresAt: "" }] } }),
 }));
 
+const { heldWords, holdWords } = await import("../../connection/heldWords");
 const { ConnectionNotice, SignedOutScreen } = await import("./ConnectionNotice");
 const { BrowserRequests } = await import("./BrowserRequests");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -91,6 +92,14 @@ describe("signed out while open", () => {
     await act(async () => setHealth("connected"));
     expect(screen()).toBeNull();
     expect(app.hasAttribute("inert")).toBe(false);
+  });
+
+  it("drops the words held for a chat still on its way, as it comes up", async () => {
+    await act(async () => root.render(createElement(SignedOutScreen)));
+    holdWords("a chat", "typed just before");
+    expect(heldWords("a chat")).toBe("typed just before");
+    await act(async () => setHealth("unauthorized"));
+    expect(heldWords("a chat")).toBe("");
   });
 
   it("says nothing while the connection is only down or still connecting", async () => {

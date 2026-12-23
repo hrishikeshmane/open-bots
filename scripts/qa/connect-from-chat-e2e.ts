@@ -17,7 +17,8 @@
 //             it in; a custom app's bad URL is refused as typed, a good one
 //             is added; no grant changed; the Bot's Apps page gives Scout the custom app (read);
 //             Scout's installed adapter lists and runs its read tool (connectors-mcp, the fake
-//             backend), and a chat call of it shows;
+//             backend), and a chat call of it shows; a search typed while apps get ready stays,
+//             and the categories come once, with the apps, so More stays open (also at a phone's width);
 //   request   `/script app-request`: the reply's openbots-app block is a card (the Bot's reason
 //             quoted, what it asks for), no raw block in the text; "Give Scout Gmail…" opens the
 //             grant editor for Gmail only, read on and nothing else; a block asking to send still
@@ -240,9 +241,17 @@ try {
   await until("a percentage on the setup line", readProgress, (line) => /Getting apps ready… \d+%/.test(line), 9_000);
   check("ui: Connect sets apps up in the background with one quiet line and its progress", [...progressSeen].some((line) => /^Getting apps ready… \d+%$/.test(line)), [...progressSeen]);
   await shoot("apps-setting-up", "[data-testid=apps-setting-up]");
+  // Typed while apps get ready: the same field still has it, and the focus, once they are.
+  const SEARCH = "[data-testid=connect-apps-page] input";
+  await page.evaluate(`!!(window.__search = ${q(SEARCH)}) && (window.__search.focus(), true)`);
+  await page.send("Input.insertText", { text: "Notion" });
   await page.waitFor(() => document.querySelector("[data-card='preset:notion']")?.getAttribute("data-state") === "no_sign_in" || document.querySelector("[data-card='preset:notion']")?.getAttribute("data-state") === "connected", { timeout: 60_000 });
   const executorOn = await control.executor();
   check("ui: ...then apps are on (the launcher's own setup path; the fake here) and Notion is added and connected, no second tap", executorOn.ok && executorOn.value.configured && executorOn.value.reachable && executorOn.value.turnOn?.state === "on" && (await page.evaluate(`${q("[data-card='preset:notion'] [data-testid=app-connected]")} !== null`)) === true, executorOn.ok ? { mode: executorOn.value.mode, turnOn: executorOn.value.turnOn } : executorOn.error);
+  await page.waitFor(() => !document.querySelector("[data-testid=connectors-setup]"), { timeout: 20_000 });
+  const typed = await page.evaluate(`({ same: ${q(SEARCH)} === window.__search, value: ${q(SEARCH)}?.value ?? null, focused: document.activeElement === window.__search })`);
+  check("ui: ...and a search typed while they got ready is still there, with the focus in it", JSON.stringify(typed) === '{"same":true,"value":"Notion","focused":true}', typed);
+  await page.evaluate(`(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(window.__search, ""); window.__search.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
   check("ui: ...and the setup line is gone", !(await page.evaluate(`!!${q("[data-testid=apps-setting-up]")}`)));
   await page.waitFor("[data-card='entry:cat_github']", { timeout: 20_000 });
   const entries = (await page.evaluate(`[...new Set([...document.querySelectorAll("[data-testid=app-card]")].map((el) => el.dataset.card).filter((key) => key.startsWith("entry:")))]`)) as Array<string>;
@@ -307,6 +316,28 @@ try {
     change(fixture);
     fs.writeFileSync(fakeFixture, JSON.stringify(fixture));
   };
+  // The apps to add are known before the apps added (the launcher lists those anew after 10 s): the
+  // categories and More wait for both, then stay, so a menu someone opened is not closed again.
+  for (const [width, height, size] of [[1440, 900, "a computer"], [390, 844, "a phone's width"]] as const) {
+    const mobile = width < 768;
+    await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
+    const { identifier } = (await page.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => { const real = window.fetch; window.__catalog = 0; window.__more = []; window.__let = null; const held = new Promise((go) => (window.__let = go)); window.fetch = async function (input, init) { const answer = await real.call(this, input, init); if (/\\/v1\\/executor\\/catalog$/.test(String(input?.url ?? input).split("?")[0])) { window.__catalog += 1; await held; } return answer; }; const look = () => { const now = !!document.querySelector("[data-testid=apps-chip-more]"); if (window.__more.at(-1) !== now) window.__more.push(now); requestAnimationFrame(look); }; look(); })()`,
+    })) as { identifier: string };
+    await page.goto(`${web}/apps`);
+    await page.waitFor(() => (window as unknown as { __catalog: number }).__catalog > 0 && document.querySelector("[data-testid=connect-apps-page]") !== null, { timeout: 30_000 });
+    await sleep(700);
+    const waiting = (await page.evaluate(`document.querySelector("[data-testid=apps-chip-more]") !== null || document.querySelector("[data-testid=app-card]") !== null`)) as boolean;
+    await page.evaluate("(window.__let(), true)");
+    await page.waitFor("[data-testid=apps-chip-more]", { timeout: 20_000 });
+    await page.click("[data-testid=apps-chip-more]");
+    await sleep(1500);
+    const menu = (await page.evaluate(`({ open: !!document.querySelector("[data-testid=apps-more-add-url]"), more: window.__more })`)) as { open: boolean; more: Array<boolean> };
+    check(`ui: at ${size}, the categories come once, with the apps, and the More menu stays open`, !waiting && menu.open && JSON.stringify(menu.more) === "[false,true]", { waiting, menu });
+    if (shots) await page.screenshot(path.join(shots, `apps-more-${width}.png`));
+    await page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  }
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   editFixture((fixture) => Object.assign(fixture, { slugAs: "team-wiki", failDelete: true }));
   await page.goto(`${web}/apps`);
   // More than one list's worth of apps now: Add your own API is the More menu's last item.
