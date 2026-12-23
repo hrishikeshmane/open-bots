@@ -34,7 +34,7 @@ import { probeT3, readEndpoints } from "./endpoints.mjs";
  * `instanceWaits(id)`: whether the launcher holds that instance's update for its replies
  * (providerPickup.mjs `waits`), answered by both ensures: Set up then leaves it to the launcher.
  */
-export function botsProviderRoutes({ paths, readJson, ensure, refreshPersonas, instanceWaits = async () => false }) {
+export function botsProviderRoutes({ paths, readJson, ensure, refreshPersonas, folderTurns = null, instanceWaits = async () => false }) {
   /** codex-bots approval lookups since start: how many found the model's call, the last that did not. */
   const codexChecks = { read: 0, unread: 0, lastReadAt: null, lastUnread: null };
   return [
@@ -83,7 +83,16 @@ export function botsProviderRoutes({ paths, readJson, ensure, refreshPersonas, i
     // known Bot folder, never a persona or protected path. Fails closed.
     ["POST", ["v1", "bots", "edit-check"], async (request) => {
       const body = await readJson(request);
-      return editGrantCheck({ folder: body?.folder, files: body?.files }, { botFolders: Bots.botFolderPaths(paths).map(canonicalPath) });
+      const check = () => editGrantCheck({ folder: body?.folder, files: body?.files }, { botFolders: Bots.botFolderPaths(paths).map(canonicalPath) });
+      const first = check();
+      if (!first.allowed) return first;
+      // A command running in the folder could move the file between this answer and the write
+      // (folderTurns.mjs): the folder's turn first, then the check that counts.
+      const turn = folderTurns === null ? null : await folderTurns.noteEdit(canonicalPath(body.folder), body.files);
+      if (turn === null) return { allowed: false, reason: "a command is running in the Bot's folder", paths: [] };
+      const verdict = check();
+      if (!verdict.allowed) turn.drop();
+      return verdict;
     }],
     ["POST", ["v1", "codex-bots", "approval-check"], async (request) => {
       const body = await readJson(request);

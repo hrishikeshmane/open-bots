@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { stopTimesLine } from "../src/cli/lifecycle.mjs";
 import { scratchDir } from "./scratch.mjs";
+import { until } from "./until.mjs";
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "openbots.mjs");
 
@@ -31,13 +32,14 @@ describe("stop --verbose says how long each of its waits took", () => {
     const { resolveLayout } = await import("../src/paths.mjs");
     const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: state } });
     fs.mkdirSync(layout.runDir, { recursive: true });
+    const ready = path.join(base, "supervisor.ready");
     const child = `setTimeout(() => {}, ${childMs})`;
-    const stand = `process.on("SIGTERM", () => setTimeout(() => { require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(child)}], { stdio: "ignore" }).unref(); process.exit(0); }, ${exitMs})); setInterval(() => {}, 1000);`;
+    const stand = `process.on("SIGTERM", () => setTimeout(() => { require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(child)}], { stdio: "ignore" }).unref(); process.exit(0); }, ${exitMs})); setInterval(() => {}, 1000); require("node:fs").writeFileSync(${JSON.stringify(ready)}, "");`;
     const supervisor = spawn(process.execPath, ["-e", stand, path.join(layout.runDir, "supervisor.json")], { stdio: "ignore", detached: true });
     fs.writeFileSync(path.join(layout.runDir, "supervisor.pid"), `${supervisor.pid}\n`);
     try {
       // Its handler is in place before the stop signals it.
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await until("the stand-in supervisor takes SIGTERM", () => fs.existsSync(ready));
       return await stopCli(args, { OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "" });
     } finally {
       supervisor.kill("SIGKILL");

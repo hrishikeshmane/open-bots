@@ -80,12 +80,16 @@ export function ruleCandidates(
 }
 
 /**
- * The cards this tab asks the launcher about: none with a phone credential, live or not. A phone
- * never saves a rule (the launcher's admin scope refuses it, 403), so it is never offered one.
+ * The cards this tab asks the launcher about. A phone never saves a rule (the launcher's admin
+ * scope refuses it, 403), so it asks about live cards only, for where an edit's file really is
+ * (`leadsTo`), and is never offered one (`phoneOffer`).
  */
 export function cardsToAsk(candidates: ReadonlyArray<RuleCandidate>, { phone }: { readonly phone: boolean }): ReadonlyArray<RuleCandidate> {
-  return phone ? [] : candidates;
+  return phone ? candidates.filter((card) => card.state === "live") : candidates;
 }
+
+/** What a phone keeps of the launcher's answer: never an offer. */
+export const phoneOffer = (offer: RuleOffer): RuleOffer => ({ ...offer, offered: false, exact: null, saved: false, note: null });
 
 /** Where this browser keeps the cards its owner said no to (thread and request ids, newest last). */
 export const OWNER_NO_KEY = "openbots:rules:owner-no:v1";
@@ -305,7 +309,7 @@ export function useThreadRules(threadId: string, chat: ThreadChatView | null, bo
             return;
           }
           // Checked again as it lands: the owner may have said no while the launcher looked.
-          if (result.ok) setOffers((current) => withOffer(current, requestId, result.value, ownerNoOf(threadId)));
+          if (result.ok) setOffers((current) => withOffer(current, requestId, phone ? phoneOffer(result.value) : result.value, ownerNoOf(threadId)));
         });
       ask(5);
     }

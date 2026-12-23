@@ -10,6 +10,8 @@ import { act, createElement, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { until } from "../../lib/until.testing";
+
 const toasts = vi.hoisted(() => [] as Array<{ title: string; description?: string }>);
 vi.mock("../../lib/toast", () => ({ toast: (options: { title: string; description?: string }) => (toasts.push(options), "toast") }));
 // The on-screen keyboard (T3's detector is tested beside its copy in bot-ui): up or down per test.
@@ -17,7 +19,6 @@ const keyboard = vi.hoisted(() => ({ open: false }));
 vi.mock("@open-bots/bot-ui/hooks/useSoftwareKeyboardOpen", () => ({ useSoftwareKeyboardOpen: () => keyboard.open }));
 
 const { Composer } = await import("./Composer");
-const { TOOLBAR_EXIT_MS } = await import("../voice/DictateControl");
 type Handle = import("./Composer").ComposerHandle;
 
 class Observer {
@@ -117,8 +118,12 @@ const click = async (element: Element | null) => {
   await act(async () => (element as HTMLElement).click());
   await settle();
 };
-/** The dictation pill fades out for TOOLBAR_EXIT_MS once it ends; then the controls are back. */
-const afterExit = () => act(async () => await new Promise((resolve) => setTimeout(resolve, TOOLBAR_EXIT_MS + 20)));
+/** The dictation pill fades out once it ends (an error's line covers it meanwhile); then the controls are back. */
+const afterExit = () =>
+  until("the dictation has ended and its pill has gone", () => {
+    const phase = document.querySelector("[data-testid=composer]")?.getAttribute("data-dictation");
+    return (phase === "idle" || phase === "error") && document.querySelector("[data-testid=composer-dictate][data-leaving]") === null;
+  });
 const field = (view: HTMLElement) => view.querySelector<HTMLTextAreaElement>("[data-testid=composer-input]")!;
 const recognition = () => FakeRecognition.instances.at(-1)!;
 const typeIn = async (view: HTMLElement, value: string) => {
@@ -608,6 +613,7 @@ describe("dictation", () => {
 
     await stopWithError("written by hand");
     await escape();
+    await afterExit();
     expect(view.querySelector("[data-testid=dictate-status]")).toBeNull();
     expect(offered(view, "composer-attach")).toHaveLength(1);
     expect(document.activeElement).toBe(field(view));
@@ -615,6 +621,7 @@ describe("dictation", () => {
 
     await stopWithError("written again");
     await typeIn(view, "written again, then more");
+    await afterExit();
     expect(view.querySelector("[data-testid=dictate-status]")).toBeNull();
     expect(offered(view, "composer-attach")).toHaveLength(1);
     expect(field(view).value).toBe("written again, then more");

@@ -37,6 +37,7 @@ fail](#checks-that-sometimes-fail).
 | `claude-stale-session-e2e.ts` | `--only claude-stale-session` | A stale Claude session recovers (stub model) | the suite | 34 s (load 6-6, suite) |
 | `codex-bots-stub-e2e.ts` | `--only codex-bots-stub` | Codex Bots' approval gate (stub model); a computer without the offline suite's stamp for this Codex gets a stand-in in the run's own throwaway state; skips (exit 2), as the two below, when the only Codex found is older than the server's own and refuses codex-bots' config | the suite | 2 min (load 6-11, suite) |
 | `codex-computer-e2e.ts` | `--only codex-computer` | A Codex Bot's computer (stub model); skips (exit 2) when the only Codex found is older than the server's own (`SERVER_CODEX_VERSION`) and refuses codex-bots' config.toml | the suite | 27 s (load 6-6, suite) |
+| `codex-held-update-e2e.ts` | `--only codex-held-update` | A Codex Bot's reply and what writes its instance meanwhile, through the real server and native Codex (stub model that holds a reply until the script lets it go) in a sealed namespace: Codex moves to another folder mid-reply, the launcher says it holds that update, Set up pressed in Settings says a Codex Bot is replying and writes nothing, the reply finishes, the PATH is written once after it; Set up pressed as the computer's bubblewrap becomes one OpenBots does not take: the stop goes in at once, the reply ends, no turn runs anything; Set up's answer delayed until after the stop went in: it writes a PATH from before it, a turn still runs nothing, and the next look puts the stop back. Skips (exit 2) without a namespace or native Codex | the suite; needs the built web app | 5 min (load 8-15, suite) |
 | `codex-honesty-e2e.ts` | `--only codex-honesty` | A Codex Bot says what it did (stub model); the same skip | the suite | 69 s (load 6-8, suite) |
 | `cache-bfcache-e2e.ts` | `--only cache-bfcache` | The cold-start cache after a page left while it was still opening it (a full Chrome: skips, exit 2, with only the headless shell) | the suite | 94 s (load 12-7, suite) |
 | `cold-cache-e2e.ts` | `--only cold-cache` | The cold-start cache | the suite | 2 min (load 6-10, suite) |
@@ -49,6 +50,7 @@ fail](#checks-that-sometimes-fail).
 | `describe-e2e.ts` | `--only describe` | New Bot's catalog and Describe a Bot | the suite | 48 s (load 9-10, suite) |
 | `destinations-e2e.ts` | `--only destinations` | Visible scoping of where things go | the suite | 2 min (load 9-7, suite) |
 | `dock-e2e.ts` | `--only dock` | The decisions dock and folded turns | the suite | 4 min (load 4), 103 checks |
+| `edit-turns-e2e.ts` | `--only edit-turns` | Two chats of one Claude Bot at once: one runs 30 commands that swap a folder for a link out of the Bot's folder and back, the other saves 20 files there. No file is saved while a command runs, all are in the folder, none outside, and the level answers all of it (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 2 min (load 4-20), 7 checks |
 | `edited-draft-e2e.ts` | `--only edited-draft` | Drafts edited in place | the suite | 88 s (load 10-8, suite) |
 | `env-pointers-e2e.ts` | `--only env-pointers` | Set up registers the instances a launcher start writes | the suite | 29 s (load 11-11, suite) |
 | `failed-first-reply-e2e.ts` | `--only failed-first-reply` | A first reply that fails: the primary Bot's offer waits for one that goes through (PR #148) | the suite | 38 s (load 3-7), 13 checks |
@@ -64,6 +66,7 @@ fail](#checks-that-sometimes-fail).
 | `handoffs-e2e.ts` | `--only handoffs` | Handoffs phase 1 | the suite | 6 min (load 7-4, suite) |
 | `hold-tap-e2e.ts` | `--only hold-tap` | Taps and long presses on a phone, production build | CI (every PR) and the suite | 48 s (load 7-8, suite) |
 | `honest-routines-e2e.ts` | `--only honest-routines` | Honest routines and the cap on automatic work | the suite | 4 min (load 8-4, suite) |
+| `level-commands-e2e.ts` | `--only level-commands` | What a Claude Bot at "Asks for important things" runs with nobody asked: eight ways to write a delete, a `git checkout` over new work and five ways to read a file outside its folder each wait for the person (the file is still there, its text never reached the Bot), four everyday commands run by themselves, a pattern of many stars is answered in time (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 2 min (load 4-20), 19 checks |
 | `lifecycle-cleanup-e2e.ts` | `--only lifecycle-cleanup` | Create, rename, delete a Bot and what deleting removes | the suite | 75 s (load 8-5, suite) |
 | `long-chat-e2e.ts` | `--only long-chat` | A long chat's collapsed work | CI (every PR) and the suite | 51 s (load 5-4, suite) |
 | `lost-answer-e2e.ts` | `--only lost-answer` | An answer lost with the page is sent again | the suite | 69 s (load 5-4, suite) |
@@ -1123,6 +1126,8 @@ kept in `unknown`; every request is in `log`.
 | --- | --- |
 | `claude-refused-e2e.ts` | The sign-in ends mid-chat: the card, its Sign in, status and Settings while refused and after signing in again, Try again once |
 | `claude-routine-signed-out-e2e.ts` | A routine due while signed out: fails once, Tasks lists it under Needs you in the card's words with the card's Sign in, nothing reruns by itself, Try again runs the routine (not the person's last message), then the old card drops its buttons and Tasks lets it go |
+| `edit-turns-e2e.ts` | Commands in one chat and saved files in another of the same Bot take turns: no file lands outside through a link that was not there when it was checked |
+| `level-commands-e2e.ts` | Deletes and reads outside the folder, each in a spelling the level once let by: a card each, denied, nothing deleted and nothing read; everyday commands run unasked |
 | `claude-locked-down-e2e.ts` | The card and the sandbox before (the call that ran reads "Ran touch"); past Claude's settings limit the lock-down: no card, no tool offered, the witness command never runs and its step reads "Couldn't run touch". The filler folders are counted from the launcher's own record (a folder's share of the settings file follows this host's path lengths), at most 4 restarts and 4,000 folders; short of the lock-down it fails that one check |
 
 ## A Claude chat after a failed first run

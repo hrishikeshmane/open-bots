@@ -10,6 +10,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { until } from "../../lib/until.testing";
+
 const calls = { signIn: [] as Array<unknown>, cancelled: [] as Array<string> };
 vi.mock("../../lib/connectors", () => ({
   startSignIn: async (app: CatalogApp, requirement: string) => {
@@ -89,10 +91,8 @@ describe("an app card signing in", () => {
   it("says Connected with the account as soon as the return page reports it, before the catalog catches up", async () => {
     await press("card-connect");
     const page = new BroadcastChannel(SIGN_IN_CHANNEL);
-    await act(async () => {
-      page.postMessage({ type: "signed-in", app: "app_drive", account: { id: "acc_1", label: "pat@example.com" } });
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
+    page.postMessage({ type: "signed-in", app: "app_drive", account: { id: "acc_1", label: "pat@example.com" } });
+    await until("the return page's word reaches the card", () => shown("app-connected") !== null);
     page.close();
     expect(shown("app-connected")?.textContent).toBe("Connected");
     expect(shown("app-card-line")?.textContent).toBe("pat@example.com");

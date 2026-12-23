@@ -3,7 +3,7 @@
 // browser names the card, never the rule.
 //
 //   GET    /v1/bots/:bot/rules                      { status, problem, rules } (the Rules page)
-//   POST   /v1/bots/:bot/rules/check {threadId, requestId}   { offered, kind, summary, exact, next, saved, tool, note, reason }: may this card be "Always allow"? (`tool`: for a web card, the tool Claude's own record names, WebFetch or WebSearch, which T3 shows alike; else null) (`exact`: the bytes it would match; `next`: it can't be answered any more (its session ended, or T3 closed it with nobody's answer: a Stop, a restart), the offer is "Allow next time"; `saved`: an Allow next time whose rule is already saved and active; `note`: why this tool and place never get a rule, for the card to say)
+//   POST   /v1/bots/:bot/rules/check {threadId, requestId}   { offered, kind, summary, exact, next, saved, tool, note, reason, leadsTo? }: may this card be "Always allow"? (`tool`: for a web card, the tool Claude's own record names, WebFetch or WebSearch, which T3 shows alike; else null) (`exact`: the bytes it would match; `next`: it can't be answered any more (its session ended, or T3 closed it with nobody's answer: a Stop, a restart), the offer is "Allow next time"; `saved`: an Allow next time whose rule is already saved and active; `note`: why this tool and place never get a rule, for the card to say)
 //   POST   /v1/bots/:bot/rules {threadId, requestId, exact, nextTime?}  "Always allow": the rule from the card, and Allow once for the card (`exact`: the bytes the card showed; 409 unless they are the rule's now); `nextTime: true` for a card whose session ended: the rule only
 //   DELETE /v1/bots/:bot/rules/:rule                 revoke (audited)
 //   POST   /v1/bots/:bot/rules/:rule/suspend {requestId?, reason}   e.g. the user's Deny lost the race to the rule
@@ -68,7 +68,10 @@ export function rulesRoutes({ paths, answerer, claims, readJson }) {
     ["POST", ["v1", "bots", ":bot", "rules", "check"], async (request, params) => {
       const identity = identityOf(params.bot);
       const { threadId, requestId } = ids(await readJson(request));
-      const none = (reason, next = false, note = null, kind = null, tool = null) => ({ offered: false, kind, summary: null, exact: null, next, saved: false, tool, note, reason });
+      // Said of every edit card, one that never gets a rule too.
+      const place = answerer === null ? null : await answerer.leadsTo(params.bot, threadId, requestId).catch(() => null);
+      const leads = place === null ? {} : { leadsTo: place };
+      const none = (reason, next = false, note = null, kind = null, tool = null) => ({ offered: false, kind, summary: null, exact: null, next, saved: false, tool, note, reason, ...leads });
       if (answerer === null) return none("saved rules are off in this launcher");
       const seen = await answerer.inspect(params.bot, threadId, requestId, { forOffer: true });
       if (!seen.ok) return none(seen.reason);
@@ -82,7 +85,7 @@ export function rulesRoutes({ paths, answerer, claims, readJson }) {
       // verifies: one that answers), the card says so instead of offering it again.
       const usable = next ? usableRules(paths, params.bot, { identity }) : null;
       const saved = usable?.ok === true && usable.rules.some((rule) => rule.kind === seen.qualified.kind && rule.suspended === undefined && JSON.stringify(rule.match) === JSON.stringify(seen.qualified.match));
-      return { offered: true, kind: seen.qualified.kind, summary: seen.qualified.summary, exact: seen.qualified.exact, next, saved, tool, note: null, reason: null };
+      return { offered: true, kind: seen.qualified.kind, summary: seen.qualified.summary, exact: seen.qualified.exact, next, saved, tool, note: null, reason: null, ...leads };
     }],
     ["POST", ["v1", "bots", ":bot", "rules"], async (request, params) => {
       identityOf(params.bot);

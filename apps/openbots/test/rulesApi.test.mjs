@@ -166,6 +166,51 @@ describe("saved rules control API", () => {
     assert.equal((await request(port, { url: "/v1/bots/scout/rules/closers", token })).status, 400, "a thread is named");
   });
 
+  it("says where an edit really goes when a link leads its path out of the folder, on a card that never gets a rule", async () => {
+    const outside = path.join(root, "outside-the-folder");
+    fs.mkdirSync(outside, { recursive: true });
+    fs.symlinkSync(outside, path.join(folder, "shared"));
+    answerer.setChat(chat("req-l", path.join(folder, "shared", "plan.md")));
+    const checked = async (bot) => (await request(port, { method: "POST", url: `/v1/bots/${bot}/rules/check`, token, body: { threadId: "thread-1", requestId: "req-l" } })).json;
+    const said = await checked("scout");
+    assert.deepEqual([said.offered, said.leadsTo], [false, path.join(fs.realpathSync(outside), "plan.md")]);
+    fs.unlinkSync(path.join(folder, "shared"));
+    assert.equal("leadsTo" in (await checked("scout")), false, "no link, nothing said");
+    answerer.setChat(chat("req-1"));
+  });
+
+  it("the session's edit grant takes the folder's turn, is refused without it, and is checked once it has it", async () => {
+    const file = path.join(folder, "notes", "a.md");
+    const check = async () => (await request(port, { method: "POST", url: "/v1/bots/edit-check", token, body: { folder, files: [file] } })).json;
+    const { folderTurns } = answerer;
+    const note = folderTurns.noteEdit;
+    const asked = [];
+    let dropped = 0;
+    let turn = null;
+    let meanwhile = () => {};
+    folderTurns.noteEdit = async (...args) => {
+      asked.push(args);
+      meanwhile();
+      return turn;
+    };
+    try {
+      assert.deepEqual(await check(), { allowed: false, reason: "a command is running in the Bot's folder", paths: [] });
+      turn = { drop: () => (dropped += 1) };
+      assert.equal((await check()).allowed, true);
+      assert.deepEqual([asked.at(-1), dropped], [[fs.realpathSync(folder), [file]], 0]);
+      // The folder became a link while the turn was waited for: refused, and the turn given back.
+      const notes = path.join(folder, "notes");
+      const had = fs.existsSync(notes);
+      if (had) fs.renameSync(notes, `${notes}-kept`);
+      meanwhile = () => fs.symlinkSync(root, notes);
+      assert.deepEqual([(await check()).allowed, dropped], [false, 1]);
+      fs.unlinkSync(notes);
+      if (had) fs.renameSync(`${notes}-kept`, notes);
+    } finally {
+      folderTurns.noteEdit = note;
+    }
+  });
+
   it("Allow next time: a card whose session ended gives its rule and answers nothing; an open card can't use it", async () => {
     const target = path.join(folder, "notes", "n.md");
     answerer.setChat(chat("req-n", target, { live: false }));
