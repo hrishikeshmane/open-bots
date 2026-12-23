@@ -794,6 +794,8 @@ export async function executorCatalog(paths, config, { fresh = false } = {}) {
 export async function connectionState(paths, config, id) {
   if (config === null) throw new GuardError(409, "Apps aren't running");
   const connection = seg(id, CONNECTION_ID, "connection id");
+  const over = await cancelledHere(id);
+  if (over !== null) return { connection: id, state: over };
   if (config.mode === "fake") {
     // Same as a real Executor: a completed connection changes the app list (C-001: no stale row).
     const fake = fakeConnectionState(paths, config, id);
@@ -814,12 +816,57 @@ export async function connectionState(paths, config, id) {
   };
 }
 
-export async function cancelConnection(paths, config, id) {
+/**
+ * Sign-ins cancelled in this launcher, by connection: a promise of why it is over ("cancelled", or
+ * "expired" for the page's time limit), or null when it finished after all.
+ * Executor closes a pending one itself; this also covers one that finished first and was undone (Executor
+ * keeps calling that "completed"), and one it couldn't be told about.
+ */
+const cancels = new Map();
+const CANCELS_KEPT = 200;
+/** Why `id` is over when it was cancelled here, else null (a cancel under way is waited for). */
+export const cancelledHere = async (id) => (await cancels.get(id)) ?? null;
+
+/**
+ * POST /v1/executor/connections/:id/cancel: `{ connection, state, account? }`. A sign-in that finished just
+ * before the Cancel is undone: the account it made is unlinked and removed, and it is `cancelled`. One that
+ * can't be undone (it renewed an account that was there already, or the unlink failed) is `completed`, with its
+ * account: the page says it is connected. `keep`: a finished one stays (the page's time limit, not a person).
+ */
+export async function cancelConnection(paths, config, id, { keep = false } = {}) {
   if (config === null) throw new GuardError(409, "Apps aren't running");
   const connection = seg(id, CONNECTION_ID, "connection id");
-  if (config.mode === "fake") return fakeCancel(paths, config, id);
-  await call(config, "POST", `/v1/account-connections/${connection}/cancel`, { body: {} });
-  return { connection: id, state: "cancelled" };
+  const ended = config.mode === "fake" ? Promise.resolve().then(() => fakeCancel(paths, config, id, { keep })) : cancelAndUndo(config, id, connection, { keep });
+  // One Executor couldn't be told about counts as cancelled: its late answer is refused here.
+  cancels.delete(id);
+  const why = keep ? "expired" : "cancelled";
+  cancels.set(id, ended.then((value) => (value.state === "completed" ? null : why), () => (keep ? null : why)));
+  if (cancels.size > CANCELS_KEPT) cancels.delete(cancels.keys().next().value);
+  return ended;
+}
+
+async function cancelAndUndo(config, id, connection, { keep }) {
+  const value = await call(config, "POST", `/v1/account-connections/${connection}/cancel`, { body: {} });
+  if (value?.state?.status !== "completed") return { connection: id, state: "cancelled" };
+  const { account } = value.state;
+  if (!isRecord(account) || typeof account.id !== "string") throw new ExecutorError(502, "Executor finished the sign-in without saying which account", "no_account");
+  invalidateCatalog();
+  const connected = { connection: id, state: "completed", app: value.target?.app ?? null, requirement: value.target?.requirement ?? null, account: { id: account.id, label: account.label ?? account.id } };
+  if (keep || (value.reconnectAccount ?? null) !== null) return connected;
+  const app = seg(value.target?.app, APP_ID, "app id");
+  const requirement = seg(value.target?.requirement, NAME, "requirement");
+  const scope = value.target?.scope === "app" ? "app" : "user";
+  const gone = (error) => {
+    if (error?.status !== 404) throw error;
+  };
+  try {
+    await call(config, "DELETE", `/dashboard/api/apps/${app}/accounts/${scope}/${requirement}/${seg(account.id, APP_ID, "account id")}`).catch(gone);
+  } catch {
+    return connected;
+  }
+  await call(config, "DELETE", `/v1/accounts/${seg(account.id, APP_ID, "account id")}?owner=local`).catch(gone);
+  invalidateCatalog();
+  return { connection: id, state: "cancelled", undone: true };
 }
 
 /**
@@ -966,7 +1013,16 @@ function fakeConnectionState(paths, config, id) {
   return { connection: id, state: record.state, app: record.app, requirement: record.requirement, ...(record.accountId ? { account: { id: record.accountId, label } } : {}) };
 }
 
-function fakeCancel(paths, config, id) {
+function fakeCancel(paths, config, id, { keep }) {
+  // A sign-in inside OpenBots (executorSignIn.mjs fakeStart), waiting for its key or finished.
+  const fixture = readFixture(config);
+  const signIn = (fixture.signIns ?? []).find((entry) => entry.connection === id);
+  if (signIn) {
+    if (signIn.linked && (keep || signIn.account)) return { connection: id, state: "completed", app: signIn.app, requirement: signIn.requirement, account: { id: signIn.linked, label: fixture.accountInfo?.[signIn.linked]?.label ?? signIn.linked } };
+    writeFixture(config, { ...fixture, signIns: fixture.signIns.filter((entry) => entry !== signIn) });
+    if (signIn.linked) fakeDisconnect(paths, config, { app: signIn.app, requirement: signIn.requirement, account: signIn.linked });
+    return { connection: id, state: "cancelled", ...(signIn.linked ? { undone: true } : {}) };
+  }
   const list = readConnections(config);
   const record = list.find((entry) => entry.connection === id);
   if (!record) throw new GuardError(404, "Executor: no such connection");

@@ -439,10 +439,13 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
       const callback = new URL(body?.callbackUrl ?? "http://x");
       const signIn = state.signIns.get(callback.searchParams.get("state") ?? "");
       if (!signIn || signIn.connection !== body.connection) return fail(400, "OAuthCompletionFailed", "This sign-in wasn't found.", { reason: "sign_in_not_found" });
+      // As the real one: a completed connection answers its account again, a cancelled one is closed (scripts/qa/cancelled-sign-in-real.mjs).
+      const open = state.connections.get(signIn.connection);
+      if (open.state.status === "completed") return ok(open.state.account);
+      if (open.state.status !== "pending") return fail(409, "AccountConnectionClosed", "This request was completed, cancelled, or expired.", { connection: open.id });
       if (callback.searchParams.get("error")) return fail(400, "OAuthCompletionFailed", "The service refused.", { reason: callback.searchParams.get("error") === "access_denied" ? "denied" : "authorization_rejected" });
       const code = state.codes.get(callback.searchParams.get("code") ?? "");
       if (!code) return fail(400, "OAuthCompletionFailed", "The code was rejected.", { reason: "authorization_code_rejected" });
-      state.signIns.delete(callback.searchParams.get("state"));
       return ok(linkAccount(state.connections.get(signIn.connection), { label: signIn.label ?? code.email, method: signIn.method }));
     }
     if (method === "POST" && p === "/v1/account-connections/submit") {
@@ -495,7 +498,7 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
     return fail(404, "NotFound", `no route ${method} ${p}`);
   }
 
-  const connectionView = (connection) => ({ id: connection.id, owner: "local", provider: connection.provider, reconnectAccount: null, target: connection.target, createdAt: connection.createdAt, expiresAt: connection.expiresAt, state: connection.state });
+  const connectionView = (connection) => ({ id: connection.id, owner: "local", provider: connection.provider, reconnectAccount: connection.account, target: connection.target, createdAt: connection.createdAt, expiresAt: connection.expiresAt, state: connection.state });
   const clientView = (client) => ({ id: client.id, owner: "local", issuer: client.issuer, clientId: client.clientId, source: client.source, hasSecret: client.secret !== null, createdAt: client.createdAt });
 
   /** The fake authorization server's pages (no bearer: the browser opens them). */
@@ -533,6 +536,8 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
     res.writeHead(404).end();
   }
 
+  const holds = new Map();
+  const refused = new Set();
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://fake");
     if (url.pathname.startsWith("/fake-auth/")) return fakeAuth(url, res);
@@ -562,7 +567,12 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
         return;
       }
       try {
-        send(route(req.method, url, body));
+        if (refused.has(url.pathname)) return send({ status: 500, body: { _tag: "StorageError", message: "refused (QA)" } });
+        const answer = route(req.method, url, body);
+        // Done already, its answer on the way (`holdAnswer`).
+        const held = holds.get(url.pathname);
+        if (held) void held.then(() => send(answer));
+        else send(answer);
       } catch (error) {
         send({ status: 500, body: { _tag: "Defect", message: String(error?.message ?? error) } });
       }
@@ -576,6 +586,17 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
     iconsUrl: `${base}/icons/`,
     state,
     seen,
+    /** QA: what `path` does is done, its answers wait until the returned function is called. */
+    holdAnswer: (path) => {
+      let release;
+      holds.set(path, new Promise((resolve) => (release = resolve)));
+      return () => (holds.delete(path), release());
+    },
+    /** QA: `path` fails, nothing done, until the returned function is called. */
+    refuse: (path) => {
+      refused.add(path);
+      return () => refused.delete(path);
+    },
     /** Executor learning a new http origin (an external Executor's owner editing its environment). */
     allowOrigin: (origin) => state.allowHttpOrigins.push(origin),
     /** QA (event triggers): one record more in an app's feed (GitHub REST issue, Linear issue, Sentry issue). */

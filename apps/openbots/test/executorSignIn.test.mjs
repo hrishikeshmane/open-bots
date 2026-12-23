@@ -272,6 +272,122 @@ describe("signing in against the fake Executor over HTTP", () => {
     assert.equal((await request(port, { method: "DELETE", url: "/v1/executor/sign-in-keys/yahoo", headers: browser() })).status, 404);
   });
 
+  // What the pinned Executor does with each of these: scripts/qa/cancelled-sign-in-real.mjs.
+  describe("a sign-in cancelled in OpenBots", () => {
+    const COMPLETE = "/v1/account-connections/oauth/complete";
+    const start = async (more = {}) => {
+      const app = await appOf("airtable");
+      const started = await post("/v1/executor/sign-in", { app: app.id, requirement: "airtable", ...more });
+      assert.equal(started.json.kind, "redirect", JSON.stringify(started.json));
+      return started.json;
+    };
+    const cancel = (connection, body = {}) => post(`/v1/executor/connections/${connection}/cancel`, body);
+    const complete = async (started) => post("/v1/executor/sign-in/complete", { callbackUrl: await decide(started.authorizationUrl, "allow", "late@example.com") });
+    const stateOf = async (connection) => (await request(port, { url: `/v1/executor/connections/${connection}`, headers: browser() })).json;
+    const held = async () => ({ linked: (await appOf("airtable")).accounts.map((account) => account.id), saved: fake.state.accounts.map((account) => account.id) });
+    const seenCompletes = () => fake.seen.filter((call) => call.path === COMPLETE).length;
+
+    it("Allow in the window left open connects nothing, and is told it was cancelled", async () => {
+      const before = await held();
+      const started = await start();
+      assert.equal((await cancel(started.connection)).json.state, "cancelled");
+      const asked = seenCompletes();
+      const late = await complete(started);
+      assert.deepEqual([late.status, late.json.code, late.json.detail.connection], [409, "cancelled", started.connection]);
+      assert.equal(seenCompletes(), asked, "the service's answer goes no further");
+      assert.deepEqual(await held(), before);
+      assert.equal((await stateOf(started.connection)).state, "cancelled");
+    });
+
+    it("still refused by a launcher that started since (Executor remembers the Cancel)", async () => {
+      const started = await start();
+      await fetch(`${fake.url}/v1/account-connections/${started.connection}/cancel`, { method: "POST", headers: { authorization: `Bearer ${KEY}`, "content-type": "application/json" }, body: "{}" });
+      const asked = seenCompletes();
+      assert.equal((await complete(started)).json.code, "cancelled");
+      assert.equal(seenCompletes(), asked);
+    });
+
+    it("one that finished just before the Cancel is undone: its account is unlinked and removed", async () => {
+      const before = await held();
+      const started = await start();
+      assert.equal((await complete(started)).status, 200);
+      assert.equal((await held()).linked.length, before.linked.length + 1);
+      const ended = (await cancel(started.connection)).json;
+      assert.deepEqual([ended.state, ended.account], ["cancelled", undefined]);
+      assert.deepEqual(await held(), before);
+      assert.equal((await stateOf(started.connection)).state, "cancelled", "Executor still calls it completed");
+      assert.equal((await complete(started)).json.code, "cancelled", "nor does its window bring it back");
+      assert.deepEqual(await held(), before);
+    });
+
+    it("cancelled while its answer is on the way: undone, and the return page hears it was cancelled", async () => {
+      const before = await held();
+      const started = await start();
+      const asked = seenCompletes();
+      const release = fake.holdAnswer(COMPLETE);
+      const finishing = complete(started);
+      while (seenCompletes() === asked) await new Promise((resolve) => setTimeout(resolve, 5));
+      const ended = await cancel(started.connection);
+      release();
+      const late = await finishing;
+      assert.equal(ended.json.state, "cancelled");
+      assert.deepEqual([late.status, late.json.code], [409, "cancelled"]);
+      assert.deepEqual(await held(), before);
+    });
+
+    it("an account signed in again is never removed by a Cancel: it is said to be connected", async () => {
+      const before = await held();
+      const started = await start({ account: before.linked[0] });
+      assert.equal((await complete(started)).status, 200);
+      const ended = (await cancel(started.connection)).json;
+      assert.deepEqual([ended.state, ended.account.id], ["completed", before.linked[0]]);
+      assert.deepEqual(await held(), before);
+    });
+
+    it("an account that can't be unlinked is said to be connected, never silent", async () => {
+      const started = await start();
+      const account = (await complete(started)).json.account.id;
+      const app = await appOf("airtable");
+      const refuse = fake.refuse(`/dashboard/api/apps/${app.id}/accounts/user/airtable/${account}`);
+      const ended = (await cancel(started.connection)).json;
+      refuse();
+      assert.deepEqual([ended.state, ended.account.id], ["completed", account]);
+      assert.ok((await held()).linked.includes(account));
+      assert.equal((await stateOf(started.connection)).state, "completed");
+      assert.equal((await cancel(started.connection)).json.state, "cancelled", "a second Cancel undoes it");
+    });
+
+    it("Executor can't be told: the Cancel says so, and a late Allow is still refused here", async () => {
+      const before = await held();
+      const started = await start();
+      const refuse = fake.refuse(`/v1/account-connections/${started.connection}/cancel`);
+      assert.ok((await cancel(started.connection)).status >= 400);
+      refuse();
+      assert.equal((await complete(started)).json.code, "cancelled");
+      assert.deepEqual(await held(), before);
+    });
+
+    it("the page's time limit (`keep`) closes one that waits as timed out, and leaves a finished one connected", async () => {
+      const waiting = await start();
+      assert.equal((await cancel(waiting.connection, { keep: true })).json.state, "cancelled");
+      assert.equal((await complete(waiting)).json.code, "expired");
+      const started = await start();
+      const account = (await complete(started)).json.account.id;
+      const ended = (await cancel(started.connection, { keep: true })).json;
+      assert.deepEqual([ended.state, ended.account.id], ["completed", account]);
+      assert.ok((await held()).linked.includes(account));
+    });
+
+    it("a key saved just before the Cancel goes too", async () => {
+      const app = await appOf("resend");
+      const before = app.accounts.length;
+      const started = (await post("/v1/executor/sign-in", { app: app.id, requirement: "resend" })).json;
+      assert.equal((await post("/v1/executor/sign-in/submit", { connection: started.connection, method: started.method, fields: { token: "good-key" } })).status, 200);
+      assert.equal((await cancel(started.connection)).json.state, "cancelled");
+      assert.equal((await appOf("resend")).accounts.length, before);
+    });
+  });
+
   it("a phone can't start a sign-in, and a request from an unknown origin is refused before it reaches Executor", async () => {
     const before = fake.seen.length;
     const unknown = await post("/v1/executor/sign-in", { app: "app_x", requirement: "x" }, { ...browser(), origin: "http://127.0.0.1:5397" });

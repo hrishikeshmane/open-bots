@@ -7,7 +7,7 @@
  * last in place (`Crossfade`): one pill width, one line, so nothing in the row moves.
  * `line` replaces the card's own line (Manage's "alex@example.com · 12 actions").
  */
-import { addAppErrorText, appsSetupLine, cardLine, entrySignIn, signInMethods, type AppCard as Card } from "@open-bots/bot-kit/connectors";
+import { addAppErrorText, appsSetupLine, CANCEL_FAILED_LINE, cardLine, entrySignIn, signInMethods, type AppCard as Card } from "@open-bots/bot-kit/connectors";
 import type { ExecutorStatus } from "@open-bots/bot-kit/control";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
@@ -22,7 +22,7 @@ import { openSignInPopup, resetConnectFlow, startAppConnect, useConnectFlow, typ
 import { scrollTravel } from "@open-bots/bot-ui/lib/inputModality";
 
 /** What a card's Connect does: add it when needed, then sign in (a popup opened during the click). */
-export async function connectCard(card: Card, status: ExecutorStatus | null, { account }: { readonly account?: string } = {}): Promise<string | null> {
+export async function connectCard(card: Card, status: ExecutorStatus | null, { account, cancelled = () => false }: { readonly account?: string; /** Cancel was pressed while the app is still being added. */ readonly cancelled?: () => boolean } = {}): Promise<string | null> {
   const requirement = card.app?.requirements[0] ?? null;
   const on = status?.configured === true && status.reachable;
   const methods = signInMethods(requirement);
@@ -39,7 +39,7 @@ export async function connectCard(card: Card, status: ExecutorStatus | null, { a
     }
     app = added.value.app;
     // Set up just now (no click left for a window), or nothing to sign in to: the card says what's next.
-    if (app === null || app.requirements.length === 0 || added.value.setUp) {
+    if (app === null || app.requirements.length === 0 || added.value.setUp || cancelled()) {
       popup?.close();
       return null;
     }
@@ -71,7 +71,7 @@ export function cardFaces(input: { readonly card: Card; readonly flow: ConnectFl
   const settingUp = input.busy && input.status !== undefined && !(input.status?.configured === true && input.status.reachable);
   if (settingUp) return { end: "cancel", line: { face: "opening", text: appsSetupLine(input.status ?? null) ?? "Getting apps ready…" } };
   if (input.busy || flow.status === "starting") return { end: "cancel", line: { face: "opening" } };
-  if (flow.status === "waiting") return { end: "cancel", line: { face: "waiting" } };
+  if (flow.status === "waiting") return { end: "cancel", line: flow.cancelFailed ? { face: "error", text: CANCEL_FAILED_LINE } : { face: "waiting" } };
   // Signed in: Connected now, before the catalog read again says so.
   if (flow.status === "done") return { end: "connected", line: { face: "done", label: flow.account?.label ?? "Connected" } };
   if (flow.status === "failed") return { end: flow.action === "retry" || flow.code === "cancelled" ? "try-again" : endOf(card, phone), line: { face: flow.quiet ? "quiet-error" : "error", text: flow.error } };
@@ -108,12 +108,22 @@ export function AppCardView(props: { readonly card: Card; readonly status: Execu
   useEffect(() => {
     if (props.focused) ref.current?.scrollIntoView({ block: "center", behavior: scrollTravel() });
   }, [props.focused]);
+  // Which press of Connect is on: Cancel, before there is a sign-in to cancel, ends it here.
+  const press = useRef(0);
   const connect = async (account?: string) => {
+    const mine = ++press.current;
+    const cancelled = () => press.current !== mine;
     setBusy(true);
     setError(null);
-    const problem = await connectCard(card, props.status, account ? { account } : {});
+    const problem = await connectCard(card, props.status, { cancelled, ...(account ? { account } : {}) });
+    if (cancelled()) return;
     setBusy(false);
     if (problem) setError(problem);
+  };
+  const stop = () => {
+    press.current += 1;
+    setBusy(false);
+    void cancel();
   };
   const signedOut = card.app?.accounts.find((account) => account.signIn === "reconnect" || account.health === "credentials_rejected" || account.health === "forbidden") ?? card.app?.accounts[0];
   const faces = cardFaces({ card, flow, busy, error, phone, line: props.line, status: props.status });
@@ -123,7 +133,7 @@ export function AppCardView(props: { readonly card: Card; readonly status: Execu
     switch (faces.end) {
       case "cancel":
         return (
-          <SmallButton className={PILL} data-testid="card-cancel" onClick={() => void cancel()} variant="ghost">
+          <SmallButton className={PILL} data-testid="card-cancel" onClick={stop} variant="ghost">
             Cancel
           </SmallButton>
         );

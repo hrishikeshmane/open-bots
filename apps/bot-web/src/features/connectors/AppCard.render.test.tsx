@@ -20,6 +20,7 @@ vi.mock("../../lib/connectors", () => ({
   },
   cancelConnect: async (id: string) => {
     calls.cancelled.push(id);
+    return { state: "cancelled" };
   },
   connectionSettled: async () => undefined,
   submitSignIn: async () => ({ ok: false, status: 0, error: "unused" }),

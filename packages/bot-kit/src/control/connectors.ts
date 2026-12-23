@@ -267,6 +267,8 @@ export interface SignInDone {
   readonly account: { readonly id: string; readonly label: string };
   readonly app?: string | null;
   readonly appName?: string | null;
+  /** The sign-in this was (`SignInStart`'s `connection`). */
+  readonly connection?: string;
 }
 
 /** The owner's sign-in key for a family (`GET /v1/executor/sign-in-keys`): never its secret. */
@@ -545,7 +547,7 @@ const isSignInStart: Guard<SignInStart> = or(
     shape<SignInOf<"client-required">>()({ kind: literal("client-required"), connection: str, method: str, family: nullable(family), issuer: nullable(str), redirectUri: str, providerName: str }),
   ),
 );
-const isSignInDone = shape<SignInDone>()({ account: accountRef, app: optional(nullable(str)), appName: optional(nullable(str)) });
+const isSignInDone = shape<SignInDone>()({ account: accountRef, app: optional(nullable(str)), appName: optional(nullable(str)), connection: optional(str) });
 const signInKeys = decodeWith(
   shape<{ readonly keys: ReadonlyArray<SignInKey> }>()({
     keys: arrayOf(shape<SignInKey>()({ family, clientId: str, issuers: arrayOf(str), ids: arrayOf(str), hasSecret: bool, createdAt: nullable(str) })),
@@ -734,7 +736,11 @@ export function connectorsCalls({ segment, call, decoded }: Transport) {
     removeSignInKey: (family: "google" | "microsoft") => decoded(call("DELETE", `/v1/executor/sign-in-keys/${family}`), signInKeys),
     renameAccount: (id: string, label: string) => decoded(call("POST", `/v1/executor/accounts/${segment(id)}/rename`, { json: { label } }), executor.renamed),
     connection: (id: string) => decoded(call("GET", `/v1/executor/connections/${segment(id)}`), connectionState),
-    cancelConnection: (id: string) => decoded(call("POST", `/v1/executor/connections/${segment(id)}/cancel`, { json: {} }), connectionState),
+    /**
+     * Cancels a sign-in. One that finished just before is undone; `completed` (with its account) when it can't be,
+     * or with `keep` (a time limit's cancel, not a person's).
+     */
+    cancelConnection: (id: string, { keep = false }: { readonly keep?: boolean } = {}) => decoded(call("POST", `/v1/executor/connections/${segment(id)}/cancel`, { json: keep ? { keep } : {} }), connectionState),
     /** Unlinks an account from an app (and deletes it from Executor's vault when nothing else uses it). */
     disconnectAccount: (input: { readonly app: string; readonly requirement: string; readonly account: string; readonly scope?: "app" | "user" }) =>
       decoded(call("POST", "/v1/executor/disconnect", { json: input }), executor.disconnected),

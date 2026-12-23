@@ -12,6 +12,10 @@
  *   done       connected (shown once you're back on this page: `seen`)
  *   failed     the plain line (§4), quiet for a cancel; Executor's words only in Diagnostics
  *
+ * Cancel ends the sign-in it was pressed on, whenever its answer comes: one the launcher is still
+ * starting is cancelled as it arrives, one that had just finished is undone (the launcher), and what
+ * its window says later reaches no newer sign-in. One that can't be undone is shown as `done`.
+ *
  * A blocked popup sends this tab itself to the service; the return page brings it back to
  * `/apps?app=<id>` (`openbots.apps.return` in sessionStorage). A phone can't sign in (the service
  * would return to the computer's address): "Sign in from your computer."
@@ -28,7 +32,7 @@ import { openConnectApps, pushView } from "./dialogStore";
 export type ConnectFlow =
   | { readonly status: "idle" }
   | { readonly status: "starting" }
-  | { readonly status: "waiting"; readonly connection: string; readonly authorizationUrl: string; readonly expiresAt: number }
+  | { readonly status: "waiting"; readonly connection: string; readonly authorizationUrl: string; readonly expiresAt: number; /** A Cancel nobody heard: it may still finish. */ readonly cancelFailed?: true }
   | { readonly status: "fields"; readonly connection: string; readonly method: string; readonly label: string; readonly fields: ReadonlyArray<SignInField>; readonly providerName: string; readonly requirement: string; readonly account: string | null }
   | { readonly status: "needs-key"; readonly connection: string; readonly method: string; readonly family: "google" | "microsoft" | null; readonly redirectUri: string; readonly providerName: string; readonly requirement: string; readonly account: string | null; readonly mismatch?: boolean }
   | { readonly status: "done"; readonly account: { readonly id: string; readonly label: string } | null; readonly seen: boolean }
@@ -46,7 +50,13 @@ const flows = new Map<string, ConnectFlow>();
 const popups = new Map<string, Window | null>();
 /** What each flow signs in to: its app's name and provider (for its plain lines). */
 const names = new Map<string, { readonly app: string; readonly provider: string }>();
-const cancelRequested = new Set<string>();
+/** Which start each app's flow is at: a Cancel or a newer start leaves an earlier one's answer behind. */
+const starts = new Map<string, number>();
+const nextStart = (key: string): number => {
+  const next = (starts.get(key) ?? 0) + 1;
+  starts.set(key, next);
+  return next;
+};
 const listeners = new Set<() => void>();
 
 const pageVisible = () => typeof document === "undefined" || document.visibilityState === "visible";
@@ -77,12 +87,15 @@ const closePopupSoon = (key: string) => {
   }, 4_000);
 };
 
-const closePopup = (key: string) => {
+const closeWindow = (popup: Window | null | undefined) => {
   try {
-    popups.get(key)?.close();
+    popup?.close();
   } catch {
     // another origin's window: it closes itself
   }
+};
+const closePopup = (key: string) => {
+  closeWindow(popups.get(key));
   popups.delete(key);
 };
 
@@ -94,8 +107,8 @@ if (typeof document !== "undefined") {
   });
 }
 
-/** Our return page (any tab, the popup) says how a sign-in ended. */
-export type SignInMessage = { readonly type: "signed-in"; readonly app: string; readonly account: { readonly id: string; readonly label: string } } | { readonly type: "sign-in-failed"; readonly app: string | null; readonly code: string | undefined; readonly raw?: string };
+/** Our return page (any tab, the popup) says how a sign-in ended (`connection`: which one). */
+export type SignInMessage = ({ readonly type: "signed-in"; readonly app: string; readonly account: { readonly id: string; readonly label: string } } | { readonly type: "sign-in-failed"; readonly app: string | null; readonly code: string | undefined; readonly raw?: string }) & { readonly connection?: string };
 
 if (typeof BroadcastChannel !== "undefined") {
   const channel = new BroadcastChannel(SIGN_IN_CHANNEL);
@@ -104,6 +117,8 @@ if (typeof BroadcastChannel !== "undefined") {
     if (message === null || typeof message !== "object" || typeof message.app !== "string") return;
     const flow = flows.get(message.app);
     if (flow?.status !== "waiting" && flow?.status !== "starting") return;
+    // An earlier sign-in's window, left open after its Cancel: nothing to this one.
+    if (message.connection !== undefined && (flow.status !== "waiting" || flow.connection !== message.connection)) return;
     closePopupSoon(message.app);
     if (message.type === "signed-in") setAppFlow(message.app, { status: "done", account: message.account, seen: pageVisible() });
     else if (message.code === "redirect_mismatch" && names.get(message.app)?.provider.toLowerCase().includes("google")) setAppFlow(message.app, failedWith(message.app, "redirect_mismatch", message.raw));
@@ -156,12 +171,13 @@ export async function startAppConnect(app: CatalogApp, requirement: string, opti
   const wantsWindow = method === null ? (req?.methods ?? []).some((candidate) => candidate.type === "oauth2" && candidate.grant !== "client_credentials") : method.type === "oauth2";
   const popup = options.popup !== undefined ? options.popup : wantsWindow ? openSignInPopup(provider) : null;
   popups.set(key, popup);
-  cancelRequested.delete(key);
+  const mine = nextStart(key);
   setAppFlow(key, { status: "starting" });
   const result = await startSignIn(app, requirement, { ...(options.method ? { method: options.method } : {}), ...(options.account ? { account: options.account } : {}) });
-  if (result.ok && cancelRequested.delete(key)) {
-    closePopup(key);
-    await cancelConnect(result.value.connection);
+  if (starts.get(key) !== mine) {
+    // Cancelled while it started (and maybe started again since).
+    closeWindow(popup);
+    if (result.ok) await endCancelled(key, result.value.connection);
     return;
   }
   if (!result.ok) {
@@ -204,6 +220,14 @@ export async function startAppConnect(app: CatalogApp, requirement: string, opti
       return;
     }
   }
+}
+
+/** Tells the launcher a sign-in is cancelled. One it can't undo is shown as connected, unless a newer sign-in is on. */
+async function endCancelled(key: string, connection: string): Promise<"cancelled" | "connected" | "failed"> {
+  const at = starts.get(key);
+  const ended = await cancelConnect(connection);
+  if (ended.state === "connected" && starts.get(key) === at) setAppFlow(key, { status: "done", account: ended.account, seen: pageVisible() });
+  return ended.state;
 }
 
 /** A view of Connect apps for a flow that needs one (opened over the page when no dialog or page shows). */
@@ -258,8 +282,12 @@ export function useConnectFlow(app: CatalogApp | null, requirement: string | nul
       const current = flows.get(key);
       if (current?.status !== "waiting" || current.connection !== waiting.connection) return;
       closePopup(key);
-      void cancelConnect(waiting.connection);
       setAppFlow(key, failedWith(key, "timeout"));
+      const timedOut = flows.get(key);
+      // Nobody pressed Cancel: one that finished in the last moment is connected.
+      void cancelConnect(waiting.connection, { keep: true }).then((ended) => {
+        if (ended.state === "connected" && flows.get(key) === timedOut) setAppFlow(key, { status: "done", account: ended.account, seen: pageVisible() });
+      });
     }, Math.max(0, waiting.expiresAt - Date.now()));
     return () => clearTimeout(timer);
   }, [key, waiting]);
@@ -274,9 +302,14 @@ export function useConnectFlow(app: CatalogApp | null, requirement: string | nul
 
   const cancel = useCallback(async () => {
     const current = flows.get(key) ?? IDLE;
-    if (current.status === "starting") cancelRequested.add(key);
-    if (current.status === "waiting" || current.status === "fields" || current.status === "needs-key") await cancelConnect(current.connection);
+    // Its answer isn't here yet: startAppConnect cancels it as it comes.
+    const mine = nextStart(key);
     closePopup(key);
+    if (current.status === "waiting" || current.status === "fields" || current.status === "needs-key") {
+      const ended = await endCancelled(key, current.connection);
+      if (ended === "connected" || starts.get(key) !== mine) return;
+      if (ended === "failed" && current.status === "waiting") return setAppFlow(key, { ...current, cancelFailed: true });
+    }
     setAppFlow(key, IDLE);
   }, [key]);
 

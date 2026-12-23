@@ -50,6 +50,9 @@ export function signInErrorLine(code: string | undefined, { app, provider }: { r
   }
 }
 
+/** A Cancel OpenBots didn't get (its launcher or the apps didn't answer): the sign-in may still finish. */
+export const CANCEL_FAILED_LINE = "Couldn't cancel. Try again.";
+
 /** Google's redirect mismatch, on the sign-in key card's step 2. */
 export const REDIRECT_MISMATCH_LINE = "Google says this address isn't on your sign-in key. Add it in step 2.";
 
