@@ -19,6 +19,12 @@ export function typesCharacter(event: Pick<KeyboardEvent, "key" | "metaKey" | "c
   return event.key.length === 1 && event.key !== " " && !event.metaKey && !event.ctrlKey && !event.altKey;
 }
 
+/** Puts text at the message box's caret, as typing would (its onChange hears it). */
+export function typeInto(field: HTMLTextAreaElement, text: string): void {
+  field.setRangeText(text, field.selectionStart, field.selectionEnd, "end");
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 /**
  * A chat just opened: its message box takes the focus as soon as it takes text (a chat can still be
  * loading: the main pane's changes wake the check), unless you press somewhere first or type in
