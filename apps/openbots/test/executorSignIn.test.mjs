@@ -460,6 +460,20 @@ describe("signing in against the fake Executor over HTTP", () => {
         stays({ account, ended: (await cancel(started.connection)).json });
       });
 
+      it("what an earlier try found isn't used when it can't be read again", async () => {
+        const started = await start();
+        const back = new URL(await decide(started.authorizationUrl, "allow", "sam@example.com"));
+        const spoiled = new URL(back);
+        spoiled.searchParams.set("code", "not-a-code");
+        assert.notEqual((await post("/v1/executor/sign-in/complete", { callbackUrl: spoiled.href })).status, 200);
+        const other = (await as(await start(), "sam@example.com")).json.account.id;
+        fake.state.reuses = true;
+        const refuse = fake.refuse("/dashboard/api/overview");
+        assert.equal((await post("/v1/executor/sign-in/complete", { callbackUrl: back.href })).json.account.id, other);
+        refuse();
+        stays({ account: other, ended: (await cancel(started.connection)).json });
+      });
+
       it("an app that takes one account gets back the one the sign-in took the place of", async () => {
         const app = fake.state.apps.find((candidate) => candidate.slug === "airtable");
         app.requirements.accounts.airtable.cardinality = "one";
