@@ -285,7 +285,7 @@ try {
   say(`${name} ${browser.version()}`);
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   await context.addInitScript(`(() => {
-    const n = window.__n = { opened: [], proofSockets: [], proofPosts: 0, launcher: [] };
+    const n = window.__n = { opened: [], proofSockets: [], proofPosts: 0, launcher: [], streams: [] };
     const Real = window.WebSocket;
     window.WebSocket = class extends Real { constructor(...a) { super(...a); const from = performance.now(); const proof = String(a[0]).includes("/v1/browsers/proof"); let got = false;
       if (proof) { this.addEventListener("message", () => (got = true)); this.addEventListener("close", () => n.proofSockets.push([Math.round(performance.now() - from), got])); }
@@ -293,7 +293,9 @@ try {
     const real = window.fetch; window.fetch = function (input) { if (String(input?.url ?? input).endsWith("/v1/browsers/proof")) n.proofPosts += 1;
       const url = new URL(String(input?.url ?? input), location.href); const answer = real.apply(this, arguments);
       if (url.port === "${ports.control}" && !url.pathname.endsWith("/proof")) { const one = { path: url.pathname, from: performance.now(), ms: null, status: null }; n.launcher.push(one); answer.then((r) => { one.ms = Math.round(performance.now() - one.from); one.status = r.status; }, (e) => { one.ms = Math.round(performance.now() - one.from); one.status = e.name; }); }
-      return answer; };
+      if (url.pathname !== "/v1/stream") return answer;
+      const stream = { first: 0 }; n.streams.push(stream);
+      return answer.then((r) => { if (!r.body) return r; const [mine, theirs] = r.body.tee(); const reader = mine.getReader(); reader.read().then(() => { stream.first = performance.now(); }).catch(() => {}); reader.closed.catch(() => {}); const pump = () => reader.read().then((x) => { if (!x.done) pump(); }).catch(() => {}); setTimeout(pump, 0); return new Response(theirs, { status: r.status, headers: r.headers }); }); };
   })()`);
   const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", String(ports.web)))?.[0];
   if (!link) throw new Error("no pairing link");
@@ -313,11 +315,26 @@ try {
     tabs.push(tab);
     const server = await until("the server", async () => isOpen(tab), 30_000, 50).then(() => Date.now() - from, () => null);
     await sleep(Math.max(0, 8_000 - (Date.now() - from)));
+    const letGo = "window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })), 1";
+    const proofs = await tab.evaluate("window.__n.proofPosts + ' by HTTP, ' + window.__n.proofSockets.length + ' by WebSocket'");
+    say(`questions ${proofs}`);
+    if (process.env.MEASURE_FREE === "1") await tab.evaluate(letGo);
     say(`tab ${n}: server ${server === null ? "NOT connected in 30 s" : `after ${server} ms`}; launcher ${JSON.stringify(await tab.evaluate(LAUNCHER))}`);
   }
   // A page that lives on the launcher alone, in tabs 1 and 9.
   for (const n of [1, 9]) {
     const tab = tabs[n - 1];
+    if (process.env.MEASURE_FREE === "1") {
+      // Shown again: from that moment to the stream's first message, five times.
+      const times: Array<number> = [];
+      for (let again = 0; again < 5; again += 1) {
+        times.push((await tab.evaluate(`new Promise((ok) => { const from = performance.now(); const had = window.__n.streams.length; window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); const look = setInterval(() => { const one = window.__n.streams[had]; if (one?.first) { clearInterval(look); ok(Math.round(one.first - from)); } }, 1); setTimeout(() => ok(-1), 9000); })`)) as number);
+        await sleep(400);
+        await tab.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })), 1");
+        await sleep(600);
+      }
+      say(`shown again, tab ${n}: caught up after ${times.join(", ")} ms`);
+    }
     await tab.goto(`${web}/settings#computer`);
     await sleep(12_000);
     say(`settings in tab ${n}: ${JSON.stringify(await tab.evaluate(LAUNCHER))} ${JSON.stringify(String(await tab.evaluate("(document.querySelector('[role=dialog]') ?? document.body).innerText")).replace(/\s+/g, " ").slice(0, 260))}`);
