@@ -172,6 +172,9 @@ export function createFallbackWorker({ paths, connect, log = () => {}, now = Dat
     busy = true;
     try {
       const helpers = kit ?? (await loadFallbackKit());
+      // The limits service lists every Bot on the same beat: a turn of the launcher's thread between
+      // the two, so with many Bots the two listings are never one stretch on it.
+      await new Promise((resolve) => setImmediate(resolve));
       const bots = botsNow(helpers);
       let ledger;
       try {

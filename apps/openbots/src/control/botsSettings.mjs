@@ -51,7 +51,7 @@ import { chmodManaged, ensureRoot, GuardError, removeManaged, writeManaged } fro
 import { ADMITTED_SIGNALS, auditSessions, configuredOptInServers, discoverConfiguredMcpServers } from "./mcpPolicy.mjs";
 import { dropInvalidPreservedSettings } from "./settingsShape.mjs";
 import { discoverHostAgents, discoverHostSkills, discoverNestedBotSkills, hostMemoryExcludes } from "./hostContext.mjs";
-import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsSandboxSupport, refusedOnServerPath, sandboxToolsBin } from "./sandbox.mjs";
+import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsSandboxSupport, refusedOnServerPath, sandboxFacts, sandboxToolsBin } from "./sandbox.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
 import { claudeComputerRules, ensureComputerRoot } from "../computer/enable.mjs";
 import { COMPUTER_SERVER } from "../computer/tools.mjs";
@@ -61,7 +61,8 @@ import { ASK_RULE, RESERVED_MCP_SERVERS } from "./botsPolicy.mjs";
 import { BOTS_SETTINGS_CREATE_LIMIT, BOTS_SETTINGS_LOCK, CLAUDE_SETTINGS_MAX_BYTES, CLAUDE_STATE_FILE, connectorSandboxPolicy, lockdownProblem, OPTIONS_FILE, readJson, readOptions, readState, SETTINGS_FILE, settingsSizeOf, STATE_FILE, uncoveredBotFolders, validateAskRules, validateOptions } from "./botsSettingsState.mjs";
 import { allowedMcpServerNames, botRootDenyWrites, denyWriteBytes, LAST_RESORT_MAX_BYTES, lastResortRules, lockdownRules, managedRules, spellings } from "./botsRules.mjs";
 import { withCanonicalPaths } from "../paths.mjs";
-import { isLockTimeout, waitForLockFree, withLockSync } from "../lock.mjs";
+import { isLockTimeout, tryAcquireLock, waitForLockFree, withLockSync } from "../lock.mjs";
+import { ensuresStopped, inTurn, notWriting, runInThread, settingsIdleNow, whileWriting } from "./botsSettingsThread.mjs";
 import { buildBotsSettings } from "./botsSettingsMerge.mjs";
 import { botsProviderInfo } from "./botsProviderInfo.mjs";
 import { MAC_DEV_TOOLS_MISSING, macDeveloperTools } from "../macDevTools.mjs";
@@ -167,7 +168,7 @@ export function ensureBotsSettings(paths, options) {
     // One writer at a time across processes, from its first read to its last write (BOTS_SETTINGS_LOCK).
     // A lock it cannot take in time throws before anything is read or written: the files stay as the
     // last ensure left them. One pass: each path it names is resolved once.
-    return withLockSync(path.join(paths.controlDir, BOTS_SETTINGS_LOCK), () => withCanonicalPaths(() => ensureOnce(paths, options)), {
+    return withLockSync(path.join(paths.controlDir, BOTS_SETTINGS_LOCK), () => ensureUnderLock(paths, options), {
       timeoutMs: options?.lockTimeoutMs ?? BOTS_SETTINGS_LOCK_WAIT_MS,
     });
   } finally {
@@ -175,27 +176,57 @@ export function ensureBotsSettings(paths, options) {
   }
 }
 
+/** The ensure's one pass, for a caller that holds BOTS_SETTINGS_LOCK (ensureBotsSettings, and the launcher's: botsSettingsThread.mjs). */
+export const ensureUnderLock = (paths, options) => withCanonicalPaths(() => ensureOnce(paths, options));
+
 /**
  * ensureBotsSettings for the launcher, whose one thread answers every request and every Bot's
- * permission check: another process's ensure is waited for OFF the thread (waitForLockFree), then
- * the ensure tries the lock once, and waits again if another took it first. `prepare()` runs right
- * before each try and returns options to merge (the launcher's probes, so what is written is as
- * fresh as the write). A lock still not taken after `waitMs` throws before anything is read or
- * written, as ensureBotsSettings does: the files stay as the last ensure left them.
+ * permission check: nothing of it holds that thread. The ensures of this process run one at a time
+ * (botsSettingsThread.mjs `inTurn`), another process's is waited for off the thread
+ * (waitForLockFree), and the pass itself runs in a worker thread while this one holds the lock. The
+ * lock is tried once, and waited for again if another took it first. `prepare()` runs right before
+ * each try and returns options to merge (the launcher's probes, so what is written is as fresh as
+ * the write). A lock still not taken after `waitMs` throws before anything is read or written, as
+ * ensureBotsSettings does: the files stay as the last ensure left them.
  */
 export async function ensureBotsSettingsWhenFree(paths, { prepare = async () => ({}), waitMs = BOTS_SETTINGS_LOCK_WAIT_MS, ...options } = {}) {
   const file = path.join(paths.controlDir, BOTS_SETTINGS_LOCK);
-  const deadline = Date.now() + waitMs;
-  for (;;) {
-    await waitForLockFree(file, { timeoutMs: Math.max(0, deadline - Date.now()) });
-    const extra = await prepare();
-    try {
-      return ensureBotsSettings(paths, { ...options, ...extra, lockTimeoutMs: 0 });
-    } catch (error) {
-      if (!isLockTimeout(error, file) || Date.now() >= deadline) throw error;
+  return inTurn(file, async () => {
+    ensureRoot(paths.controlDir);
+    const deadline = Date.now() + waitMs;
+    for (;;) {
+      await waitForLockFree(file, { timeoutMs: Math.max(0, deadline - Date.now()) });
+      const asked = { ...options, ...(await prepare()) };
+      // The launcher is stopping: nothing is started that its exit would cut in the middle.
+      if (ensuresStopped()) throw new Error("OpenBots is stopping: the Bots' settings stay as they are, and its next start writes them");
+      const release = tryAcquireLock(file);
+      if (release === null) {
+        if (Date.now() >= deadline) await waitForLockFree(file, { timeoutMs: 0 });
+        continue;
+      }
+      try {
+        return await whileWriting(file, async () => {
+          const answer = await runInThread({ paths, options: asked, facts: sandboxFacts.read() });
+          if (answer === null) return ensureUnderLock(paths, asked);
+          sandboxFacts.adopt(answer.facts);
+          return answer.info;
+        });
+      } finally {
+        release();
+      }
     }
-  }
+  });
 }
+
+/** Whether an ensure of this process is under way or waiting its turn. */
+export const settingsBusy = (paths) => !settingsIdleNow(path.join(paths.controlDir, BOTS_SETTINGS_LOCK));
+
+/**
+ * Before the launcher makes or removes a folder the ensure writes into (a Bot's, a group chat
+ * seat's), or reads what an ensure writes in two steps: resolves once none of its own ensures is
+ * writing, so what the caller does in the same turn is never in the middle of one.
+ */
+export const settingsSettled = (paths) => notWriting(path.join(paths.controlDir, BOTS_SETTINGS_LOCK));
 
 /** How long a new Bot waits for another process's ensure before it is refused (409 settings_busy; a test sets `paths.createLockWaitMs`). */
 export const CREATE_LOCK_WAIT_MS = 20_000;
@@ -209,6 +240,7 @@ export const CREATE_LOCK_WAIT_MS = 20_000;
 export async function awaitSettingsWritable(paths, { waitMs = CREATE_LOCK_WAIT_MS } = {}) {
   try {
     await waitForLockFree(path.join(paths.controlDir, BOTS_SETTINGS_LOCK), { timeoutMs: waitMs });
+    await settingsSettled(paths);
   } catch (error) {
     if (!isLockTimeout(error, path.join(paths.controlDir, BOTS_SETTINGS_LOCK))) throw error;
     const pid = error.lock.pid === null ? "" : ` (pid ${error.lock.pid})`;

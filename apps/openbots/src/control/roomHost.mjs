@@ -25,6 +25,7 @@ import { importKit } from "../kit.mjs";
 import { loadScriptClient } from "../limits/kit.mjs";
 import { modelBlocked, modelChoiceOf } from "../limits/models.mjs";
 import { removeBotShellEnv } from "./botFolderSettings.mjs";
+import { settingsSettled } from "./botsSettings.mjs";
 import { readBotsModels, seatsNotIsolated } from "./botsSettingsState.mjs";
 import { BOTS_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, FAKE_INSTANCE_ID } from "./botState.mjs";
 import { deliverFresh, recoverFresh } from "./freshDelivery.mjs";
@@ -246,6 +247,8 @@ export function createRoomHost({
   /** Makes (or refreshes) a seat: its folder, the settings that deny it, its T3 project and thread. */
   async function makeSeat({ slug, roomName, purpose, bot, roster, existing = null }) {
     const kit = await loadRoomsKit();
+    // A seat's folder is made and removed only while no ensure is writing into it (botsSettings.mjs).
+    await settingsSettled(paths);
     const made = writeSeatFolder(paths, kit, { room: slug, roomName, purpose, bot: bot.botId, roster });
     await ensureSettings();
     if (existing !== null && existing.memberThreadId !== null) return { ...existing, personaSyncedFrom: made.personaSyncedFrom };
@@ -375,6 +378,7 @@ export function createRoomHost({
     }).catch((error) => stayed.push(`the server didn't delete the group chat's chats (${error?.message ?? error})`));
     const sweep = (seat) =>
       removeBotTranscripts(paths, seat.slug, { threadIds: [...seat.threadIds], projectId: [...seat.projectIds][0] ?? null, knownSessions: natives.get(seat.slug) ?? new Set(), seatSpellings: folderSpellings(seatFolder(paths, slug, seat.slug)) });
+    await settingsSettled(paths);
     for (const seat of found.values()) {
       try {
         removeSeatFolder(paths, slug, seat.slug);

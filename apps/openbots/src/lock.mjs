@@ -19,7 +19,8 @@
 //   1. `<control>/grant-<botId>.lock` (control/grants.mjs: a Bot's grant apply, revoke or refresh),
 //   2. `<control>/bots-settings.lock` (control/botsSettings.mjs: every ensure of the Bots' settings;
 //      a grant write ends with one).
-// An ensure is synchronous and never starts a grant write, so 2 is never held while 1 is taken
+// An ensure is one synchronous pass (in the launcher, in a worker thread, the lock held by the thread
+// that started it) and never starts a grant write, so 2 is never held while 1 is taken
 // (test/grantsWriters.test.mjs runs both orders across two processes).
 //   3. A store's own lock, LAST: it may be taken while 1 or 2 is held, and while one is held no
 //      other lock is taken (its holder only reads, changes and writes its one small file,
