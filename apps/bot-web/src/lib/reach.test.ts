@@ -22,6 +22,43 @@ describe("reachState", () => {
   });
 });
 
+describe("who has the server's port (connection/serverPort.ts)", () => {
+  const down = { online: true, appReachable: true, serverDown: true } as const;
+  it("another program there reads as that, even while OpenBots restarts; nothing once the server is back", () => {
+    expect(reachState({ ...down, port: "taken" })).toBe("port-taken");
+    expect(reachState({ ...down, port: "taken", restarting: true })).toBe("port-taken");
+    expect(reachState({ ...down, port: "taken", serverDown: false })).toBe("live");
+    expect(reachState({ ...down, port: "taken", online: false })).toBe("phone-offline");
+  });
+
+  it("a launcher that doesn't answer here, or answers without a proof, though its own address answers, reads as that; one that said no is a server that is down", () => {
+    for (const [port, state] of [["silent", "launcher-silent"], ["unproved", "launcher-unproved"]] as const) {
+      expect(reachState({ ...down, port }), port).toBe(state);
+      expect(reachState({ ...down, port, appReachable: false }), port).toBe("computer-unreachable");
+      expect(reachState({ ...down, port, appReachable: null }), port).toBe("server-down");
+    }
+    for (const port of ["no", "yes", "no-key", null] as const) expect(reachState({ ...down, port }), String(port)).toBe("server-down");
+  });
+
+  it("the words say what to do: which command names the program, and which port a tunnel lacks", () => {
+    const ports = { server: "4773", launcher: "4779" };
+    const taken = reachCopy("port-taken", { local: true, waiting: null, ports });
+    expect(taken).toMatchObject({ title: "Another program is using OpenBots' port", command: "openbots status" });
+    expect(taken.body).toContain("Another program listens on port 4773");
+    const silent = reachCopy("launcher-silent", { local: true, waiting: null, ports });
+    expect(silent.body).toContain("Its port 4779 doesn't answer here");
+    expect(silent.body).toContain("`-L 4779:127.0.0.1:4779`");
+    expect(silent.command).toBeUndefined();
+    // Not known any more, or another program's port: it says both, how to tell, and never that the port is silent.
+    const unproved = reachCopy("launcher-unproved", { local: true, waiting: null, ports });
+    expect(unproved).toMatchObject({ title: "OpenBots doesn't recognize this browser", command: "openbots status" });
+    expect(unproved.body).toContain("another program answers on its port 4779");
+    expect(unproved.body).toContain("connect this browser again");
+    expect(unproved.body).not.toMatch(/tunnel|tabs/);
+    for (const state of ["port-taken", "launcher-silent", "launcher-unproved"] as const) expect(reachCopy(state, { local: true, waiting: "Ops" }).title).toMatch(/^Ops is waiting, but /);
+  });
+});
+
 describe("reachCopy", () => {
   it("says who is waiting, never offers to answer, and never names the internal server", () => {
     const waiting = reachCopy("computer-unreachable", { local: false, waiting: "Chief of Staff" });

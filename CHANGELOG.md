@@ -35,6 +35,10 @@ version with rough edges.
   same command again to carry on.", and the same command carries on. Once setup has started
   OpenBots, the Ctrl-C stops only setup, and it says so: OpenBots keeps running, the same command
   finishes setting it up, and `openbots stop` stops it. Two setups started at once both finish.
+- **OpenBots answers while it writes your Bots' safety settings.** With hundreds of Bot folders the
+  app and `openbots pair` got no answer for seconds after a start, and after each Bot you made or
+  deleted. When OpenBots is up but busy, or still starting, `pair`, `restart` and `status` now say
+  that and wait, instead of telling you to start it.
 - **From a clone, every next step names a command that works.** `npm run setup` ends with
   `openbots setup`, setup ends with `openbots open`, and `npm run install-cli` names your own
   shell's startup file (`~/.zshrc` for zsh, a Mac's own shell).
@@ -351,6 +355,17 @@ version with rough edges.
   another program on this computer took its port at that moment, it could be sent OpenBots' own key
   to the server, which worked for up to a day. Now each connection is checked before the key is
   sent, and the old key is withdrawn before the server starts again.
+- **An open page no longer hands its sign-in to another program.** While the chat server was down,
+  a program that took its port got this browser's sign-in from the page's own retries. The page now
+  asks OpenBots first and sends nothing unless it proves that its own server is there. If another
+  program has the port, the page says so and which command names it. Reload pages you had open
+  before the update. This doesn't cover everything: an instant between that check and the send,
+  OpenBots' other ports while it is stopped, and reloading a page while it is stopped.
+- **A browser OpenBots no longer knows says so and connects again.** One unused for 60 days, for
+  example, now says "OpenBots doesn't recognize this browser" and offers **Connect this browser**.
+  `openbots status` also says when another program answers where OpenBots' own service belongs.
+- **A pairing code alone no longer connects a browser on the computer itself.** Use the link
+  `openbots pair` prints, or **Connect this browser**. The code still connects another device.
 - **"Sign out others" really signs other browsers out**: each browser now has its own key. A
   browser or phone unseen for 60 days is signed out, and its key opens nothing.
 - **Calls to OpenBots on your computer never go through a proxy**, even with Node's own proxy
@@ -402,6 +417,11 @@ version with rough edges.
   Connect apps' status. A Bot that has used its saved rules thousands of times no longer slows it.
 - A page you come back to with Back or Forward no longer keeps its old connections open, so going
   back and forth can't stall the next page.
+- **Many OpenBots tabs in one browser work.** From the seventh tab on, Settings and the Bots' lists
+  used to wait for ever, because each open tab kept a connection and a browser has six. A tab you
+  don't see now lets go of its own and catches up when you come back; the count in its title can be a
+  minute old. With more than four in view at once, one says that its updates come late, and why. Tabs
+  left open from before this update still hold theirs: reload or close them.
 - Opening a Bot's panel no longer freezes OpenBots for a moment. An open tab no longer slowly
   gathers memory, and several tabs in one browser no longer hang on "Connecting to OpenBots…".
 - With a chat open, OpenBots uses about a third of the processor time it did.

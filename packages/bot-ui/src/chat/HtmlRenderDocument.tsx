@@ -88,7 +88,6 @@ export function HtmlRenderDocument(props: {
       title={props.title}
       // Never allow-same-origin: the opaque origin keeps the page out of the app's session.
       sandbox="allow-scripts allow-forms"
-      loading="lazy"
       onLoad={() => {
         setLoaded(true);
         // Covers a theme change that landed while the page was loading.

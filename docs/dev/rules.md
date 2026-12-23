@@ -293,11 +293,79 @@ first answer on. A revoke that fails holds the start for 10 s at most; then the 
 launcher uses a new session, and the revoke is tried until it works (the log says a failure at once, and a wait for
 a server that is ending or starting only after 30 s), by the next launcher too
 (`run/sessions-to-revoke.json`: ids, never a bearer). A phone's and a browser's own sessions are not
-ended by a restart: for those the checked connection is all there is.
+ended by a restart: for a phone's the checked connection is all there is, and for a browser's the
+question below.
 
 On Linux the guard fails closed when /proc can't tell; with another program on the port it
 revokes the issued session. `start` counts the server as up only when its process group holds
 the socket.
+
+### The page on this computer asks first
+
+**A page on this computer sends the server's port nothing until the launcher proved that OpenBots'
+own server holds it** (`packages/t3-adapter/src/askFirst.ts`, `apps/bot-web/src/connection/serverPort.ts`).
+An open page retries by itself, so without this a program that took the port while the server was
+down got this browser's session within a tenth of a second, again and again. A page can't see who
+holds a port; the launcher can. The question (`POST /v1/browsers/proof`) carries the browser's id
+and a fresh nonce, never a key, and the answer is an HMAC only this browser's launcher can make
+([control-api.md](control-api.md#does-openbots-own-server-hold-its-port)). No answer, a wrong proof
+or a no: nothing is sent.
+
+- **Every road goes through the gate:** each HTTP request, the WebSocket and the ticket in its
+  address, an upload, a picture, a file or a page opened by its signed address. A new road uses
+  `t3.beforeSend(url)` or `t3.fetchFile(url)`. Never put a signed address in `src` or `href`: the
+  browser sends that when it likes, unasked (a lazy picture scrolled into view, a link).
+- **An open socket stands for the server only on the launcher's word.** Once it is open the page asks
+  again with the first answer's mark, and only `still` (the same server process as at the first
+  question) spares later requests the question. Never put a time in its place: how soon the launcher
+  starts the next server, or how late a slow computer asks, must not matter.
+- **Everything goes to 127.0.0.1, the question too**, however the page was opened (`onIpv4`): OpenBots
+  listens there only, and `localhost` may reach another program on [::1] with the same number. Such a
+  program could pass the question on to the launcher, keep the yes until the server had ended, and get
+  the page's sign-in (tried: 3 of 3).
+- **The question is one more call to the launcher, so a tab must be able to make one.** A browser opens
+  six connections to one address for all its tabs; `connection/launcherPlaces.ts` leaves one free
+  ([launcher-events.md](../design/launcher-events.md#many-tabs-in-one-browser)). Hold no other
+  connection to the launcher open without a place, and don't take a yes from another tab: it proves
+  nothing about when it was asked.
+- **A yes counts only for the server whose key it was proved with** (`serverPort.ts` `ask`). A program on
+  the launcher's port can give this browser a key of its own, when the person connects while it sits
+  there, and prove that one honestly. So another server's key never speaks for this one, a key that a
+  pairing brought counts for that pairing's own requests alone (they carry no sign-in), what waited
+  for a pairing that replaced a sign-in isn't sent, and a tab keeps to the key its own sign-in came with
+  (`launcherKeyOfThisPage`) until that is good for nothing, then loads again. One server is saved at
+  an address: connecting replaces the one there before (`connection/pairServer.ts`).
+- **A browser the launcher has no record of gets no proof**, as from another program on that port: one
+  unseen for 60 days, signed out over 30 days ago, past the 256 kept, or whose list was lost. Nobody
+  can tell it which, and the server can't either, since nothing is sent there. So the page says both and offers
+  **Connect this browser**. What it kept goes after its week (`connection/keptData.ts`).
+- **What counts as this computer** (`onThisComputer`): every spelling of loopback and, on a page opened
+  on this computer, any plain http name. Only https and another computer's number go unasked, so a
+  spelling nobody thought of is asked about.
+- **A browser on this computer without a launcher key sends nothing** and reads as signed out: it
+  can't ask. So a pairing code alone connects only another device.
+- A page anywhere else (a phone, through remote access) never asks: the launcher's gate checks that
+  road itself.
+
+**What stays open.** None of this is closed, so don't write that it is:
+
+- **The moment between the answer and the send.** The server can end, and a program take its port,
+  after the yes and before the page's bytes go out. That is milliseconds, or longer when the page itself
+  is stuck in between (a busy tab, a computer going to sleep). A browser gives a page no way to check the
+  connection it sends on, as the launcher does. The same moment exists when the server ends under an
+  open connection, until the page hears that it closed.
+- **What the browser loads again by itself.** A file open in its own tab, or a page an agent made shown
+  in a chat, has its signed address in the browser. A reload, Back, or a tab the browser had put to
+  sleep sends that address again, unasked. It opens that one file, until it expires.
+- **A page open since before the update** runs the old code until it is reloaded.
+- **Connecting while another program sits on the launcher's port.** That program can answer the page
+  with a link of its own. It gets nothing this browser had, but the browser is then connected to it, and
+  what is typed there from then on goes to it.
+- **The launcher's own port.** The page still sends its launcher key there on a retry without a
+  proof, so a program that takes that port while OpenBots is stopped gets it.
+- **A reload while OpenBots is stopped.** A program on the web app's port can then serve its own page
+  on our address, and that page can read both keys from the browser's storage. (Read in the code, not
+  tried.)
 
 ## Effect language-service rules
 
@@ -441,7 +509,10 @@ where the code holds it today.
   before and after it, and two writes of one file land in call order.
 - **Nothing async runs inside `ensureBotsSettings`.** It runs in one synchronous pass inside
   `withCanonicalPaths` (`paths.mjs`), whose answers are dropped when the pass returns; an await
-  inside it would let another pass read stale answers.
+  inside it would let another pass read stale answers. The launcher runs the whole pass in a worker
+  thread (`ensureBotsSettingsWhenFree`); code there that makes or removes a Bot's or a seat's folder
+  awaits `settingsSettled` first. Nothing else holds that thread for long either: a list of every Bot
+  is read in turns (`listBotsInTurns`), and a check that must hold in one turn reads only its own Bot.
 - **The Slack gateway journals DMs in arrival order.** Anything that awaits before `append` keeps
   each line waiting for the one before (`channels/gateway.mjs`). Why: a later DM journaled first
   could burn a pairing code or reorder a person's messages.

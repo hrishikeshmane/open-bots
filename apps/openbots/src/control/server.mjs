@@ -65,6 +65,9 @@
 //                                                     (browsers.mjs), never the master token; 410 ticket_used / ticket_expired, 401 bad_ticket
 //   POST   /v1/browsers/upgrade {}                     the bearer is a token from before per-browser tokens: the same browser's own
 //                                                     { controlToken, browser }; a local browser request; 401 upgrade_refused
+//   POST   /v1/browsers/proof {id, nonce}              no bearer: does this install's server hold its port? { proof }: an HMAC
+//                                                     that only that browser can read (browserProof.mjs); a local browser
+//                                                     request; the page asks before it sends the server anything
 //   GET|DELETE /v1/browsers, DELETE /v1/browsers/self|:id   this computer's browsers (admin, local only): list (`current`: the caller),
 //                                                     Sign out others (all but the caller; ends the old shared token), this one, one
 //   POST   /v1/pairing/browser-requests {}             no bearer: a browser on this computer asks to connect { id, secret, code,
@@ -85,7 +88,8 @@
 //
 // Security: bound to 127.0.0.1 only; loopback peers only; Host must be this
 // loopback address (DNS rebinding); every request but a CORS preflight, the
-// challenge, a phone's claim, a pairing ticket's redeem, a browser's request to connect (and its collect) and a Page's view link
+// challenge, a browser's question about the server's port, a phone's claim, a pairing ticket's redeem, a browser's request
+// to connect (and its collect) and a Page's view link
 // needs `Authorization: Bearer <token>`: the computer's master token (CLI and scripts), a browser's own
 // (browsers.mjs, bound to its Origin) or a phone's (devices.mjs). Wrong bearers are rate-limited per
 // credential (bearerLimit.mjs). CORS answers only bot-web origins the
@@ -112,13 +116,13 @@ import { botsProviderRoutes } from "./botsProviderApi.mjs";
 
 /** codex-bots' config is ensured again this often while the launcher runs (new credentials get denied). */
 export const CODEX_ENSURE_EVERY_MS = 12 * 60 * 1000;
-import { ensureBotsSettings, ensureBotsSettingsWhenFree } from "./botsSettings.mjs";
+import { ensureBotsSettingsWhenFree, settingsBusy } from "./botsSettings.mjs";
 import { createLockdownRecount, RECOUNT_EVERY_MS } from "./lockdownRecount.mjs";
 import { T3_ALLOWED_TOOLS } from "./botsPolicy.mjs";
 import { createT3Guard, ensureGuardToken, GUARD_SCOPES, guardBearer, MAX_HOOK_INPUT_BYTES, NONCE_HEADER, probeT3Guard, signVerdict, t3GuardInstall } from "./t3Guard/api.mjs";
 import { createGuardRecheck, RECHECK_AFTER_MS } from "./t3Guard/recheck.mjs";
 import { loadPersonaKit } from "../limits/kit.mjs";
-import { refreshAgentsFiles } from "./personaRefresh.mjs";
+import { refreshAgentsFilesInTurns } from "./personaRefresh.mjs";
 import { assertManagedRoots } from "./config.mjs";
 import { probeT3, probeWhenUp, readEndpoints } from "./endpoints.mjs";
 import * as Executor from "./executor.mjs";
@@ -169,7 +173,8 @@ import { removeDeviceSubscriptions } from "../notify/subscriptions.mjs";
 import { activeRemote, remoteUrls } from "../remote/config.mjs";
 import { isRemoteRequest, ownerRefusal, remoteAuthority } from "../remote/requests.mjs";
 import { createDevices, deviceMayCall, isNativeClient } from "./devices.mjs";
-import { browserMayCall, browserView, createBrowsers } from "./browsers.mjs";
+import { BROWSER_ID, browserMayCall, browserView, createBrowsers } from "./browsers.mjs";
+import { ALL_PROOFS_PER_MINUTE, answerProof, isSince, PROOF_NONCE, PROOF_PATH, PROOFS_PER_MINUTE, sharedLook } from "./browserProof.mjs";
 import { bearerBucket, createBearerLimiter } from "./bearerLimit.mjs";
 import { createTickets, TICKET_REFUSALS } from "./tickets.mjs";
 import { createPairingRequests, REQUEST_REFUSALS } from "./pairingRequests.mjs";
@@ -279,6 +284,8 @@ export async function startControlServer({
   defaultClickOrigin = null,
   notifyLookup = undefined,
   t3StartedAt = () => null,
+  /** The server's port and who holds it now (`{ port, look }`: `yes`, `no` or `taken`), for a page that asks first; null: its route answers 503. */
+  serverPort = null,
   /** The disk holding the server's data, nearly or quite full (diskSpace.mjs diskProblem: `{ bytes, text }`), else null. In /v1/health. */
   diskSpace = () => diskProblem(paths.t3Home),
   /**
@@ -437,6 +444,9 @@ export async function startControlServer({
   const registry = devices ?? createDevices({ controlDir: paths.controlDir, onDropped: (dropped) => dropped.forEach((device) => void forgetDevice(device)) });
   const browserRegistry = browsers ?? createBrowsers({ controlDir: paths.controlDir });
   const limiter = bearerLimiter ?? createBearerLimiter();
+  const proofLimiter = createBearerLimiter({ limit: PROOFS_PER_MINUTE });
+  const allProofs = createBearerLimiter({ limit: ALL_PROOFS_PER_MINUTE });
+  const lookAtServer = serverPort === null ? null : sharedLook(serverPort.look);
   const bucketOf = (presented) => bearerBucket(presented, (kind, id) => (kind === "obb" ? browserRegistry.knows(id) : registry.get(id) !== null));
   /** POST /v1/devices/claim: the one call without a bearer, at most this many a minute in total. */
   const claimTimes = [];
@@ -477,11 +487,16 @@ export async function startControlServer({
   const guardRecheck = ensureOnStart
     ? createGuardRecheck({
         check: guardProbe,
-        ensure: (verdict) => {
+        ensure: async (verdict) => {
           // Stopped with this API (its close): only a Bots provider still there is written.
-          // Tried once, in the turn the check resolved in: a lock another process holds throws, and
-          // the check and this ensure come again later (the guarded tools stay as they are).
-          if (fs.existsSync(paths.claudeBotsDir)) ensureBotsSettings(paths, { t3GuardProbe: verdict, lockTimeoutMs: 0 });
+          if (!fs.existsSync(paths.claudeBotsDir)) return verdict;
+          // Behind another ensure of this launcher's, whose own check may say otherwise by then: checked again.
+          const behind = settingsBusy(paths);
+          let written = verdict;
+          // Tried once: a lock another process holds throws, and the check and this ensure come again
+          // later (the guarded tools stay as they are).
+          await ensureBotsSettingsWhenFree(paths, { waitMs: 0, prepare: async () => ({ t3GuardProbe: (written = behind ? await guardProbe() : verdict) }) });
+          return written;
         },
         afterMs: guardRecheckAfterMs,
         onError,
@@ -496,7 +511,7 @@ export async function startControlServer({
    */
   const refreshPersonas = async ({ restart = true } = {}) => {
     try {
-      const result = refreshAgentsFiles(paths, { kit: await loadPersonaKit() });
+      const result = await refreshAgentsFilesInTurns(paths, { kit: await loadPersonaKit() });
       for (const failure of result.failed) onError(new Error(`AGENTS.md refresh (${failure.botId}): ${failure.error}`));
       if (restart && sessionRestarter !== null) {
         for (const bot of result.refreshed) void sessionRestarter.request(bot).catch(onError);
@@ -1076,6 +1091,24 @@ export async function startControlServer({
         }
         launcherStream.invalidate(["v1", "browsers"]);
         return send(response, 200, { controlToken: upgraded.token, browser: upgraded.browser }, cors);
+      }
+      // A page asks whether OpenBots' own server holds its port, before it sends it anything
+      // (browserProof.mjs). No bearer: only the browser whose id it names can read the answer. A local
+      // request from an allowed browser Origin, JSON.
+      if (pathname === PROOF_PATH) {
+        if (request.method !== "POST") return send(response, 405, { error: "method not allowed" }, cors);
+        if (isRemote) return send(response, 403, { error: "This works only on your computer.", code: "local_only" }, cors);
+        if (origin === undefined) return send(response, 403, { error: "only the OpenBots web app asks about the server's port", code: "browser_only" }, cors);
+        const asked = await readJson(request, 1024);
+        if (typeof asked?.id !== "string" || !BROWSER_ID.test(asked.id) || typeof asked.nonce !== "string" || !PROOF_NONCE.test(asked.nonce) || !isSince(asked.since)) return send(response, 400, { error: "id: a browser's id; nonce: 43 base64url characters; since: an earlier { nonce, mark }" }, cors);
+        if (serverPort === null) return send(response, 503, { error: "this launcher runs no server" }, cors);
+        // Counted by the id asked about, known or not: the limit is no list of ids either.
+        const wait = Math.max(allProofs.retryAfter("all"), proofLimiter.retryAfter(asked.id));
+        if (wait > 0) return send(response, 429, { error: "too many questions; wait a minute", code: "rate_limited" }, { ...cors, "retry-after": String(Math.ceil(wait / 1000)) });
+        proofLimiter.fail(asked.id);
+        allProofs.fail("all");
+        const { seen, run } = await lookAtServer();
+        return send(response, 200, answerProof({ id: asked.id, origin, nonce: asked.nonce, since: asked.since, launcherPort: boundPort, serverPort: serverPort.port, token, known: browserRegistry.secretOf, seen, run }), cors);
       }
       // A browser on this computer asks to connect (pairingRequests.mjs). No bearer, so it grants
       // nothing by itself: only the code typed on the computer approves it. A local request from an

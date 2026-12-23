@@ -50,8 +50,10 @@ vi.mock("../../connection/control", async (importOriginal) => ({
   useLauncherControl: () => ({ environmentId: "env", url: "http://127.0.0.1:4779", token: "t", device: false }),
   launcherControlClient: () => null,
 }));
+let catchingUp: "now" | null = null;
 vi.mock("../../connection/launcherEvents", async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  useCatchingUp: () => catchingUp,
   useLauncherTopic: () => ({ status: "ready", value: { requests: [{ id: "opr_0123456789abcdef", origin: "http://127.0.0.1:5174", agent: "Chrome on Linux", createdAt: "", expiresAt: "" }] } }),
 }));
 
@@ -121,6 +123,17 @@ describe("signed out while open", () => {
     expect(document.querySelector("[data-testid=browser-request-dialog]")).not.toBeNull();
     await act(async () => setHealth("unauthorized"));
     expect(document.querySelector("[data-testid=browser-request-dialog]")).toBeNull();
+  });
+});
+
+describe("a tab shown again that hasn't heard yet", () => {
+  it("asks for no code until it knows the request still waits", async () => {
+    catchingUp = "now";
+    await act(async () => root.render(createElement(BrowserRequests)));
+    expect(document.querySelector("[data-testid=browser-request-dialog]")).toBeNull();
+    catchingUp = null;
+    await act(async () => root.render(createElement(BrowserRequests, { key: "again" })));
+    expect(document.querySelector("[data-testid=browser-request-dialog]")).not.toBeNull();
   });
 });
 

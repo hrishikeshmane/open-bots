@@ -4,7 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-vi.mock("./hooks", () => ({ readActiveEnvironmentPreference: () => "env", subscribeActiveEnvironment: () => () => {} }));
+vi.mock("./activeEnvironment", () => ({ readActiveEnvironmentPreference: () => "env", subscribeActiveEnvironment: () => () => {} }));
 vi.mock("./keptData", () => ({ forgetKept: () => {} }));
 vi.mock("./runtimeConfig", () => ({ remoteConfig: () => null, runtimeConfigReady: Promise.resolve() }));
 vi.mock("../lib/bots/directorySnapshot", () => ({ dropDirectorySnapshot: () => {} }));
@@ -18,7 +18,7 @@ Object.assign(globalThis, {
   },
 });
 
-const { readLauncherControl, setLauncherControl, upgradeLauncherToken } = await import("./control");
+const { launcherKeyOfThisPage, readLauncherControl, setLauncherControl, upgradeLauncherToken } = await import("./control");
 
 const URL = "http://127.0.0.1:4779";
 const OWN = "obb_brw_0123456789abcdef.secret";
@@ -54,5 +54,17 @@ describe("a launcher token from before per-browser tokens", () => {
       return { ok: true as const, token: OWN };
     });
     expect(readLauncherControl("env")?.token).toBe("obb_brw_fedcba9876543210.other-tab");
+  });
+});
+
+describe("the key this page's own sign-ins came with", () => {
+  it("is the one it saved itself, whatever another tab saves after it; gone when it forgets the server", () => {
+    setLauncherControl("page", { url: URL, token: OWN });
+    const saved = JSON.parse(store.get("openbots:launcher-control:v2")!) as Record<string, { token: string }>;
+    store.set("openbots:launcher-control:v2", JSON.stringify({ ...saved, page: { url: URL, token: "obb_brw_fedcba9876543210.other-tab" } }));
+    expect(readLauncherControl("page")?.token).toBe("obb_brw_fedcba9876543210.other-tab");
+    expect(launcherKeyOfThisPage("page")).toEqual({ url: URL, token: OWN });
+    setLauncherControl("page", null);
+    expect(launcherKeyOfThisPage("page")).toBeNull();
   });
 });

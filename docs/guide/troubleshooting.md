@@ -86,7 +86,7 @@ private-word scan, so only people building OpenBots from source meet them. The w
 | `RATE_LIMITED` | There were too many tries in a short time. | Wait a minute, then try again. |
 | `UPSTREAM_FAILED` | Something OpenBots asked on your behalf (Slack or Telegram, a Bot's browser, the model writing a draft, the server's download during setup) didn't answer, or answered with an error. | A service OpenBots needs didn't answer: check the network, then try again. |
 | `UNAVAILABLE` | The part of OpenBots that answers this isn't running right now. | That part of OpenBots isn't running: `openbots status` says why. |
-| `TIMEOUT` | It took too long: an answer didn't come, or another `openbots` command held a file it needed. | It took too long: try again; `openbots logs` says more. |
+| `TIMEOUT` | It took too long: an answer didn't come (OpenBots was busy or still starting, and the message says so), or another `openbots` command held a file it needed. | It took too long: try again; `openbots logs` says more. |
 | `INTERNAL` | Something went wrong that OpenBots didn't expect: a bug. | Something unexpected broke: run it again with `--verbose` and open an issue with what it prints. |
 
 ## Common problems
@@ -287,11 +287,26 @@ this install uses … (remembered)"). Pick free ones:
 `OPEN_BOTS_WEB_PORT` and `OPEN_BOTS_CONTROL_PORT`). OpenBots remembers them. If a program takes a
 port while OpenBots starts, `start` stops everything it started and says which port.
 
+**The app says "Another program is using OpenBots' port".**
+OpenBots' server stopped and another program took its port. The page sends nothing there.
+`openbots status` names the program: stop it, and OpenBots comes back by itself.
+
+**The app says "This page can't reach all of OpenBots".**
+The page loads, but the port it checks the server through doesn't answer. OpenBots tabs that were open
+before the last update can be in its way: close or reload them, and the page goes on by itself. Through your own SSH
+tunnel, forward all three ports with the same numbers (`openbots connect` does): the page names the
+one that is missing. On the computer itself, run `openbots stop`, then `openbots start`.
+
+**The app says "OpenBots doesn't recognize this browser".**
+Either OpenBots no longer knows this browser (one you haven't used for 60 days is forgotten), or
+another program answers on OpenBots' port. The page can't tell which, so it sends nothing. Run
+`openbots status`: if it names another program, stop that program. If it says OpenBots is running and
+names none, choose **Connect this browser** or **Connect again**.
+
 **The signed-in link doesn't work.**
 It works once, within a minute, in a browser on the same computer. Run `openbots open` for a new one
-(`openbots open --print` prints it). The pairing code printed beside it lasts 15 minutes: type it on
-the app's Connect page. A code connects your chats only, so **Set up** then says **Finish
-connecting this browser** with `openbots pair`: open the link it prints, or use a code as below. Or skip the link: a browser
+(`openbots open --print` prints it). The pairing code printed beside it is for another device's
+Connect page and lasts 15 minutes; it can't connect a browser on this computer. Or skip the link: a browser
 that isn't connected shows a code; type it where
 OpenBots is already signed in on this computer. From your laptop, use `openbots connect`
 ([From your laptop](install.md#from-your-laptop)). To use another device, set up
@@ -347,6 +362,15 @@ use a subfolder on Linux, or its `$TMPDIR` on a Mac ([A Bot and git](safety.md#a
 OpenBots was stopped, is restarting, or the computer is asleep. Once OpenBots runs again
 (`openbots start`), the page comes back by itself within a few seconds, with no reload. Still
 there? `openbots status` on that computer says why.
+
+**A page says "Some updates come late in this tab: too many OpenBots tabs are in view".**
+A browser keeps only a few connections open to your computer, and tabs in view share them: four are
+live at once. Close a tab or a window, or switch to another tab in one of them, and this one catches up
+by itself. Your chats stay live either way. Tabs you don't see never count.
+
+**A page says "Some updates can't reach this tab".**
+OpenBots tabs that were open before the last update keep their connections even when you don't see them.
+Close or reload those tabs, and this one goes on by itself.
 
 **A Bot's routines are paused.**
 Routines from templates and imports start paused; resume them in the Bot's panel (**Routines**). If

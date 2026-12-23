@@ -15,7 +15,7 @@ import { findSecretKinds, redactBearer, redactSecrets } from "../../packages/bot
 
 /** A pairing link's secrets (scripts/qa/walk.mjs hides the first the same way). */
 // …and the typed pairing code `openbots pair` prints beside the link ("pairing code (one-time, valid
-// 5 minutes): <code>", "or type its pairing code: <code> on the app's Connect page").
+// 5 minutes): <code>", "for another device only (…), the pairing code: <code>").
 const PAIRING = [/([#&?]token=)[^\s"'&)\\]+/gu, /([#&?]controlTicket=)[^\s"'&)\\]+/gu, /(pairing code[^:\n]{0,40}:\s*)[^\s"'…]+/giu];
 const TEXT = /\.(?:log|md|json|txt|html)$/u;
 

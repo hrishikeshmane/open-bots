@@ -13,7 +13,7 @@ import { baseEnv, cli, executorTraces, plantStandInServer, processesNaming } fro
 
 const RECONNECT = "[openbots] open tabs reconnect by themselves; for a new browser, `openbots pair` gives a link";
 /** A pairing link or code in `output` (printPairing's lines). */
-const LINK = /^\[openbots\] (open: http|pairing code|or type its pairing code)/m;
+const LINK = /^\[openbots\] (open: http|pairing code|for another device only)/m;
 
 describe("openbots restart and the pairing link", { skip: process.platform === "win32" }, () => {
   it("a first start prints its link; a restart says open tabs reconnect, and `pair` gives a link", { timeout: 180_000 }, async () => {

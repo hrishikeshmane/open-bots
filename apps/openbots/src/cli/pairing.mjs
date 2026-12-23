@@ -3,13 +3,13 @@ import * as fs from "node:fs";
 
 import { browserLauncher, openInBrowser } from "../browser.mjs";
 import { browserSessionLabel, createBrowsers } from "../control/browsers.mjs";
-import { challengeControl } from "../control/challenge.mjs";
 import { controlPaths, controlUrl } from "../control/config.mjs";
 import { createDevices } from "../control/devices.mjs";
 import { forgetPairingOrigins, launcherWebPort, pairingControlParams } from "../control/launcher.mjs";
 import { readControlToken } from "../control/token.mjs";
 import { endSignIns } from "../endSignIns.mjs";
 import { cleanEnv } from "../env.mjs";
+import { launcherState, proveLauncher, silentWords, waitingWords } from "../launcherBusy.mjs";
 import { checkListener } from "../listener.mjs";
 import { homeShort } from "../paths.mjs";
 import { terminalQr } from "../remote/qr.mjs";
@@ -50,7 +50,7 @@ export async function verifyPairTargets(cli) {
   const notRunning = () => {
     const asked = cli.ports.t3.source === "--port" && cli.recordedPorts !== null && cli.recordedPorts.t3 !== cli.t3Port ? `, or drop --port (this install runs on :${cli.recordedPorts.t3})` : "";
     const down = cli.recordedPorts === null ? "this install hasn't started yet" : "this install isn't running (it was stopped)";
-    cli.die(liveSupervisor(cli) === null ? `${down}; \`openbots start\` starts it${asked}` : `the server does not answer at ${cli.t3Url}${asked}`, "SERVER_NOT_RUNNING");
+    cli.die(liveSupervisor(cli) === null ? `${down}; \`openbots start\` starts it${asked}` : `the server does not answer at ${cli.t3Url}${asked}`, liveSupervisor(cli) === null ? "SERVER_NOT_RUNNING" : "SERVER_UNHEALTHY");
   };
   if (!env) notRunning();
   const own = ownEnvironmentId(cli);
@@ -67,8 +67,11 @@ export async function verifyPairTargets(cli) {
   if (token) {
     // The recorded port is the supervisor's own; a dev sidecar (scripts/qa/control-sidecar.mjs) has another.
     const sidecar = cli.recordedPorts !== null && cli.ctlPort !== cli.recordedPorts.control;
-    const proof = await challengeControl(cli.ctlPort, token);
-    if (proof.answer === "none") cli.die(`no launcher API answers at ${controlUrl(cli.ctlPort)}; start this install first (\`openbots start\`)`, "SERVER_NOT_RUNNING");
+    const proof = await proveLauncher(cli.ctlPort, token, launcherWait(cli));
+    if (proof.answer === "none") {
+      const [message, word] = silentWords(proof.state, controlUrl(cli.ctlPort));
+      cli.die(message, word);
+    }
     const control = checkListener(cli.ctlPort, { pids: sidecar ? null : supervisorPid === null ? [] : [supervisorPid] });
     if (proof.answer === "other") {
       // A launcher from before the challenge answers it 401 (its bearer gate). On Linux, this
@@ -101,6 +104,9 @@ export async function verifyPairTargets(cli) {
   return env;
 }
 
+/** How a command here waits for its own launcher while that is busy or starting (launcherBusy.mjs), said once. */
+const launcherWait = (cli) => ({ look: () => launcherState(cli.layout, cli.ctlPort), onWait: (state) => cli.say(waitingWords(state)) });
+
 /**
  * A fresh one-time pairing (verifyPairTargets ran first): its code, and the link that carries it,
  * the control API's URL and a one-time 60-second ticket for its token (the secrets only in the
@@ -110,9 +116,9 @@ export async function mintPairingLink(cli) {
   // A launcher API from before the challenge predates pairing tickets too: asking it for one would
   // send it the token (FI-03: nothing goes to a listener that hasn't proved itself), so stop here.
   if (cli.controlPredatesTickets) cli.die("this install's launcher API predates pairing tickets, so a link can't carry one: `openbots restart` updates it, then pair again", "SERVER_UNHEALTHY");
-  const control = await pairingControlParams(cli.layout, { port: cli.ctlPort, webPort: cli.webPort, addOrigins: !cli.values["no-origins"] }).catch((error) => {
+  const control = await pairingControlParams(cli.layout, { port: cli.ctlPort, webPort: cli.webPort, addOrigins: !cli.values["no-origins"], wait: launcherWait(cli) }).catch((error) => {
     const full = diskFullWords(cli, error, "a pairing link couldn't be saved");
-    return full !== null ? cli.die(full, "DISK_FULL") : cli.die(error.message, "SERVER_UNHEALTHY");
+    return full !== null ? cli.die(full, "DISK_FULL") : cli.die(error.message, wordOf(error, "SERVER_UNHEALTHY"));
   });
   const token = mintPairing(cli, control.browserId);
   return { token, link: `${cli.webUrl}/pair?host=${encodeURIComponent(cli.t3Url)}${control.query}#token=${token}${control.fragment}` };
@@ -131,7 +137,7 @@ export async function printPairing(cli, { qr = false, first = null } = {}) {
   } else {
     cli.say(`open: ${link}`);
     cli.say("open the link within a minute (it works once); `openbots pair` prints a fresh one");
-    cli.say(`or type its pairing code: ${token} on the app's Connect page (one-time, valid ${ttl})`);
+    cli.say(`for another device only (its Connect page, through remote access), the pairing code: ${token} (one-time, valid ${ttl}). A browser on this computer needs the link`);
   }
   if (qr) process.stdout.write(`${await terminalQr(link)}\n`);
 }

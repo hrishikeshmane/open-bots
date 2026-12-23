@@ -10,12 +10,14 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { CloudOffIcon, HourglassIcon, RotateCwIcon, WifiOffIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useState } from "react";
 
+import { ConnectAgain } from "../connection/ConnectAgain";
 import { onMac, startFromDesktop } from "../connection/desktopStart";
 import { useActiveServer, useOnline } from "../connection/health";
 import { StartOpenBots } from "../connection/StartOpenBots";
 import { CodeText, CommandLine, launcherCli } from "../connection/ui";
-import { appSavedHere, publishReachCause, reachCause, reachCopy, reachState, readLastOpen, useAppReach, useOutageHealth, useServerRestarting, useServerStopping, useSteadyReason, type LastOpen } from "../../lib/reach";
+import { appSavedHere, publishReachCause, reachCause, reachCopy, reachState, reachPorts, readLastOpen, useAppReach, useOutageHealth, useServerRestarting, useServerStopping, useSteadyReason, type LastOpen } from "../../lib/reach";
 import { useShell } from "../../app/shell/ShellContext";
+import { useServerPort } from "../../connection/serverPort";
 
 const CHAT_ROUTE = /^\/(bots\/[a-z0-9][a-z0-9-]*|threads\/[^/]+\/[^/]+)\/?$/;
 const isLoopback = (hostname: string) => hostname === "127.0.0.1" || hostname === "localhost" || hostname === "[::1]";
@@ -95,7 +97,8 @@ export function ReachBanner() {
   // The page the shell shows (a chat stays one under the Settings modal).
   const pathname = useShell().pathname;
   const onChat = CHAT_ROUTE.test(pathname);
-  const { health: current } = useActiveServer();
+  const { environment, health: current } = useActiveServer();
+  const port = useServerPort(environment?.httpBaseUrl);
   // An outage reads as one, through the reconnect attempts inside it (calm-ui §6).
   const health = useOutageHealth(current);
   const online = useOnline();
@@ -108,7 +111,7 @@ export function ReachBanner() {
   const restarting = useServerRestarting(serverDown, current.state === "connected" || current.state === "syncing");
   const local = isLoopback(window.location.hostname);
   const stopping = useServerStopping(health.state === "server-down");
-  const now = reachState({ online, appReachable, serverDown: health.state === "server-down", restarting, stopping, local });
+  const now = reachState({ port, online, appReachable, serverDown: health.state === "server-down", restarting, stopping, local });
   // One reason at a time, held long enough to read; "the server isn't answering" waits for the probe
   // that can tell it from "the computer doesn't answer" (calm-ui §6).
   const state = useSteadyReason(now === "live" ? null : now, !(now === "server-down" && appReachable === null)) ?? "live";
@@ -118,7 +121,7 @@ export function ReachBanner() {
   const waiting = useWaitingName(pathname);
   const edges = useMainPaneEdges(onChat && state !== "live");
   if (!onChat || state === "live") return null;
-  const copy = reachCopy(state, { local, waiting, saved: appSavedHere(), cli: launcherCli().cli, startable: startFromDesktop !== null, mac: onMac });
+  const copy = reachCopy(state, { local, waiting, saved: appSavedHere(), cli: launcherCli().cli, startable: startFromDesktop !== null, mac: onMac, ports: reachPorts(environment) });
   const Icon = state === "phone-offline" ? WifiOffIcon : waiting !== null ? HourglassIcon : state === "restarting" ? RotateCwIcon : CloudOffIcon;
   return (
     <div
@@ -140,6 +143,7 @@ export function ReachBanner() {
             <CodeText text={copy.body} />
           </p>
           {copy.command ? <CommandLine className="mt-2" command={copy.command} /> : null}
+          {state === "launcher-unproved" ? <ConnectAgain className="mt-2" /> : null}
           {state === "computer-unreachable" && local ? <StartOpenBots className="mt-2" /> : null}
         </div>
       </div>

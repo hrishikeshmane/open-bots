@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-vi.mock("./hooks", () => ({ readActiveEnvironmentPreference: () => "env", subscribeActiveEnvironment: () => () => {} }));
+vi.mock("./activeEnvironment", () => ({ readActiveEnvironmentPreference: () => "env", subscribeActiveEnvironment: () => () => {} }));
 vi.mock("./keptData", () => ({ forgetKept: () => {} }));
 vi.mock("./runtimeConfig", () => ({ remoteConfig: () => null, runtimeConfigReady: Promise.resolve() }));
 vi.mock("../lib/bots/directorySnapshot", () => ({ dropDirectorySnapshot: () => {} }));

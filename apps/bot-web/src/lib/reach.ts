@@ -15,8 +15,10 @@
 import { NOT_CONNECTED_ERROR } from "@open-bots/t3-adapter";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { readLauncherControl } from "../connection/control";
 import { useLauncherTopic } from "../connection/launcherEvents";
 import { healthTopic } from "../connection/launcherTopics";
+import type { PortAnswer } from "../connection/serverPort";
 import { useWakeAt } from "./wakeAt";
 
 // The worker's names (src/sw/routes.ts; reach.test.ts checks they agree). Not imported from there:
@@ -24,7 +26,7 @@ import { useWakeAt } from "./wakeAt";
 export const META_CACHE = "openbots-meta";
 export const LAST_OPEN_KEY = "/__openbots/last-open";
 
-export type ReachState = "live" | "phone-offline" | "restarting" | "computer-unreachable" | "server-down";
+export type ReachState = "live" | "phone-offline" | "restarting" | "computer-unreachable" | "server-down" | "port-taken" | "launcher-silent" | "launcher-unproved";
 
 /**
  * How long after the launcher said it restarts the app keeps saying so (qa-fresh Q-05). Five
@@ -40,15 +42,27 @@ export const RESTART_CAP_MS = 30_000;
  * answering, and, on this computer only, the app's own address too (the launcher serves both and
  * restarts both; a phone that can't reach the computer can't tell a restart from sleep).
  */
-export function reachState(input: { readonly online: boolean; readonly appReachable: boolean | null; readonly serverDown: boolean; readonly restarting?: boolean; readonly stopping?: boolean; readonly local?: boolean }): ReachState {
+export function reachState(input: { readonly port?: PortAnswer | null; readonly online: boolean; readonly appReachable: boolean | null; readonly serverDown: boolean; readonly restarting?: boolean; readonly stopping?: boolean; readonly local?: boolean }): ReachState {
   if (!input.online) return "phone-offline";
+  // Another program has the server's port: the launcher can't bring the server back while it does.
+  if (input.serverDown && input.port === "taken") return "port-taken";
   if (input.restarting === true && (input.appReachable === false ? input.local === true : input.serverDown)) return "restarting";
   if (input.appReachable === false) return "computer-unreachable";
   // Stopped on purpose, on this computer: it isn't running, though its page still answers a moment.
   if (input.stopping === true && input.local === true && input.serverDown) return "computer-unreachable";
-  if (input.serverDown) return "server-down";
+  if (input.serverDown) return launcherTrouble(input) ?? "server-down";
   return "live";
 }
+
+/**
+ * This page's own address answers and the launcher gives it no answer it can use, though one process
+ * serves both. `launcher-silent`: nothing answers on its port, as through an SSH tunnel that forwards
+ * only the others. `launcher-unproved`: something does, without a proof: the launcher, which has no
+ * record of this browser any more, or another program there. The page can't ask about the server
+ * then, and sends it nothing (connection/serverPort.ts).
+ */
+export const launcherTrouble = (input: { readonly appReachable: boolean | null; readonly port?: PortAnswer | null }): "launcher-silent" | "launcher-unproved" | null =>
+  input.appReachable !== true ? null : input.port === "silent" ? "launcher-silent" : input.port === "unproved" ? "launcher-unproved" : null;
 
 /** The launcher's health as the page last heard it: `live` (it answers now) and its last word (bot-kit ControlHealth `stopping`). */
 export interface LauncherWord {
@@ -213,6 +227,13 @@ export function useAppReach(when: boolean, intervalMs = 10_000): boolean | null 
   return reachable;
 }
 
+/** The server's and the launcher's port numbers as this browser knows them, for the words above. */
+export function reachPorts(server: { readonly environmentId: string; readonly httpBaseUrl: string | null } | null): { readonly server: string; readonly launcher: string } | undefined {
+  const launcher = server === null ? undefined : readLauncherControl(server.environmentId)?.url;
+  if (server?.httpBaseUrl == null || launcher === undefined) return undefined;
+  return { server: new URL(server.httpBaseUrl).port, launcher: new URL(launcher).port };
+}
+
 export interface LastOpen {
   readonly path: string;
   readonly name: string | null;
@@ -259,6 +280,12 @@ export function reachCause(state: ReachState, local: boolean): string | null {
       return local ? "OpenBots isn't running on this computer" : "Can't reach your computer";
     case "server-down":
       return "OpenBots' server isn't answering";
+    case "port-taken":
+      return "Another program is using OpenBots' port";
+    case "launcher-silent":
+      return "This page can't reach all of OpenBots";
+    case "launcher-unproved":
+      return "OpenBots doesn't recognize this browser";
   }
 }
 
@@ -318,7 +345,7 @@ export function withReachCause(text: string, cause: string | null): string {
  */
 export function reachCopy(
   state: Exclude<ReachState, "live">,
-  options: { readonly local: boolean; readonly waiting: string | null; readonly saved?: boolean; readonly cli?: string; readonly startable?: boolean; readonly mac?: boolean },
+  options: { readonly local: boolean; readonly waiting: string | null; readonly saved?: boolean; readonly cli?: string; readonly startable?: boolean; readonly mac?: boolean; readonly ports?: { readonly server: string; readonly launcher: string } | undefined },
 ): { readonly title: string; readonly body: string; readonly command?: string } {
   const waiting = options.waiting;
   const startCommand = `${options.cli ?? "openbots"} start`;
@@ -349,6 +376,22 @@ export function reachCopy(
               ? "It may be asleep, or the connection to it dropped. This is the copy of the app saved on this device; nothing can be answered until it's back."
               : "It may be asleep, or the connection to it dropped. Nothing can be answered until it's back.",
           };
+    case "port-taken": {
+      const title = waiting ? `${waiting} is waiting, but another program is using OpenBots' port` : reachCause("port-taken", options.local)!;
+      const port = options.ports ? ` ${options.ports.server}` : "";
+      return { title, body: `Another program listens on port${port}, where OpenBots' server belongs, so this page sends nothing there. Stop that program and OpenBots comes back by itself. This says which one it is:`, command: `${options.cli ?? "openbots"} status` };
+    }
+    case "launcher-silent": {
+      const title = waiting ? `${waiting} is waiting, but this page can't reach all of OpenBots` : reachCause("launcher-silent", options.local)!;
+      const port = options.ports ? ` ${options.ports.launcher}` : "";
+      const forward = options.ports ? `, with \`-L ${options.ports.launcher}:127.0.0.1:${options.ports.launcher}\`` : "";
+      return { title, body: `Its port${port} doesn't answer here, so this page can't check the server and sends it nothing. OpenBots tabs open since before the last update can be in its way: close or reload them. Through an SSH tunnel, forward that port too${forward}. Otherwise restart OpenBots.` };
+    }
+    case "launcher-unproved": {
+      const title = waiting ? `${waiting} is waiting, but OpenBots doesn't recognize this browser` : reachCause("launcher-unproved", options.local)!;
+      const port = options.ports ? ` ${options.ports.launcher}` : "";
+      return { title, body: `Either it no longer knows this browser, or another program answers on its port${port}. This page can't tell which, so it sends nothing. If this says OpenBots is running and names no other program, connect this browser again.`, command: `${options.cli ?? "openbots"} status` };
+    }
     case "server-down": {
       // The computer answers, so its launcher runs: a server it can't bring back keeps exiting (a
       // crash loop), where `start` only says it is running. `status` says why, and what to run.

@@ -427,10 +427,10 @@ also downloads a compatible glibc (about 3.5 MB, pinned by checksum).
 Setup and `openbots start` open a signed-in link in your browser when you run them at a desktop
 (`xdg-open` on Linux). Over SSH, on a machine with no desktop, or from a script, they print it
 instead. It opens OpenBot's chat, or **Set up** if something still needs you. Open the link
-within a minute: it works once. The pairing code printed beside it can be typed on the app's
-Connect page instead, once, for 15 minutes. A code connects your chats only: **Set up** then
-says **Finish connecting this browser** and shows `openbots pair`, because the browser still needs
-a link (from `openbots pair` or `openbots open`) or a code from a browser you connected before. `openbots open` opens a new link; `openbots open
+within a minute: it works once. The pairing code printed beside it is for another device only: type
+it on the app's Connect page there, once, within 15 minutes. A browser on this computer needs the
+link, because the link also brings the key it uses to check that OpenBots is really there before it
+sends anything. `openbots open` opens a new link; `openbots open
 --print` prints it with a QR code, for a machine with no browser, and `openbots pair` prints it
 without one. Treat both as a password.
 

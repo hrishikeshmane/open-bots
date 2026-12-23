@@ -7,10 +7,10 @@ import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { t3 } from "../../connection/client";
-import { controlFromLink, redeemLinkControl, setLauncherControl } from "../../connection/control";
+import { controlFromLink, redeemLinkControl } from "../../connection/control";
 import { setActiveEnvironment } from "../../connection/hooks";
-import { runCommand } from "../../lib/commands";
+import { pairServer } from "../../connection/pairServer";
+import { needsKey } from "../../connection/serverPort";
 import { withdrawOwnRequest } from "./ConnectBrowser";
 import { afterPairing } from "./firstRun";
 import { refreshLauncher } from "./launcher";
@@ -73,16 +73,20 @@ export function PairRoute() {
       control.current = redeemed.control;
     }
     const pairingUrl = stripControlToken(link);
-    let result = await runCommand(t3.servers.pair, { pairingUrl });
+    if (needsKey(new URL(link).searchParams.get("host") ?? link, control.current)) {
+      setPhase(failed("This link connects only your chats, and a browser on this computer needs its Bots too. Run the command below for a full link.", false));
+      return;
+    }
+    const pair = () => pairServer({ pairingUrl }, control.current);
+    let result = await pair();
     if (!result.ok && !codeRejected(result.error)) {
       await sleep(RETRY_MS);
-      result = await runCommand(t3.servers.pair, { pairingUrl });
+      result = await pair();
     }
     if (!result.ok) {
       setPhase(failed(humanizePairingError(result.error, { pairCommand: BELOW, kind: "link" }), !codeRejected(result.error)));
       return;
     }
-    if (control.current !== null) setLauncherControl(result.value, control.current);
     setActiveEnvironment(result.value);
     void withdrawOwnRequest();
     void refreshLauncher();

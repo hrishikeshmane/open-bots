@@ -1,9 +1,11 @@
 /**
- * Keeps `keptData.ts` true to what the server says, for every saved server, whatever is on screen:
+ * Keeps `keptData.ts` true to what the server (or the launcher, which this page asks first:
+ * serverPort.ts) says, for every saved server, whatever is on screen:
  * a connection the server accepted is written down; a session the server refuses (signed out from
  * another device, a revoked browser or phone, a session that ran out), live or on the first try
  * after a load, deletes at once everything this browser kept of that server: its chats, shell and
- * server config (the adapter's cache), its Bot directory and the Bot names the sidebar remembered.
+ * server config (the adapter's cache), its Bot directory, the Bot names the sidebar remembered and the
+ * pictures its chats showed (this page's memory).
  */
 import { connectionHealth } from "@open-bots/bot-kit/readiness";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
@@ -14,6 +16,7 @@ import { forgetKnownNames } from "../lib/bots/knownNames";
 import { runCommand } from "../lib/commands";
 import { t3 } from "./client";
 import { markConfirmed, markSignedOut } from "./keptData";
+import { onEnded } from "./serverPort";
 
 /** Deletes what this browser keeps of a server the browser is signed out of. */
 export function dropKeptData(environmentId: EnvironmentId): void {
@@ -54,10 +57,16 @@ export function watchKeptData(): () => void {
       check(environmentId);
     }
   };
+  const offEnded = onEnded((id) => {
+    if (last.get(id) === "refused") return;
+    last.set(id, "refused");
+    dropKeptData(id as EnvironmentId);
+  });
   const release = appAtomRegistry.subscribe(t3.servers.listAtom, sync);
   sync();
   return () => {
     release();
+    offEnded();
     for (const stop of watched.values()) stop();
     watched.clear();
   };

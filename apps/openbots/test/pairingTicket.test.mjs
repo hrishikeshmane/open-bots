@@ -137,6 +137,30 @@ describe("pairing tickets on the control API", () => {
   });
 });
 
+describe("a pairing ticket from a launcher that answers late", () => {
+  it("is waited for while this install's own launcher is busy, and only then; past the wait it says busy", async () => {
+    const api = http.createServer((_request, response) => setTimeout(() => (response.setHeader("content-type", "application/json"), response.end(JSON.stringify({ ticket: "obt_late" }))), 1_500));
+    await new Promise((resolve) => api.listen(0, "127.0.0.1", resolve));
+    const { port } = api.address();
+    try {
+      const said = [];
+      const [late, notOurs, tooLate] = await Promise.allSettled([
+        mintControlTicket(port, "token", { wait: { afterMs: 200, look: () => "busy", onWait: (state) => said.push(state) } }),
+        mintControlTicket(port, "token", { wait: { afterMs: 200, look: () => null } }),
+        mintControlTicket(port, "token", { wait: { afterMs: 200, waitMs: 400, look: () => "busy" } }),
+      ]);
+      assert.equal(late.value, "obt_late");
+      assert.deepEqual(said, ["busy"]);
+      assert.match(notOurs.reason.message, /did not answer for a pairing ticket/);
+      assert.match(tooLate.reason.message, /running but busy/);
+      assert.equal(tooLate.reason.word, "TIMEOUT");
+    } finally {
+      api.closeAllConnections();
+      api.close();
+    }
+  });
+});
+
 describe("the ticket request survives a launcher API that stalls past its keep-alive limit", () => {
   it("is sent on a fresh connection, so a stalled API can't reset it (pair's \"fetch failed\", ECONNRESET)", { skip: process.platform === "win32" && "SIGSTOP" }, async () => {
     // Node's default limits: idle 5 s (+1 s grace); the client keeps a socket at most 5 - 2 s.

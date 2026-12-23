@@ -15,45 +15,16 @@ import { reservedServerReason } from "@open-bots/t3-adapter";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { runCommand } from "../lib/commands";
+import { readActiveEnvironmentPreference, setActiveEnvironment, subscribeActiveEnvironment } from "./activeEnvironment";
 import { t3 } from "./client";
+
+export { readActiveEnvironmentPreference, setActiveEnvironment, subscribeActiveEnvironment };
 
 export type SavedEnvironment = ServerView;
 
 export function useSavedEnvironments(): { readonly isReady: boolean; readonly environments: ReadonlyArray<SavedEnvironment> } {
   const state = useAtomValue(t3.servers.listAtom);
   return { isReady: state.isReady, environments: state.servers };
-}
-
-const ACTIVE_KEY = "openbots:active-environment";
-const activeListeners = new Set<() => void>();
-
-function readActivePreference(): string | null {
-  try {
-    return window.localStorage.getItem(ACTIVE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-/** The server the user picked last (outside React); null when none is stored. */
-export function readActiveEnvironmentPreference(): string | null {
-  return readActivePreference();
-}
-
-/** Notifies when the active server changes. */
-export function subscribeActiveEnvironment(listener: () => void): () => void {
-  activeListeners.add(listener);
-  return () => activeListeners.delete(listener);
-}
-
-export function setActiveEnvironment(environmentId: EnvironmentId | null): void {
-  try {
-    if (environmentId === null) window.localStorage.removeItem(ACTIVE_KEY);
-    else window.localStorage.setItem(ACTIVE_KEY, environmentId);
-  } catch {
-    // ignore
-  }
-  for (const listener of activeListeners) listener();
 }
 
 /** The environment feature code should read from, or null when none is saved. */
@@ -80,11 +51,8 @@ export function useActiveEnvironment(): SavedEnvironment | null {
   const { environments } = useSavedEnvironments();
   useReservedServerGuard(environments);
   const preferred = useSyncExternalStore(
-    (listener) => {
-      activeListeners.add(listener);
-      return () => activeListeners.delete(listener);
-    },
-    readActivePreference,
+    subscribeActiveEnvironment,
+    readActiveEnvironmentPreference,
     () => null,
   );
   const enabled = environments.filter((environment) => environment.enabled && reservedServerReason(environment.httpBaseUrl) === null);
