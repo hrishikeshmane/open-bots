@@ -46,7 +46,8 @@ export const CACHE_LIMITS = {
    * opened by navigation while the page before, kept in the back/forward cache, still had its own
    * open of this database pending: the new open waited behind it, and every chat page stayed blank
    * for the full 3 s before asking the server. A local disk answers in tens of ms; past this the
-   * server is as quick.
+   * server is as quick. Only where the server can answer (`load`'s `instead`): with the computer
+   * off nothing else comes, so a late answer from the disk is waited for (`operationMs`).
    */
   loadMs: 500,
 } as const;
@@ -59,7 +60,8 @@ export class CacheDatabaseError extends Schema.TaggedError<CacheDatabaseError>()
 const isCacheDatabaseError = Schema.is(CacheDatabaseError);
 
 export interface CacheDatabase {
-  readonly load: (environmentId: string, kind: CacheKind, key: string) => Effect.Effect<Option.Option<string>, CacheDatabaseError>;
+  /** Gives up after `loadMs`, but not before `instead` is done: who can answer in its place (at once when not given). */
+  readonly load: (environmentId: string, kind: CacheKind, key: string, instead?: Effect.Effect<void>) => Effect.Effect<Option.Option<string>, CacheDatabaseError>;
   /** `current` is asked as the write's transaction starts: false (a clear or a newer save came first) writes nothing. */
   readonly save: (environmentId: string, kind: CacheKind, key: string, payload: string, current?: () => boolean) => Effect.Effect<void, CacheDatabaseError>;
   readonly remove: (environmentId: string, kind: CacheKind, key: string) => Effect.Effect<void, CacheDatabaseError>;
@@ -397,7 +399,7 @@ export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLim
   });
 
   /** A connection the browser closed without telling us fails with InvalidStateError: open again once. */
-  const withDatabase = <A>(use: (database: IDBDatabase) => Effect.Effect<A, CacheDatabaseError>, within = timeout) => {
+  const withDatabase = <A>(use: (database: IDBDatabase) => Effect.Effect<A, CacheDatabaseError>) => {
     const attempt = Effect.flatMap(connect, (database) =>
       use(database).pipe(
         Effect.tapError((error) =>
@@ -412,7 +414,7 @@ export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLim
         (error) => error.detail.includes("InvalidStateError"),
         () => attempt,
       ),
-      Effect.timeout(within),
+      Effect.timeout(timeout),
       Effect.mapError((error) => (isCacheDatabaseError(error) ? error : failure("timeout", error))),
     );
   };
@@ -434,7 +436,7 @@ export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLim
   };
 
   return {
-    load: (environmentId, kind, key) =>
+    load: (environmentId, kind, key, instead = Effect.void) =>
       withDatabase((database) =>
         transact(database, kind === "thread" ? "readwrite" : "readonly", "load", (stores) => {
           const id = entryKey(environmentId, kind, key);
@@ -449,8 +451,7 @@ export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLim
           };
           return () => found;
         }),
-        Duration.millis(Math.min(limits.loadMs, limits.operationMs)),
-      ),
+      ).pipe(Effect.raceFirst(Effect.sleep(Duration.millis(limits.loadMs)).pipe(Effect.andThen(instead), Effect.andThen(Effect.fail(new CacheDatabaseError({ detail: `load: no answer within ${limits.loadMs} ms` })))))),
     save: (environmentId, kind, key, payload, current = () => true) =>
       withDatabase((database) =>
         transact(database, "readwrite", "save", (stores) => {
