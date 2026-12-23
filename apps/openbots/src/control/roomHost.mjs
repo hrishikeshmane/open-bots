@@ -757,6 +757,7 @@ export function createRoomHost({
     const roster = botMembers(spec).map((candidate) => ({ slug: candidate.slug, mentionName: candidate.mentionName, name: ctx.names.get(candidate.slug) ?? candidate.mentionName, lead: candidate.role === "lead" }));
     if (seatSourceDigest(paths, turn.slug, { roomName: spec.name, purpose: spec.purpose, roster }) !== member.personaSyncedFrom) {
       const kit = await loadRoomsKit();
+      await settingsSettled(paths);
       const made = writeSeatFolder(paths, kit, { room: slug, roomName: spec.name, purpose: spec.purpose, bot: turn.slug, roster });
       await ensureSettings();
       await update(slug, ({ state: current }) => ({ state: { ...current, members: current.members.map((candidate) => (candidate.slug === turn.slug ? { ...candidate, personaSyncedFrom: made.personaSyncedFrom } : candidate)) } }));

@@ -99,6 +99,7 @@ export function runInThread(message, { worker: file = WORKER, warn = (text) => p
       return;
     }
     let answered = false;
+    let failure = null;
     const unanswered = (why) => {
       if (answered) return;
       answered = true;
@@ -110,8 +111,9 @@ export function runInThread(message, { worker: file = WORKER, warn = (text) => p
       if (answer.error === undefined) resolve(answer);
       else reject(thrown(answer));
     });
-    worker.once("error", (error) => unanswered(error?.message ?? error));
-    worker.once("exit", (code) => unanswered(`exit ${code}`));
+    // Only once the thread has ended: the caller's own pass never runs beside what is left of this one.
+    worker.once("error", (error) => (failure = String(error?.message ?? error)));
+    worker.once("exit", (code) => unanswered(failure ?? `exit ${code}`));
   });
   passes.add(pass);
   return pass.finally(() => passes.delete(pass));

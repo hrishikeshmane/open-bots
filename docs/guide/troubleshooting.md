@@ -85,7 +85,7 @@ private-word scan, so only people building OpenBots from source meet them. The w
 | `RATE_LIMITED` | There were too many tries in a short time. | Wait a minute, then try again. |
 | `UPSTREAM_FAILED` | Something OpenBots asked on your behalf (Slack or Telegram, a Bot's browser, the model writing a draft, the server's download during setup) didn't answer, or answered with an error. | A service OpenBots needs didn't answer: check the network, then try again. |
 | `UNAVAILABLE` | The part of OpenBots that answers this isn't running right now. | That part of OpenBots isn't running: `openbots status` says why. |
-| `TIMEOUT` | It took too long: an answer didn't come, or another `openbots` command held a file it needed. | It took too long: try again; `openbots logs` says more. |
+| `TIMEOUT` | It took too long: an answer didn't come (OpenBots was busy or still starting, and the message says so), or another `openbots` command held a file it needed. | It took too long: try again; `openbots logs` says more. |
 | `INTERNAL` | Something went wrong that OpenBots didn't expect: a bug. | Something unexpected broke: run it again with `--verbose` and open an issue with what it prints. |
 
 ## Common problems

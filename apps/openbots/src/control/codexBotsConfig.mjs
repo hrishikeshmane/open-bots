@@ -32,7 +32,7 @@ import { ensureRoot, isPlaceholder, readManaged, removeManaged, writeManaged, wr
 import { botsPath, findOnPath, homePointers, refusedCodexBwrap, refusedCodexBwrapProblem, refusedRecordedBwrap, sandboxToolsBin } from "./sandbox.mjs";
 import { providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
-import { codexComputerServer, computerRoot, ensureComputerRoot } from "../computer/enable.mjs";
+import { codexComputerServer, computerBotSteps, computerRoot, ensureComputerRoot } from "../computer/enable.mjs";
 import { COMPUTER_SERVER } from "../computer/tools.mjs";
 
 export const CODEX_BOTS_INSTANCE_ID = "codex-bots";
@@ -1036,7 +1036,7 @@ async function ensurePrepareAsync(paths, options) {
   const codexVersion = options.versionRun ? installedCodexVersion(codex.codex, { env: options.env, run: options.versionRun }) : await installedCodexVersionAsync(codex.codex, { env: options.env });
   const head = prepareFolders(paths, codex, codexVersion);
   head.problems.push(...(await ensureFolderConfigsAsync(head.botFolders, { tempDirs: botFolderTempDirs(paths) })));
-  return prepareTail(paths, head, await scanCodexFoldersAsync(head.botFolders));
+  return prepareTailAsync(paths, head, await scanCodexFoldersAsync(head.botFolders));
 }
 
 /** ensurePrepare up to the Codex it runs (its version is read next, by the caller). */
@@ -1087,11 +1087,33 @@ function prepareFolders(paths, { env, trial, freshTrial, now, state, problems, b
 }
 
 /** ensurePrepare from the scan of the Bot folders (their configs written; `plants`: its answer) on. */
-function prepareTail(paths, { env, trial, freshTrial, now, state, problems, built, codex, codexVersion, denies, botFolders }, plants) {
+function prepareTail(paths, head, plants) {
+  const steps = tailSteps(paths, head, plants);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** prepareTail with the thread given back between its steps: the same steps in the same order. */
+async function prepareTailAsync(paths, head, plants) {
+  const breathe = breather();
+  const steps = tailSteps(paths, head, plants);
+  let step = steps.next();
+  while (!step.done) {
+    await breathe();
+    step = steps.next();
+  }
+  return step.value;
+}
+
+/** prepareTail's one pass: it pauses (yields) between steps, never between reading config.toml and writing it. */
+function* tailSteps(paths, { env, trial, freshTrial, now, state, problems, built, codex, codexVersion, denies, botFolders }, plants) {
   for (const { folder, names } of plants) {
     problems.push(`Codex would load ${names.join(", ")} in ${folder}: that Bot cannot run on codex-bots until they are removed (codex_config_in_folder)`);
   }
+  yield;
   const hostSkills = discoverAgentsSkills(paths);
+  yield;
 
   // CODEX_HOME's own instruction files: AGENTS.md stays empty, AGENTS.override.md never exists.
   const agents = readText(paths.codexBotsDir, ["AGENTS.md"], 256 * 1024);
@@ -1117,11 +1139,14 @@ function prepareTail(paths, { env, trial, freshTrial, now, state, problems, buil
     }
   }
 
-  const managed = managedCodexConfig({ denies: denies.entries, botFolders, hostSkills, zdotdir: canonicalPath(paths.codexZdotdir), injectedMcpServers: paths.injectedMcpServers ?? [], computer: codexComputerServer(paths) });
+  const computer = codexComputerServer(paths, { bots: yield* computerBotSteps(paths) });
+  yield;
+  const managed = managedCodexConfig({ denies: denies.entries, botFolders, hostSkills, zdotdir: canonicalPath(paths.codexZdotdir), injectedMcpServers: paths.injectedMcpServers ?? [], computer });
   const existing = readText(paths.codexBotsDir, [CODEX_CONFIG_FILE]) ?? "";
   const rendered = renderCodexBotsConfig(managed, existing);
   problems.push(...rendered.problems);
   writeManaged(paths.codexBotsDir, [CODEX_CONFIG_FILE], rendered.text, { mode: 0o600 });
+  yield;
 
   // `trial: false` (the periodic ensure) keeps the last trial's answer, unless it was a failure:
   // that one is tried again (RC3-04). `freshTrial` (Re-check) runs it even if one just failed.

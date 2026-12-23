@@ -47,7 +47,7 @@ import { quarantineViolation } from "./appQuarantine.mjs";
 import { installedConnectorRules } from "./connectors.mjs";
 import { endpointProblems, readEndpoints, t3McpUrl } from "./endpoints.mjs";
 import { executorDenyPaths } from "./executor.mjs";
-import { chmodManaged, ensureRoot, GuardError, removeManaged, writeManaged } from "./fsguard.mjs";
+import { chmodManaged, ensureRoot, GuardError, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
 import { ADMITTED_SIGNALS, auditSessions, configuredOptInServers, discoverConfiguredMcpServers } from "./mcpPolicy.mjs";
 import { dropInvalidPreservedSettings } from "./settingsShape.mjs";
 import { discoverHostAgents, discoverHostSkills, discoverNestedBotSkills, hostMemoryExcludes } from "./hostContext.mjs";
@@ -58,10 +58,10 @@ import { COMPUTER_SERVER } from "../computer/tools.mjs";
 import { T3_GUARDED_TOOLS as GUARDED_TOOL_NAMES } from "./t3Guard/index.mjs";
 import { folderHooksProblem, t3GuardInstall } from "./t3Guard/api.mjs";
 import { ASK_RULE, RESERVED_MCP_SERVERS } from "./botsPolicy.mjs";
-import { BOTS_SETTINGS_CREATE_LIMIT, BOTS_SETTINGS_LOCK, CLAUDE_SETTINGS_MAX_BYTES, CLAUDE_STATE_FILE, connectorSandboxPolicy, lockdownProblem, OPTIONS_FILE, readJson, readOptions, readState, SETTINGS_FILE, settingsSizeOf, STATE_FILE, uncoveredBotFolders, validateAskRules, validateOptions } from "./botsSettingsState.mjs";
+import { BOTS_SETTINGS_CREATE_LIMIT, BOTS_SETTINGS_LOCK, CLAUDE_SETTINGS_MAX_BYTES, CLAUDE_STATE_FILE, connectorSandboxPolicy, lockdownProblem, MAX_SETTINGS_BYTES, OPTIONS_FILE, readJson, readOptions, readState, SETTINGS_FILE, settingsSizeOf, STATE_FILE, uncoveredBotFolders, validateAskRules, validateOptions } from "./botsSettingsState.mjs";
 import { allowedMcpServerNames, botRootDenyWrites, denyWriteBytes, LAST_RESORT_MAX_BYTES, lastResortRules, lockdownRules, managedRules, spellings } from "./botsRules.mjs";
 import { withCanonicalPaths } from "../paths.mjs";
-import { isLockTimeout, tryAcquireLock, waitForLockFree, withLockSync } from "../lock.mjs";
+import { isLockTimeout, lockTimeout, tryAcquireLock, waitForLockFree, withLockSync } from "../lock.mjs";
 import { ensuresStopped, inTurn, notWriting, runInThread, settingsIdleNow, whileWriting } from "./botsSettingsThread.mjs";
 import { buildBotsSettings } from "./botsSettingsMerge.mjs";
 import { botsProviderInfo } from "./botsProviderInfo.mjs";
@@ -189,7 +189,7 @@ export const ensureUnderLock = (paths, options) => withCanonicalPaths(() => ensu
  * the write). A lock still not taken after `waitMs` throws before anything is read or written, as
  * ensureBotsSettings does: the files stay as the last ensure left them.
  */
-export async function ensureBotsSettingsWhenFree(paths, { prepare = async () => ({}), waitMs = BOTS_SETTINGS_LOCK_WAIT_MS, ...options } = {}) {
+export async function ensureBotsSettingsWhenFree(paths, { prepare = async () => ({}), waitMs = BOTS_SETTINGS_LOCK_WAIT_MS, worker, ...options } = {}) {
   const file = path.join(paths.controlDir, BOTS_SETTINGS_LOCK);
   return inTurn(file, async () => {
     ensureRoot(paths.controlDir);
@@ -201,13 +201,20 @@ export async function ensureBotsSettingsWhenFree(paths, { prepare = async () => 
       if (ensuresStopped()) throw new Error("OpenBots is stopping: the Bots' settings stay as they are, and its next start writes them");
       const release = tryAcquireLock(file);
       if (release === null) {
-        if (Date.now() >= deadline) await waitForLockFree(file, { timeoutMs: 0 });
+        if (Date.now() >= deadline) throw lockTimeout(file);
+        // Also a lock that names this process and that nothing here holds (one an earlier launcher left, whose pid
+        // is ours now, as in a container): waitForLockFree takes it for our own and never waits for it.
+        await new Promise((resolve) => setTimeout(resolve, 100));
         continue;
       }
       try {
         return await whileWriting(file, async () => {
-          const answer = await runInThread({ paths, options: asked, facts: sandboxFacts.read() });
-          if (answer === null) return ensureUnderLock(paths, asked);
+          const before = passFiles(paths);
+          const answer = await runInThread({ paths, options: asked, facts: sandboxFacts.read() }, worker === undefined ? {} : { worker });
+          if (answer === null) {
+            undoCutPass(paths, before);
+            return ensureUnderLock(paths, asked);
+          }
           sandboxFacts.adopt(answer.facts);
           return answer.info;
         });
@@ -216,6 +223,29 @@ export async function ensureBotsSettingsWhenFree(paths, { prepare = async () => 
       }
     }
   });
+}
+
+/** The two files a pass writes last, as they are: the settings, then the record of what the launcher put in them. */
+function passFiles(paths) {
+  const read = (root, name) => {
+    try {
+      return readManaged(root, [name], { maxBytes: MAX_SETTINGS_BYTES })?.toString("utf8") ?? null;
+    } catch {
+      return null; // a link or a file too large: the pass itself says so
+    }
+  };
+  return { settings: read(paths.claudeBotsDir, SETTINGS_FILE), record: read(paths.controlDir, STATE_FILE) };
+}
+
+/**
+ * A worker that ended between those two writes left settings nothing recorded: the next pass would
+ * keep its rules as the person's own, for good. The settings of before are put back for the pass
+ * that follows in the same turn. (None before: what it wrote stays; no settings would be worse.)
+ */
+function undoCutPass(paths, before) {
+  const now = passFiles(paths);
+  if (before.settings === null || now.settings === before.settings || now.record !== before.record) return;
+  writeManaged(paths.claudeBotsDir, [SETTINGS_FILE], before.settings, { mode: 0o600 });
 }
 
 /** Whether an ensure of this process is under way or waiting its turn. */

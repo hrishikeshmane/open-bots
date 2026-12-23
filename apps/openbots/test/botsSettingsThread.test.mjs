@@ -74,7 +74,7 @@ describe("the Bots' settings ensure off the launcher's thread", () => {
     assert.ok(silence < onThread / 3, `the thread was held ${Math.round(silence)} ms; the pass takes ${Math.round(onThread)} ms on it`);
   });
 
-  it("runs one at a time in the order asked for, and `settingsSettled` waits for all of them", async () => {
+  it("runs one at a time in the order asked for, and `settingsSettled` waits for the one that is writing", async () => {
     const paths = machine(6);
     const lock = path.join(paths.controlDir, BOTS_SETTINGS_LOCK);
     const order = [];
@@ -196,6 +196,72 @@ describe("the Bots' settings ensure off the launcher's thread", () => {
     const quiet = [];
     assert.equal(await runInThread({ probe: () => {} }, { warn: (line) => quiet.push(line) }), null);
     assert.deepEqual(quiet, []);
+  });
+
+  it("a worker cut between the settings and the record of them: what it wrote is never kept as the person's own", async () => {
+    const paths = machine(3);
+    await ensureBotsSettingsWhenFree(paths, { env: ENV });
+    const settings = path.join(paths.claudeBotsDir, "settings.json");
+    const mine = JSON.parse(fs.readFileSync(settings, "utf8"));
+    mine.permissions.deny.push("Read(/mine/**)");
+    fs.writeFileSync(settings, JSON.stringify(mine));
+    // A pass while a fourth Bot was there, cut before its record; the Bot is gone when the next one runs.
+    const cut = path.join(root, "cut.mjs");
+    fs.writeFileSync(
+      cut,
+      `import * as fs from "node:fs";
+import { workerData } from "node:worker_threads";
+import { ensureUnderLock } from ${JSON.stringify(new URL("../src/control/botsSettings.mjs", import.meta.url).href)};
+// In a later turn, as the real one: see "a worker that ends in the middle of a pass".
+setImmediate(() => {
+const { paths, options } = workerData;
+const record = paths.controlDir + "/bots-settings.state.json";
+const before = fs.readFileSync(record);
+const folder = paths.projectsDir + "/bot-cut";
+fs.mkdirSync(folder);
+ensureUnderLock(paths, options);
+fs.writeFileSync(paths.projectsDir + "/../cut-wrote.json", fs.readFileSync(paths.claudeBotsDir + "/settings.json"));
+fs.writeFileSync(record, before);
+fs.rmSync(folder, { recursive: true });
+process.exit(3);
+});
+`,
+    );
+    await ensureBotsSettingsWhenFree(paths, { env: ENV, worker: pathToFileURL(cut) });
+    assert.match(fs.readFileSync(path.join(paths.projectsDir, "..", "cut-wrote.json"), "utf8"), /bot-cut/, "(witness) the cut pass wrote that Bot's rules");
+    const now = fs.readFileSync(settings, "utf8");
+    assert.doesNotMatch(now, /bot-cut/);
+    assert.match(now, /\/mine\//, "the person's own rule stays");
+  });
+
+  it("a worker that ends in the middle of a pass never takes this process with it: the pass isn't part of loading its file", () => {
+    // Node ends the whole process when a worker ends while its own file is still being evaluated and a
+    // module that awaits is among its imports: so that file imports nothing of ours and runs in a later turn.
+    const code = fs.readFileSync(new URL("../src/control/botsSettingsWorker.mjs", import.meta.url), "utf8");
+    assert.deepEqual([...code.matchAll(/^import .* from "(.*)";$/gm)].map((match) => match[1]), ["node:worker_threads"]);
+    assert.match(code, /^setImmediate\(async \(\) => \{$/m);
+    assert.doesNotMatch(code, /^(const .*await|await )/m);
+  });
+
+  it("the caller's own pass begins only once the worker thread has ended", async () => {
+    const left = path.join(root, "left.txt");
+    const slow = path.join(root, "slow-end.mjs");
+    fs.writeFileSync(slow, `import * as fs from "node:fs";\nprocess.on("exit", () => { const until = Date.now() + 300; while (Date.now() < until); fs.writeFileSync(${JSON.stringify(left)}, "ended"); });\nthrow new Error("no memory");\n`);
+    const said = [];
+    assert.equal(await runInThread({}, { worker: pathToFileURL(slow), warn: (line) => said.push(line) }), null);
+    assert.equal(fs.existsSync(left), true, "what the thread still did came first");
+    assert.match(said.join("\n"), /ended without an answer \(no memory\)/);
+  });
+
+  it("a lock that names this process and nothing here holds is waited for without a spin, then said", async () => {
+    const paths = machine(1);
+    fs.mkdirSync(paths.controlDir, { recursive: true });
+    const lock = path.join(paths.controlDir, BOTS_SETTINGS_LOCK);
+    fs.writeFileSync(lock, `${process.pid} left ${new Date().toISOString()}\n`);
+    let tries = 0;
+    await assert.rejects(ensureBotsSettingsWhenFree(paths, { env: ENV, waitMs: 600, prepare: async () => ((tries += 1), {}) }), /timed out waiting for .*bots-settings\.lock/);
+    assert.ok(tries >= 2 && tries <= 8, `${tries} tries in 0.6 s`);
+    assert.equal(fs.existsSync(path.join(paths.claudeBotsDir, "settings.json")), false, "nothing was written without the lock");
   });
 
   it("a stop waits for the pass under way, and starts no other", () => {

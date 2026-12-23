@@ -273,7 +273,7 @@ its path; about 1.2 KB a Bot per spelling with short paths, measured 3.2 KB with
 
 An ensure is one synchronous pass, 7 s at 1,200 Bot folders and 15 s when it writes the lock-down at
 1,500 (measured). On the launcher's one thread every permission check, page and pairing ticket waited
-that long; a pairing ticket gives up after 10 s. So in the launcher the whole pass runs in a worker
+that long, right after a start said it was up. So in the launcher the whole pass runs in a worker
 thread (`botsSettingsThread.mjs`, started per ensure from `botsSettingsWorker.mjs`) while the
 launcher's thread holds the lock. What keeps it the same pass:
 - One ensure of an install at a time, in the order asked for (`inTurn`).
@@ -282,12 +282,22 @@ launcher's thread holds the lock. What keeps it the same pass:
 - A stop of the launcher waits for the pass under way and starts no other (`stopEnsures`): cut
   between the settings and the record of what the launcher wrote, the next start would keep the cut
   pass's rules as the person's own.
-- With no worker (no memory for it), the pass runs on the launcher's thread as before and the log
-  says so: the settings are always written.
+- With no worker (no memory for it, or it ended without an answer), the pass runs on the launcher's
+  thread as before and the log says so: the settings are always written. It begins only once the
+  worker thread has ended, and first puts back the settings of before when the worker was cut between
+  them and their record.
+- The worker's file loads and runs everything in a later turn: a worker thread that ends while its
+  own file is still being evaluated can take the whole process with it (Node 26).
 
 A CLI command still runs the pass on its own thread (`ensureBotsSettings`): it has nothing else to
 answer. `scripts/qa/launcher-silence.ts` measures the longest silence; `test/botsSettingsThread.test.mjs`
 holds the order, the bytes, the stop and the fallback.
+
+What else reads every Bot on the launcher's thread gives it back every few Bots (`listBotsInTurns`,
+`refreshAgentsFilesInTurns`, the Codex config's steps), and the kits its workers need are loaded
+before it listens (`kitPreload.mjs`): loading the server's client alone held it for 0.5 s from a
+checkout. Measured, one run each, longest silence at 1, 301, 600, 1,200 and 1,500 folders: 92, 174,
+101, 150 and 158 ms (before: 0.8, 1.5, 4.8, 8.7 and 16.7 s).
 
 ## What each ensure costs, and a layout that would not grow with the square of the Bots
 

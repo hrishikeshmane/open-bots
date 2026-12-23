@@ -118,7 +118,7 @@ import { T3_ALLOWED_TOOLS } from "./botsPolicy.mjs";
 import { createT3Guard, ensureGuardToken, GUARD_SCOPES, guardBearer, MAX_HOOK_INPUT_BYTES, NONCE_HEADER, probeT3Guard, signVerdict, t3GuardInstall } from "./t3Guard/api.mjs";
 import { createGuardRecheck, RECHECK_AFTER_MS } from "./t3Guard/recheck.mjs";
 import { loadPersonaKit } from "../limits/kit.mjs";
-import { refreshAgentsFiles } from "./personaRefresh.mjs";
+import { refreshAgentsFilesInTurns } from "./personaRefresh.mjs";
 import { assertManagedRoots } from "./config.mjs";
 import { probeT3, probeWhenUp, readEndpoints } from "./endpoints.mjs";
 import * as Executor from "./executor.mjs";
@@ -501,7 +501,7 @@ export async function startControlServer({
    */
   const refreshPersonas = async ({ restart = true } = {}) => {
     try {
-      const result = refreshAgentsFiles(paths, { kit: await loadPersonaKit() });
+      const result = await refreshAgentsFilesInTurns(paths, { kit: await loadPersonaKit() });
       for (const failure of result.failed) onError(new Error(`AGENTS.md refresh (${failure.botId}): ${failure.error}`));
       if (restart && sessionRestarter !== null) {
         for (const bot of result.refreshed) void sessionRestarter.request(bot).catch(onError);

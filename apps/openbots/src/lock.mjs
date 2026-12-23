@@ -210,7 +210,7 @@ export function lockHolder(file) {
 }
 
 /** The error a lock not taken in time throws (StatusError TIMEOUT); `lock` names the file and its holder. */
-function lockTimeout(file) {
+export function lockTimeout(file) {
   const holder = inspect(file);
   return Object.assign(new StatusError("TIMEOUT", `timed out waiting for ${file} (held by pid ${holder?.pid ?? "?"})`), { lock: { file: path.resolve(file), pid: holder?.pid ?? null, at: holder?.at ?? null } });
 }

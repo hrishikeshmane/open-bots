@@ -48,8 +48,9 @@ export function providerReady(provider, dev) {
 const sameModel = (a, b) => a?.instanceId === b?.instanceId && a?.model === b?.model;
 
 /** The Bots with fallback models picked: `{ botId, threads, fallback }`. */
-export function botsWithFallback(paths, kit) {
-  return Bots.listBots(paths).bots.flatMap((bot) => {
+export async function botsWithFallback(paths, kit) {
+  const listed = await Bots.listBotsInTurns(paths);
+  return listed.bots.flatMap((bot) => {
     const state = bot.state;
     if (!state || state.fallback === undefined) return [];
     const own = typeof state.providerInstanceId === "string" && typeof state.model === "string" ? { instanceId: state.providerInstanceId, model: state.model } : null;
@@ -68,10 +69,11 @@ export function createFallbackWorker({ paths, connect, log = () => {}, now = Dat
   let timer = null;
   /** The last listing: what botsWithFallback answered, when, and at which launcher change count. */
   let listing = null;
-  const botsNow = (helpers) => {
+  const botsNow = async (helpers) => {
     const count = changeCount();
     if (listing !== null && listing.count === count && now() - listing.at < relistMs) return listing.bots;
-    const bots = listBots(paths, helpers);
+    // The count from before the listing: a Bot changed while it was read is listed again at the next look.
+    const bots = await listBots(paths, helpers);
     listing = { bots, at: now(), count };
     return bots;
   };
@@ -172,10 +174,7 @@ export function createFallbackWorker({ paths, connect, log = () => {}, now = Dat
     busy = true;
     try {
       const helpers = kit ?? (await loadFallbackKit());
-      // The limits service lists every Bot on the same beat: a turn of the launcher's thread between
-      // the two, so with many Bots the two listings are never one stretch on it.
-      await new Promise((resolve) => setImmediate(resolve));
-      const bots = botsNow(helpers);
+      const bots = await botsNow(helpers);
       let ledger;
       try {
         ledger = readFallbackLedger(paths);

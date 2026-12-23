@@ -127,6 +127,8 @@ const quiet = async (count: number) => {
   }
   throw new Error(`the launcher never settled on ${count} folders`);
 };
+/** Every answer over 50 ms, added up. */
+const inAll = (seen: Seen) => seen.slow.reduce((sum, ms) => sum + ms, 0);
 const load = () => os.loadavg()[0]!.toFixed(1);
 
 let longest = 0;
@@ -135,8 +137,8 @@ let failed = false;
 const stop = () => spawnSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", "stop"], { env, cwd: root, stdio: "ignore" });
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => (stop(), removeState(root), process.exit(1)));
 try {
-  say("| Bot folders | run | written | silence after a start, longest (ms) | over 50 ms | silence in an ensure asked for, longest (ms) | that ensure (ms) | load |");
-  say("| --- | --- | --- | --- | --- | --- | --- | --- |");
+  say("| Bot folders | run | written | silence after a start, longest (ms) | in all (ms) | over 50 ms | silence in an ensure asked for, longest (ms) | in all (ms) | that ensure (ms) | load |");
+  say("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
   await openbots("start", ...started);
   await ensure();
   for (let run = 1; run <= runs; run += 1) {
@@ -155,7 +157,7 @@ try {
       const size = record();
       if (start.answers === 0 || size.folders !== count) throw new Error(`the launcher answered ${start.answers} times and counted ${size.folders} of ${count} folders`);
       longest = Math.max(longest, start.longest, asked.longest);
-      say(`| ${count} | ${run} | ${size.locked === true ? "lock-down" : "in full"}, ${size.bytes} bytes in full | ${Math.round(start.longest)} | ${start.slow.join(", ") || "none"} | ${Math.round(asked.longest)} | ${took} | ${load()} |`);
+      say(`| ${count} | ${run} | ${size.locked === true ? "lock-down" : "in full"}, ${size.bytes} bytes in full | ${Math.round(start.longest)} | ${inAll(start)} | ${start.slow.join(", ") || "none"} | ${Math.round(asked.longest)} | ${inAll(asked)} | ${took} | ${load()} |`);
     }
   }
 } catch (error) {

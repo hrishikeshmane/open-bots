@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { markChanged } from "./control/changed.mjs";
 import { createChatSweeper } from "./control/chatSweep.mjs";
-import { listBots, storedBotState } from "./control/bots.mjs";
+import { listBotsInTurns, storedBotState } from "./control/bots.mjs";
 import { computerRunsHere } from "./computer/box.mjs";
 import { createComputerHost } from "./computer/host.mjs";
 import { testAllowFromEnv } from "./computer/proxy.mjs";
@@ -20,6 +20,7 @@ import { stopEnsures } from "./control/botsSettingsThread.mjs";
 import { startControlServer } from "./control/server.mjs";
 import { cleanEnv } from "./env.mjs";
 import { freeBytes } from "./diskSpace.mjs";
+import { preloadKits } from "./kitPreload.mjs";
 import { writeWhole } from "./pidFile.mjs";
 import { createErrorBudget, ERROR_EXIT_CODE, ERROR_WINDOW_MS } from "./errorBudget.mjs";
 import { ROTATE_EVERY_MS, rotateLogs } from "./logRotate.mjs";
@@ -305,6 +306,8 @@ writeWhole(config.pidFile, `${process.pid}\n`);
 // With a session an earlier launcher left, the server waits for its revoke; else it starts at once.
 if (revoker === null || revoker.pending().length === 0) launch();
 else void launchOnceRevoked();
+// Before the web app or the launcher API listens, while the server boots: nothing waits on this thread yet.
+if (config.control) await preloadKits({ log: note });
 // Remote access (remote/): remote.json lives in the control dir; the static server reads it per request.
 const controlDir = config.control?.paths?.controlDir ?? null;
 const remoteNow = () => (controlDir === null ? { record: null, state: "off" } : activeRemote(controlDir));
@@ -469,7 +472,8 @@ if (config.control) {
     paths: computerPaths,
     log: note,
     isEnabled: (botId) => storedBotState(computerPaths, botId)?.computer?.enabled === true,
-    botIds: () => listBots(computerPaths).bots.map((bot) => bot.botId),
+    // Those whose stored state says off are left out here: the listing read it already.
+    botIds: async () => (await listBotsInTurns(computerPaths)).bots.filter((bot) => bot.state === null || bot.state.computer?.enabled === true).map((bot) => bot.botId),
     // A QA run's fixture sites on loopback (dev launchers only; OPEN_BOTS_COMPUTER_TEST_ALLOW, proxy.mjs).
     testAllow: computerPaths.dev === true ? testAllowFromEnv(process.env) : [],
     // "Allow for this site": the Bot's active browser-site rules (Claude Bots only; cached by the store's mtime and size).
@@ -554,25 +558,31 @@ if (config.control) {
     listeners.control = { ok: false, code: error?.code ?? null, message: String(error?.message ?? error) };
   }
   writeState();
+  // Each worker's start reads a little; the thread is given back between them, now that the API answers.
+  const turn = () => new Promise((resolve) => setImmediate(resolve));
   remoteManager.start();
+  await turn();
   try {
     rulesAnswerer.start();
     note("rules answerer started (saved approval rules)");
   } catch (error) {
     note(`rules answerer not started: ${error.message}`);
   }
+  await turn();
   try {
     handoffWorker.start();
     note("handoff worker started (handoffs between Bots)");
   } catch (error) {
     note(`handoff worker not started: ${error.message}`);
   }
+  await turn();
   try {
     roomHost.start();
     note("room host started (rooms)");
   } catch (error) {
     note(`room host not started: ${error.message}`);
   }
+  await turn();
   try {
     limits.start();
     note("limits worker started (automatic runs per Bot per day)");
@@ -581,12 +591,14 @@ if (config.control) {
   } catch (error) {
     note(`limits worker not started: ${error.message}`);
   }
+  await turn();
   try {
     events.start();
     note(`events worker started (event routines, every ${Math.round(events.intervalMs / 1000)} s)`);
   } catch (error) {
     note(`events worker not started: ${error.message}`);
   }
+  await turn();
   try {
     proactive.start();
     note(`proactive worker started (morning brief and check-ins, every ${Math.round(proactive.intervalMs / 1000)} s)`);
@@ -595,6 +607,7 @@ if (config.control) {
   }
   chatSweeper.start();
   note("chat sweep started (chats deleted on the server directly)");
+  await turn();
   try {
     channels.start();
     note("channels started (Slack and Telegram: each gateway runs while it has tokens and is on)");
