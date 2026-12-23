@@ -15,6 +15,7 @@ import { createComputerHost } from "../src/computer/host.mjs";
 import { computerPaths, computerRoot, ensureComputerDirs } from "../src/computer/paths.mjs";
 import { friendlyError, shotName } from "../src/computer/snapshot.mjs";
 import { scratchDir } from "./scratch.mjs";
+import { until } from "./until.mjs";
 
 const mode = (file) => fs.statSync(file).mode & 0o777;
 
@@ -116,7 +117,7 @@ describe("the seccomp trial", () => {
     await assert.rejects(seccompTrial(10, { procRoot: fakeProc(noRenderer), waitMs: 0 }), new RegExp(CANT_ISOLATE));
     await assert.rejects(seccompTrial(10, { procRoot: fakeProc(boxTree({ extra: ["--no-sandbox"] })), waitMs: 0 }), /without its protections/);
   });
-  it("waits for a renderer read before it installed its filter, and fails closed if it never does", async () => {
+  it("waits for a renderer read before it installed its filter, and fails closed if it never does", async (t) => {
     // Chrome retitles a forked renderer a moment before the renderer installs its filter.
     const procRoot = fakeProc(boxTree({ renderer: 0 }));
     let reads = 0;
@@ -127,9 +128,11 @@ describe("the seccomp trial", () => {
     const procs = await seccompTrial(10, { procRoot, waitMs: 10_000, sleep: filterOnSecondLook });
     assert.equal(reads, 1);
     assert.equal(procs.find((proc) => proc.type === "renderer").seccomp, 2);
+    // On a clock only its own sleeps move: a busy machine can't spend the wait for it.
     let waited = 0;
-    await assert.rejects(seccompTrial(10, { procRoot: fakeProc(boxTree({ renderer: 0 })), waitMs: 300, sleep: async (ms) => { waited += ms; await new Promise((resolve) => setTimeout(resolve, ms)); } }), /its pages run without a seccomp filter/);
-    assert.ok(waited >= 200, "it looked again until the deadline");
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    await assert.rejects(seccompTrial(10, { procRoot: fakeProc(boxTree({ renderer: 0 })), waitMs: 300, sleep: async (ms) => { waited += ms; t.mock.timers.tick(ms); } }), /its pages run without a seccomp filter/);
+    assert.equal(waited, 300, "it looked again until the deadline");
   });
   it("finds the box by the profile its bwrap binds", () => {
     const procRoot = fakeProc({ 1: { children: [10, 20], cmdline: ["node"] }, 20: { cmdline: ["/b/bwrap", "--unshare-net", "--bind", "/other", "/other"] }, ...boxTree() });
@@ -419,8 +422,7 @@ describe("the host", () => {
       assert.equal(fake.calls.opened.tabSent.includes("Page.stopScreencast"), false, "a waiting poll is a viewer");
       await pending;
       // Nobody asks any more: past the idle time the screencast stops.
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      assert.equal(fake.calls.opened.tabSent.includes("Page.stopScreencast"), true);
+      await until("the screencast stops", () => fake.calls.opened.tabSent.includes("Page.stopScreencast"));
       bot.close();
     } finally {
       await host.close();
@@ -636,7 +638,7 @@ describe("the host", () => {
       // Not closed under Playwright while it may still be paused for its debugger (that hangs a
       // same-site opener's renderer): refused at once, closed after the grace (or when handed over).
       assert.equal(session.sent.some(([method]) => method === "Target.closeTarget"), false);
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      await until("the page's own tab is closed after the grace", () => session.sent.some(([method]) => method === "Target.closeTarget"));
       assert.deepEqual(session.sent.findLast(([method]) => method === "Target.closeTarget"), ["Target.closeTarget", { targetId: "P0" }]);
       assert.ok(host.steps("bot-1").some((row) => row.text === "The page tried to open a new tab on its own; it was closed."));
       // During an act: four extra tabs may open; the fifth closes with a note.
@@ -645,7 +647,7 @@ describe("the host", () => {
       };
       const pressed = await bot.call("preview_press", { key: "Enter" });
       assert.match(pressed.result.text, /The page opened another tab \(https:\/\/shop\.example\/5\); this browser keeps at most 4 besides yours, so it was closed\./);
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      await until("the fifth tab is closed", () => session.sent.some(([method, params]) => method === "Target.closeTarget" && params.targetId === "P5"));
       assert.deepEqual(session.sent.filter(([method]) => method === "Target.closeTarget").map(([, params]) => params.targetId), ["P0", "P5"]);
       // A request from a closed tab fails.
       session.fire("Fetch.requestPaused", { requestId: "r1", frameId: "P5", resourceType: "Document", request: { url: "https://shop.example/5", method: "GET", headers: {} } });

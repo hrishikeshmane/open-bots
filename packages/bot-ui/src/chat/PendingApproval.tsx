@@ -18,7 +18,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/menu";
 import { useCardMemory } from "../lib/cardMemory";
 import { cn } from "../lib/utils";
 import { AppChip, appIcon } from "./AppTile";
-import { AlwaysAllowItem, ApprovalReason, CardError, FullAccessWhy, maskedText, EndedLine, KIND_ICON, refuseEnter, useRunner, type AlwaysAllowOffer, type ApprovalRow, type CardCommand } from "./Cards";
+import { AlwaysAllowItem, ApprovalReason, LeadsTo, CardError, FullAccessWhy, maskedText, EndedLine, KIND_ICON, refuseEnter, useRunner, type AlwaysAllowOffer, type ApprovalRow, type CardCommand } from "./Cards";
 import { ChatCardButton } from "./ChatCard";
 import { ComposerBanner } from "./ComposerBanner";
 import { DiffText, DraftEditFields, EditedLine, editedInputText, useDraftEdit } from "./DraftEditor";
@@ -43,6 +43,8 @@ export const PendingApproval = memo(function PendingApproval(props: {
   readonly fullFailed?: boolean | undefined;
   readonly onRetryFull?: (() => void) | undefined;
   readonly alwaysAllow?: AlwaysAllowOffer | null | undefined;
+  /** An edit's real place, when a link leads its path there (LeadsTo). */
+  readonly leadsTo?: string | null | undefined;
   /** "Waiting since 9:14 AM", under the card. */
   readonly waiting?: ReactNode;
   /** The chat it is in (`<environment>|<thread>`), for what it remembers across remounts (DraftCard's `memoryScope`). */
@@ -76,7 +78,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
   const blocks = (action: ApprovalAction) => disabled || (unseen && action.decision !== "decline" && action.decision !== "cancel");
   const Detail = row.detailIsCommand ? "code" : "span";
   // Whole, credentials masked (bot-kit `shownApprovalTarget`); View full request has the exact text.
-  const shown = row.detail ? shownApprovalTarget(row.detail) : null;
+  const shown = row.detail ? shownApprovalTarget(row.detail, { prose: row.connector }) : null;
   // Allow once is always the primary (v0.7: Grok's card, T3's Approve); Deny sits before it, a pill.
   const primary = "accept";
   const decisionButton = (action: ApprovalAction) => (
@@ -209,6 +211,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
                 ) : null}
               </span>
             ) : null}
+            {props.leadsTo && row.detail ? <LeadsTo place={props.leadsTo} /> : null}
             {row.reason ? <ApprovalReason className="line-clamp-2" reason={row.reason} /> : null}
             {row.fullAccess ? <FullAccessWhy fullAccess={row.fullAccess} /> : null}
           </span>

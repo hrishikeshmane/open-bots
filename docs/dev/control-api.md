@@ -76,12 +76,6 @@ program's too: `id` is the browser's (`brw_…`, no secret), `nonce` 32 random b
 local request, JSON, from an allowed Origin; a phone's gets 403 `local_only`, one without an Origin
 403 `browser_only`.
 
-- **The same question by WebSocket**, for a page whose browser has no connection left for a POST:
-  `GET /v1/browsers/proof?id=…&nonce=…[&sinceNonce=…&sinceMark=…]` with the upgrade. It is checked as
-  the POST is, before the handshake is answered (Host, an allowed Origin, a local request, the fields,
-  the limits, which count together), and refused with a bare status. The launcher sends one text
-  message, the POST's answer, and closes. It reads nothing the page sends, ends the connection within
-  2 s, and never logs the address. This API takes no other upgrade.
 - **The key** is HKDF-SHA256 (no salt, info `openbots-browser-proof/v1`) of the SHA-256 of the
   browser's own secret, which both sides have. The stored hash is never itself a key.
 - **The proof** is base64url HMAC-SHA256 over seven lines: that label, the Origin, the id, the

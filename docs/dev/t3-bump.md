@@ -22,6 +22,11 @@ named by file, and pnpm resolves every workspace manifest: a name T3 changed fai
 whether or not bot-mobile is installed. The daily canary failed on exactly that from 2026-11-24
 until this was added. `scripts/test/toolchain.test.mjs` checks the committed file against the pin.
 
+It also records a sha256 for every code parser source the new markdown library asks for
+(`scripts/phone-parsers/pins.json`; `node scripts/lib/phoneParsers.mjs --record` alone does the same).
+An address that no longer serves what was pinned stops the bump. Read that file's diff: a new line is
+a file nobody here has checked before.
+
 **Copies that import T3's translations.** T3's web app wraps its words in `gt-react` (from
 v0.1.15). `sync-ui` sends a copy's `gt-react` import to `packages/bot-ui/src/lib/gt.ts`, which
 returns the English text, and `i18n/messages.ts` is ported as `src/lib/messages.ts`. A copy whose

@@ -21,6 +21,8 @@
 //              tab. The relay must hear nothing at all, the program on the port get no credential;
 //   many       nine tabs at once: a browser opens six connections to one address, and each tab holds one
 //              to the launcher. Every one connects;
+//   old tabs   six connections to the launcher held as six tabs from before the update held them: a new tab sends
+//              nothing, says what is in its way, and connects by itself when they are gone;
 //   restart    `--restarts` ordinary ends of the server (killed after a minute's health, or the launcher
 //              waits longer each time): how long until the page is back, and what its questions took.
 //
@@ -520,6 +522,24 @@ try {
   }
   check("many: nine tabs of one browser are all connected", late === null, late);
   for (const tab of many.slice(2)) await tab.page.close();
+
+  // As the tabs of the version before hold them, hidden or not: a page's own streams, never let go.
+  const holder = await newTab(`${web}/openbots-build.json`);
+  await second.page.close();
+  await first.page.goto(`${web}/openbots-build.json`);
+  await sleep(1_000);
+  await holder.page.evaluate(`(() => { for (let at = 0; at < 6; at += 1) void fetch("http://127.0.0.1:${ports.control}/v1/stream?topic=/v1/health", { headers: { authorization: "Bearer " + ${JSON.stringify(fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim())} } }); return "noop"; })()`);
+  await sleep(1_000);
+  const blocked = await newTab(`${web}/bots/${SLUG}`);
+  const words = await until("the new tab to say what is in its way", () => blocked.page.evaluate("document.body.innerText.includes('OpenBots tabs open since before the last update can be in its way')"), 20_000, 100).catch(() => false);
+  await blocked.page.screenshot(path.join(out, "old-tabs.png"));
+  check("old tabs: with six connections held, a new tab opens no socket and names the old tabs", words === true && blocked.sockets.count() === 0, { sockets: blocked.sockets.count(), said: String(await blocked.page.evaluate("document.body.innerText.slice(0, 600)")) });
+  await holder.page.close();
+  const freed = Date.now();
+  const connects = await until("the new tab to connect", async () => blocked.sockets.count() > 0 && (await blocked.page.evaluate(CONNECTED)), 20_000, 50).then(() => true, () => false);
+  check("old tabs: once they are gone it connects by itself", connects, { ms: Date.now() - freed });
+  await blocked.page.close();
+  await first.page.goto(plainUrl);
 
   const times: Array<{ readonly up: number; readonly back: number; readonly asked: number }> = [];
   for (let restart = 1; restart <= Number(values.restarts); restart += 1) {

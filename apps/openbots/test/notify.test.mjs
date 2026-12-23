@@ -26,6 +26,7 @@ import { createNotifier, NOTIFIER_LABEL } from "../src/notify/notifier.mjs";
 import { ntfyBody, publishNtfy } from "../src/notify/ntfy.mjs";
 import { createPushPipeline } from "../src/notify/pipeline.mjs";
 import { resolveLayout } from "../src/paths.mjs";
+import { until } from "./until.mjs";
 
 /** A fake machine like control.test.mjs': a symlinked home, the dev state root under it. */
 function fakeMachine() {
@@ -1115,6 +1116,7 @@ describe("notifier (supervisor side)", () => {
       });
       notifier.reload();
       const tokens = () => workers[0].messages.filter((message) => message.type === "token").map((message) => message.token);
+      // Four of the guard's retries (guardRetryMs), for what must not happen in them.
       const settle = () => new Promise((resolve) => setTimeout(resolve, 80));
       // The server isn't up yet: nothing is minted or handed out, and it keeps asking the guard.
       workers[0].emit("message", { type: "need-token", reason: "start" });
@@ -1123,26 +1125,27 @@ describe("notifier (supervisor side)", () => {
       assert.equal(minted, 0);
       // It is now: one session, handed out once even though the retries piled up.
       verdict = { ok: true, exposed: false, reason: null };
+      await until("the first token is handed out", () => tokens().length > 0);
       await settle();
       assert.deepEqual(tokens(), ["bearer-1"]);
       // A lost connection asks again: the same session, checked again.
       workers[0].emit("message", { type: "need-token", reason: "reconnect" });
-      await settle();
+      await until("the token is handed out again", () => tokens().length > 1);
       assert.deepEqual(tokens(), ["bearer-1", "bearer-1"]);
       assert.equal(minted, 1);
       // Another program took the port: nothing is sent, and the session it may have seen is revoked.
       verdict = { ok: false, exposed: true, reason: "a process of another user (uid 4242) listens on 127.0.0.1:4773" };
       workers[0].emit("message", { type: "need-token", reason: "reconnect" });
+      await until("the exposed session is revoked", () => commands.includes("auth session revoke s-1"));
       await settle();
       assert.deepEqual(tokens(), ["bearer-1", "bearer-1"]);
-      assert.ok(commands.includes("auth session revoke s-1"), "the exposed session is revoked");
       // This install's server is back: a new session, never the revoked one.
       verdict = { ok: true, exposed: false, reason: null };
-      await settle();
+      await until("a new session's token is handed out", () => tokens().length > 2);
       assert.deepEqual(tokens(), ["bearer-1", "bearer-1", "bearer-2"]);
       // The server refused it, or it ends soon: a new one.
       workers[0].emit("message", { type: "need-token", reason: "rejected" });
-      await settle();
+      await until("a token replaces the refused one", () => tokens().length > 3);
       assert.equal(tokens().at(-1), "bearer-3");
       // The server ended, and nobody has looked at its port since: the session goes all the same.
       notifier.serverEnded();

@@ -148,11 +148,23 @@ function splitAddresses(list: string): ReadonlyArray<string> {
   return parts.map((part) => part.trim()).filter(Boolean);
 }
 
+/** `Name <address>` or `"Name" <address>` as its two parts, or null. Looked for with plain searches: a long name takes no longer than any text. */
+export function namedAddress(entry: string): { readonly name: string; readonly address: string } | null {
+  const text = entry.trim();
+  if (!text.endsWith(">")) return null;
+  const quote = text.startsWith('"') ? text.indexOf('"', 1) : -1;
+  const quoted = quote > 0 && text.slice(quote + 1).trimStart().startsWith("<");
+  const open = text.indexOf("<", quoted ? quote : 0);
+  const address = open < 0 ? "" : text.slice(open + 1, -1);
+  if (address === "" || address.includes(">")) return null;
+  return { name: (quoted ? text.slice(1, quote) : text.slice(0, open)).trim(), address };
+}
+
 function addressOf(entry: string): { readonly address: string; readonly name: string | null } | null {
-  const named = /^\s*(?:"([^"]*)"|([^<]*?))\s*<([^>]+)>\s*$/.exec(entry);
-  const raw = (named ? named[3]! : entry).trim().replace(/^mailto:/i, "");
+  const named = namedAddress(entry);
+  const raw = (named ? named.address : entry).trim().replace(/^mailto:/i, "");
   if (!raw) return null;
-  const name = named ? (named[1] ?? named[2] ?? "").trim() || null : null;
+  const name = named?.name || null;
   return { address: EMAIL.test(raw) ? raw.toLowerCase() : raw, name: name === raw ? null : name };
 }
 
@@ -206,9 +218,25 @@ const RAW_ADDRESS_HEADERS = new Set(["reply-to", "sender", "resent-from", "resen
 
 const headerLabel = (name: string) => name.replace(/(^|-)([a-z])/g, (_, dash: string, letter: string) => `${dash}${letter.toUpperCase()}`);
 
-const EMAILS_IN = /[^\s@<>"',;:()[\]]+@[^\s@<>"',;:()[\]]+\.[A-Za-z]{2,}/g;
+const IN_ADDRESS = /[^\s@<>"',;:()[\]]/;
+const DOMAIN = /^[^\s@<>"',;:()[\]]+\.[A-Za-z]{2,}/;
 
-const emailsIn = (value: string): ReadonlyArray<string> => [...new Set((value.match(EMAILS_IN) ?? []).map((address) => address.toLowerCase()))];
+/** The addresses in a text: around each "@", so a long text without one takes no longer than any other. */
+export function emailsIn(value: string): ReadonlyArray<string> {
+  const found = new Set<string>();
+  const parts = value.split("@");
+  /** Where the last address ended in the part before the "@". */
+  let used = 0;
+  for (let index = 0; index + 1 < parts.length; index += 1) {
+    const before = parts[index]!;
+    let from = before.length;
+    while (from > used && IN_ADDRESS.test(before[from - 1]!)) from -= 1;
+    const domain = from < before.length ? DOMAIN.exec(parts[index + 1]!)?.[0] : undefined;
+    used = domain?.length ?? 0;
+    if (domain !== undefined) found.add(`${before.slice(from)}@${domain}`.toLowerCase());
+  }
+  return [...found];
+}
 
 const sameAddresses = (a: ReadonlyArray<DestinationRecipient>, b: ReadonlyArray<DestinationRecipient>) => {
   const set = (list: ReadonlyArray<DestinationRecipient>) => [...new Set(list.map((recipient) => `${recipient.field}:${recipient.address}`))].sort().join(",");

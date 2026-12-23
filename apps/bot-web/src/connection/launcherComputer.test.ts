@@ -2,6 +2,7 @@ import { makeControlClient, normalizeComputerInfo } from "@open-bots/bot-kit/con
 import type { ComputerStreamControl, ComputerStreamInput } from "@open-bots/t3-adapter";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { PlaceState } from "./launcherPlaces";
 import { connectLauncherStream, offSinceOf, enqueueInput, postComputerInput, unreachableDelay, type Visibility } from "./launcherComputer";
 
 const frameResponse = (seq: number, controller = "agent", width = 1280) =>
@@ -109,6 +110,38 @@ describe("the launcher's computer stream", () => {
     visibility.set(true);
     for (let index = 0; index < 5; index += 1) await tick();
     expect(launcher.urls.length).toBe(1);
+  });
+
+  it("with no place it looks every two seconds on a call that ends by itself, and holds one again once it has a place", async () => {
+    const launcher = fakeLauncher([() => frameResponse(1), () => frameResponse(1)]);
+    const seen = recorder();
+    const waits: Array<number> = [];
+    let say: (state: PlaceState) => void = () => undefined;
+    let given = 0;
+    const stream = connectLauncherStream(launcher.client, "scout", seen.handlers, {
+      canOperate: true,
+      visibility: visibilityStub(),
+      sleep: async (ms) => void waits.push(ms),
+      place: (onState) => ((say = onState), () => void (given += 1)),
+    });
+    for (let index = 0; index < 5; index += 1) await tick();
+    // Nothing until it knows.
+    expect(launcher.urls).toEqual([]);
+    say("none");
+    for (let index = 0; index < 10; index += 1) await tick();
+    // The frame there is now each time (`after=-1` never waits for a newer one).
+    expect(launcher.urls.map((url) => url.split("?")[1])).toEqual(["after=-1", "after=-1", "after=-1"]);
+    expect(waits).toEqual([2_000, 2_000]);
+    say("held");
+    for (let index = 0; index < 5; index += 1) await tick();
+    expect(launcher.urls.at(-1)!.split("?")[1]).toBe("after=1");
+    // Its call was let go on purpose, not refused: the screen never says it is disconnected.
+    expect(seen.connected).toEqual([true]);
+    say("away");
+    for (let index = 0; index < 5; index += 1) await tick();
+    expect(launcher.urls).toHaveLength(4);
+    stream.stop();
+    expect(given).toBe(1);
   });
 
   it("Take over, input only while in control (moves folded), Give back", async () => {

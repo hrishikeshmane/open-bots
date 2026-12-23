@@ -33,7 +33,7 @@ const frameSaying = (controller: "you" | "agent", seq: number): Answer => ({ ok:
 
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
 vi.mock("../../connection/client", () => ({ t3: { thread: { chatOutlineAtom: () => null }, computer: { framePainter: () => ({ paint: () => {}, stop: () => {} }) } } }));
-vi.mock("../../connection/control", () => ({ launcherControlClient: () => control, useIsPhoneCredential: () => false, useLauncherControl: () => null }));
+vi.mock("../../connection/control", () => ({ readLauncherControl: () => null, launcherControlClient: () => control, useIsPhoneCredential: () => false, useLauncherControl: () => null }));
 vi.mock("../../connection/launcherComputer", async (importActual) => ({
   ...(await importActual<typeof import("../../connection/launcherComputer")>()),
   useLauncherComputer: () => ({ status: "ready", info, refresh, apply: () => {} }),

@@ -41,6 +41,7 @@ export function RoomFaces(props: { readonly faces: ReadonlyArray<RoomFace>; read
           aria-hidden="true"
           className={cn("absolute end-0 bottom-0 block size-2.5 rounded-full shadow-[0_0_0_1.5px_var(--row-surface,var(--canvas))]", badgeMotion)}
           data-badge={props.badge ?? undefined}
+          data-launcher-fed=""
         />
       )}
     </span>

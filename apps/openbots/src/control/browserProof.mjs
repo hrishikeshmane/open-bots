@@ -22,15 +22,7 @@
 // that held the port when it asked first? Each answer comes with a `mark` for that, an HMAC only the
 // launcher can make or read, good with its own nonce alone. The page hands the first one back (`since`),
 // and the answer is then `still` when the server it stands for has run all the while.
-//
-// The question comes by POST, or by a WebSocket on the same path, for a page whose browser has no
-// connection left for one: it opens six to an address at most, every open tab holds one to the
-// launcher (its stream), and WebSockets are counted apart. Both are decided by the same code
-// (server.mjs `answerQuestion`). A WebSocket has no preflight, so all of it is checked before the
-// handshake is answered, and its question is in the address: nothing the client sends is ever read.
 import * as crypto from "node:crypto";
-
-import { acceptKey, closePayload, encodeFrame, OPCODES } from "../channels/wsClient.mjs";
 
 export const PROOF_PATH = "/v1/browsers/proof";
 export const PROOF_NONCE = /^[A-Za-z0-9_-]{43}$/;
@@ -72,44 +64,6 @@ export function answerProof({ id, origin, nonce, since, launcherPort, serverPort
   const answer = browser?.ended === true ? "ended" : seen === "yes" && same && run !== null ? "still" : seen;
   return { proof: proofOf(proofKey(browser?.hash ?? decoy), { origin, id, launcherPort, serverPort, nonce, answer }), mark: markOf(nonce).toString("base64url") };
 }
-
-const QUESTION_FIELDS = new Set(["id", "nonce", "sinceNonce", "sinceMark"]);
-/** The question a WebSocket's address asks, as the POST's body has it; null when it has a field twice, or another one. */
-export function questionInAddress(address) {
-  const fields = {};
-  for (const [name, value] of new URL(address, "http://127.0.0.1").searchParams) {
-    if (!QUESTION_FIELDS.has(name) || name in fields) return null;
-    fields[name] = value;
-  }
-  const { id, nonce, sinceNonce, sinceMark } = fields;
-  return { id, nonce, ...(sinceNonce === undefined && sinceMark === undefined ? {} : { since: { nonce: sinceNonce, mark: sinceMark } }) };
-}
-
-/** The Sec-WebSocket-Key of a proper handshake, else null. */
-export function socketKey({ method, headers }) {
-  const key = headers["sec-websocket-key"];
-  const proper = method === "GET" && String(headers.upgrade).toLowerCase() === "websocket" && headers["sec-websocket-version"] === "13" && typeof key === "string" && /^[A-Za-z0-9+/]{22}==$/.test(key);
-  return proper ? key : null;
-}
-
-/** How long an upgraded or refused connection may stay open. */
-export const SOCKET_ENDS_MS = 2_000;
-/** Writes `bytes` and ends the connection; what still comes from the other side is thrown away unread. */
-function lastWord(socket, bytes) {
-  const timer = setTimeout(() => socket.destroy(), SOCKET_ENDS_MS);
-  socket.on("close", () => clearTimeout(timer));
-  socket.on("error", () => socket.destroy());
-  socket.resume();
-  socket.end(bytes);
-}
-/** The handshake's answer, one text message and the close, in one write. */
-export const answerSocket = (socket, key, value) =>
-  lastWord(socket, Buffer.concat([
-    Buffer.from(["HTTP/1.1 101 Switching Protocols", "upgrade: websocket", "connection: Upgrade", `sec-websocket-accept: ${acceptKey(key)}`, "", ""].join("\r\n")),
-    encodeFrame(OPCODES.text, Buffer.from(JSON.stringify(value))),
-    encodeFrame(OPCODES.close, closePayload(1000)),
-  ]));
-export const refuseSocket = (socket, status) => lastWord(socket, `HTTP/1.1 ${status} Refused\r\nconnection: close\r\ncontent-length: 0\r\n\r\n`);
 
 /** What a look at the server's port (serverGuard.mjs) is as an answer. */
 export function serverAnswer(guard) {

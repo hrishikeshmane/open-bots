@@ -291,7 +291,8 @@ OpenBots' server stopped and another program took its port. The page sends nothi
 `openbots status` names the program: stop it, and OpenBots comes back by itself.
 
 **The app says "This page can't reach all of OpenBots".**
-The page loads, but the port it checks the server through doesn't answer. Through your own SSH
+The page loads, but the port it checks the server through doesn't answer. OpenBots tabs that were open
+before the last update can be in its way: close or reload them, and the page goes on by itself. Through your own SSH
 tunnel, forward all three ports with the same numbers (`openbots connect` does): the page names the
 one that is missing. On the computer itself, run `openbots stop`, then `openbots start`.
 
@@ -354,6 +355,15 @@ use a subfolder on Linux, or its `$TMPDIR` on a Mac ([A Bot and git](safety.md#a
 OpenBots was stopped, is restarting, or the computer is asleep. Once OpenBots runs again
 (`openbots start`), the page comes back by itself within a few seconds, with no reload. Still
 there? `openbots status` on that computer says why.
+
+**A page says "Some updates come late in this tab: too many OpenBots tabs are in view".**
+A browser keeps only a few connections open to your computer, and tabs in view share them: four are
+live at once. Close a tab or a window, or switch to another tab in one of them, and this one catches up
+by itself. Your chats stay live either way. Tabs you don't see never count.
+
+**A page says "Some updates can't reach this tab".**
+OpenBots tabs that were open before the last update keep their connections even when you don't see them.
+Close or reload those tabs, and this one goes on by itself.
 
 **A Bot's routines are paused.**
 Routines from templates and imports start paused; resume them in the Bot's panel (**Routines**). If

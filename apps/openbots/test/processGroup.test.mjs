@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { describe, it } from "node:test";
 
 import { groupAlive, groupMembers, leftWords, settleGroup } from "../src/processGroup.mjs";
+import { scratchDir } from "./scratch.mjs";
 
 const nap = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const gone = (pid) => {
@@ -93,11 +96,12 @@ describe("settleGroup: what is left of a group once its leader exited", () => {
   });
 
   it("then with SIGKILL when SIGTERM is not enough", async () => {
-    const { pgid, member } = await leftover("process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)");
+    const ready = path.join(scratchDir("openbots-group-"), "ready");
+    const { pgid, member } = await leftover(`process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); require("node:fs").writeFileSync(${JSON.stringify(ready)}, "")`);
     const { sent, kill } = recording();
     try {
-      // Its SIGTERM handler is in place before the wait runs out.
-      await nap(300);
+      // Its SIGTERM handler is in place before it is signalled.
+      assert.ok(await until(() => fs.existsSync(ready), 10_000), "the member takes SIGTERM");
       const told = [];
       assert.deepEqual(await settleGroup(pgid, { settleMs: 100, termMs: 300, killMs: 5000, kill, onSignal: (signal) => told.push(signal) }), []);
       assert.deepEqual(sent, ["SIGTERM", "SIGKILL"]);

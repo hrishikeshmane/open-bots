@@ -10,26 +10,15 @@ const OWN = `obb_brw_${"a".repeat(16)}.${"s".repeat(43)}`;
 const state = vi.hoisted(() => ({
   controls: {} as Record<string, { url: string; token: string; device: boolean }>,
   answers: {} as Record<string, string>,
-  /** What each road says ("never": it stays open), else `answers`. */
-  roads: {} as Record<string, string>,
-  ways: [] as Array<string>,
-  ended: [] as Array<string>,
   asked: [] as Array<{ launcherUrl: string; token: string; origin: string; serverPort: number; since?: unknown }>,
   upgraded: [] as Array<string>,
 }));
-type Question = { launcherUrl: string; token: string; origin: string; serverPort: number; since?: unknown };
-const ask = vi.hoisted(() => async (road: string, question: { launcherUrl: string; token: string; origin: string; serverPort: number; since?: unknown }, signal: AbortSignal): Promise<unknown> => {
-  state.asked.push(question);
-  state.ways.push(road);
-  signal.addEventListener("abort", () => state.ended.push(road));
-  const here = state.roads[road];
-  if (here === "never") return new Promise((resolve) => signal.addEventListener("abort", () => resolve({ answer: "silent", since: null })));
-  return { answer: here ?? state.answers[question.token] ?? (question.since ? "still" : "yes"), since: { nonce: "n", mark: `mark ${state.asked.length}` } };
-});
 vi.mock("@open-bots/bot-kit/control", () => ({
   isOwnBrowserToken: (token: string) => token.startsWith("obb_"),
-  askServerPort: (question: Question, _fetch: unknown, signal: AbortSignal) => ask("http", question, signal),
-  askServerPortBySocket: (question: Question, signal: AbortSignal) => ask("socket", question, signal),
+  askServerPort: async (question: (typeof state.asked)[number]) => {
+    state.asked.push(question);
+    return { answer: state.answers[question.token] ?? (question.since ? "still" : "yes"), since: { nonce: "n", mark: `mark ${state.asked.length}` } };
+  },
 }));
 vi.mock("./control", () => ({
   allLauncherControls: () => Object.entries(state.controls).map(([environmentId, control]) => ({ environmentId, ...control })),
@@ -52,7 +41,7 @@ const refusal = async (url = SERVER) => {
   }
 };
 
-beforeEach(() => void Object.assign(state, { controls: { env: saved() }, answers: {}, roads: {}, ways: [], ended: [], asked: [], upgraded: [] }));
+beforeEach(() => void Object.assign(state, { controls: { env: saved() }, answers: {}, asked: [], upgraded: [] }));
 afterEach(() => vi.restoreAllMocks());
 
 describe("before anything goes to the server on this computer", () => {
@@ -101,6 +90,12 @@ describe("before anything goes to the server on this computer", () => {
     expect(state.asked).toEqual([]);
   });
 
+  it("asks the launcher at 127.0.0.1 however its address is spelled: another program may have the number on [::1]", async () => {
+    state.controls = { env: { ...saved(), url: "http://localhost:4779" } };
+    expect(await refusal()).toBe("sent");
+    expect(state.asked.map((question) => question.launcherUrl)).toEqual(["http://127.0.0.1:4779/"]);
+  });
+
   it("a phone's key, on a computer's page, asks nothing", async () => {
     state.controls = { env: saved("obd_x", true) };
     expect(await refusal()).toBe("no-key");
@@ -131,60 +126,6 @@ describe("before anything goes to the server on this computer", () => {
     expect(await whilePairing(key, () => refusal())).toBe("sent");
     expect(state.asked[0]?.token).toBe(key.token);
     expect(await refusal()).toBe("no-key");
-  });
-});
-
-describe("which road the question takes", () => {
-  const launcher = () => `http://127.0.0.1:${4_800 + (port += 1)}`;
-  let port = 0;
-  // Each its own launcher: what a page learned about one stays.
-  beforeEach(() => void (state.controls = { env: { ...saved(), url: launcher() } }));
-
-  it("HTTP alone when that answers, whatever it says: always to 127.0.0.1", async () => {
-    state.controls = { env: { ...saved(), url: launcher().replace("127.0.0.1", "localhost") } };
-    for (const answer of ["yes", "taken", "unproved", "silent", "busy"]) {
-      Object.assign(state, { roads: { http: answer }, ways: [] });
-      expect(await refusal()).toBe(answer === "yes" ? "sent" : answer);
-      expect(state.ways, answer).toEqual(["http"]);
-    }
-    expect(state.asked.every((question) => new URL(question.launcherUrl).hostname === "127.0.0.1")).toBe(true);
-  });
-
-  it("a WebSocket too when HTTP waited 250 ms, HTTP's question then ended, and that road first from then on", async () => {
-    vi.useFakeTimers();
-    try {
-      state.roads = { http: "never" };
-      const asked = refusal();
-      await vi.advanceTimersByTimeAsync(249);
-      expect(state.ways).toEqual(["http"]);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(await asked).toBe("sent");
-      expect(state.ways).toEqual(["http", "socket"]);
-      expect(state.ended).toContain("http");
-      state.ways = [];
-      expect(await refusal()).toBe("sent");
-      expect(state.ways).toEqual(["socket"]);
-      // That road stops working: HTTP is asked again, and is first again once it answers.
-      Object.assign(state, { roads: { socket: "silent" }, ways: [] });
-      expect(await refusal()).toBe("sent");
-      expect(await refusal()).toBe("sent");
-      expect(state.ways).toEqual(["socket", "http", "http"]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("no proof on either road sends nothing", async () => {
-    vi.useFakeTimers();
-    try {
-      state.roads = { http: "never", socket: "silent" };
-      const asked = askServer(SERVER).then(() => "sent", () => "refused");
-      await vi.advanceTimersByTimeAsync(4_000);
-      expect(state.ways).toEqual(["http", "socket"]);
-      expect(await Promise.race([asked, Promise.resolve("waiting")])).toBe("waiting");
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });
 

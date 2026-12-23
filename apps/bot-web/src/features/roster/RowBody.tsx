@@ -80,6 +80,7 @@ export function RowBody(props: { readonly row: RosterRow; readonly time?: string
               row.unread ? "text-foreground" : "text-muted-foreground",
               !row.statusLine && "opacity-0",
             )}
+            data-launcher-fed={row.handoffWaiting ? "" : undefined}
             data-one-line=""
             data-testid="roster-status-line"
             dir="auto"

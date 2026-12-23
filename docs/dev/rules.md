@@ -323,9 +323,11 @@ or a no: nothing is sent.
   listens there only, and `localhost` may reach another program on [::1] with the same number. Such a
   program could pass the question on to the launcher, keep the yes until the server had ended, and get
   the page's sign-in (tried: 3 of 3).
-- **A question that waited 250 ms by HTTP goes by WebSocket too.** A browser opens six connections to
-  one address, and every open tab holds one to the launcher: the seventh tab's POST never leaves the
-  browser. WebSockets are counted apart. The road that isn't needed any more is ended.
+- **The question is one more call to the launcher, so a tab must be able to make one.** A browser opens
+  six connections to one address for all its tabs; `connection/launcherPlaces.ts` leaves one free
+  ([launcher-events.md](../design/launcher-events.md#many-tabs-in-one-browser)). Hold no other
+  connection to the launcher open without a place, and don't take a yes from another tab: it proves
+  nothing about when it was asked.
 - **What counts as this computer** (`onThisComputer`): every spelling of loopback and, on a page opened
   on this computer, any plain http name. Only https and another computer's number go unasked, so a
   spelling nobody thought of is asked about.

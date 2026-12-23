@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { APPROVAL_REASON_MAX, approvalReason, folderRelativeTarget, shownApprovalTarget } from "./approvals.ts";
+import { fileLines } from "@open-bots/t3-adapter/policy";
+
+import { APPROVAL_REASON_MAX, approvalReason, approvalRequestView, argumentLines, folderRelativeTarget, shownApprovalTarget } from "./approvals.ts";
 
 describe("an approval's target, relative to the Bot's folder", () => {
   const folder = "/home/me/.openbots/projects/scout";
@@ -13,6 +15,43 @@ describe("an approval's target, relative to the Bot's folder", () => {
     expect(folderRelativeTarget(`${folder}-notes/x.md`, folder)).toBe(`${folder}-notes/x.md`);
     expect(folderRelativeTarget(`${folder}/`, folder)).toBe(`${folder}/`);
     expect(folderRelativeTarget(`${folder}/x.md`, null)).toBe(`${folder}/x.md`);
+  });
+});
+
+describe("what a card shows is what the call does", () => {
+  const folder = "/b/scout";
+  const bidi = "\u202e", zero = "\u200b";
+  const edit = (...paths: ReadonlyArray<string>) => ({ how: "native", tool: { kind: "file_change", paths, fileName: paths[0] } }) as never;
+
+  it("a file name with a line break in it stays one line, and never reads as a file in the Bot's folder", () => {
+    const file = `/etc/a\n${folder}/notes.md`;
+    expect(fileLines([file])).toBe(`/etc/a⟦U+000A⟧${folder}/notes.md`);
+    expect(fileLines(["a.md", "b\r\u2028\u0085.md"])).toBe("a.md\nb⟦U+000D⟧⟦U+2028⟧⟦U+0085⟧.md");
+    expect(folderRelativeTarget(fileLines([file]), folder)).toBe(`/etc/a⟦U+000A⟧${folder}/notes.md`);
+    expect(approvalRequestView({ requestKind: "file-change", prompt: null }, edit(file)).input).toBe(`/etc/a⟦U+000A⟧${folder}/notes.md`);
+  });
+
+  it("a path that climbs is never shortened: it may leave the folder again", () => {
+    expect(folderRelativeTarget(`${folder}/notes/../../other/x.md`, folder)).toBe(`${folder}/notes/../../other/x.md`);
+    expect(folderRelativeTarget(`${folder}/notes/..x.md`, folder)).toBe("notes/..x.md");
+  });
+
+  it("hidden and reordering characters are spelled out, in the target and in the full request", () => {
+    expect(shownApprovalTarget(`cat n${bidi}dm.exe`).text).toBe("cat n⟦U+202E⟧dm.exe");
+    expect(shownApprovalTarget(`cat AG${zero}ENTS.md`).text).toBe("cat AG⟦U+200B⟧ENTS.md");
+    expect(approvalRequestView({ requestKind: "file-change", prompt: `x${bidi}y` }, edit(`/b/n${bidi}dm.exe`))).toMatchObject({ input: "/b/n⟦U+202E⟧dm.exe", prompt: "x⟦U+202E⟧y" });
+  });
+
+  it("a command spells out a carriage return and a space that isn't one; its lines and tabs stay", () => {
+    expect(shownApprovalTarget("echo ok\rrm\u00a0x\u3000y\n\tls").text).toBe("echo ok⟦U+000D⟧rm⟦U+00A0⟧x⟦U+3000⟧y\n\tls");
+    // An app's text is words: those spaces and the joiners of Persian or Hindi are its spelling.
+    expect(shownApprovalTarget("caf\u00e9\u00a0! \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", { prose: true }).text).toBe("caf\u00e9\u00a0! \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645");
+    expect(shownApprovalTarget(`p${zero}ay a\u200cb`, { prose: true }).text).toBe("p⟦U+200B⟧ay a⟦U+200C⟧b");
+  });
+
+  it("a delete or a payment names every argument, not the one the Bot chose to call `text`", () => {
+    expect(argumentLines({ ids: ["n1", "n2"], text: "Only the old draft", limit: 0, none: null })).toBe("ids: n1, n2\ntext: Only the old draft\nlimit: 0");
+    expect(argumentLines({})).toBeNull();
   });
 });
 

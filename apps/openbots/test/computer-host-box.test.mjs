@@ -483,7 +483,7 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
       // A tab the page opens on its own (no act in flight) closes.
       await until(() => host.steps("bot-4").some((step) => step.text === "The page tried to open a new tab on its own; it was closed."), "the page's own tab");
       await new Promise((resolve) => setTimeout(resolve, 300));
-      assert.equal(host.status("bot-4").tabs.length, 1);
+      await until(() => host.status("bot-4").tabs.length === 1, "the page's own tab gone from the list");
       const snap = await bot.call("preview_snapshot", {});
       assert.equal(snap.ok, true, JSON.stringify(snap));
       const same = /link "Same site tab" \[ref=((?:f\d+)?e\d+)\]/.exec(snap.result.text)?.[1];
@@ -500,7 +500,7 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
       assert.equal(gated.result?.needs_approval?.summary, "Open two.test? http://two.test/popup", JSON.stringify(gated));
       assert.equal(host.tokenInfo("bot-4", gated.result.needs_approval.token).kind, "navigate");
       await new Promise((resolve) => setTimeout(resolve, 300));
-      assert.equal(host.status("bot-4").tabs.length, 2, "the gated tab closed");
+      await until(() => host.status("bot-4").tabs.length === 2, "the gated tab closed");
       const replayed = await bot.call("preview_confirm", { token: gated.result.needs_approval.token, summary: gated.result.needs_approval.summary });
       assert.equal(replayed.ok, true, JSON.stringify(replayed));
       assert.match(replayed.result.text, /new tab \(http:\/\/two\.test\/popup\)/);

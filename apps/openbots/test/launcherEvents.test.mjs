@@ -15,6 +15,7 @@ import { addAllowedOrigins, ensureControlToken } from "../src/control/token.mjs"
 import { updateRemote } from "../src/remote/config.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { scratchDir } from "./scratch.mjs";
+import { until } from "./until.mjs";
 
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -66,15 +67,16 @@ describe("the launcher's event hub", () => {
 
   it("sends a change only when a topic's answer changed, numbered after the snapshot", async () => {
     const values = { "/v1/routines/clock": { timeZone: null } };
-    const { hub } = hubOver(values);
+    const { hub, reads } = hubOver(values);
     const tab = recorder();
     await hub.open(["/v1/routines/clock"], {}, tab.send);
     hub.invalidate(["v1", "routines", "clock"]);
+    await until("the mark reads it again", () => reads.get("/v1/routines/clock") === 2);
     await tick(100);
     assert.equal(tab.events.length, 1, "the same answer again is no event");
     values["/v1/routines/clock"] = { timeZone: "Europe/Paris" };
     hub.invalidate(["v1", "routines", "clock", "task-1"]);
-    await tick(100);
+    await until("the change is sent", () => tab.events.length > 1);
     assert.deepEqual(tab.events.at(-1), { event: "change", seq: 2, topic: "/v1/routines/clock", result: { ok: true, value: { timeZone: "Europe/Paris" } } });
     hub.close();
   });
@@ -107,8 +109,7 @@ describe("the launcher's event hub", () => {
     const { hub, reads } = hubOver({ "/v1/bots/scout/computer": () => ({ n: (n += 1) }) }, { intervalOf: () => 20 });
     const tab = recorder();
     const stream = await hub.open(["/v1/bots/scout/computer"], {}, tab.send);
-    await tick(90);
-    assert.ok(tab.events.filter((event) => event.event === "change").length >= 2, JSON.stringify(tab.events));
+    await until("two changes by its interval alone", () => tab.events.filter((event) => event.event === "change").length >= 2);
     stream.close();
     const count = reads.get("/v1/bots/scout/computer");
     await tick(80);
@@ -127,6 +128,7 @@ describe("the launcher's event hub", () => {
     for (const topic of Object.keys(keyOf)) assert.equal(reads.get(topic), 1, `${topic} is not read again by itself`);
     values["/v1/rooms"] = { n: 1 };
     hub.invalidate(["v1", "rooms"]);
+    await until("the marked topic's change is sent", () => tab.events.length > 1);
     await tick(150);
     assert.equal(reads.get("/v1/rooms"), 2, "a mark reads it again");
     assert.equal(reads.get("/v1/channels"), 1, "and nothing else");
@@ -148,7 +150,7 @@ describe("the launcher's event hub", () => {
     const tab = recorder();
     const stream = await hub.open(["/v1/rooms"], {}, tab.send);
     values["/v1/rooms"] = { n: 1 };
-    await tick(250);
+    await until("the hub's own read finds the edit", () => tab.events.length > 1);
     assert.ok(reads.get("/v1/rooms") >= 2, `read again with no mark (${reads.get("/v1/rooms")} reads)`);
     assert.deepEqual(tab.events.at(-1)?.result, { ok: true, value: { n: 1 } }, "and the page is told what the file says now");
     stream.close();
@@ -167,15 +169,17 @@ describe("the launcher's event hub", () => {
   });
 
   it("reads an answer that ends by itself again once its time is up, and not before", async () => {
-    let value = { surfaces: [{ session: { armed: true, expiresAt: new Date(Date.now() + 300).toISOString() }, pairing: { expiresAt: null } }] };
-    const { hub, reads } = hubOver({ "/v1/channels": () => value }, { deadlineOf: () => DEADLINES["GET /v1/channels"] });
+    const endsAt = Date.now() + 300;
+    let value = { surfaces: [{ session: { armed: true, expiresAt: new Date(endsAt).toISOString() }, pairing: { expiresAt: null } }] };
+    const readAt = [];
+    const { hub, reads } = hubOver({ "/v1/channels": () => (readAt.push(Date.now()), value) }, { deadlineOf: () => DEADLINES["GET /v1/channels"] });
     const tab = recorder();
     await hub.open(["/v1/channels"], {}, tab.send);
     value = { surfaces: [{ session: { armed: false, expiresAt: null }, pairing: { expiresAt: null } }] };
-    await tick(900);
-    assert.equal(reads.get("/v1/channels"), 1, "not before its time (and a second's slack)");
-    await tick(900);
-    assert.equal(reads.get("/v1/channels"), 2, "read again once the session's time is up");
+    await until("read again once the session's time is up", () => tab.events.length > 1);
+    assert.equal(reads.get("/v1/channels"), 2);
+    // (A timer may fire a few ms early by the wall clock.)
+    assert.ok(readAt[1] >= endsAt + 1_000 - 20, `not before its time and a second's slack (${readAt[1] - endsAt} ms after it)`);
     assert.equal(tab.events.at(-1).result.value.surfaces[0].session.armed, false);
     hub.close();
   });
@@ -196,11 +200,14 @@ describe("the launcher's event hub", () => {
     const tab = recorder();
     await hub.open(["/v1/handoffs"], {}, tab.send);
     hub.invalidate(["v1", "handoffs"]);
-    await tick(100);
+    await until("read 2 begins", () => release !== undefined);
     // Read 2 has begun and not ended: this write may not be in what it returns.
     hub.invalidate(["v1", "handoffs"]);
+    // Its own read comes due while read 2 still runs (a mark is read after SOON_MS, 60 ms).
+    await tick(150);
+    assert.equal(reads, 2, "one read at a time");
     release();
-    await tick(200);
+    await until("read 3's answer is sent", () => tab.events.at(-1).result?.value.n === 3);
     assert.equal(reads, 3);
     assert.deepEqual(tab.events.at(-1).result, { ok: true, value: { n: 3 } });
     hub.close();
@@ -217,9 +224,10 @@ describe("the launcher's event hub", () => {
       },
     });
     await hub.open(["/v1/executor/connections/c1", "/v1/executor"], {}, () => true);
+    await until("Executor's status is read again", () => reads.get("/v1/executor") === 2);
     await tick(300);
     assert.equal(reads.get("/v1/executor/connections/c1"), 1, "no loop");
-    assert.equal(reads.get("/v1/executor"), 2, "Executor's status is read again");
+    assert.equal(reads.get("/v1/executor"), 2);
     hub.close();
   });
 
@@ -235,7 +243,7 @@ describe("the launcher's event hub", () => {
 
   it("a stream that fell behind skips changes, then gets a fresh snapshot when it drains", async () => {
     const values = { "/v1/channels": { n: 0 } };
-    const { hub } = hubOver(values);
+    const { hub, reads } = hubOver(values);
     const events = [];
     let full = false;
     const stream = await hub.open(["/v1/channels"], {}, (event, data) => {
@@ -245,9 +253,10 @@ describe("the launcher's event hub", () => {
     full = true;
     values["/v1/channels"] = { n: 1 };
     hub.invalidate(["v1", "channels"]);
-    await tick(100);
+    await until("the first change is sent", () => events.length > 1);
     values["/v1/channels"] = { n: 2 };
     hub.invalidate(["v1", "channels"]);
+    await until("the second change is read", () => reads.get("/v1/channels") === 3);
     await tick(100);
     assert.deepEqual(events.map((event) => event.event), ["snapshot", "change"], "the second change is skipped while behind");
     full = false;

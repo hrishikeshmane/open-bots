@@ -10,6 +10,8 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { until } from "../../lib/until.testing";
+
 type Connection = { readonly ready: boolean } | null;
 type Shell = { readonly status: string; readonly loaded: boolean; readonly projects: ReadonlyArray<unknown>; readonly threads: ReadonlyArray<unknown>; readonly archivedThreads: ReadonlyArray<unknown>; readonly error: null };
 
@@ -99,18 +101,6 @@ function mount() {
 /** Real time passes (for a check that nothing happens in it: a read not made, a delete not asked). */
 const settle = async (ms = 40) => {
   await act(async () => await new Promise((resolve) => setTimeout(resolve, ms)));
-};
-/**
- * Waits for what a test expects to happen (a read's answer reaches the page through a promise
- * chain and the directory's 16 ms re-join timer, `bumpSpecsSoon`): a fixed sleep for it lost the
- * race on a loaded machine. Fails by name, before the test's own limit, if it never comes.
- */
-const until = async (what: string, done: () => boolean, ms = 3_000) => {
-  const deadline = Date.now() + ms;
-  while (!done()) {
-    if (Date.now() > deadline) throw new Error(`never happened within ${ms} ms: ${what}`);
-    await settle(5);
-  }
 };
 const status = (view: { readonly now: () => { readonly status: string } }, wanted: string) => () => view.now().status === wanted;
 const fileReads = () => mocks.runCommand.mock.calls.filter(([command]) => (command as { label: string }).label === "t3-adapter:files:read").length;

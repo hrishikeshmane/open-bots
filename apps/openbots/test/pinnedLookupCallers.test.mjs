@@ -211,11 +211,11 @@ validateTelegramToken("123456:abcdefghijklmnopqrstuvwxyzABCDEFGHI"${lookup ? `, 
   let n = 0;
   for (const [caller, { name, start }] of Object.entries(CALLERS)) {
     it(`control: ${caller} with the system's lookup holds the exit`, { timeout: 20_000 }, async () => {
-      const run = await exitHeld(root, `c${(n += 1)}`, { dnsServerAddress: dns.server, start: start("systemLookup") });
+      const run = await exitHeld(root, `c${(n += 1)}`, { dnsServerAddress: dns.server, start: start("systemLookup"), asked: () => dns.asked.includes(`A ${name}`) });
       assert.equal(run.held, true, `exited ${run.exitMs} ms after process.exit: this check can't see a held exit`);
     });
     it(`${caller}: the process exits as soon as it asks`, { timeout: 20_000 }, async () => {
-      const run = await exitHeld(root, `d${(n += 1)}`, { dnsServerAddress: dns.server, start: start(null) });
+      const run = await exitHeld(root, `d${(n += 1)}`, { dnsServerAddress: dns.server, start: start(null), asked: () => dns.asked.includes(`A ${name}`) });
       assert.equal(run.held, false, "process.exit waited for a lookup in the thread pool");
       assert.ok(dns.asked.includes(`A ${name}`), `${name} went to the DNS servers, not the system's lookup`);
     });

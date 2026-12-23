@@ -99,6 +99,27 @@ describe("draft card: its app named once, in its chip", () => {
   });
 });
 
+describe("draft card: all of what goes", () => {
+  it("scrolls a long text instead of cutting it", async () => {
+    const body = Array.from({ length: 60 }, (_, line) => `line ${line}`).join("\n");
+    const view = await render(createElement(DraftCard, { onRespond: async () => null, row: draftRow("connectors.gmail_users_messages_send", { to: "sam@example.com", subject: "Lunch", body }) }));
+    expect($(view, "draft-body")!.textContent).toBe(body);
+    expect($(view, "draft-body")!.className).toContain("overflow-auto");
+    expect($(view, "draft-body")!.className).not.toMatch(/line-clamp|truncate/);
+  });
+
+  it("a call that carries more than the card shows needs its full request read before Send", async () => {
+    const row = draftRow("connectors.slack_chat_post_message", { channel: "#team-ops", text: "Standup moved", blocks: [{ text: "Balances" }] });
+    const drafts: DraftDestinationContext = { accountFor: () => ({ account: "Acme", accounts: 1 }), known: () => true, onAccepted: () => {} };
+    const view = await render(createElement(Feed, feedProps(row, drafts)));
+    expect(send(view).disabled).toBe(true);
+    expect($(view, "destination-review-reasons")?.textContent).toContain("It also carries what this card doesn't show: blocks");
+    await click($(view, "destination-review"));
+    expect($(view, "draft-request")?.textContent).toContain("Balances");
+    expect(send(view).disabled).toBe(false);
+  });
+});
+
 describe("draft card destination", () => {
   it("a risky channel needs a tap on the destination before Send works", async () => {
     const onRespond = vi.fn(async () => null);

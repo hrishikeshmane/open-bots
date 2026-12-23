@@ -8,6 +8,7 @@
 // the thread runs in, and never a persona or protected path, at any depth. The browser cannot
 // resolve a path, so the adapter asks the launcher (POST /v1/bots/edit-check).
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 
 import { canonicalPath } from "../paths.mjs";
@@ -21,6 +22,8 @@ import { BOT_ROOT_ONLY, PERSONA_FILES, PROTECTED_DIRS } from "./botsPolicy.mjs";
  */
 export const EDIT_GRANT_PROTECTED = Object.freeze([...new Set([...PERSONA_FILES, ...PROTECTED_DIRS, ...BOT_ROOT_ONLY])]);
 const MAX_PATHS = 64;
+/** The longest path a file can be opened by (PATH_MAX). A longer one is looked at folder by folder for seconds. */
+const MAX_PATH = 4096;
 
 const inside = (child, parent) => child.startsWith(`${parent}${path.sep}`);
 
@@ -50,6 +53,32 @@ const PROTECTED_FOLDED = new Set(EDIT_GRANT_PROTECTED.map((name) => name.toLower
 export const protectedSegment = (segment) => PROTECTED_FOLDED.has(segment.toLowerCase()) || segment.toLowerCase().startsWith(".git");
 
 /**
+ * Where `file` (relative: from `folder`) is really written when a link on its way, or the file
+ * itself being one, leads elsewhere than the path reads; null when it reads as it is. The Bot folder's own
+ * place may be behind a link, and so may the person's home: no surprise, left out. A link that leads
+ * nowhere yet is followed as far as it goes.
+ */
+export function linkedPlace(file, folder, { home = os.homedir() } = {}) {
+  if (typeof file !== "string" || file === "" || file.length > MAX_PATH || file.includes("\0") || file.startsWith("~")) return null;
+  const root = path.resolve(folder);
+  const written = path.resolve(root, file);
+  const known = [root, path.resolve(home)].find((dir) => inside(written, dir));
+  const reads = known === undefined ? written : path.join(canonicalPath(known), path.relative(known, written));
+  let real = reads;
+  for (let hops = 0; hops < 40; hops += 1) {
+    real = canonicalPath(real);
+    let target;
+    try {
+      target = fs.readlinkSync(real);
+    } catch {
+      break; // no link (or nothing there yet): this is the place
+    }
+    real = path.resolve(path.dirname(real), target);
+  }
+  return real === reads ? null : real;
+}
+
+/**
  * `{ allowed, reason, paths }`: `allowed` when every file of the edit is an absolute path that
  * resolves inside `folder`, which must be one of `botFolders` (resolved), and none is a protected
  * path (`EDIT_GRANT_PROTECTED`, any letter case, as typed or resolved). `paths`: the resolved
@@ -67,6 +96,7 @@ export function editGrantCheck({ folder, files }, { botFolders = [] } = {}) {
   const resolved = [];
   for (const file of files) {
     if (typeof file !== "string" || file === "" || file.includes("\0")) return refuse("a file name is not a path");
+    if (file.length > MAX_PATH) return refuse("a file name is longer than any path");
     // Only an absolute path names the file Claude writes; a relative name might be anything else.
     if (!path.isAbsolute(file)) return refuse(`${file} is not an absolute path`);
     const absolute = path.resolve(file);

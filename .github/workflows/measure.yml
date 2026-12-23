@@ -1,4 +1,4 @@
-# Throwaway: do pages opened as localhost and as 127.0.0.1 share a browser's six connections. Never merged.
+# Throwaway: nine real tabs in Safari and Firefox over WebDriver, three trees. Never merged.
 name: measure
 on:
   push:
@@ -6,19 +6,28 @@ on:
 permissions:
   contents: read
 jobs:
-  share:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  tabs:
+    runs-on: ${{ matrix.browser == 'safari' && 'macos-15' || 'ubuntu-latest' }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, firefox, webkit]
+        browser: [safari, firefox]
+        side: [main, letgo, asks]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with: { submodules: false, fetch-depth: 1, persist-credentials: false }
+      - if: matrix.side != 'asks'
+        env: { REF: "${{ matrix.side == 'main' && '0ddd41d304eca40b18d487c9351616b815a6e742' || 'c403adda9908e952c5891737001287347831285f' }}" }
+        run: cp scripts/qa/many-tabs-webdriver.ts "$RUNNER_TEMP/" && git fetch -q --depth 1 https://github.com/${{ github.repository }} "$REF" && git checkout -q FETCH_HEAD && cp "$RUNNER_TEMP/many-tabs-webdriver.ts" scripts/qa/
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26.14.0 }
-      - run: mkdir "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y > /dev/null && npm install --no-audit --no-fund playwright-core@1.64.1 && npx playwright-core install --with-deps ${{ matrix.browser }}
-      - env:
+      - run: npm install -g corepack@0.36.0 && corepack enable
+      - run: npm run setup && node scripts/ws.mjs build @open-bots/bot-web
+      - if: matrix.browser == 'safari'
+        run: sudo safaridriver --enable
+      - name: Measured
+        timeout-minutes: 12
+        env:
           MEASURE_BROWSER: ${{ matrix.browser }}
-        run: node scripts/measure/share.mjs "$RUNNER_TEMP/pw"
+        run: export GECKODRIVER="$GECKOWEBDRIVER/geckodriver"; node scripts/qa/many-tabs-webdriver.ts 2>&1 | grep -vE '[A-Za-z0-9_-]{40,}'

@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { FAKE_EXECUTOR_LOCK, holdFakeExecutor } from "../src/control/executor.mjs";
 import { PACKAGED } from "../src/kit.mjs";
 import { scratchDir } from "./scratch.mjs";
+import { until as waitUntil } from "./until.mjs";
 import { freePort } from "./freePorts.mjs";
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "openbots.mjs");
@@ -1178,13 +1179,14 @@ describe("openbots stop waits for what the supervisor started as it stopped", ()
     const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: state } });
     fs.mkdirSync(layout.runDir, { recursive: true });
     const done = path.join(state, "late-writer.done");
+    const ready = path.join(base, "supervisor.ready");
     const writer = `setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(done)}, String(process.pid)), 1500)`;
-    const stand = `process.on("SIGTERM", () => { require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(writer)}], { stdio: "ignore" }).unref(); process.exit(0); }); setInterval(() => {}, 1000);`;
+    const stand = `process.on("SIGTERM", () => { require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(writer)}], { stdio: "ignore" }).unref(); process.exit(0); }); setInterval(() => {}, 1000); require("node:fs").writeFileSync(${JSON.stringify(ready)}, "");`;
     const supervisor = spawn(process.execPath, ["-e", stand, path.join(layout.runDir, "supervisor.json")], { stdio: "ignore", detached: true });
     fs.writeFileSync(path.join(layout.runDir, "supervisor.pid"), `${supervisor.pid}\n`);
     try {
       // Its handler is in place before the stop signals it.
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await waitUntil("the stand-in supervisor takes SIGTERM", () => fs.existsSync(ready), 10_000);
       const result = await cliAsync(["stop"], { OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "" });
       assert.equal(result.status, 0, result.stderr);
       assert.ok(fs.existsSync(done), "stop returned while the supervisor's child still ran");

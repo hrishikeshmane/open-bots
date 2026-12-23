@@ -1,0 +1,89 @@
+name: ci
+
+on:
+  push:
+    branches: [main, "build/**"]
+  pull_request:
+
+# Least privilege: the jobs only read the repo (sec-beta P3).
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      # Submodules come from `npm run setup` (shallow, not recursive): T3 Code's repo has nested
+      # submodule paths with no URL, which make checkout's recursive pass fail.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # The pinned T3's development Node (engines.node; scripts/test/toolchain.test.mjs keeps this in
+          # step). Node 25+ ships without corepack, which brings T3's pnpm (from its packageManager).
+          node-version: 26.14.0
+      - run: npm install -g corepack@0.36.0 && corepack enable
+      - name: Setup (submodule, overlay install, launcher)
+        run: npm run setup
+      - name: Lockstep, bot-ui copies, typecheck, tests, build
+        # CI has no private-word list (it is the owner's, never committed): the scan prints that it
+        # was skipped. Only CI sets this; `npm run pack -- --publishable` refuses it. The scan still
+        # checks commit addresses; with fetch-depth 1 it reads only the commit checked out.
+        env:
+          # Every generated chat of bot-kit's feed test (a developer's run checks eight of the 60).
+          OPEN_BOTS_FEED_SEEDS: all
+          OPEN_BOTS_PRIVATE_SCAN: skip
+        run: npm run check -- --build
+      - name: Fake-agent smoke turn against the server from the pinned release archive
+        run: |
+          npm run t3 -- start --no-web
+          npm run smoke:fake
+          npm run smoke:fake -- --prompt "/approve ship it"
+          npm run t3 -- stop
+      # A sample of the end-to-end scripts (docs/dev/qa.md "Every e2e script in one run"): fast ones,
+      # on the production build, the fake agent and headless Chrome, so the scripts stop rotting
+      # between full runs. The whole suite (about 50 minutes on 4 lanes) is a release's, not a PR's.
+      - name: End-to-end sample
+        env:
+          OPEN_BOTS_CHROME: /usr/bin/google-chrome
+        run: node scripts/qa/e2e-all.mjs --out "$RUNNER_TEMP/e2e" --lanes 2 --port-base 5100 --only connect,fresh-start,hold-tap,long-chat,tiles-signed-out,work-behind-card,shell-truth,failure-cards
+      - name: End-to-end logs and screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-sample
+          path: ${{ runner.temp }}/e2e
+          retention-days: 7
+
+  # The phone app's typecheck and unit tests. A job of its own: its Expo/React Native toolchain is
+  # opt-in (`npm run setup:mobile`), and `check` proves a checkout without it. No simulator, no
+  # native build, no Expo account.
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # The submodule comes in its own step, shallow and not recursive, for the reason `check` gives.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - run: npm install -g corepack@0.36.0 && corepack enable
+      - name: Submodule
+        run: git submodule update --init --depth 1 vendor/t3code
+      # --ignore-scripts: no package's install script runs, and the code parsers a native build
+      # compiles are not downloaded.
+      - name: Install, the phone's toolchain included
+        run: node scripts/overlay.mjs install --opt-in --ignore-scripts
+      - name: Phone app typecheck
+        run: node scripts/ws.mjs typecheck @open-bots/bot-mobile
+      - name: Phone app unit tests
+        if: ${{ !cancelled() }}
+        run: node scripts/ws.mjs test @open-bots/bot-mobile
