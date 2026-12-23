@@ -239,12 +239,13 @@ const BOT_NAME = /^[a-z0-9][a-z0-9-]{0,47}$/;
  * Answers one card (`slot`), one press at a time. A Claude Bot's edit is allowed by the launcher
  * only (`allowEdit`, heldEdits.ts), never by `direct`, the server's own answer, instead: only the
  * launcher's word that the card isn't one of those lets it go there. A Deny goes there always, and
- * takes the place of an Allow that waits. Exported for tests.
+ * takes the place of an Allow that waits. `now`: the chat and its folder, read once the page is
+ * connected. Exported for tests.
  */
 export function makeAnswerCard(options: { readonly heldEdits: HeldEdits; readonly allowEdit?: AllowEdit; readonly codexApprovalCheck?: CodexApprovalCheck; readonly codexAccepted: Set<string> }) {
   const { heldEdits } = options;
   const answering = new Map<string, symbol>();
-  return async (slot: string, input: Omit<ApprovalResponseInput, "environmentId">, chat: Pick<ThreadChatView, "items" | "pending" | "model" | "requests"> | null, folder: string | null, direct: () => Promise<CommandResult<unknown>>): Promise<CommandResult<ApprovalAnswered>> => {
+  return async (slot: string, input: Omit<ApprovalResponseInput, "environmentId">, now: () => Promise<{ readonly chat: Pick<ThreadChatView, "items" | "pending" | "model" | "requests"> | null; readonly folder: string | null }>, direct: () => Promise<CommandResult<unknown>>): Promise<CommandResult<ApprovalAnswered>> => {
     const allows = input.decision === "accept" || input.decision === "acceptForSession";
     if (answering.has(slot) && !(!allows && heldEdits.supersede(slot))) return failure(new Error("This card is already being answered"));
     const press = Symbol(input.requestId);
@@ -254,8 +255,11 @@ export function makeAnswerCard(options: { readonly heldEdits: HeldEdits; readonl
       const result = await direct();
       return result.ok ? { ok: true, value: { outcome: "sent", session: null } } : result;
     };
-    const edit = allows && chat?.model.instanceId === EDIT_GRANT_INSTANCE_ID && chat.pending.approvals.find((approval) => approval.requestId === input.requestId)?.requestKind === "file-change";
     try {
+      const { chat, folder } = await now();
+      const kind = chat?.pending.approvals.find((approval) => approval.requestId === input.requestId)?.requestKind;
+      // A card this page hasn't read may be an edit: the launcher, which reads it, says. (With no chat read the gate below refuses.)
+      const edit = allows && chat?.model.instanceId === EDIT_GRANT_INSTANCE_ID && (kind === undefined || kind === "file-change");
       return await answerApproval(input, chat, options.codexApprovalCheck, options.codexAccepted, folder, async () => {
         if (!edit) return send();
         // A Bot's folder is named as the Bot, and so is its seat in a group chat; the launcher checks it is that Bot's chat.
@@ -332,6 +336,8 @@ export interface ThreadOptions {
 export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions = {}) {
   const devBots = () => (typeof options.devBotProvider === "function" ? options.devBotProvider() : options.devBotProvider === true);
   const { atomRuntime, threads, threadState, server, catalog } = rt.core;
+  /** Before a command's own checks: one that waits for the first connection must not go on what was true before the wait. */
+  const firstConnection = wrapCommand(rt.core.firstConnection, (environmentId: EnvironmentId) => ({ environmentId, input: null }), () => undefined);
   const keyOf = (environmentId: EnvironmentId, threadId: ThreadId) => JSON.stringify([environmentId, threadId]);
 
   const summaryFamily = Atom.family((key: string) => {
@@ -518,9 +524,10 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
     return projection === null ? null : toThreadChatView(projection);
   };
   /** A command that first asks `check` (with the registry); a refusal never reaches T3. */
-  const gated = <I, A>(command: T3Command<I, A>, check: (registry: AtomRegistry.AtomRegistry, input: I) => string | null): T3Command<I, A> => ({
+  const gated = <I extends { readonly environmentId: EnvironmentId }, A>(command: T3Command<I, A>, check: (registry: AtomRegistry.AtomRegistry, input: I) => string | null): T3Command<I, A> => ({
     label: command.label,
     run: async (registry, input) => {
+      await firstConnection.run(registry, input.environmentId);
       const problem = check(registry, input);
       return problem === null ? command.run(registry, input) : failure(new Error(problem));
     },
@@ -707,9 +714,12 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
     respondToApproval: {
       label: respondToApproval.label,
       run: async (registry: AtomRegistry.AtomRegistry, input: ApprovalResponseInput): Promise<CommandResult<ApprovalAnswered>> => {
-        const chat = chatNow(registry, input.environmentId, input.threadId);
-        const folder = folderNow(registry, input.environmentId, input.threadId);
-        return answerCard(slotOf(input.environmentId, input.threadId, input.requestId), input, chat, folder, () => respondToApproval.run(registry, input));
+        const now = async () => {
+          // The launcher is asked over its own API, which waits for no connection: what it is asked is checked after this.
+          await firstConnection.run(registry, input.environmentId);
+          return { chat: chatNow(registry, input.environmentId, input.threadId), folder: folderNow(registry, input.environmentId, input.threadId) };
+        };
+        return answerCard(slotOf(input.environmentId, input.threadId, input.requestId), input, now, () => respondToApproval.run(registry, input));
       },
     },
     /** The person's Allows of a Claude Bot's edits that didn't go through at once (heldEdits.ts): what each card says, where its file goes now, and the way back. */

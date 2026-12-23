@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { EnvironmentSupervisor } from "@t3tools/client-runtime/connection";
 import { applyOrchestrationV2ProjectionEvent } from "@t3tools/client-runtime/state/orchestration-v2-projection";
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -16,6 +17,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { describe, expect, it } from "vite-plus/test";
 
 import { browserOpenLock, browserPageLifecycle, CACHE_DATABASE_NAME, OPEN_LOCK, type OpenLock, CACHE_DATABASE_VERSION, CACHE_LIMITS, makeIndexedDbCacheDatabase, planEviction, type CacheLimits, type PageLifecycle } from "./cacheDatabase.ts";
@@ -334,6 +336,95 @@ describe("the IndexedDB orchestration cache", () => {
     older.databases.set(CACHE_DATABASE_NAME, { version: 0, stores: new Map([["old-store", new Map([["k", "v"]])]]) });
     await run(open(older).saveShell(envA, shell));
     expect([...(older.databases.get(CACHE_DATABASE_NAME)?.stores.keys() ?? [])].toSorted()).toEqual(["meta", "payload"]);
+  });
+});
+
+describe("a load the disk answers late", () => {
+  const limits = { operationMs: 3_000, loadMs: 40 };
+  /** A disk with a chat and a shell on it, whose next open answers only when told. */
+  const slowDisk = async () => {
+    const idb = fakeIndexedDb();
+    await run(open(idb).saveThread(envA, emptyThread("t1", "kept")));
+    await run(open(idb).saveShell(envA, shell));
+    let answer = () => {};
+    const later = new Promise<void>((resolve) => (answer = resolve));
+    const factory = {
+      ...idb.factory,
+      open: (...args: Parameters<IDBFactory["open"]>) => {
+        const request = idb.factory.open(...args);
+        let handler: IDBOpenDBRequest["onsuccess"] = null;
+        Object.defineProperty(request, "onsuccess", { get: () => (event: Event) => void later.then(() => handler?.call(request, event)), set: (next: typeof handler) => void (handler = next) });
+        return request;
+      },
+    } as IDBFactory;
+    return { idb, factory, answer };
+  };
+  /** That server's own scope, as the client runtime loads in it: no socket yet, until `connect`. */
+  const server = async () => {
+    const session = await run(SubscriptionRef.make(Option.none<unknown>()));
+    const openingSession = await run(SubscriptionRef.make(Option.none<unknown>()));
+    const inScope = <A, E>(effect: Effect.Effect<A, E>) => run(Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, { session, openingSession } as never));
+    return { inScope, connect: () => run(SubscriptionRef.set(openingSession, Option.some({}))) };
+  };
+  const cacheOver = (factory: IDBFactory, mayKeep?: () => boolean) => {
+    const all = { ...CACHE_LIMITS, ...limits };
+    return makeEnvironmentCache(makeIndexedDbCacheDatabase(factory, all), all, mayKeep);
+  };
+  const t1 = ThreadId.make("t1");
+
+  it("is still found while the server is out of reach: nobody else will answer", async () => {
+    const disk = await slowDisk();
+    const store = cacheOver(disk.factory);
+    const { inScope } = await server();
+    const chat = inScope(store.loadThread(envA, t1));
+    const roster = inScope(store.loadShell(envA));
+    await tick(150);
+    disk.answer();
+    expect(Option.getOrNull(await chat)?.projection.thread.title).toBe("kept");
+    expect(Option.isSome(await roster)).toBe(true);
+    // Read together, neither load takes the other's copy for cleared and deletes it.
+    expect(committed(disk.idb).size).toBe(2);
+  });
+
+  it("finds nothing once the server can answer, so it never covers what came from there", async () => {
+    const disk = await slowDisk();
+    const store = cacheOver(disk.factory);
+    const { inScope, connect } = await server();
+    let done = false;
+    const chat = inScope(store.loadThread(envA, t1)).finally(() => (done = true));
+    await tick(120);
+    expect(done).toBe(false);
+    await connect();
+    expect(Option.isNone(await chat)).toBe(true);
+    disk.answer();
+    await tick(20);
+    // The next chat opened has the disk again.
+    expect(Option.isSome(await inScope(store.loadThread(envA, t1)))).toBe(true);
+  });
+
+  it("with the server already reachable gives up at loadMs, as ever", async () => {
+    const disk = await slowDisk();
+    const { inScope, connect } = await server();
+    await connect();
+    const started = Date.now();
+    expect(Option.isNone(await inScope(cacheOver(disk.factory).loadThread(envA, t1)))).toBe(true);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it("shows nothing to a browser signed out, or a server removed, while it waited, and deletes it", async () => {
+    for (const how of ["signed out", "removed"] as const) {
+      const disk = await slowDisk();
+      let keep = true;
+      const store = cacheOver(disk.factory, () => keep);
+      const { inScope } = await server();
+      const chat = inScope(store.loadThread(envA, t1));
+      await tick(80);
+      const cleared = how === "signed out" ? void (keep = false) : run(store.clear(envA));
+      disk.answer();
+      expect(Option.isNone(await chat), how).toBe(true);
+      await cleared;
+      expect(committed(disk.idb).size, how).toBe(0);
+    }
   });
 });
 

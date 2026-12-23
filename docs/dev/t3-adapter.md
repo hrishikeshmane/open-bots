@@ -62,7 +62,7 @@ One file per area, each a `make<Area>(rt)` factory composed by `makeT3Client` (`
 `runtime.ts` (layers, platform, persistence over a tiny `T3Host`), `servers.ts` (list, pair,
 retry, remove, server info, version skew), `shell.ts` (`ProjectSummary`/`ThreadSummary`,
 attention inputs), `thread.ts` (summary, `viewAtom`, the chat read model `chatAtom` via `chatView.ts`, and the chat commands), `files.ts`, `routines.ts`,
-`bots.ts` (Bot workspaces, the bots instance, `restartIdleSession`: a quiet thread's next turn starts a new session), `usage.ts` (plan windows `planAtom`, usage summary `summaryAtom`, one thread's runs and turn tokens `threadAtom`, its older runs paged from history `historyAtom`, every run and turn with tokens from T3's full thread record `backfillAtom`; the pure parts in `threadUsage.ts`), `computer.ts` (`framePainter`, which paints a Bot's screen frames as the launcher streams them), `search.ts` (T3's cross-chat message search `messagesAtom(env, query)`: a word of 3+ letters (T3 searches nothing shorter), cut to 200 characters, at most 50 matches, ONE per thread in T3's rank (whole words, then the person's messages), each with its `messageId` (the chat opens on that row), `quality` and `hits`; `messageSearchQuery`), `commands.ts`. bot-web makes one client, `t3` in `~/connection/client.ts`:
+`bots.ts` (Bot workspaces, the bots instance, `restartIdleSession`: a quiet thread's next turn starts a new session), `usage.ts` (plan windows `planAtom`, usage summary `summaryAtom`, one thread's runs and turn tokens `threadAtom`, its older runs paged from history `historyAtom`, every run and turn with tokens from T3's full thread record `backfillAtom`; the pure parts in `threadUsage.ts`), `computer.ts` (`framePainter`, which paints a Bot's screen frames as the launcher streams them), `search.ts` (T3's cross-chat message search `messagesAtom(env, query)`: a word of 3+ letters (T3 searches nothing shorter), cut to 200 characters, at most 50 matches, ONE per thread in T3's rank (whole words, then the person's messages), each with its `messageId` (the chat opens on that row), `quality` and `hits`; `messageSearchQuery`), `commands.ts`, `firstConnection.ts` (below). bot-web makes one client, `t3` in `~/connection/client.ts`:
 
 ```ts
 const shell = useAtomValue(t3.shell.atom(environmentId));          // ShellView
@@ -80,6 +80,21 @@ if (!result.ok) toast(result.error);
    mapping next to it (`src/*.test.ts`, fixtures cast `as never`).
 4. Pure helpers a Node script needs go in a file without client-runtime imports (like
    `providers.ts`, `botsInstance.ts`), because scripts run under Node's type stripping.
+
+## Commands before the first connection
+
+A page paints from the cache before it is connected, and T3 fails a command without a session at
+once. `firstConnection.ts` wraps the registry's `run`, which every environment command goes through:
+while a server's first connection is being made, the command waits, then runs once. It has sent
+nothing before that, so there is nothing to repeat.
+
+- It waits `FIRST_CONNECTION_MS` (15 s) at most, then fails with T3's own error. Once a try has
+  failed, the limit counts from the start of the connection, so with the server down later presses
+  fail at once. It never waits for a connection that was there and dropped, nor while offline, blocked
+  or turned off.
+- Queries and subscriptions wait on their own (T3's atoms), as before.
+- A check made right before a command must not be older than the wait: do it after
+  `t3.servers.firstConnection` (the approval gates, an edit's Allow asked of the launcher, and a Codex Bot's folder check do).
 
 ## The orchestration cache
 

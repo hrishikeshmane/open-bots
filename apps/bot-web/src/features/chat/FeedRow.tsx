@@ -36,7 +36,7 @@ import { appLocale } from "@open-bots/bot-kit/locale";
 export interface FeedActions {
   readonly onEditDraft: (row: Extract<BotFeedRow, { kind: "draft" }>) => void;
   /** Try again on the failed run `runId`'s card (bot-kit `tryAgainOf` says what it does). */
-  readonly onRetryRun: (runId: string | null) => void;
+  readonly onRetryRun: (runId: string | null) => void | Promise<void>;
   /** For a run whose model isn't available here (FI-02): the switch the error card offers. */
   readonly modelSwitch?: ModelSwitchAction | null;
   /** The Settings row of the provider this chat runs on: where a sign-in refusal's Sign in lands. */

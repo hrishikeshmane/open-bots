@@ -108,8 +108,8 @@ describe("answering a card", () => {
     const heldEdits = new HeldEdits(async () => {});
     const direct: Array<string> = [];
     const card = makeAnswerCard({ heldEdits, codexAccepted: new Set(), ...(send === undefined ? {} : { allowEdit: send }) });
-    const answer = (decision: ApprovalDecision, over: { readonly chat?: never; readonly folder?: string | null; readonly place?: string | null } = {}) =>
-      card("k", { threadId: "t1" as never, requestId: "r1", decision, attended: true, ...(over.place === undefined ? {} : { place: over.place }) }, over.chat ?? chatOf(), over.folder === undefined ? "/bots/scout" : over.folder, async () => {
+    const answer = (decision: ApprovalDecision, over: { readonly chat?: never | null; readonly folder?: string | null; readonly place?: string | null } = {}) =>
+      card("k", { threadId: "t1" as never, requestId: "r1", decision, attended: true, ...(over.place === undefined ? {} : { place: over.place }) }, async () => ({ chat: over.chat === undefined ? chatOf() : over.chat, folder: over.folder === undefined ? "/bots/scout" : over.folder }), async () => {
         direct.push(decision);
         return { ok: true, value: undefined };
       });
@@ -143,6 +143,33 @@ describe("answering a card", () => {
       expect((await answer("accept", over)).ok).toBe(true);
       expect([direct, asks.length]).toEqual([["accept"], 0]);
     }
+  });
+
+  it("a card the page hasn't read is asked of the launcher; with no chat read at all nothing is sent", async () => {
+    const { asks, send } = launcher(SENT);
+    const { direct, answer } = setup(send);
+    expect((await answer("accept", { chat: null })).ok).toBe(false);
+    expect([direct, asks.length]).toEqual([[], 0]);
+    expect((await answer("accept", { chat: { ...(chatOf() as object), pending: { approvals: [], questions: [] } } as never })).ok).toBe(true);
+    expect([direct, asks.length]).toEqual([[], 1]);
+  });
+
+  it("is checked by what the page knows once it is connected, and a second press meanwhile isn't taken", async () => {
+    const { asks, send } = launcher(SENT);
+    const card = makeAnswerCard({ heldEdits: new HeldEdits(async () => {}), codexAccepted: new Set(), allowEdit: send });
+    let connect: () => void = () => {};
+    const connected = new Promise<void>((resolve) => (connect = resolve));
+    // Before it is connected the page's kept copy says another provider, and another folder.
+    let seen = { chat: chatOf("codex-local"), folder: "/bots/old" as string | null };
+    const direct: Array<string> = [];
+    const press = () => card("k", { threadId: "t1" as never, requestId: "r1", decision: "accept", attended: true }, async () => (await connected, seen), async () => (direct.push("sent"), { ok: true, value: undefined }));
+    const first = press();
+    expect(await press()).toMatchObject({ ok: false, error: "This card is already being answered" });
+    expect(asks).toEqual([]);
+    seen = { chat: chatOf(), folder: "/bots/scout" };
+    connect();
+    expect((await first).ok).toBe(true);
+    expect([direct, asks.map((ask) => ask.bot)]).toEqual([[], ["scout"]]);
   });
 
   it("a Deny goes through while an Allow waits, and takes its place; a second Allow doesn't", async () => {

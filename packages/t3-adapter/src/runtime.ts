@@ -18,6 +18,7 @@ import { ManagedRelay } from "@t3tools/client-runtime/relay";
 import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
 import { createEnvironmentCatalogAtoms } from "@t3tools/client-runtime/state/connections";
 import { createOrchestrationEnvironmentAtoms } from "@t3tools/client-runtime/state/orchestration";
+import { createEnvironmentCommand } from "@t3tools/client-runtime/state/runtime";
 import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
 import { createEnvironmentSessionAtoms } from "@t3tools/client-runtime/state/session";
 import { createEnvironmentShellAtoms, ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
@@ -42,6 +43,7 @@ import * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
 
 import { makeServerGate, openGate, type AskFirst, type ServerGate } from "./askFirst.ts";
+import { layerFirstConnection } from "./firstConnection.ts";
 import { layerWithStorage, type KeyValueStorage } from "./storage.ts";
 
 export { memoryStorage, type KeyValueStorage } from "./storage.ts";
@@ -236,6 +238,7 @@ function hostLayer(host: T3Host, gate: ServerGate) {
   );
 
   return layerSnapshotLoaders.pipe(
+    Layer.provideMerge(layerFirstConnection),
     Layer.provideMerge(Connection.layerWithOptions({ usageLimitSources: true })),
     Layer.provideMerge(Layer.mergeAll(layerTransport, layerPlatform, layerCrypto)),
   );
@@ -270,7 +273,9 @@ export function makeT3Runtime(host: T3Host) {
   const threadState = createEnvironmentThreadStateAtoms(atomRuntime);
   /** Orchestration queries (cross-chat message search), for search.ts. */
   const orchestration = createOrchestrationEnvironmentAtoms(atomRuntime);
-  return { core: { gate, atomRuntime, catalog, shell, olderSettled, session, server, threads, threadState, orchestration } } as const;
+  /** Ends when a server's first connection is made or can't be (firstConnection.ts): what a command checks right before it sends is checked after this. */
+  const firstConnection = createEnvironmentCommand(atomRuntime, { label: "t3-adapter:first-connection", execute: (_input: null) => Effect.void });
+  return { core: { firstConnection, gate, atomRuntime, catalog, shell, olderSettled, session, server, threads, threadState, orchestration } } as const;
 }
 
 export type T3Runtime = ReturnType<typeof makeT3Runtime>;

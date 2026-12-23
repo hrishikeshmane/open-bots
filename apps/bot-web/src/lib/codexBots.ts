@@ -136,19 +136,34 @@ export function codexSendRefusal(blocker: RunBlocker | null): string | null {
  * Run now for a routine, with a Codex Bot's pre-send folder check first (Fable round 2: a routine
  * run skipped the lstat a chat message gets). Scheduled fires are T3's own and are covered by the
  * launcher's scan after every folder change. Returns what runCommand returns, or the refusal.
+ * Pressed again while the first press is on its way, it is that one run.
  */
-export async function runRoutineNowChecked(input: {
+export function runRoutineNowChecked(input: RunNowInput): Promise<RunNowResult> {
+  const key = JSON.stringify([input.environmentId, input.id]);
+  const under = starting.get(key);
+  if (under !== undefined) return under;
+  const run = runNow(input).finally(() => starting.delete(key));
+  starting.set(key, run);
+  return run;
+}
+const starting = new Map<string, Promise<RunNowResult>>();
+type RunNowResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
+interface RunNowInput {
   readonly environmentId: EnvironmentId;
   readonly id: string;
   readonly model: ModelRef | null;
   readonly slug: string | null;
   /** The host's models (the launcher's `models`): a routine on one it lacks doesn't run now (QA-2 B3 review). */
   readonly models?: BotsModels | null;
-}): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
+}
+
+async function runNow(input: RunNowInput): Promise<RunNowResult> {
   if (input.model !== null && modelUnavailableHere(input.model, BOTS_PROVIDER_INSTANCE_ID, input.models)) {
     return { ok: false, error: `Not started: ${input.model.model} isn't available on this computer, so Claude would quietly use its own default. Open the routine and save it again to put it on its Bot's model.` };
   }
   if (input.model?.instanceId === CODEX_BOTS_INSTANCE_ID && input.slug !== null) {
+    // First: Run now would wait for the first connection, and the check would be old by then.
+    await runCommand(t3.servers.firstConnection, input.environmentId);
     const planted = await codexFolderProblem(input.slug);
     if (planted !== null) return { ok: false, error: `This Bot can't run on Codex right now: ${planted}` };
   }
