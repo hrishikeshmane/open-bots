@@ -208,7 +208,10 @@ typing. A shortcut may also be a short sequence of plain keys, `"g h"` (each nex
 box (`useGlobalShortcuts`, on `window`); a `g` there waits for its next key, and one that finishes
 no sequence goes to the box after the `g`. A card that offers letter keys (the first run's jobs, a
 question's A, B, C) listens on `document`, which a key reaches before `window`, so it takes its
-letters first, whichever mounted first. Duplicate chords, and a sequence overlapping another shortcut (`g` vs `g h`), fail at
+letters first, whichever mounted first. The address names the next chat before that chat is drawn, and its
+box can still say "Loading…": what is typed meanwhile is held for that chat (`app/shell/typedAhead`, on
+`window` in the capture phase) and put in its box as it opens, after its draft; the chat being left takes
+no key, so Enter there sends nothing. Duplicate chords, and a sequence overlapping another shortcut (`g` vs `g h`), fail at
 startup. Taken: `mod+k` palette, `mod+b` roster sidebar, `mod+\` and `mod+shift+i` details,
 `mod+,` settings, `mod+shift+l` theme (Light and Dark swap, so do Warm and Black), `alt+h` and `g h` home, `alt+arrowup`/`alt+arrowdown` and
 `ctrl+shift+tab`/`ctrl+tab` previous/next Bot, `mod+1`…`mod+9` the sidebar's Bots, then group chats, 1…9, `mod+[`/`mod+]`

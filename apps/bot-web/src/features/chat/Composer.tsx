@@ -68,7 +68,7 @@ import { toast } from "../../lib/toast";
 import { ConsentSheet } from "../voice/ConsentSheet";
 import { DictateError, DictateMic, DictateToolbar, useDictateToolbar } from "../voice/DictateControl";
 import { useDictation } from "../voice/useDictation";
-import { givenBackText, readDraft, takeComposerFocus, writeDraft } from "./composerDraft";
+import { givenBackText, leftAfterSend, readDraft, takeComposerFocus, writeDraft } from "./composerDraft";
 import type { ComposerExtras } from "./composerExtras";
 import { composerSlots, Slot } from "./composerSlots";
 import { CHIP_ENTER, leaveTile, PendingFileTile, REMOVE_BADGE } from "./composerTiles";
@@ -150,6 +150,8 @@ export const Composer = memo(forwardRef<
     readonly onQuoteRemove?: (() => void) | undefined;
     readonly disabled?: boolean | undefined;
     readonly disabledReason?: string | null | undefined;
+    /** Shut only until the chat has loaded: keys typed meanwhile are held for it (app/shell/typedAhead). */
+    readonly loading?: boolean | undefined;
     readonly userTexts: ReadonlyArray<string>;
     readonly onSend: (text: string, options: { readonly alternate: boolean; readonly images: ReadonlyArray<Image>; readonly files?: ReadonlyArray<ChatFileAttachmentRef> }) => Promise<boolean>;
     /** What `/` offers (composerExtras): the chat's actions, the model's commands and skills. */
@@ -453,12 +455,14 @@ export const Composer = memo(forwardRef<
         const outcome = outcomes.find((item) => item?.doc.id === doc.id);
         return outcome?.result.ok && doc.route === "attachment" ? { ...doc, upload: { status: "ready" as const, ref: outcome.result.value } } : doc;
       });
-      setText("");
-      setImages([]);
-      setDocs([]);
+      // Only what was sent leaves: words typed and files attached while the uploads ran are the next message's.
+      const left = leftAfterSend(field.current?.value ?? (props.draftKey ? readDraft(props.draftKey) : ""), text);
+      setText(left);
+      setImages((latest) => latest.filter((image) => !images.some((sent) => sent.id === image.id)));
+      setDocs((latest) => latest.filter((doc) => !current.some((sent) => sent.id === doc.id)));
       historyPosition.current = null;
       // Sent: the draft goes now, not after the debounce (a reload right away must not bring it back).
-      if (props.draftKey) writeDraft(props.draftKey, "");
+      if (props.draftKey) writeDraft(props.draftKey, left);
       if (!props.running) setStartingRun(true);
       const ok = await props.onSend(value, {
         alternate: useAlternate,
@@ -477,8 +481,8 @@ export const Composer = memo(forwardRef<
         // images and T3's files come back as they were.
         const given = quoted ? value.slice(withQuote("", quoted.text).length).replace(/^\n+/u, "") : value;
         setText((latest) => (latest.trim() === "" ? given : `${given}\n${latest}`));
-        setImages(attached.map((image) => ({ ...image, status: "ready" as const })));
-        setDocs(sentDocs.filter((doc) => doc.route === "attachment"));
+        setImages((latest) => [...attached.map((image) => ({ ...image, status: "ready" as const })), ...latest]);
+        setDocs((latest) => [...sentDocs.filter((doc) => doc.route === "attachment"), ...latest]);
       }
     },
     [canSend, softKeyboardOpen, text, images, docs, props],
@@ -766,6 +770,7 @@ export const Composer = memo(forwardRef<
       // Typed text runs in the direction of most of its words (Arabic right-to-left even when it
       // opens with an English term, T3 #22777; B7); no letters yet: the browser's own guess.
       dir={textDirection(text) ?? "auto"}
+      data-loading={props.loading ? "" : undefined}
       disabled={props.disabled}
       readOnly={dictating}
       aria-busy={dictating || undefined}

@@ -111,6 +111,17 @@ export function givenBackText(typed: string, given: string): string {
   return typed.trim() === "" ? given : `${given}\n${typed}`;
 }
 
+/**
+ * What stays in the field once `sent` went, when the person typed on while its files uploaded: only
+ * the words that went leave. Edited in the middle, all of it stays (sent twice is seen, lost is not).
+ */
+export function leftAfterSend(now: string, sent: string): string {
+  if (sent.startsWith(now)) return "";
+  if (now.startsWith(sent)) return now.slice(sent.length).trimStart();
+  if (now.endsWith(sent)) return now.slice(0, now.length - sent.length).trimEnd();
+  return now;
+}
+
 /** Gives words back to a saved draft whose composer isn't on screen: its field reads them when it opens. */
 export function giveBackToDraft(key: string, given: string, storage: DraftStorage | null = session()): void {
   writeDraft(key, givenBackText(readDraft(key, storage), given), storage);

@@ -43,7 +43,6 @@ import { ChatAnnouncer } from "./ChatAnnouncer";
 import { chatStatus } from "./chatStatus";
 import { ChatHeader } from "./ChatHeader";
 import { Composer, type ComposerHandle, type ModelChoice } from "./Composer";
-import { ChatKeyGuard } from "./ChatKeyGuard";
 import { draftKey, giveBackToDraft, requestComposerFocus } from "./composerDraft";
 import { startFreshChat } from "./startFresh";
 import { CardLinkNotice, useCardLink } from "./CardLink";
@@ -1018,7 +1017,7 @@ export function ChatView(props: {
           phone ? "bg-gradient-to-b from-transparent to-canvas to-30% px-3 pt-4 pb-[calc(var(--safe-bottom)+10px)]" : "bg-gradient-to-b from-transparent to-canvas to-40% px-6 pt-7 pb-[calc(var(--safe-bottom,0px)+0.875rem)]",
         )}
       >
-        <ChatKeyGuard className="pointer-events-auto mx-auto max-w-(--chat-max-width)" ref={composerBox} threadId={threadId}>
+        <div className="pointer-events-auto mx-auto max-w-(--chat-max-width)" ref={composerBox}>
           <Composer
             above={above}
             beforeSend={ring}
@@ -1041,6 +1040,7 @@ export function ChatView(props: {
             canSteer={controller.canSteer && blocking === 0}
             disabled={offline || chat === null || providerProblem !== null || archived || modelBlocked}
             disabledReason={providerProblem !== null ? "Move it to Bots (Claude) to chat" : archived ? "Archived" : offline ? "Offline" : modelBlocked ? "Switch to a model that works here" : "Loading…"}
+            loading={chat === null && providerProblem === null && !archived && !offline && !modelBlocked}
             draftKey={draftKey(props.environmentId, props.threadId)}
             held={turn.held}
             model={model}
@@ -1058,7 +1058,7 @@ export function ChatView(props: {
             runtimeMode={runtimeMode}
             userTexts={controller.userTexts}
           />
-        </ChatKeyGuard>
+        </div>
       </div>
     </div>
   );
