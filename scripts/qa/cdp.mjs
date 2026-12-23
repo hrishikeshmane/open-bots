@@ -155,11 +155,12 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
       }, timeoutMs).unref();
     });
 
-  /** `tab`: a tab of the window already open, seen or hidden as a person leaves it (a full Chrome only); else a window of its own, always in view. */
   async function newPage({ width = 1440, height = 900, mobile = width < 768, dark = false, url = "about:blank", tab = false } = {}) {
     // Each page in its own window: in a full Chrome (a CI runner's) a second tab of one window is a
     // background tab, hidden (document.hidden) with its timers throttled, so a page waiting on its
     // own poll or a setTimeout never moves on; the headless shell has no tabs and hid that.
+    // `tab: true`: a real tab of the last window, so the one before it is hidden (a full Chrome only), and
+    // without the emulated focus below, which would call every page visible.
     const { targetId } = await send("Target.createTarget", { url: "about:blank", newWindow: !tab });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const pageSend = (method, params) => send(method, params, sessionId);

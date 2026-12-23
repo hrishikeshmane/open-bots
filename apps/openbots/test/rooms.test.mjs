@@ -13,7 +13,8 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import * as Bots from "../src/control/bots.mjs";
-import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
+import { BOTS_SETTINGS_LOCK, ensureBotsSettings } from "../src/control/botsSettings.mjs";
+import { whileWriting } from "../src/control/botsSettingsThread.mjs";
 import { onChanged } from "../src/control/changed.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { createHandoffWorker } from "../src/control/handoffWorker.mjs";
@@ -301,6 +302,35 @@ describe("rooms: slugs never name a page", () => {
     }
     assert.equal(roomSlugOf("Newsroom", [], kit.isReservedSegment), "newsroom");
     assert.throws(() => roomSlugOf("New", []), /reserved/);
+  });
+});
+
+describe("rooms: a seat's folder while the Bots' settings are written", () => {
+  it("is made, brought up to date and removed only once that pass has ended", async () => {
+    const m = machine();
+    const t3 = fakeT3(m);
+    const host = await hostOn(m, t3);
+    const folder = seatFolder(m.paths, "crew", "chief");
+    const held = async (began, untouched) => {
+      let release;
+      const pass = whileWriting(path.join(m.paths.controlDir, BOTS_SETTINGS_LOCK), () => new Promise((resolve) => (release = resolve)));
+      const done = began();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const kept = untouched();
+      release();
+      await pass;
+      await done;
+      return kept;
+    };
+    assert.equal(await held(() => host.create({ name: "Crew", purpose: "Ship it", bots: ["chief", "writer"], lead: "chief" }), () => !fs.existsSync(folder)), true, "made after it");
+    await host.rename("crew", { purpose: "Sing it" });
+    const agents = () => fs.readdirSync(folder).filter((name) => name.endsWith(".md")).map((name) => fs.readFileSync(path.join(folder, name), "utf8")).join("\n");
+    assert.equal(await held(() => say(host, "crew", "@ChiefOfStaff go"), () => !agents().includes("Sing it")), true, "brought up to date after it");
+    for (let look = 0; look < 100 && !agents().includes("Sing it"); look += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(agents().includes("Sing it"));
+    assert.equal(await held(() => host.remove("crew"), () => fs.existsSync(folder)), true, "removed after it");
+    assert.equal(fs.existsSync(folder), false);
+    host.stop();
   });
 });
 

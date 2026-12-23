@@ -11,7 +11,7 @@ vi.mock("../../connection/control", async (actual) => ({
 }));
 
 // The page's window (the module listens on it when it loads) and a feed that stays open until aborted.
-const win = new EventTarget();
+const win = Object.assign(new EventTarget(), { location: { hostname: "127.0.0.1" } });
 const doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
 let feeds: Array<AbortSignal> = [];
 let holdAppsLive: () => () => void;

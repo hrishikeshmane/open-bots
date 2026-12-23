@@ -32,7 +32,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { launchChrome } from "./cdp.mjs";
-import { fullChrome } from "./findChrome.mjs";
+import { fullChrome } from "./fullChrome.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");

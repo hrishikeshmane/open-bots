@@ -316,102 +316,210 @@ describe("a store following a topic", () => {
   });
 });
 
-describe("a page put away in the back/forward cache", () => {
-  it("closes its stream as the page is hidden, and opens a new one when it is shown again", async () => {
-    // A page's window and document (the hub listens on them when it starts).
-    const win = new EventTarget();
+describe("a tab that isn't seen, or has no place", () => {
+  /** A page's window and document (the hub listens on them when it starts), and what the hub says of itself. */
+  const page = async (stream: Parameters<typeof launcher>[0] = undefined) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const win = Object.assign(new EventTarget(), { location: { hostname: "127.0.0.1" } });
     const doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
     vi.stubGlobal("window", win);
     vi.stubGlobal("document", doc);
-    const stub = launcher();
+    const stub = launcher(stream);
+    const events = await import("./launcherEvents");
     const { healthTopic } = await import("./launcherTopics");
     const registry = AtomRegistry.make();
-    const off = registry.subscribe(healthTopic.atom(control(), true), () => {}, { immediate: true });
-    await vi.waitFor(() => expect(stub.streams).toHaveLength(1));
-    const first = (stub.fetchStub.mock.calls.at(-1)![1] as RequestInit).signal!;
-    // A pagehide that keeps nothing (an unload) leaves it to the browser.
-    win.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: false }));
-    expect(first.aborted).toBe(false);
-    win.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
-    // Its connection to the launcher is let go (a kept page's fetch would hold it).
-    expect(first.aborted).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 1_200));
-    expect(stub.streamCalls()).toBe(1);
-    win.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
-    await vi.waitFor(() => expect(stub.streams).toHaveLength(2));
-    expect((stub.fetchStub.mock.calls.at(-1)![1] as RequestInit).signal!.aborted).toBe(false);
-    off();
-  });
-});
-
-describe("a tab nobody is looking at", () => {
-  /** A page's window and document (the hub listens on them when it starts), and its health topic read. */
-  async function tab(visibilityState: "visible" | "hidden") {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const doc = Object.assign(new EventTarget(), { visibilityState: visibilityState as string });
-    vi.stubGlobal("window", new EventTarget());
-    vi.stubGlobal("document", doc);
-    const stub = launcher();
-    const { healthTopic } = await import("./launcherTopics");
-    const registry = AtomRegistry.make();
-    const atom = healthTopic.atom(control(), true);
-    const off = registry.subscribe(atom, () => {}, { immediate: true });
-    await vi.advanceTimersByTimeAsync(100);
-    const signals = () => stub.fetchStub.mock.calls.map(([, init]) => (init as RequestInit).signal!);
-    const see = (next: "visible" | "hidden") => {
+    const record = control();
+    const open = () => registry.subscribe(healthTopic.atom(record, true), () => {}, { immediate: true });
+    const signal = (index: number) => (stub.fetchStub.mock.calls.filter(([input]) => String(input).includes("/v1/stream"))[index]![1] as RequestInit).signal!;
+    const turn = (next: "visible" | "hidden") => {
       doc.visibilityState = next;
       doc.dispatchEvent(new Event("visibilitychange"));
     };
-    return { stub, off, see, open: () => signals().filter((signal) => !signal.aborted).length, value: () => registry.get(atom) };
-  }
+    const move = (type: "pagehide" | "pageshow", persisted: boolean) => win.dispatchEvent(Object.assign(new Event(type), { persisted }));
+    const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+    const answer = (index: number, name: string) => stub.streams[index]!.push("snapshot", { seq: 1, topics: { "/v1/health": ok({ launcher: name }) } });
+    const shown = () => (registry.get(healthTopic.atom(record, true)) as { value?: { launcher: string } }).value?.launcher;
+    return { stub, record, open, signal, turn, move, pass, answer, shown, standing: () => events.standingOf(record), POLL_MS: events.POLL_MS };
+  };
+  /** Another tab's hold on every place of this launcher. */
+  const fill = async (url: string) => {
+    const free: Array<() => void> = [];
+    for (let at = 0; at < 4; at += 1) {
+      await new Promise<void>((resolve) => void navigator.locks.request(`openbots:launcher-place:${new URL(url).port}:${at}`, () => (resolve(), new Promise<void>((done) => free.push(done)))));
+    }
+    return () => free.splice(0).forEach((done) => done());
+  };
+  const landed = async (check: () => void) => vi.waitFor(check, { timeout: 3_000 });
 
-  it("lets its stream go (six of them are all the browser's connections to the launcher), keeps what it shows, and opens it again when seen", async () => {
-    const { HIDDEN_HOLD_MS } = await import("./launcherEvents");
-    const t = await tab("visible");
-    t.stub.streams[0]!.push("snapshot", { seq: 1, topics: { "/v1/health": ok({ launcher: "a" }) } });
-    await vi.waitFor(() => expect(t.value()).toMatchObject({ status: "ready" }));
-    await vi.advanceTimersByTimeAsync(HIDDEN_HOLD_MS * 2);
-    expect(t.open(), "a tab in view keeps it").toBe(1);
-    t.see("hidden");
-    await vi.advanceTimersByTimeAsync(HIDDEN_HOLD_MS - 1);
-    expect(t.open(), "a glance at another tab changes nothing").toBe(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(t.open()).toBe(0);
-    expect(t.value()).toEqual({ status: "ready", value: expect.objectContaining({ launcher: "a" }) });
-    expect(t.stub.gets, "no request of its own instead").toEqual([]);
-    t.see("visible");
-    await vi.advanceTimersByTimeAsync(0);
-    expect(t.open()).toBe(1);
-    await vi.advanceTimersByTimeAsync(HIDDEN_HOLD_MS * 2);
-    expect(t.open(), "seen again: it stays").toBe(1);
-    t.off();
+  it("put away for Back it closes its stream at once and asks for nothing, and shown again it opens a new one", async () => {
+    const tab = await page();
+    const off = tab.open();
+    await landed(() => expect(tab.stub.streams).toHaveLength(1));
+    // A pagehide that keeps nothing (an unload) leaves it to the browser.
+    tab.move("pagehide", false);
+    expect(tab.signal(0).aborted).toBe(false);
+    tab.move("pagehide", true);
+    // Its connection to the launcher is let go (a kept page's fetch would hold it).
+    expect(tab.signal(0).aborted).toBe(true);
+    await tab.pass(5 * tab.POLL_MS);
+    expect(tab.stub.fetchStub).toHaveBeenCalledTimes(1);
+    tab.move("pageshow", true);
+    await landed(() => expect(tab.stub.streams).toHaveLength(2));
+    expect(tab.signal(1).aborted).toBe(false);
+    off();
   });
 
-  it("seen again within the moment, keeps the stream it has", async () => {
-    const { HIDDEN_HOLD_MS } = await import("./launcherEvents");
-    const t = await tab("visible");
-    t.see("hidden");
-    await vi.advanceTimersByTimeAsync(HIDDEN_HOLD_MS - 100);
-    t.see("visible");
-    await vi.advanceTimersByTimeAsync(HIDDEN_HOLD_MS * 2);
-    expect(t.stub.streamCalls()).toBe(1);
-    expect(t.open()).toBe(1);
-    t.off();
+  it("put away for Back it reads nothing from an older launcher either, and reads at once when shown again", async () => {
+    const tab = await page({ stream: 404 });
+    const off = tab.open();
+    await landed(() => expect(tab.shown()).toBe("poll-1"));
+    tab.move("pagehide", true);
+    await tab.pass(5 * tab.POLL_MS);
+    expect(tab.stub.gets).toHaveLength(1);
+    tab.move("pageshow", true);
+    await landed(() => expect(tab.shown()).toBe("poll-2"));
+    off();
   });
 
-  it("opened in the background, reads its page, lets go, and hears of changes at each beat", async () => {
-    const { HIDDEN_BEAT_MS, HIDDEN_HOLD_MS } = await import("./launcherEvents");
-    const t = await tab("hidden");
-    t.stub.streams[0]!.push("snapshot", { seq: 1, topics: { "/v1/health": ok({ launcher: "a" }) } });
-    await vi.waitFor(() => expect(t.value()).toMatchObject({ status: "ready" }));
-    await vi.advanceTimersByTimeAsync(HIDDEN_HOLD_MS);
-    expect(t.open()).toBe(0);
-    await vi.advanceTimersByTimeAsync(HIDDEN_BEAT_MS);
-    expect(t.open()).toBe(1);
-    t.stub.streams[1]!.push("snapshot", { seq: 1, topics: { "/v1/health": ok({ launcher: "b" }) } });
-    await vi.waitFor(() => expect(t.value()).toEqual({ status: "ready", value: expect.objectContaining({ launcher: "b" }) }));
-    await vi.advanceTimersByTimeAsync(HIDDEN_HOLD_MS);
-    expect(t.open()).toBe(0);
-    t.off();
+  it("hidden, it lets its stream go after a moment and looks once a minute, each a short call", async () => {
+    const tab = await page();
+    const off = tab.open();
+    await landed(() => expect(tab.stub.streams).toHaveLength(1));
+    tab.answer(0, "a");
+    await landed(() => expect(tab.shown()).toBe("a"));
+    tab.turn("hidden");
+    await tab.pass(4_900);
+    expect(tab.signal(0).aborted).toBe(false);
+    await tab.pass(200);
+    expect(tab.signal(0).aborted).toBe(true);
+    // Its first look is somewhere in the minute after, never at once.
+    await tab.pass(0.24 * tab.POLL_MS);
+    expect(tab.stub.streamCalls()).toBe(1);
+    await tab.pass(0.77 * tab.POLL_MS);
+    await landed(() => expect(tab.stub.streams).toHaveLength(2));
+    tab.answer(1, "b");
+    await landed(() => expect(tab.signal(1).aborted).toBe(true));
+    expect(tab.shown()).toBe("b");
+    await tab.pass(tab.POLL_MS - 1_000);
+    expect(tab.stub.streamCalls()).toBe(2);
+    await tab.pass(1_000);
+    expect(tab.stub.streamCalls()).toBe(3);
+    // No GET of a single topic beside them.
+    expect(tab.stub.gets).toEqual([]);
+    off();
+  });
+
+  it("shown again, what it holds counts as old until it has heard; after a second it says it is late", async () => {
+    const tab = await page();
+    const off = tab.open();
+    await landed(() => expect(tab.stub.streams).toHaveLength(1));
+    tab.answer(0, "a");
+    await landed(() => expect(tab.shown()).toBe("a"));
+    expect(tab.standing().catchingUp).toBeNull();
+    tab.turn("hidden");
+    await tab.pass(5_100);
+    // Set while it is hidden: its first frame when it is shown has it already.
+    expect(tab.standing().catchingUp).toBe("now");
+    // A look while hidden changes nothing: it can be a minute old when the tab is shown.
+    await tab.pass(tab.POLL_MS);
+    await landed(() => expect(tab.stub.streams).toHaveLength(2));
+    tab.answer(1, "b");
+    await landed(() => expect(tab.shown()).toBe("b"));
+    expect(tab.standing().catchingUp).toBe("now");
+    tab.turn("visible");
+    await landed(() => expect(tab.stub.streams).toHaveLength(3));
+    expect(tab.standing().catchingUp).toBe("now");
+    await tab.pass(1_000);
+    expect(tab.standing().catchingUp).toBe("late");
+    tab.answer(2, "c");
+    await landed(() => expect(tab.standing().catchingUp).toBeNull());
+    expect(tab.shown()).toBe("c");
+    off();
+  });
+
+  it("shown again while the launcher refuses the stream, its topics' own answers end the catching up; one that gets none doesn't", async () => {
+    const tab = await page({ stream: 503 });
+    const off = tab.open();
+    await landed(() => expect(tab.shown()).toBe("poll-1"));
+    tab.turn("hidden");
+    await tab.pass(5_100);
+    expect(tab.standing().catchingUp).toBe("now");
+    tab.turn("visible");
+    await landed(() => expect(tab.standing().catchingUp).toBeNull());
+    tab.turn("hidden");
+    await tab.pass(5_100);
+    tab.stub.offline();
+    tab.turn("visible");
+    await tab.pass(3_000);
+    expect(tab.standing().catchingUp).toBe("late");
+    off();
+  });
+
+  it("in view with every place taken, it reads at once and each minute, says so after a moment, and goes live when one is free", async () => {
+    const tab = await page();
+    const free = await fill(tab.record.url);
+    const off = tab.open();
+    await landed(() => expect(tab.stub.streamCalls()).toBe(0));
+    await tab.pass(100);
+    await landed(() => expect(tab.stub.streams).toHaveLength(1));
+    tab.answer(0, "a");
+    await landed(() => expect(tab.shown()).toBe("a"));
+    await landed(() => expect(tab.signal(0).aborted).toBe(true));
+    expect(tab.standing().trouble).toBeNull();
+    await tab.pass(3_000);
+    expect(tab.standing().trouble).toBe("tabs");
+    await tab.pass(tab.POLL_MS);
+    expect(tab.stub.streamCalls()).toBe(2);
+    free();
+    await landed(() => expect(tab.standing().trouble).toBeNull());
+    await landed(() => expect(tab.stub.streams).toHaveLength(3));
+    expect(tab.signal(2).aborted).toBe(false);
+    off();
+  });
+
+  it("with a place and no answer at all for a while, it says something is in the way; a refusal is not that", async () => {
+    const tab = await page();
+    let answer: ((response: Response) => void) | null = null;
+    tab.stub.fetchStub.mockImplementation(() => new Promise<Response>((resolve) => (answer = resolve)));
+    const off = tab.open();
+    await landed(() => expect(answer).not.toBeNull());
+    await tab.pass(7_900);
+    expect(tab.standing().trouble).toBeNull();
+    await tab.pass(200);
+    expect(tab.standing().trouble).toBe("stuck");
+    answer!(new Response("busy", { status: 503 }));
+    await landed(() => expect(tab.standing().trouble).toBeNull());
+    off();
+  });
+
+  it("nobody reads any more while the stream is down, or while it was hidden: it gives its place back too", async () => {
+    const held = async (url: string) => ((await navigator.locks.query()).held ?? []).filter((lock) => lock.name?.includes(new URL(url).port)).length;
+    const down = await page({ stream: 503 });
+    const off = down.open();
+    await landed(() => expect(down.shown()).toBe("poll-1"));
+    expect(await held(down.record.url)).toBe(1);
+    off();
+    await down.pass(2_100);
+    expect(await held(down.record.url)).toBe(0);
+    const tab = await page();
+    const stop = tab.open();
+    await landed(() => expect(tab.stub.streams).toHaveLength(1));
+    tab.turn("hidden");
+    await tab.pass(5_100);
+    stop();
+    await tab.pass(2_100);
+    tab.turn("visible");
+    await tab.pass(100);
+    expect(await held(tab.record.url)).toBe(0);
+  });
+
+  it("nobody reads any more: it gives its place back", async () => {
+    const tab = await page();
+    const off = tab.open();
+    await landed(() => expect(tab.stub.streams).toHaveLength(1));
+    off();
+    await tab.pass(2_100);
+    const held = (await navigator.locks.query()).held ?? [];
+    expect(held.filter((lock) => lock.name?.includes(new URL(tab.record.url).port))).toEqual([]);
   });
 });

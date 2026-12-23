@@ -77,8 +77,7 @@ Many tabs on the same topic share one group, so a topic is read once however man
 
 Writes whose path is not the topic's but change it are listed in `RELATED` (a Bot's state or
 folder written: the channels' Bot list, a room's names and the handoffs' names; the routine clock:
-handoffs, rooms and every Bot's limits; the Bots' settings: which apps may act; `/v1/limits`: every
-Bot's limits). Nothing goes on the wire
+handoffs, rooms and every Bot's limits; `/v1/limits`: every Bot's limits). Nothing goes on the wire
 unless the value changed.
 
 The chat page's topics used to be re-read about 2.5 times a second by their intervals; the
@@ -104,12 +103,42 @@ after every write under `/v1/devices` and on every heartbeat.
   (60 s) re-reads every watched topic with plain GETs. While the launcher is unreachable the hub
   retries the stream with backoff (1 s to 30 s) and on `online`/`visibilitychange`.
 
-A browser allows six connections to one HTTP/1.1 server, across all its tabs, and a stream holds one
-for as long as it is open. So a tab nobody is looking at (`visibilityState` hidden) lets its stream
-go after 5 s and opens it for 5 s once a minute (its title and favicon count who needs you); it
-opens at once when the tab is seen, and starts with a snapshot. Before, six open tabs held all six:
-every other request of every tab (a Save, a page's own read) waited for as long as they stayed open.
-Six windows in view at the same time still do.
+### Many tabs in one browser
+
+A browser opens six connections to one address, for all its tabs together, and each open stream is
+one of them. Six tabs held all six, and then every other call to the launcher waited: Settings, the
+Bots, the seventh tab. So `connection/launcherPlaces.ts` says which tabs may hold one:
+
+- **A hidden tab holds none.** It lets go 5 s after it was hidden, so going from tab to tab opens
+  and closes nothing, and at once when a tab in view waits for a place. It then opens the stream
+  once a minute for its snapshot and closes it: one short call for everything it watches, the first
+  at a random point 15 to 60 s after, so tabs hidden together don't all ask at once. The count in a
+  hidden tab's title can therefore be a minute old.
+- **A tab in view needs one of four places,** each a Web Lock, which the browser takes back from a
+  tab that is closed, crashed or discarded (a crashed one once its process has ended). With none free it waits its turn, reads once a minute,
+  and says so in one line above the page (`app/shell/LiveUpdatesNotice.tsx`) after 3 s.
+- **A Bot's live screen and the apps feed take a place too,** and give it up when another tab's
+  stream waits. A screen without one shows the frame there is every 2 s.
+- **`localhost` has one place, beside the four of 127.0.0.1.** Locks belong to the origin, but
+  Chrome and WebKit count both spellings against the same six (measured: four held by one and two by
+  the other, then nothing got through; Firefox gives each its own six).
+- **A page put away for Back** lets go at once and asks nothing until it is shown.
+- **Not limited:** a phone or another computer (its launcher is reached over HTTPS, where one
+  connection carries many calls) and the desktop app's main window, which shows notices while hidden.
+- **Without Web Locks** each tab in view holds its stream and a hidden one doesn't.
+
+A tab shown again may hold old state for a frame or two. The hub says so from the moment it lets go
+(`useCatchingUp`), the root element carries it (`data-catching-up`), and what only the launcher knows
+(`data-launcher-fed`: a handoff's card, its marks in the sidebar and on Tasks, a group chat's line)
+isn't drawn and can't be pressed until the first snapshot. After a second it is drawn, without its
+buttons. A Bot's chat, its questions and approvals come over the server's own connection and stay live.
+
+A tab whose place brings no answer for 8 s says that OpenBots tabs from before the last update may be
+in the way: those hold their stream hidden or not.
+
+`scripts/qa/tabs-let-go-e2e.ts` checks this with real tabs. What nine tabs ask of the launcher in a
+minute, one in view: 11 requests, 3 before (the presence reports), with 1 connection open instead of
+15 (six streams, and nine calls that waited).
 
 Writes keep their direct answers (`apply`), so the screen never waits for the stream to echo a
 change it caused.
@@ -125,15 +154,15 @@ computer, a Bot's limits, its event triggers and the event sources, and a sign-i
 Stores with their own shape follow a topic with `followTopic(topic, onResult, fallback)` instead
 of an atom: the handoff ledger (`/v1/handoffs?bot=…`, `/v1/handoffs?open=1`,
 `/v1/handoffs/settings`, `lib/handoffs`), the rooms list (`/v1/rooms`, `lib/rooms`) and
-Executor's status (`/v1/executor`, `lib/connectors`; its own changes re-read it at once), and which
-apps each Bot has (`/v1/connectors`, `/v1/connectors/:bot`, `lib/connectors`). An
+Executor's status (`/v1/executor`, `lib/connectors`; its own changes re-read it at once). An
 older launcher answers `not_watchable` for a topic its table lacks; the store then reads it on its
 old beat. An idle tab then sends only its presence report (`PUT /v1/presence`, every 30 s) besides
 the stream (measured with `scripts/qa/frame-budget.mjs --only idle`: 34 requests a minute before, 2 after).
 
 ## Not covered
 
-- The computer's frames stay a long-poll: they are bytes at up to 2 a second, not state.
+- The computer's frames stay a long-poll: they are bytes at up to 2 a second, not state. It takes a
+  place like a stream ("Many tabs in one browser").
 - Connect apps' sign-in waits on `/v1/executor/connections/:id` as a topic; the Executor live
   feed (`/v1/executor/live`) stays as it is.
 - Clocks that only re-render relative times ("3 minutes ago") are not network polls and stay.

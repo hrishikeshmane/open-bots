@@ -13,7 +13,7 @@
 //   GET|PUT /v1/bots/:botId/memory/<path>              a memory file (MEMORY.md, USER.md, memory/**/*.md): never
 //                                                      through a symlink, atomic, If-Match on its revision
 import * as Bots from "./bots.mjs";
-import { assertRoomForBot, awaitSettingsWritable, settingsLockBusy } from "./botsSettings.mjs";
+import { assertRoomForBot, awaitSettingsWritable, settingsLockBusy, settingsSettled } from "./botsSettings.mjs";
 import { uncoveredBotFolders } from "./botsSettingsState.mjs";
 import * as Memory from "./memory.mjs";
 import { assertDeviceStateChange } from "./stateScope.mjs";
@@ -59,18 +59,22 @@ export function botsRoutes({ paths, readJson, finishBotDelete, removeBotRecord, 
       Bots.assertBotId(params.bot);
       await readJson(request);
       // A Bot whose denies can't be written now (another process holds the settings) is refused before anything is made (409 settings_busy).
-      await awaitSettingsWritable(paths, paths.createLockWaitMs === undefined ? {} : { waitMs: paths.createLockWaitMs });
-      // One Bot more than OpenBots can keep apart is refused before anything is made (409 bots_limit, sandbox_limit).
-      assertRoomForBot(paths, params.bot);
-      return afterFolderChange(Bots.createBotFolder(paths, params.bot));
+      const made = await awaitSettingsWritable(paths, {
+        ...(paths.createLockWaitMs === undefined ? {} : { waitMs: paths.createLockWaitMs }),
+        act: () => {
+          // One Bot more than OpenBots can keep apart is refused before anything is made (409 bots_limit, sandbox_limit).
+          assertRoomForBot(paths, params.bot);
+          return Bots.createBotFolder(paths, params.bot);
+        },
+      });
+      return afterFolderChange(made);
     }],
     ["DELETE", ["v1", "bots", ":bot", "folder"], async (_request, params) => {
-      // The threads come from the stored state, which goes right after the folder.
-      const threads = Bots.botThreadIds(paths, params.bot);
       // The sessions this sweep finds the Bot's: a later sweep takes their transcripts again even
       // when a closing session wrote one back without its folder (QA-2 B2).
       const knownSessions = new Set();
-      const result = Bots.removeBotFolder(paths, params.bot, { knownSessions, computerHost });
+      // Never under an ensure that is writing into the folder. The threads come from the stored state, which goes right after it.
+      const { threads, result } = await settingsSettled(paths, () => ({ threads: Bots.botThreadIds(paths, params.bot), result: Bots.removeBotFolder(paths, params.bot, { knownSessions, computerHost }) }));
       sweepLater(params.bot, { ...threads, knownSessions });
       // The rest of the delete goes with the folder, in this request: a page that reloads or
       // closes before its own next steps leaves no Bot behind (bot-web's repeats find nothing).

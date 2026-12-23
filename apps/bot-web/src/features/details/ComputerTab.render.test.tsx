@@ -39,7 +39,7 @@ const toast = vi.fn();
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => chatOutline }));
 vi.mock("@open-bots/bot-ui/lib/inputModality", () => ({ lastInputWasPointer: () => false }));
 vi.mock("../../connection/client", () => ({ t3: { thread: { chatOutlineAtom: () => null }, computer: { framePainter: () => ({ paint: () => {}, stop: () => {} }) } } }));
-vi.mock("../../connection/control", () => ({ launcherControlClient: () => control, useIsPhoneCredential: () => phone }));
+vi.mock("../../connection/control", () => ({ readLauncherControl: () => null, launcherControlClient: () => control, useIsPhoneCredential: () => phone }));
 vi.mock("../../connection/launcherCli", () => ({ launcherCli: () => ({ pairCommand: "openbots pair" }) }));
 vi.mock("../../connection/launcherComputer", () => ({
   // The real one only counts the answer for the Bot's stream (none here).

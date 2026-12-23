@@ -64,7 +64,8 @@ import type {
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { launcherControlClient, readLauncherControl, useLauncherControl } from "../../connection/control";
-import { followTopic, HIDDEN_HOLD_MS } from "../../connection/launcherEvents";
+import { wantPlace } from "../../connection/launcherPlaces";
+import { followTopic } from "../../connection/launcherEvents";
 
 export type Loadable<A> =
   | { readonly status: "no-control" }
@@ -531,6 +532,17 @@ let liveUsers = 0;
 let liveAbort: AbortController | null = null;
 let liveRefresh: ReturnType<typeof setTimeout> | null = null;
 
+/** Asked for while something reads the feed (connection/launcherPlaces.ts). */
+let livePlace: (() => void) | null = null;
+let liveLook: ReturnType<typeof setInterval> | null = null;
+const LOOK_MS = 60_000;
+const lookAgain = () => (void refreshConnectors("catalog"), void refreshConnectors("available"));
+
+function closeLive() {
+  liveAbort?.abort();
+  liveAbort = null;
+}
+
 function openLive() {
   const control = readLauncherControl();
   if (control === null) return;
@@ -575,46 +587,40 @@ function openLive() {
   void run();
 }
 
-// Put away in the back/forward cache, or in a tab nobody has looked at for a moment, the page's feed
-// closes (it would hold one of the browser's six connections to the launcher; launcherEvents.ts), and
-// opens again when the page is shown, with the catalog read again for what it missed.
-if (typeof window !== "undefined") {
-  const close = () => {
-    liveAbort?.abort();
-    liveAbort = null;
-  };
-  const shown = () => {
-    if (liveUsers === 0 || liveAbort !== null) return;
-    openLive();
-    void refreshConnectors("catalog");
-    void refreshConnectors("available");
-  };
-  window.addEventListener("pagehide", (event) => {
-    if ((event as PageTransitionEvent).persisted) close();
-  });
-  window.addEventListener("pageshow", (event) => {
-    if ((event as PageTransitionEvent).persisted) shown();
-  });
-  let hold: ReturnType<typeof setTimeout> | null = null;
-  document.addEventListener("visibilitychange", () => {
-    if (hold !== null) clearTimeout(hold);
-    hold = document.visibilityState === "hidden" ? setTimeout(close, HIDDEN_HOLD_MS) : null;
-    if (document.visibilityState !== "hidden") shown();
-  });
+/** The feed is open while this tab has a place for it; a tab that is seen without one looks once a minute. */
+function followLive() {
+  const control = readLauncherControl();
+  if (control === null) return;
+  let away = false;
+  livePlace = wantPlace(control, (state) => {
+    closeLive();
+    if (liveLook !== null) clearInterval(liveLook);
+    liveLook = null;
+    if (state === "away" || state === "stored") away = true;
+    if (state !== "held" && state !== "none") return;
+    // What changed while nobody listened.
+    if (away) lookAgain();
+    away = false;
+    if (state === "held") openLive();
+    else liveLook = setInterval(lookAgain, LOOK_MS);
+  }, { extra: true });
 }
 
 /** One more reader of the launcher's live feed (one stream per tab, shared); the returned function lets go. */
 export function holdAppsLive(): () => void {
   liveUsers += 1;
-  if (liveUsers === 1) openLive();
+  if (liveUsers === 1) followLive();
   let held = true;
   return () => {
     if (!held) return;
     held = false;
     liveUsers -= 1;
     if (liveUsers === 0) {
-      liveAbort?.abort();
-      liveAbort = null;
+      livePlace?.();
+      livePlace = null;
+      if (liveLook !== null) clearInterval(liveLook);
+      liveLook = null;
+      closeLive();
     }
   };
 }

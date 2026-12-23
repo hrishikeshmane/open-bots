@@ -97,8 +97,6 @@ test("names a process by its environment, and never this one", { skip: process.p
   const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { env: { ...process.env, OPEN_BOTS_DEV_DIR: dir }, stdio: "ignore" });
   try {
     await new Promise((resolve) => child.once("spawn", resolve));
-    // "spawn" can come before the new process has its environment: /proc/<pid>/environ reads empty for a moment.
-    for (const started = Date.now(); !fs.readFileSync(`/proc/${child.pid}/environ`, "utf8").includes(dir) && Date.now() - started < 10_000; ) await new Promise((resolve) => setTimeout(resolve, 5));
     // This process stands inside the folder too (a script removing its own scratch from within): never named.
     const cwd = process.cwd();
     process.chdir(dir);

@@ -194,7 +194,8 @@ into the checkout's packages (`test/kit.test.mjs`; its exceptions name single de
   suites' check that a command ran in the sandbox is `sandboxProbe.mjs`.
   `ensureBotsSettings` runs inside `paths.mjs` `withCanonicalPaths`: each path is resolved once in
   that synchronous pass and the answers are dropped when it returns, so nothing async may run
-  inside it (it throws on a promise: `test/canonicalPaths.test.mjs`). The settings stay under the
+  inside it (it throws on a promise: `test/canonicalPaths.test.mjs`). The launcher runs that pass in
+  a worker thread (`botsSettingsThread.mjs`; [bots](bots.md)). The settings stay under the
   2 MiB Claude reads: a lock-down past it, a constant last resort under 8 KiB when even the minimal
   lock-down does not fit, and a new Bot refused at 400 ([bots.md](bots.md#how-many-bots-the-bound-the-refusal-and-the-lock-down)).
   Every T3 tool is classified (`test/t3Tools.test.mjs`), and what a Bot can reach is proven by
