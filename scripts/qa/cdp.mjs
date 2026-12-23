@@ -155,11 +155,12 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
       }, timeoutMs).unref();
     });
 
-  async function newPage({ width = 1440, height = 900, mobile = width < 768, dark = false, url = "about:blank" } = {}) {
+  /** `tab`: a tab of the window already open, seen or hidden as a person leaves it (a full Chrome only); else a window of its own, always in view. */
+  async function newPage({ width = 1440, height = 900, mobile = width < 768, dark = false, url = "about:blank", tab = false } = {}) {
     // Each page in its own window: in a full Chrome (a CI runner's) a second tab of one window is a
     // background tab, hidden (document.hidden) with its timers throttled, so a page waiting on its
     // own poll or a setTimeout never moves on; the headless shell has no tabs and hid that.
-    const { targetId } = await send("Target.createTarget", { url: "about:blank", newWindow: true });
+    const { targetId } = await send("Target.createTarget", { url: "about:blank", newWindow: !tab });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const pageSend = (method, params) => send(method, params, sessionId);
     const pageNumber = ++pageCount;
@@ -209,7 +210,7 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
     await pageSend("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: mobile ? 3 : 1, mobile });
     // …and each acts as the focused one (one window has the focus at a time): focus, a typed key and
     // :focus-visible behave as in the window a person is using.
-    await pageSend("Emulation.setFocusEmulationEnabled", { enabled: true });
+    if (!tab) await pageSend("Emulation.setFocusEmulationEnabled", { enabled: true });
     if (mobile) await pageSend("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await pageSend("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }] });
 

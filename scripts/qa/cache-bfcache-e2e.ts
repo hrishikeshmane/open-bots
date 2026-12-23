@@ -32,6 +32,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { launchChrome } from "./cdp.mjs";
+import { fullChrome } from "./findChrome.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -51,28 +52,6 @@ for (const port of [values["web-port"], values["t3-port"], values["control-port"
 }
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
 
-/** A full Chrome that starts on this host (the back/forward cache needs one), or null. */
-function fullChrome(): string | null {
-  const roots = [process.env.PLAYWRIGHT_BROWSERS_PATH, path.join(os.homedir(), ".cache", "ms-playwright"), path.join(os.homedir(), "Library", "Caches", "ms-playwright")].filter((root): root is string => typeof root === "string" && root !== "" && root !== "0" && fs.existsSync(root));
-  const builds = roots.flatMap((root) =>
-    fs
-      .readdirSync(root)
-      .filter((dir) => /^chromium-\d+$/.test(dir))
-      .sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)))
-      .flatMap((dir) => [path.join(root, dir, "chrome-linux64", "chrome"), path.join(root, dir, "chrome-linux", "chrome"), path.join(root, dir, "chrome-mac-arm64", "Chromium.app", "Contents", "MacOS", "Chromium"), path.join(root, dir, "chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium")]),
-  );
-  const installed = ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"];
-  for (const candidate of [process.env.OPEN_BOTS_CHROME, ...builds, ...installed]) {
-    if (!candidate || !fs.existsSync(candidate)) continue;
-    try {
-      execFileSync(candidate, ["--version"], { stdio: "ignore", timeout: 15_000 });
-      return candidate;
-    } catch {
-      // does not start here (a library this host lacks)
-    }
-  }
-  return null;
-}
 const chromePath = fullChrome();
 if (chromePath === null) {
   process.stdout.write("SKIP no full Chrome starts here (the headless shell keeps no page in the back/forward cache): set OPEN_BOTS_CHROME\n");

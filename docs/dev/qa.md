@@ -70,6 +70,7 @@ fail](#checks-that-sometimes-fail).
 | `lifecycle-cleanup-e2e.ts` | `--only lifecycle-cleanup` | Create, rename, delete a Bot and what deleting removes | the suite | 75 s (load 8-5, suite) |
 | `long-chat-e2e.ts` | `--only long-chat` | A long chat's collapsed work | CI (every PR) and the suite | 51 s (load 5-4, suite) |
 | `lost-answer-e2e.ts` | `--only lost-answer` | An answer lost with the page is sent again | the suite | 69 s (load 5-4, suite) |
+| `many-tabs-e2e.ts` | `--only many-tabs` | Eight tabs of one browser: the one in view still gets its answers (a full Chrome: skips, exit 2, with only the headless shell) | the suite | not timed in the suite yet |
 | `missed-run-e2e.ts` | `--only missed-run` | A missed routine run | the suite | 14 min (load 4-1, suite) |
 | `model-picker-e2e.ts` | `--only model-picker` | The model picker | the suite | 63 s (load 4-4, suite) |
 | `new-chat-live-e2e.ts` | `--only new-chat-live` | A new chat's first reply shows live (`--codex`: on real Codex; skips, exit 2, when the only Codex found is older than Codex Bots need, `SERVER_CODEX_VERSION`) | the suite | 29 s (load 4-5, suite) |

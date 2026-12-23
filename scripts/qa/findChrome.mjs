@@ -2,6 +2,7 @@
 // browsers ($PLAYWRIGHT_BROWSERS_PATH, ~/.cache/ms-playwright on Linux, ~/Library/Caches/ms-playwright
 // on macOS; the headless shell first, which runs on hosts whose libraries full Chromium lacks, newest
 // revision first), else an installed Google Chrome or Chromium.
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -47,4 +48,27 @@ export function findChrome({ env = process.env, home = os.homedir() } = {}) {
   throw new Error(
     `no Chrome found: set OPEN_BOTS_CHROME to a Chrome or Chromium binary, or install Playwright's headless shell (npx playwright install chromium-headless-shell); looked in ${[...roots, ...INSTALLED].join(", ")}`,
   );
+}
+
+/** A full Chrome that starts on this host (the back/forward cache and background tabs need one; the headless shell has neither), or null. */
+export function fullChrome() {
+  const roots = [process.env.PLAYWRIGHT_BROWSERS_PATH, path.join(os.homedir(), ".cache", "ms-playwright"), path.join(os.homedir(), "Library", "Caches", "ms-playwright")].filter((root) => typeof root === "string" && root !== "" && root !== "0" && fs.existsSync(root));
+  const builds = roots.flatMap((root) =>
+    fs
+      .readdirSync(root)
+      .filter((dir) => /^chromium-\d+$/.test(dir))
+      .sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)))
+      .flatMap((dir) => [path.join(root, dir, "chrome-linux64", "chrome"), path.join(root, dir, "chrome-linux", "chrome"), path.join(root, dir, "chrome-mac-arm64", "Chromium.app", "Contents", "MacOS", "Chromium"), path.join(root, dir, "chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium")]),
+  );
+  const installed = ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"];
+  for (const candidate of [process.env.OPEN_BOTS_CHROME, ...builds, ...installed]) {
+    if (!candidate || !fs.existsSync(candidate)) continue;
+    try {
+      execFileSync(candidate, ["--version"], { stdio: "ignore", timeout: 15_000 });
+      return candidate;
+    } catch {
+      // does not start here (a library this host lacks)
+    }
+  }
+  return null;
 }
