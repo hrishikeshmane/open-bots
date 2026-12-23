@@ -13,7 +13,7 @@
 //      last message, with the cache and with the database deleted first.
 //   4. Stop the stack; reload each chat: the roster rows (by name, from the kept Bot directory) and
 //      keeper's last message paint from the cache, /bots/keeper too; gate's chat shows NO approval
-//      card and no Allow/Deny to tap.
+//      card and no Allow/Deny to tap. Once more with the cache answering late: both still paint.
 //   5. Start the stack, send keeper a turn while the page is still cut off from the server, then let
 //      it reconnect: the first subscribe frames carry a non-zero cursor, the new turn appears, no row
 //      is doubled, and gate's card is back (live).
@@ -172,6 +172,18 @@ const holdAccessListJs = (ms: number) => `(() => {
       return super.removeEventListener(type, this.#wrapped.get(listener) ?? listener, options);
     }
     set onmessage(listener) { if (listener) this.addEventListener("message", listener); }
+  };
+})()`;
+/** Run before a page's own scripts: every open of the cache database answers `ms` late, as from a busy disk. */
+const SLOW_DISK_MS = 1_500;
+const slowDiskJs = (ms: number) => `(() => {
+  const open = IDBFactory.prototype.open;
+  IDBFactory.prototype.open = function (...args) {
+    const request = open.apply(this, args);
+    let handler = null;
+    Object.defineProperty(request, "onsuccess", { get: () => handler, set: (next) => { handler = next; } });
+    request.addEventListener("success", (event) => setTimeout(() => handler?.call(request, event), ${ms}));
+    return request;
   };
 })()`;
 const pressJs = (selector: string) =>
@@ -363,6 +375,13 @@ try {
   await page.screenshot(path.join(out, "down-gate.png"));
   check("server down: gate's chat paints from the cache", gatePainted === true);
   check("server down: gate shows no approval card and no Allow/Deny to tap", answerable.cards === 0 && answerable.buttons.length === 0, answerable);
+  // A disk slower than the 0.5 s a read gets while the server can answer: here nobody else will, so it is waited for.
+  const slowDisk = (await page.send("Page.addScriptToEvaluateOnNewDocument", { source: slowDiskJs(SLOW_DISK_MS) })) as { identifier: string };
+  await page.goto(`${web}${gatePath}`);
+  const slowGate = await until(page, `${feedText}.includes(${JSON.stringify(APPROVE)}) && document.querySelector('[data-testid=roster-row]') !== null`, 15_000);
+  await page.screenshot(path.join(out, "down-slow-disk.png"));
+  check(`server down, the cache ${SLOW_DISK_MS} ms late: the chat and the roster still paint from it`, slowGate === true, String(await page.evaluate("document.querySelector('[data-testid=main-pane]')?.innerText").catch(() => "")).slice(0, 200));
+  await page.send("Page.removeScriptToEvaluateOnNewDocument", slowDisk);
 
   // ---- 5. back: resume from the cursor, reconcile ----
   await page.goto(`${web}${keeperPath}`);
@@ -474,6 +493,8 @@ try {
   await other.goto(`${web}/`);
   await other.goto(`${web}/settings#devices`);
   await other.waitFor("[data-testid=devices-sign-out-others]", { timeout: 30_000 });
+  // Asked for, and not here yet: the button can be on the page before the page has a connection to ask on.
+  await until(other, "window.__accessHeld?.asked > 0", 15_000);
   await other.evaluate(pressJs("[data-testid=devices-sign-out-others]"));
   await other.waitFor("[data-testid=devices-sign-out-others-confirm]", { timeout: 10_000 });
   const heldAtPress = (await other.evaluate(`window.__accessHeld ?? null`)) as { asked: number; released: number } | null;
