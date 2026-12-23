@@ -47,7 +47,8 @@ reason to answer:
    the Bot could put a link in the path between the check and the write. An edit waits until no
    command runs there, is checked again and then answered. A command waits until that edit is
    written. An edit that waited five minutes is the owner's card. The session's edit grant is refused
-   while a command runs.
+   while a command runs. A helper and a subagent are looked at in their own chats: a helper still
+   at work doesn't hold its own edit up, and a subagent's command holds an edit like any other.
 
 ### Not held: an edit a person allows while a command runs
 

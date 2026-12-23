@@ -80,6 +80,8 @@ describe("shell mapping", () => {
     // Background work the agent left running (a session restart waits for it to end).
     expect(summary.backgroundTasks).toBe(0);
     expect(toThreadSummary({ ...(threadShell as object), pendingBackgroundTasks: [{ taskId: "b1", kind: "command" }, { taskId: "b2", kind: "subagent" }] } as never).backgroundTasks).toBe(2);
+    // The helpers among them that have a chat of their own, by its id.
+    expect(toThreadSummary({ ...(threadShell as object), pendingBackgroundTasks: [{ taskId: "b1", kind: "command" }, { taskId: "b2", kind: "subagent" }, { taskId: "b3", kind: "subagent", childThreadId: "t9" }] } as never)).toMatchObject({ backgroundTasks: 3, backgroundHelpers: ["t9"] });
   });
 
   it("keeps T3's class and code for the latest failure, so a sign-in is known by its code", () => {
