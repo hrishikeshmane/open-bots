@@ -104,6 +104,43 @@ describe("the docked approval", () => {
     expect(host.querySelector("[data-decision=acceptForSession], [data-decision=always]")).toBeNull();
   });
 
+  it("an Allow that waits names the command, and offers Stop, Take it back and Deny; no second Allow", async () => {
+    const takeBack = vi.fn();
+    const stop = vi.fn(async () => "It can't be stopped now.");
+    const { host, onRespond } = await render({ held: { note: { kind: "waiting", command: "npm run build", threadId: "t2" }, text: "Waiting for a command to finish.", takeBack, stop } });
+    expect(host.querySelector("[data-testid=held-edit]")?.textContent).toContain("Waiting for a command to finish.");
+    expect(host.querySelector("[data-testid=held-edit-command]")?.textContent).toBe("npm run build");
+    expect([...host.querySelectorAll("[data-decision]")].map((element) => element.getAttribute("data-decision"))).toEqual(["decline"]);
+    expect(host.querySelector("[data-testid=approval-more]")).toBeNull();
+    await act(async () => host.querySelector<HTMLElement>("[data-testid=held-edit-take-back]")!.click());
+    expect(takeBack).toHaveBeenCalledTimes(1);
+    await act(async () => host.querySelector<HTMLElement>("[data-testid=held-edit-stop]")!.click());
+    expect(host.querySelector("[data-testid=held-edit]")?.textContent).toContain("It can't be stopped now.");
+    await act(async () => host.querySelector<HTMLElement>("[data-decision=decline]")!.click());
+    expect(onRespond).toHaveBeenCalledWith("decline");
+  });
+
+  it("Deny works while the card's own Allow is still on its way", async () => {
+    let settle: (value: null) => void = () => {};
+    const onRespond = vi.fn((decision: string) => (decision === "accept" ? new Promise<null>((resolve) => (settle = resolve)) : Promise.resolve(null)));
+    const { host } = await render({ onRespond });
+    await act(async () => host.querySelector<HTMLElement>("[data-decision=accept]")!.click());
+    expect(host.querySelector<HTMLButtonElement>("[data-decision=decline]")!.disabled).toBe(true);
+    await act(async () => root!.render(createElement(PendingApproval, { row: ROW, onRespond, held: { note: { kind: "waiting", command: null, threadId: null }, text: "Waiting", takeBack: () => {} } })));
+    expect(host.querySelector("[data-testid=held-edit-stop]")).toBeNull();
+    await act(async () => host.querySelector<HTMLElement>("[data-decision=decline]")!.click());
+    expect(onRespond.mock.calls.map(([decision]) => decision)).toEqual(["accept", "decline"]);
+    await act(async () => settle(null));
+  });
+
+  it("says why nothing was allowed, with every answer still there; an edit that waits by itself has nothing to take back", async () => {
+    const { host } = await render({ held: { note: { kind: "refused", why: "x" }, text: "OpenBots isn't running." } });
+    expect(host.querySelector("[data-testid=held-edit]")?.textContent).toBe("OpenBots isn't running.");
+    expect(host.querySelector("[data-decision=accept]")).not.toBeNull();
+    await act(async () => root!.render(createElement(PendingApproval, { row: ROW, onRespond: async () => null, held: { note: { kind: "waiting", command: "make", threadId: null }, text: "Waiting" } })));
+    expect(host.querySelector("[data-testid=held-edit-take-back]")).toBeNull();
+  });
+
   it("keeps the session grant and Always allow (its scope in its label) in ⋯, never Deny", async () => {
     const { host, onAlwaysAllow } = await render();
     await act(async () => host.querySelector<HTMLElement>("[data-testid=approval-more]")!.click());

@@ -130,8 +130,10 @@ Bots, the seventh tab. So `connection/launcherPlaces.ts` says which tabs may hol
 A tab shown again may hold old state for a frame or two. The hub says so from the moment it lets go
 (`useCatchingUp`), the root element carries it (`data-catching-up`), and what only the launcher knows
 (`data-launcher-fed`: a handoff's card, its marks in the sidebar and on Tasks, a group chat's line)
-isn't drawn and can't be pressed until the first snapshot. After a second it is drawn, without its
-buttons. A Bot's chat, its questions and approvals come over the server's own connection and stay live.
+stays as it was and can't be pressed until the first snapshot. It is not hidden meanwhile: the browser
+first shows the tab's old picture, so hiding it was a blank flash of 20 to 80 ms. Two guards, each
+enough for a click: the stylesheet lets no pointer reach it, and a handoff's card refuses every press
+(a key too). Every other marked place only opens a page. After a second a card has no buttons. A Bot's chat, its questions and approvals come over the server's own connection and stay live.
 
 A tab whose place brings no answer for 8 s says that OpenBots tabs from before the last update may be
 in the way: those hold their stream hidden or not.

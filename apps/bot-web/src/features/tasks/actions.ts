@@ -89,6 +89,8 @@ export async function allowOnce(task: WaitingTask, records: Records): Promise<st
     const result = await runCommand(t3.thread.respondToApproval, { ...at, requestId, decision: "accept", connector: false, attended: false });
     return result.ok ? null : result.error;
   });
+  // The row itself says why an edit wasn't allowed (its `held` line): no toast besides.
+  if (failure !== null && t3.thread.heldEdits.note(at.environmentId, at.threadId, requestId) !== null) return failure;
   return failure === null ? null : failed(failure);
 }
 

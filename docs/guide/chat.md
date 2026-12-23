@@ -116,7 +116,7 @@ last row, opens a field for your own answer.
 | --- | --- | --- |
 | **Allow once** | on the card | Runs this one request. |
 | **Deny** | on the card | Says no. The Bot is told. |
-| **Allow this session** | **⋯** | Lets the same kind of request through without a card until the Bot's session ends (after about 30 idle minutes, a restart, or a change to its persona or apps). On a file change it reads **Allow edits this session**. Never offered for app calls. |
+| **Allow edits this session** | **⋯** | On a file change only: later edits in the Bot's folder are saved without a card, in this chat. The chat says so above the composer, with **Revoke**. It ends when you revoke it or stop the Bot, a few quiet minutes after its last reply, when you change its model, persona or apps, and when OpenBots restarts. Files outside its folder and its own persona and settings files are never covered. |
 | **Always allow** | **⋯** | Saves one exact rule for this Bot: one simple file command in its folder (`mkdir`, `touch`, `cp`, `mv`, `rm` or `rmdir`), one file, one website, or one internal email address. Matching requests then run with "Allowed by rule" in the chat. Claude Bots only. |
 | **Allow next time** | the closed card, in the chat | Shown instead of Always allow on a card that closed (after a Stop or a restart): saves the same rule, runs nothing now. |
 

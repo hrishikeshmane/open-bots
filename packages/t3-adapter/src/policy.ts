@@ -10,12 +10,14 @@
  *   - "Allow this session" (`acceptForSession`) is an ALLOWLIST: only a call linked by its native
  *     id to something known not to be a connector (a T3 command with a real command line, a file
  *     change, a Claude built-in by exact name, T3's own tools) that says concretely what it runs.
- *     Everything else, any MCP or dynamic tool included, is Allow once / Deny (fail closed);
+ *     Everything else, any MCP or dynamic tool included, is Allow once / Deny (fail closed). A
+ *     Claude Bot's: an edit only, kept by the launcher and never sent (CLAUDE_SESSION_WIDE);
  *   - `acceptAlways` is never sent;
  *   - an ACP form elicitation (`<session>:elicitation:<n>`, codex-acp's MCP tool approvals among
  *     them) is never answered in a way that remembers a permission: the gate checks every one,
  *     recognized or not, and a form that cannot be answered one-time can only be denied.
  */
+import { BOTS_PROVIDER_INSTANCE_ID } from "./botsInstance.ts";
 import type { ChatAnswers, ChatItem, ChatPendingQuestion, ChatQuestion, ThreadChatView, ThreadPendingPreview } from "./types.ts";
 
 /** The MCP server key connectors-mcp registers (`.mcp.json`). */
@@ -295,12 +297,22 @@ export function isKnownNonConnector(tool: ApprovalTarget): boolean {
 const ONE_AT_A_TIME_KINDS: ReadonlySet<string> = new Set(["mcp-elicitation", "user_input", "dynamic_tool_call"]);
 
 /**
+ * "Allow this session" on any card of a Claude Bot but an edit's. The server answers Claude with
+ * whatever Claude suggested for the call, or, when it suggested nothing (`$(…)`, a loop, `cd x && …`),
+ * with a rule for the whole tool: one command allowed for the session let every later command run, and
+ * a `mkdir` let every later edit in the folder be saved. No card shows which it would be. An edit's
+ * is kept by the launcher (editGrant.ts), and never sent to the server either (thread.ts).
+ */
+export const CLAUDE_SESSION_WIDE = "Allow once only: for this Bot, allowing one call for the session could let others through without asking";
+
+/**
  * Null when "Allow this session" may be offered and sent, else why not. An allowlist (review
  * round 2): the approval is linked by native id to a known non-connector call
  * (isKnownNonConnector) and says concretely what it runs (approvalDetail). Everything else is
  * Allow once / Deny. The card and the adapter's gate both call this.
  */
-export function sessionAllowRefusal(input: { readonly requestKind: string; readonly link: ApprovalToolLink | null; readonly prompt: string | null }): string | null {
+export function sessionAllowRefusal(input: { readonly instanceId: string; readonly requestKind: string; readonly link: ApprovalToolLink | null; readonly prompt: string | null }): string | null {
+  if (input.instanceId === BOTS_PROVIDER_INSTANCE_ID && input.requestKind !== "file-change") return CLAUDE_SESSION_WIDE;
   if (ONE_AT_A_TIME_KINDS.has(input.requestKind)) return "App requests are approved one call at a time";
   if (input.link === null || input.link.how !== "native") return "Only a recognized tool call can be allowed for the session";
   if (!isKnownNonConnector(input.link.tool)) return "Only commands, file edits and built-in tools can be allowed for the session";

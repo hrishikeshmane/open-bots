@@ -35,6 +35,7 @@ import {
   BOTS_PROVIDER_INSTANCE_ID,
   answeredAlready,
   CODEX_BOTS_INSTANCE_ID,
+  heldGrant,
   redirectPlan,
   sendFailure,
   type SendFailure,
@@ -71,6 +72,7 @@ import { claimForUserEverywhere, heldByGrant } from "./approvalClaims";
 import { useCodexCalls } from "./useCodexCalls";
 import { useNeverRan } from "./useNeverRan";
 import { useCodexApprovalGate } from "./useCodexApprovalGate";
+import { TAKEN_BACK, useHeldCards } from "./heldCards";
 import { useEditGrant } from "./useEditGrant";
 import { handoffFeedOption } from "./handoffChat";
 import { originView, ownerAttended, runOrigin, type OriginChat, type RunOrigin } from "@open-bots/bot-kit/handoffs";
@@ -233,7 +235,10 @@ export function useChat(
     const origin: RunOrigin = handoffsRef.current ? handoffsRef.current.origin(runId) : runOrigin(chatRef.current, runId, { readable: true, delivered: new Set() });
     return ownerAttended(origin);
   }, []);
-  const editGrant = useEditGrant(environmentId, threadId, chat, attendedRun);
+  const editGrant = useEditGrant(botSlug, threadId, chat);
+  const editGrantRef = useRef(editGrant.state);
+  editGrantRef.current = editGrant.state;
+  const heldEdits = useHeldCards(environmentId, threadId, editGrant.state.waiting);
   // Saved approval rules ("Always allow"): the launcher's offers for open cards, and what rules allowed.
   const threadRules = useThreadRules(threadId, chat, botSlug, options.ruleOfferInstances);
   // Cards the launcher declined while nobody was there: "Declined while you were away", not "Denied".
@@ -376,7 +381,7 @@ export function useChat(
             approvalGate,
             codexCalls,
             neverRan,
-            autoAllowedEdits: editGrant.autoAllowed,
+            autoAllowedEdits: editGrant.state.allowed,
             ruleAllowed: threadRules.uses,
             ruleDenyLost: threadRules.denyLost,
             awayDeclined,
@@ -393,7 +398,7 @@ export function useChat(
             fallback,
           }),
     // fallbackTick: only there to derive again when the fallback's wait ends; dayTick, when the day does.
-    [fallback, fallbackTick, dayTick, modelNames, computerPendingSummary, computerOffSince, chat, deriver, disclosure.expandedRunIds, localMessages, freshArmed, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, answersSentHere, runBlocker, serverStartedAt, approvalGate, codexCalls, neverRan, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, awayDeclined, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, channel, signInTo],
+    [fallback, fallbackTick, dayTick, modelNames, computerPendingSummary, computerOffSince, chat, deriver, disclosure.expandedRunIds, localMessages, freshArmed, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, answersSentHere, runBlocker, serverStartedAt, approvalGate, codexCalls, neverRan, editGrant.state.allowed, threadRules.uses, threadRules.denyLost, awayDeclined, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, channel, signInTo],
   );
 
   // Drop optimistic rows the server echoed (or queued).
@@ -689,16 +694,27 @@ export function useChat(
 
   const respond = useCallback(
     async (requestId: string, decision: ApprovalDecision, tool: { readonly toolName: string | null; readonly connector: boolean }) => {
-      // The user is answering it: no tab's edit grant and no saved rule takes this card (approvalClaims.ts).
+      // The user is answering it: no edit grant and no saved rule takes this card (approvalClaims.ts).
       claimForUserEverywhere(environmentId, threadId, requestId, launcherClaims());
       // The adapter refuses "Allow this session" unless the ledger says the card's run is the owner's or a routine's.
       const runId = latestChat()?.pending.approvals.find((approval) => approval.requestId === requestId)?.runId ?? null;
-      const result = await runCommand(t3.thread.respondToApproval, { environmentId, threadId, requestId, decision, toolName: tool.toolName, connector: tool.connector, attended: attendedRun(runId) });
+      // Where the card said an edit's file goes: the launcher allows it only while it still goes there.
+      const place = heldEdits.place(requestId, threadRules.offers.get(requestId)?.leadsTo);
+      const result = await runCommand(t3.thread.respondToApproval, { environmentId, threadId, requestId, decision, toolName: tool.toolName, connector: tool.connector, attended: attendedRun(runId), place });
       // A Deny a rule beat to the card suspends that rule ("Allowed by rule before your Deny").
       void threadRules.afterUserAnswer(requestId, decision);
-      return result.ok ? null : result.error;
+      if (!result.ok) return result.error;
+      if (result.value.outcome === "taken-back") return TAKEN_BACK;
+      if (result.value.session === false) toast({ title: "Allowed once", description: "Later edits in this chat still ask." });
+      return null;
     },
-    [environmentId, threadId, threadRules.afterUserAnswer, attendedRun, latestChat],
+    [environmentId, threadId, threadRules.afterUserAnswer, threadRules.offers, heldEdits, attendedRun, latestChat],
+  );
+
+  /** "Always allow": the rule, and Allow once for the card; an edit's goes on as `respond`'s while a command runs. */
+  const alwaysAllow = useCallback(
+    (requestId: string) => threadRules.alwaysAllow(requestId, { place: heldEdits.place(requestId, threadRules.offers.get(requestId)?.leadsTo), allow: () => respond(requestId, "accept", { toolName: null, connector: false }) }),
+    [threadRules.alwaysAllow, threadRules.offers, heldEdits, respond],
   );
 
   /**
@@ -778,7 +794,7 @@ export function useChat(
       const current = latestChat();
       // A question waits too: a typed line is no answer to it, so the message queues behind it.
       if (current === null || current.pending.questions.length > 0) return send(text, { ...sendOptions, dispatch: "queue" });
-      const plan = redirectPlan(current, t3.thread.editGrants.peek(appAtomRegistry, environmentId, threadId), attendedRun);
+      const plan = redirectPlan(current, heldGrant(current, editGrantRef.current.grantedAt), attendedRun, heldEdits.waits);
       // A grant in this tab or another already claimed it: it is being allowed, not ours to deny.
       const deny = plan.deny.filter((card) => !heldByGrant(environmentId, card.requestId));
       let held = plan.held || deny.length < plan.deny.length;
@@ -827,12 +843,12 @@ export function useChat(
       if (!sent) markDrafts(false);
       return sent;
     },
-    [environmentId, threadId, latestChat, send, respond, attendedRun],
+    [environmentId, latestChat, send, respond, attendedRun, heldEdits],
   );
 
   // The dock's approvals a send would deny now (the composer's "Deny and redirect" hint): their
   // request ids, and how many (0: none).
-  const redirectDenies = useMemo(() => redirectPlan(chat, editGrant.grant, attendedRun).deny.map((entry) => entry.requestId), [chat, editGrant.grant, attendedRun]);
+  const redirectDenies = useMemo(() => redirectPlan(chat, heldGrant(chat, editGrant.state.grantedAt), attendedRun, heldEdits.waits).deny.map((entry) => entry.requestId), [chat, editGrant.state.grantedAt, attendedRun, heldEdits]);
   const redirectable = redirectDenies.length;
 
   const answer = useCallback(
@@ -1000,12 +1016,14 @@ export function useChat(
     toggleRun,
     /** Routine titles by id (the queue tray names a routine's queued fire). */
     routineTitles,
-    /** The thread's "Allow edits this session" grant in this tab, and its Revoke (RC3-08). */
-    editGrant: editGrant.grant,
+    /** Whether the chat's edits are allowed for this session (the launcher keeps it), and its Revoke (RC3-08). */
+    editsAllowed: editGrant.state.grantedAt !== null,
     revokeEditGrant: editGrant.revoke,
+    /** What an edit's card says of an Allow that waits for a command to end, or didn't go through. */
+    held: heldEdits,
     /** Saved rules for this chat: offers per open card, Always allow, rules a lost Deny suspended. */
     ruleOffers: threadRules.offers,
-    alwaysAllow: threadRules.alwaysAllow,
+    alwaysAllow,
     rulesSuspendedByDeny: threadRules.suspendedByDeny,
     revokeRule: threadRules.revokeRule,
     resumeRule: threadRules.resumeRule,

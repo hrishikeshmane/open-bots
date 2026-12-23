@@ -18,6 +18,10 @@ describe("phoneApproval", () => {
     expect(phoneApproval(card({ actions: [ALLOW, session, DENY], note: "n" }), COMMAND)).toEqual({ actions: [ALLOW, DENY], note: "n" });
   });
 
+  it("while its Allow waits for a command: Deny only", () => {
+    expect(phoneApproval(card({ note: "n" }), COMMAND, true)).toEqual({ actions: [DENY], note: "n" });
+  });
+
   it("a draft to edit or a form-style card: Deny only, and where to answer it", () => {
     expect(phoneApproval(card({ editable: { field: "body" } as never }), COMMAND)).toEqual({ actions: [DENY], note: ON_COMPUTER });
     expect(phoneApproval(card({ via: "question" }), COMMAND)).toEqual({ actions: [DENY], note: ON_COMPUTER });

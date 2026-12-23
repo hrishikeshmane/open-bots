@@ -49,7 +49,8 @@ import { CODEX_BOTS_INSTANCE_ID, CODEX_BOT_RUNTIME_MODE, type CodexApprovalCheck
 // The approval gate is pure and shared with the script client (approvalGate.ts): re-exported for the app and tests.
 export { checkApprovalDecision, checkCodexApproval } from "./approvalGate.ts";
 import { failure, newId, notSentFailure, wrapCommand, type T3Command } from "./commands.ts";
-import { EditGrants, editGrantCandidate, editGrantEnded, editGrantStart, type EditGrant } from "./editGrant.ts";
+import { EDIT_GRANT_INSTANCE_ID, editGrantCandidate, type EditGrant } from "./editGrant.ts";
+import { HeldEdits, heldEditText, type AllowEdit } from "./heldEdits.ts";
 import { CommandId } from "./ids.ts";
 import { toT3RuntimeMode } from "./modes.ts";
 import type { T3Runtime } from "./runtime.ts";
@@ -58,6 +59,7 @@ import { isoOrNull } from "./time.ts";
 import { latestRunCompletion, toThreadPreview, toThreadView, type ThreadView } from "./threadView.ts";
 import {
   RUNTIME_MODES,
+  type ApprovalAnswered,
   type ApprovalDecision,
   type ChatAnswers,
   type ChatAttachmentRef,
@@ -93,6 +95,8 @@ export interface ApprovalResponseInput {
    * a handoff run, or one nobody can attribute: Allow once and Deny only (fail closed).
    */
   readonly attended?: boolean;
+  /** An edit card: where it said the file really goes (a link on its path), null when it said nothing of it; absent: what `heldEdits.place` says, which such a card shows. */
+  readonly place?: string | null;
 }
 
 /**
@@ -158,7 +162,7 @@ export interface RedirectPlan {
  * The owner typed while approvals wait (T3 #21503 "decline and redirect", hand-ported): which
  * cards a send denies before it steers the message into the waiting turn. Only live approvals
  * (a card whose session is gone can't be answered: skipped, as upstream does), never one the
- * thread's edit grant would allow by itself (the same `editGrantCandidate` `autoAllowEdit` checks:
+ * session's edit grant would allow by itself (the same `editGrantCandidate` the launcher checks:
  * its claim lands a moment after the card renders, so the predicate, not the claim, keeps it from
  * a Deny). Such a card sets `held`. It only ever denies; questions and secret requests are the
  * caller's to keep on the queue path. Exported for tests and bot-web's composer.
@@ -167,12 +171,14 @@ export function redirectPlan(
   chat: (Pick<ThreadChatView, "pending" | "items" | "model"> & { readonly providerSession?: ThreadChatView["providerSession"] }) | null,
   grant: EditGrant | null,
   attended: (runId: string | null) => boolean = () => false,
+  /** A card the owner allowed already, still waiting for a command to end: theirs, never denied by a message. */
+  allowed: (requestId: string) => boolean = () => false,
 ): RedirectPlan {
   if (chat === null) return { deny: [], held: false };
   let held = false;
   const deny = chat.pending.approvals.flatMap((approval) => {
     if (!approval.live) return [];
-    if (grant !== null && typeof editGrantCandidate(grant, chat, approval, { attended: attended(approval.runId ?? null) }) !== "string") {
+    if (allowed(approval.requestId) || (grant !== null && typeof editGrantCandidate(grant, chat, approval, { attended: attended(approval.runId ?? null) }) !== "string")) {
       held = true;
       return [];
     }
@@ -226,6 +232,67 @@ export function imagesRefusal(images: ChatSendInput["images"]): string | null {
   return `${name} can't be sent as an image attachment.`;
 }
 
+/** A Bot's name as the launcher checks it (its bots.mjs `assertBotId`). */
+const BOT_NAME = /^[a-z0-9][a-z0-9-]{0,47}$/;
+
+/**
+ * Answers one card (`slot`), one press at a time. A Claude Bot's edit is allowed by the launcher
+ * only (`allowEdit`, heldEdits.ts), never by `direct`, the server's own answer, instead: only the
+ * launcher's word that the card isn't one of those lets it go there. A Deny goes there always, and
+ * takes the place of an Allow that waits. `now`: the chat and its folder, read once the page is
+ * connected. Exported for tests.
+ */
+export function makeAnswerCard(options: { readonly heldEdits: HeldEdits; readonly allowEdit?: AllowEdit; readonly codexApprovalCheck?: CodexApprovalCheck; readonly codexAccepted: Set<string> }) {
+  const { heldEdits } = options;
+  const answering = new Map<string, symbol>();
+  return async (slot: string, input: Omit<ApprovalResponseInput, "environmentId">, now: () => Promise<{ readonly chat: Pick<ThreadChatView, "items" | "pending" | "model" | "requests"> | null; readonly folder: string | null }>, direct: (decision: ApprovalDecision) => Promise<CommandResult<unknown>>): Promise<CommandResult<ApprovalAnswered>> => {
+    const allows = input.decision === "accept" || input.decision === "acceptForSession";
+    if (answering.has(slot) && !(!allows && heldEdits.supersede(slot))) return failure(new Error("This card is already being answered"));
+    const press = Symbol(input.requestId);
+    answering.set(slot, press);
+    if (!allows) heldEdits.settled(slot);
+    let claude = false;
+    const send = async (): Promise<CommandResult<ApprovalAnswered>> => {
+      // For a Claude Bot the server never hears "this session": what Claude makes of it is wider than any card says (policy.ts CLAUDE_SESSION_WIDE).
+      const once = claude && input.decision === "acceptForSession";
+      const result = await direct(once ? "accept" : input.decision);
+      return result.ok ? { ok: true, value: { outcome: "sent", session: once ? false : null } } : result;
+    };
+    try {
+      const { chat, folder } = await now();
+      claude = chat?.model.instanceId === EDIT_GRANT_INSTANCE_ID;
+      const kind = chat?.pending.approvals.find((approval) => approval.requestId === input.requestId)?.requestKind;
+      // A card this page hasn't read may be an edit: the launcher, which reads it, says. (With no chat read the gate below refuses.)
+      const edit = allows && claude && (kind === undefined || kind === "file-change");
+      return await answerApproval(input, chat, options.codexApprovalCheck, options.codexAccepted, folder, async () => {
+        if (!edit) return send();
+        // A Bot's folder is named as the Bot, and so is its seat in a group chat; the launcher checks it is that Bot's chat.
+        const bot = folder?.split("/").filter(Boolean).at(-1);
+        // No Bot has such a name: another project's chat, with no Bot's command to wait for.
+        if (bot !== undefined && !BOT_NAME.test(bot)) return send();
+        if (options.allowEdit === undefined || bot === undefined) return failure(new Error("Couldn't find this Bot's folder. Reload the page, then try again."));
+        const session = input.decision === "acceptForSession";
+        const held = await heldEdits.allow(slot, { bot, threadId: input.threadId, requestId: input.requestId, place: input.place === undefined ? (heldEdits.place(slot) ?? null) : input.place, session }, options.allowEdit);
+        switch (held.kind) {
+          case "direct":
+            return send();
+          case "sent":
+            return { ok: true, value: { outcome: "sent", session: session ? held.session : null } };
+          case "taken-back":
+          case "superseded":
+            return { ok: true, value: { outcome: held.kind, session: null } };
+          case "gone":
+            return failure(new Error("This was answered already."));
+          case "not-sent":
+            return failure(new Error(heldEditText(held.note)));
+        }
+      });
+    } finally {
+      if (answering.get(slot) === press) answering.delete(slot);
+    }
+  };
+}
+
 /** The T3 dispatch mode for a send; "auto" lets the server and provider pick steer or queue. */
 const DISPATCH = { auto: "auto", queue: "queue", steer: "steer", start: "start" } as const;
 
@@ -264,15 +331,11 @@ export interface ThreadOptions {
    */
   readonly codexApprovalCheck?: CodexApprovalCheck;
   /**
-   * May a Claude Bot's session edit grant allow these files (bot-web: the launcher's POST
-   * /v1/bots/edit-check: resolved inside the Bot folder, no persona or protected path)? Without it
-   * no grant starts and none answers a card (editGrant.ts).
+   * Allows a Claude Bot's edit once no command of it runs, and keeps "Allow edits this session"
+   * (heldEdits.ts; the launcher). Without it no such edit can be allowed.
    */
-  readonly editCheck?: EditCheck;
+  readonly allowEdit?: AllowEdit;
 }
-
-/** The launcher's verdict on a file edit a session grant would allow (`allowed` false: the card asks). */
-export type EditCheck = (input: { readonly folder: string; readonly files: ReadonlyArray<string> }) => Promise<{ readonly allowed: boolean; readonly reason: string | null }>;
 
 export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions = {}) {
   const devBots = () => (typeof options.devBotProvider === "function" ? options.devBotProvider() : options.devBotProvider === true);
@@ -475,28 +538,10 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
   });
   /** codex-bots requests accepted through this client (a second accept of one request is refused). */
   const codexAccepted = new Set<string>();
-  /** Claude Bots' "Allow edits this session" grants, per thread, in memory only (editGrant.ts). */
-  const editGrants = new EditGrants();
-  /** Requests being answered through this client right now (`<thread key> <request id>`): never answered twice at once. */
-  const answering = new Set<string>();
-  /** The thread's grant while it holds (one that no longer does ends here). */
-  const liveGrant = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId, threadId: ThreadId): EditGrant | null => {
-    const key = keyOf(environmentId, threadId);
-    const grant = editGrants.get(key);
-    if (grant === null) return null;
-    if (editGrantEnded(grant, chatNow(registry, environmentId, threadId)) === null) return grant;
-    editGrants.revoke(key);
-    return null;
-  };
-  const editVerdict = async (folder: string | null, files: ReadonlyArray<string>): Promise<{ readonly allowed: boolean; readonly reason: string | null }> => {
-    if (options.editCheck === undefined) return { allowed: false, reason: "no launcher to check the files" };
-    if (folder === null) return { allowed: false, reason: "the chat's Bot folder is not known" };
-    try {
-      return await options.editCheck({ folder, files });
-    } catch {
-      return { allowed: false, reason: "the launcher did not answer" };
-    }
-  };
+  /** The person's Allows of Claude Bots' edits that wait for a command to end (heldEdits.ts). */
+  const heldEdits = new HeldEdits();
+  const slotOf = (environmentId: EnvironmentId, threadId: ThreadId, requestId: string) => `${keyOf(environmentId, threadId)} ${requestId}`;
+  const answerCard = makeAnswerCard({ heldEdits, codexAccepted, ...(options.allowEdit === undefined ? {} : { allowEdit: options.allowEdit }), ...(options.codexApprovalCheck === undefined ? {} : { codexApprovalCheck: options.codexApprovalCheck }) });
   const respondToApproval = wrapCommand(
     threads.respondToApproval,
     (input: ApprovalResponseInput) => ({
@@ -570,8 +615,7 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
     run: async (registry, input) => {
       const key = keyOf(input.environmentId, input.threadId);
       const plan = stopPlan(registry.getNodes().has(chatFamily(key)) ? { chat: chatNow(registry, input.environmentId, input.threadId) } : { row: registry.get(summaryFamily(key)) }, input.runId);
-      // Stop ends the thread's edit grant (editGrant.ts): later edits ask again.
-      editGrants.revoke(key);
+      heldEdits.takeBackAll(`${key} `);
       const result = await interruptRun.run(registry, { ...input, runId: plan.runId });
       const open = plan.open;
       if (!result.ok) return result;
@@ -673,85 +717,22 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
      */
     respondToApproval: {
       label: respondToApproval.label,
-      run: async (registry: AtomRegistry.AtomRegistry, input: ApprovalResponseInput) => {
-        const key = keyOf(input.environmentId, input.threadId);
-        const slot = `${key} ${input.requestId}`;
-        if (answering.has(slot)) return failure(new Error("This card is already being answered"));
-        answering.add(slot);
-        try {
+      run: async (registry: AtomRegistry.AtomRegistry, input: ApprovalResponseInput): Promise<CommandResult<ApprovalAnswered>> => {
+        const now = async () => {
+          // The launcher is asked over its own API, which waits for no connection: what it is asked is checked after this.
           await firstConnection.run(registry, input.environmentId);
-          const chat = chatNow(registry, input.environmentId, input.threadId);
-          const folder = folderNow(registry, input.environmentId, input.threadId);
-          // "Allow edits this session" on a Claude file change: kept for the session (editGrant.ts), when the launcher allows its files.
-          const start = editGrantStart({ decision: input.decision, requestId: input.requestId, chat, attended: input.attended === true });
-          const result = await answerApproval(input, chat, options.codexApprovalCheck, codexAccepted, folder, () => respondToApproval.run(registry, input));
-          if (!result.ok) return result;
-          editGrants.answered(key, input.requestId, null);
-          if (typeof start !== "string" && (await editVerdict(folder, start.files)).allowed) {
-            editGrants.start(key, { providerSessionId: start.providerSessionId, sessionCreatedAt: start.sessionCreatedAt, requestId: input.requestId });
-          }
-          return result;
-        } finally {
-          answering.delete(slot);
-        }
+          return { chat: chatNow(registry, input.environmentId, input.threadId), folder: folderNow(registry, input.environmentId, input.threadId) };
+        };
+        return answerCard(slotOf(input.environmentId, input.threadId, input.requestId), input, now, (decision) => respondToApproval.run(registry, { ...input, decision }));
       },
     },
-    /**
-     * Answers one file-change card of a Claude Bot thread by its session grant (editGrant.ts), when
-     * the grant still holds, the card is that session's and linked to its call, nobody is answering
-     * it, and the launcher allows its files: `{ answered, reason }` (not answered: the card asks).
-     * The caller claims the card across tabs first (bot-web), so it is answered once.
-     */
-    autoAllowEdit: {
-      label: "t3-adapter:thread:auto-allow-edit",
-      run: async (
-        registry: AtomRegistry.AtomRegistry,
-        input: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId; readonly requestId: string; readonly attended?: boolean },
-      ): Promise<CommandResult<{ readonly answered: boolean; readonly reason: string | null }>> => {
-        const no = (reason: string) => ({ ok: true as const, value: { answered: false, reason } });
-        const key = keyOf(input.environmentId, input.threadId);
-        const grant = liveGrant(registry, input.environmentId, input.threadId);
-        if (grant === null) return no("no edit grant for this session");
-        const chat = chatNow(registry, input.environmentId, input.threadId);
-        const approval = chat?.pending.approvals.find((candidate) => candidate.requestId === input.requestId) ?? null;
-        if (approval === null) return no("the request is not open");
-        const candidate = editGrantCandidate(grant, chat, approval, { attended: input.attended === true });
-        if (typeof candidate === "string") return no(candidate);
-        const slot = `${key} ${input.requestId}`;
-        if (answering.has(slot)) return no("it is being answered");
-        answering.add(slot);
-        try {
-          const folder = folderNow(registry, input.environmentId, input.threadId);
-          const verdict = await editVerdict(folder, candidate.files);
-          if (!verdict.allowed) return no(verdict.reason ?? "the launcher refused the files");
-          // Revoked, restarted or answered while the launcher was asked: nothing is sent.
-          const still = liveGrant(registry, input.environmentId, input.threadId);
-          if (still === null || still.providerSessionId !== grant.providerSessionId || still.answered.includes(input.requestId)) return no("the grant changed meanwhile");
-          editGrants.answered(key, input.requestId, candidate.files);
-          // Allow once, never acceptForSession: no mode, rule or dir is added (editGrant.ts).
-          const answer = { environmentId: input.environmentId, threadId: input.threadId, requestId: input.requestId, decision: "accept" as const };
-          const result = await answerApproval(answer, chatNow(registry, input.environmentId, input.threadId), options.codexApprovalCheck, codexAccepted, folder, () => respondToApproval.run(registry, answer));
-          return result.ok ? { ok: true as const, value: { answered: true, reason: null } } : result;
-        } finally {
-          answering.delete(slot);
-        }
-      },
-    },
-    /**
-     * The threads' edit grants in this client (memory only): `get` the one that holds (null when
-     * none or it ended), `autoAllowed` what grants answered by themselves (request id -> files, for
-     * the feed), `revoke` (the chip's Revoke), `subscribe` for the chip.
-     */
-    editGrants: {
-      get: (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId, threadId: ThreadId): EditGrant | null => liveGrant(registry, environmentId, threadId),
-      /** The grant while it holds, without ending one that no longer does (a render's snapshot: no side effects). */
-      peek: (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId, threadId: ThreadId): EditGrant | null => {
-        const grant = editGrants.get(keyOf(environmentId, threadId));
-        return grant !== null && editGrantEnded(grant, chatNow(registry, environmentId, threadId)) === null ? grant : null;
-      },
-      autoAllowed: (environmentId: EnvironmentId, threadId: ThreadId) => editGrants.autoAllowed(keyOf(environmentId, threadId)),
-      revoke: (environmentId: EnvironmentId, threadId: ThreadId): boolean => editGrants.revoke(keyOf(environmentId, threadId)),
-      subscribe: (listener: () => void) => editGrants.subscribe(listener),
+    /** The person's Allows of a Claude Bot's edits that didn't go through at once (heldEdits.ts): what each card says, where its file goes now, and the way back. */
+    heldEdits: {
+      note: (environmentId: EnvironmentId, threadId: ThreadId, requestId: string) => heldEdits.note(slotOf(environmentId, threadId, requestId)),
+      place: (environmentId: EnvironmentId, threadId: ThreadId, requestId: string) => heldEdits.place(slotOf(environmentId, threadId, requestId)),
+      takeBack: (environmentId: EnvironmentId, threadId: ThreadId, requestId: string) => heldEdits.takeBack(slotOf(environmentId, threadId, requestId)),
+      subscribe: (listener: () => void) => heldEdits.subscribe(listener),
+      version: () => heldEdits.version(),
     },
     /**
      * Answers `cancel` to a request T3 left pending on a run that already ended
@@ -821,8 +802,6 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
       (input: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId; readonly model: ModelRef; readonly bot?: boolean }) => {
         const refused = input.bot === true ? botProviderRefusal(input.model.instanceId, { dev: devBots() }) : null;
         if (refused !== null) throw new Error(refused);
-        // A model or instance change ends the thread's edit grant (editGrant.ts).
-        editGrants.revoke(keyOf(input.environmentId, input.threadId));
         return {
         environmentId: input.environmentId,
         input: {

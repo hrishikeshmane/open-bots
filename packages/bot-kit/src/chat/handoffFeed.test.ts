@@ -135,8 +135,8 @@ describe("cards in a handoff run", () => {
     expect(card.note).toBeNull();
   });
 
-  it("keeps Allow this session in the owner's own run", () => {
-    const card = only(derive(view(), { handoffs: handoffs([], () => "owner") }), "approval")[0]!;
+  it("keeps Allow this session in the owner's own run (another provider's: a Claude Bot's command never has it)", () => {
+    const card = only(derive({ ...view(), model: { instanceId: "fake", model: "m" } }, { handoffs: handoffs([], () => "owner") }), "approval")[0]!;
     expect(card.actions.map((action) => action.decision)).toContain("acceptForSession");
   });
 
@@ -145,7 +145,7 @@ describe("cards in a handoff run", () => {
     const delivered = only(derive(view()), "approval")[0]!;
     expect(delivered.actions.map((action) => action.decision)).toEqual(["accept", "decline"]);
     const owner = chat([user("m-own", "touch it"), command("call-1"), item("approval", { requestId: "req1", requestKind: "command", nativeId: "call-1", status: "pending", prompt: null, appName: null, options: null })], [run("r1", "m-own", "waiting")], pending);
-    expect(only(derive(owner), "approval")[0]!.actions.map((action) => action.decision)).toContain("acceptForSession");
+    expect(only(derive({ ...owner, model: { instanceId: "fake", model: "m" } }), "approval")[0]!.actions.map((action) => action.decision)).toContain("acceptForSession");
     // A run the chat doesn't hold is nobody's.
     const orphan = chat([command("call-1"), item("approval", { requestId: "req1", requestKind: "command", nativeId: "call-1", status: "pending", prompt: null, appName: null, options: null })], [], pending);
     expect(only(derive(orphan), "approval")[0]!.actions.map((action) => action.decision)).toEqual(["accept", "decline"]);

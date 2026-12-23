@@ -23,6 +23,9 @@
 //              to the launcher. Every one connects;
 //   old tabs   six connections to the launcher held as six tabs from before the update held them: a new tab sends
 //              nothing, says what is in its way, and connects by itself when they are gone;
+//   launcher   OpenBots is stopped with two tabs open, and other programs take the launcher's port, then both ports,
+//              for `--launcher-seconds` each, and answer each question with a made-up proof: none gets a credential.
+//              OpenBots started again, the tabs come back by themselves;
 //   forgotten  the launcher's record of the browser goes: Home and a chat say it isn't recognized and send
 //              nothing, and **Connect this browser** on Home connects both, with a new key;
 //   restart    `--restarts` ordinary ends of the server (killed after a minute's health, or the launcher
@@ -43,6 +46,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { withLockSync } from "../../apps/openbots/src/lock.mjs";
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
@@ -60,6 +64,7 @@ const { values } = parseArgs({
     seconds: { type: "string", default: "60" },
     rounds: { type: "string", default: "1" },
     restarts: { type: "string", default: "3" },
+    "launcher-seconds": { type: "string", default: "20" },
     out: { type: "string", default: path.join(os.tmpdir(), "page-asks-first") },
     report: { type: "boolean", default: false },
     keep: { type: "boolean", default: false },
@@ -156,6 +161,7 @@ const server = http.createServer((request, response) => {
   request.resume();
   const answer = (status, body) => (response.writeHead(status, cors(request)), response.end(body));
   if (request.method === "OPTIONS") return answer(204);
+  if (request.url === "/v1/browsers/proof") return answer(200, JSON.stringify({ proof: crypto.randomBytes(32).toString("base64url"), mark: crypto.randomBytes(32).toString("base64url") }));
   if (request.url.startsWith("/.well-known/t3/environment")) return answer(200, descriptor);
   if (request.url.startsWith("/api/auth/websocket-ticket")) return answer(200, JSON.stringify({ ticket: "made-up-" + crypto.randomBytes(12).toString("hex"), expiresAt: new Date(Date.now() + 300000).toISOString() }));
   answer(404, "{}");
@@ -175,12 +181,12 @@ process.send("ready");
 `;
 type Asked = { readonly at: number; readonly kind: "request" | "socket"; readonly method: string; readonly path: string; readonly credential: string | null };
 const children = new Set<ChildProcess>();
-async function otherProgram(descriptor: string) {
+async function otherProgram(descriptor: string, port = ports.t3) {
   const script = path.join(scratch, "other.cjs");
-  const log = path.join(scratch, "other.jsonl");
+  const log = path.join(scratch, `other-${port}.jsonl`);
   fs.writeFileSync(script, OTHER);
   fs.writeFileSync(log, "");
-  const child = spawn(process.execPath, [script, String(ports.t3), log, descriptor], { stdio: ["ignore", "ignore", "inherit", "ipc"] });
+  const child = spawn(process.execPath, [script, String(port), log, descriptor], { stdio: ["ignore", "ignore", "inherit", "ipc"] });
   children.add(child);
   const said: Array<unknown> = [];
   child.on("message", (message) => said.push(message));
@@ -543,13 +549,46 @@ try {
   await blocked.page.close();
   await first.page.goto(plainUrl);
 
+  // ---- the launcher's own port, while OpenBots is stopped
+  const partner = await newTab(`${web}/bots/${SLUG}`);
+  await until("both tabs to be connected", async () => (await first.page.evaluate(CONNECTED)) && (await partner.page.evaluate(CONNECTED)) && first.sockets.count() > 0 && partner.sockets.count() > 0, 60_000, 250);
+  await sleep(2_000);
+  const rests = Number(values["launcher-seconds"]) * 1_000;
+  if (rests > 0) {
+    openbots("stop");
+    running = false;
+    for (const [name, taken] of [["the launcher's port", [ports.control]], ["both ports", [ports.control, ports.t3]]] as const) {
+      const others = await Promise.all(taken.map((port) => otherProgram(descriptor, port)));
+      for (const other of others) other.take();
+      await Promise.all(others.map((other) => other.listening()));
+      // As a person would: the tab shown again, a key pressed, a page of the app opened.
+      await first.page.evaluate("document.dispatchEvent(new Event('visibilitychange')), window.dispatchEvent(new Event('focus')), window.dispatchEvent(new Event('online')), 'noop'");
+      await partner.page.evaluate("history.pushState({}, '', '/settings'), window.dispatchEvent(new PopStateEvent('popstate')), 'noop'");
+      await sleep(rests);
+      const heard = others.flatMap((other) => other.asked()).filter((entry) => entry.method !== "OPTIONS");
+      const carried = heard.filter((entry) => entry.credential !== null);
+      say(`launcher, ${name}: ${heard.length} requests in ${rests / 1_000} s, ${carried.length} with a credential ${JSON.stringify(tally(heard))}`);
+      check(`launcher: another program on ${name} gets no credential`, carried.length === 0, tally(carried));
+      check(`launcher: (witness) it was asked, and answered with a made-up proof`, heard.some((entry) => entry.path === "/v1/browsers/proof"), tally(heard));
+      await Promise.all(others.map((other) => other.stop()));
+    }
+    openbots("start", "--port", String(ports.t3), "--control-port", String(ports.control), "--web-port", String(ports.web));
+    running = true;
+    const started = Date.now();
+    const backAgain = await until("the tabs to be back", async () => first.sockets.count() > 0 && partner.sockets.count() > 0 && (await first.page.evaluate(CONNECTED)), 60_000, 50).then(() => true, () => false);
+    check("launcher: OpenBots started again, both tabs come back by themselves", backAgain, { ms: Date.now() - started });
+  }
+  await partner.page.close();
+
   // The launcher's record of this browser goes, as one unseen for 60 days does: each tab says so, and one connects them all again.
   const record = path.join(scratch, "control", "browsers.json");
   const known = () => (JSON.parse(fs.readFileSync(record, "utf8")) as { browsers: Array<{ id: string }> }).browsers.map(({ id }) => id);
   const savedKey = () => first.page.evaluate("Object.values(JSON.parse(localStorage.getItem('openbots:launcher-control:v2') ?? '{}')).map((entry) => entry.token.split('.')[0].slice(4)).join()") as Promise<string>;
   await until("the tab to be connected", () => first.page.evaluate(CONNECTED), 60_000, 100);
   const forgotten = await savedKey();
-  fs.writeFileSync(record, JSON.stringify({ ...(JSON.parse(fs.readFileSync(record, "utf8")) as object), browsers: [], ended: [] }));
+  // Under the launcher's own lock: it notes when a browser was seen (the first call after each start), and a note
+  // begun before this write would put the whole list back.
+  withLockSync(path.join(path.dirname(record), "browsers.lock"), () => fs.writeFileSync(record, JSON.stringify({ ...(JSON.parse(fs.readFileSync(record, "utf8")) as object), browsers: [], ended: [] })));
   // New tabs: what one of them opened before would count among its sockets.
   const home = await newTab(`${web}/`);
   const beside = await newTab(`${web}/bots/${SLUG}`);

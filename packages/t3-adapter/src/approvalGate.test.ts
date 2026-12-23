@@ -71,3 +71,17 @@ describe("gatedRespond: the script client answers a codex-bots card only as the 
     expect((await claude.run(SANDBOXED, "accept"))._tag).toBe("Success");
   });
 });
+
+describe("gatedRespond: a script never allows a Claude Bot's card for the session", () => {
+  it("refuses it for an edit and a command alike, sending nothing; Allow once goes", async () => {
+    for (const kind of ["file-change", "command"]) {
+      const view = chat(pending("call_1", kind), "claude-bots");
+      const sent: Array<string> = [];
+      const respond = gatedRespond<string>({ chat: () => Effect.succeed(view), folder: () => Effect.succeed(FOLDER), send: (_thread, _request, decision) => Effect.sync(() => void sent.push(decision)), check: undefined, accepted: new Set(), refused: (reason) => reason });
+      expect((await Effect.runPromise(Effect.result(respond("thread-1", REQUEST("call_1"), "acceptForSession"))))._tag, kind).toBe("Failure");
+      expect(sent).toEqual([]);
+      await Effect.runPromise(respond("thread-1", REQUEST("call_1"), "accept"));
+      expect(sent).toEqual(["accept"]);
+    }
+  });
+});

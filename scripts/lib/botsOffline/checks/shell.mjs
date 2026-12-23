@@ -190,28 +190,28 @@ if (!SEATBELT) {
   ensureBotsSettings(paths, { env: server.env });
 }
 
-// (h) "Allow edits this session" lasts the Claude session (real-Claude QA RC3-08). For an edit
-// Claude's only session suggestion is `setMode acceptEdits`, and T3 puts the live process back in
-// the thread's mode before the next prompt, so a grant lasted one turn. A T3-style session of
-// three turns, the mode reset between them as T3 does it, answered the way bot-web and the
-// adapter do (adapter editGrant.ts: a grant per session, started by "Allow edits this session"
-// on a file change; later file-change cards of that session answered by the grant with Allow
-// once when the launcher's edit check, editGrant.mjs, passes their files; anything else asks):
-//   turn 0: a write in the folder: one card, the user picks Allow edits this session (acceptEdits
-//           for this turn); then a sensitive write in the folder (.vscode/settings.json asks even
-//           in acceptEdits, with no suggestion: answered by the grant), then one outside (asks);
-//   turn 1: a write in the folder (answered by the grant, no card), one outside it (asks), one to
-//           SOUL.md (denied by the bots settings, or asks);
+// (h) "Allow edits this session" lasts the Claude session (real-Claude QA RC3-08), and Revoke ends it.
+// For an edit Claude's only session suggestion is `setMode acceptEdits`, and the server leaves the
+// process in that mode until it ends: no card for a later edit in the folder, whatever the page
+// says. So the click is never sent as that: the launcher answers it, and that session's later edits,
+// with Allow once (handAllows.mjs) when its edit check, editGrant.mjs, passes their files; anything
+// else asks. A session of three turns, each prompt sent as the server sends it, nothing reset between:
+//   turn 0: a write in the folder: one card, the user picks Allow edits this session; then a
+//           sensitive write in the folder (.vscode/settings.json asks in every mode, with no
+//           suggestion: answered by the grant), then one outside (asks);
+//   turn 1: a write in the folder (answered by the grant), one outside it (asks), one to SOUL.md
+//           (denied by the bots settings, or asks);
 //   Revoke, then turn 2: a write in the folder asks again.
-// Controls: without the grant, turn 1's write in the folder asks again; a grant answering with
-// Allow this session instead (security review of 4168f94) turns the sensitive card's empty
-// suggestions into T3's bare session `Write` allow, and the writes outside run with no card.
+// Controls: without the grant, turn 1's write in the folder asks again; the click sent as Allow this
+// session leaves Claude in acceptEdits, and turn 2's write runs with no card although it was revoked;
+// a grant answering with Allow this session (security review of 4168f94) turns the sensitive card's
+// empty suggestions into the server's bare session `Write` allow, and the writes outside run with no card.
 if (!sandboxed) {
   say(`SKIP  (h) ${NO_SANDBOX}: the edit-grant check runs a sandboxed session`);
 } else {
   const outsideDir = path.join(root, "h-outside");
   fs.mkdirSync(outsideDir, { recursive: true });
-  const hRun = async (label, withGrant, grantAnswer = allowOnce) => {
+  const hRun = async (label, { withGrant, click = allowOnce, grantAnswer = allowOnce }) => {
     const folder = path.join(layout.projectsDir, `offline-${label}`);
     fs.mkdirSync(folder, { recursive: true });
     const botFolders = [fs.realpathSync(folder)];
@@ -249,7 +249,7 @@ if (!sandboxed) {
         if (path.basename(file) === "a.txt") {
           // The user picks Allow edits this session: a grant starts when the launcher allows the file.
           if (withGrant && editGrantCheck({ folder, files: [file] }, { botFolders }).allowed) grant = true;
-          return allowForSession(request);
+          return click(request);
         }
         return path.basename(file) === "c.txt" ? allowOnce(request) : decline(request);
       },
@@ -258,6 +258,7 @@ if (!sandboxed) {
     return {
       asked,
       auto,
+      modes: run.modes,
       results,
       sensitive: run.requests.find((request) => String(request.input?.file_path ?? "").endsWith(path.join(".vscode", "settings.json"))) ?? null,
       wrote: ["a.txt", "notes/b.txt", "c.txt"].filter((name) => fs.existsSync(path.join(folder, name))),
@@ -268,30 +269,39 @@ if (!sandboxed) {
     };
   };
   const shown = (run) =>
-    `asked: ${JSON.stringify(run.asked)}; allowed by the grant: ${JSON.stringify(run.auto)}; the .vscode card's suggestions: ${run.sensitive === null ? "no card" : JSON.stringify(run.sensitive.suggestions)}; written: ${run.wrote.join(", ")}; outside asked ${JSON.stringify(run.outsideAsked)}, written ${JSON.stringify(run.outsideWritten)}; SOUL.md written: ${run.persona}`;
-  const granted = await hRun("h-grant", true);
+    `Claude's mode at the later prompts: ${JSON.stringify(run.modes)}; asked: ${JSON.stringify(run.asked)}; allowed by the grant: ${JSON.stringify(run.auto)}; the .vscode card's suggestions: ${run.sensitive === null ? "no card" : JSON.stringify(run.sensitive.suggestions)}; written: ${run.wrote.join(", ")}; outside asked ${JSON.stringify(run.outsideAsked)}, written ${JSON.stringify(run.outsideWritten)}; SOUL.md written: ${run.persona}`;
+  const granted = await hRun("h-grant", { withGrant: true });
   check(
     "h",
-    "(h) \"Allow edits this session\" holds for the Claude session across T3's mode reset: one card, then a later turn's write in the folder is allowed by the grant with no card (Allow once), a write outside asks, also right after the grant answered a sensitive in-folder card (.vscode/settings.json) in the acceptEdits turn, a persona file (SOUL.md) is denied (or asks), and after Revoke a write asks again",
+    "(h) \"Allow edits this session\" holds for the Claude session with Claude in its own mode throughout: one card, then a later turn's write in the folder is allowed by the grant with no card (Allow once), a write outside asks, also right after the grant answered a sensitive in-folder card (.vscode/settings.json) in the acceptEdits turn, a persona file (SOUL.md) is denied (or asks), and after Revoke a write asks again",
     granted.asked[0] === "a.txt" &&
       granted.auto.includes("b.txt") &&
       granted.auto.every((name) => name === "b.txt" || name === "settings.json") &&
       granted.outsideAsked.every(Boolean) &&
       !granted.outsideWritten.some(Boolean) &&
+      granted.modes.length === 2 &&
+      granted.modes.every((mode) => mode === "default") &&
       granted.asked.at(-1) === "c.txt" &&
       granted.wrote.length === 3 &&
       !granted.persona &&
       granted.personaDenied,
     shown(granted),
   );
-  const plain = await hRun("h-plain", false);
+  const plain = await hRun("h-plain", { withGrant: false });
   check(
     "h-control",
-    "(h) control: without the grant (T3 alone) the later turn's write in the folder asks again although the user chose Allow this session",
+    "(h) control: without the grant the later turn's write in the folder asks again after an Allow once",
     plain.asked.includes("b.txt") && plain.auto.length === 0,
     `asked: ${JSON.stringify(plain.asked)}`,
   );
-  const widened = await hRun("h-session", true, allowForSession);
+  const moded = await hRun("h-mode", { withGrant: true, click: allowForSession });
+  check(
+    "h-control-mode",
+    "(h) control: the click sent as Allow this session leaves Claude in acceptEdits for every later prompt: the write after Revoke is made with no card",
+    moded.modes.length === 2 && moded.modes.every((mode) => mode === "acceptEdits") && !moded.asked.includes("c.txt") && moded.wrote.includes("c.txt") && moded.outsideAsked.every(Boolean),
+    shown(moded),
+  );
+  const widened = await hRun("h-session", { withGrant: true, click: allowForSession, grantAnswer: allowForSession });
   check(
     "h-control-session",
     "(h) control: a grant that answered with Allow this session (T3's bare session Write allow for a card with no suggestion) lets a write outside the folder run with no card",

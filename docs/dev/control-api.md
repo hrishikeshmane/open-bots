@@ -86,6 +86,10 @@ local request, JSON, from an allowed Origin; a phone's gets 403 `local_only`, on
   the launcher's own over the id, the Origin and the nonce, so nobody but the launcher can read it.
   Sent back later as `since: {nonce, mark}`, it turns a `yes` into `still` when that same process has
   run all along.
+- **`about: "launcher"`** asks about the launcher itself, before the page sends it this browser's key:
+  `yes`, `still` (the same launcher process) or `ended`. The word is signed where the server's port is,
+  and is part of the mark, so no answer about the one is good for the other. It starts no look at the
+  port and has its own 600 a minute.
 - **Nothing else is told**, to anyone: no pid and no program's name. An id nobody has, or one asked
   about from another Origin, gets a proof made with a key of the launcher's own, in the same shape and
   time. The one thing it can learn: the same nonce asked about twice gets another `mark` once the
@@ -305,7 +309,7 @@ Settings › Permissions (`permissions.mjs`, `<state>/control/permissions.json` 
 
 ### `POST /v1/rules/claims` `{ threadId, requestId, owner }`, `DELETE /v1/rules/claims`
 
-Who answers a card (`ruleClaims.mjs`): bot-web claims a card the user answers (`user`, never refused) and its edit grant's (`grant`); the launcher's rules answerer leaves a claimed card alone
+Who answers a card (`ruleClaims.mjs`): bot-web claims a card the user answers (`user`, never refused); the launcher's rules answerer and its edit grant leave a claimed card alone (`grant`: also what a page from before an update claims for its own)
 
 ### `PUT /v1/bots-provider/ask-rules` `{ rules }`
 

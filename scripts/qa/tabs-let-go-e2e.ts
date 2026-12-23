@@ -7,13 +7,17 @@
 //   tabs      nine tabs of one window: only the one in view holds a stream, Settings answers in it, and going
 //             quickly from tab to tab opens and closes none;
 //   shown     a handoff's card in a hidden tab, answered elsewhere: when the tab is shown again no frame draws its
-//             buttons. One that still waits has them back in a moment;
+//             buttons. While the launcher's answer is held back it stays, and no key, click or tap on it sends
+//             anything. One that was in view is in every frame. One that still waits has them back in a moment:
+//             there, in view, on top, drawn in the tab's own picture, and a real click on Send goes through. What
+//             the page says of the card's opacity is not asked: after a switch of tabs Chrome can say 0 for a card
+//             that is drawn and works;
 //   discarded a tab the browser throws out to save memory gives its place up;
 //   windows   nine windows, all in view: four hold a stream, the others work and say why in one line, and one gets
 //             a place as soon as another is closed, crashes, is hidden or is put away for Back;
 //   cost      (`--cost SECONDS`) what nine tabs ask of the launcher in that time.
 //
-//   node scripts/qa/tabs-let-go-e2e.ts [--t3-port 4961 --control-port 4962 --web-port 5361] [--cost 0] [--only-cost] [--out DIR] [--keep]
+//   node scripts/qa/tabs-let-go-e2e.ts [--t3-port 4961 --control-port 4962 --web-port 5361] [--cost 0] [--only-cost] [--break HOW] [--out DIR] [--keep]
 //
 // It needs a full Chrome (fullChrome.mjs); with none it exits 2 (skip).
 import { execFileSync } from "node:child_process";
@@ -42,6 +46,10 @@ const { values } = parseArgs({
     "only-cost": { type: "boolean", default: false },
     out: { type: "string", default: path.join(os.tmpdir(), "tabs-let-go") },
     keep: { type: "boolean", default: false },
+    /** How often the card that was in view is hidden and shown again. */
+    seen: { type: "string", default: "2" },
+    /** Breaks something, to see its check fail: the card shown again (missing, covered, outside, dead, undrawn or late), one that blinks when its tab comes back (blank), one a pointer reaches too early (reachable), a hidden tab that keeps its stream (keeps), or another window's process ended (other). */
+    break: { type: "string", default: "" },
   },
 });
 const ports = { t3: Number(values["t3-port"]), control: Number(values["control-port"]), web: Number(values["web-port"]) };
@@ -120,33 +128,96 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
 
 async function newTab(url: string, tab: boolean): Promise<Tab> {
   const page = await chrome!.newPage({ width: 1280, height: 860, tab });
-  const open = new Set<string>();
+  // Each stream with the document that opened it: one of a document the tab has left is no longer the tab's, whatever
+  // order Chrome tells of the leaving and of the stream in.
+  const open = new Map<string, string>();
+  let document = "";
   const calls: Array<{ at: number; what: string }> = [];
   const topics: Array<ReadonlyArray<string>> = [];
   let asked = 0;
   page.on((message: { method?: string; params?: Record<string, unknown> }) => {
-    const params = message.params as { requestId?: string; request?: { url: string; method: string }; frame?: { parentId?: string } } | undefined;
+    const params = message.params as { requestId?: string; loaderId?: string; request?: { url: string; method: string }; frame?: { parentId?: string; loaderId: string } } | undefined;
     if (message.method === "Network.requestWillBeSent" && params?.request?.url.startsWith(`http://127.0.0.1:${ports.control}/`)) {
       const at = new URL(params.request.url).pathname;
       calls.push({ at: Date.now(), what: `${params.request.method} ${at}` });
       if (at === "/v1/stream") topics.push(new URL(params.request.url).searchParams.getAll("topic").sort());
       if (at === "/v1/stream") {
         asked += 1;
-        open.add(params.requestId!);
+        open.set(params.requestId!, params.loaderId ?? "");
       }
     }
     if (message.method === "Network.loadingFinished" || message.method === "Network.loadingFailed") open.delete(params!.requestId!);
-    if (message.method === "Page.frameNavigated" && params?.frame?.parentId === undefined) open.clear();
+    if (message.method === "Page.frameNavigated" && params?.frame !== undefined && params.frame.parentId === undefined) document = params.frame.loaderId;
   });
   await page.goto(url);
-  return { page, open: () => open.size, asked: () => asked, calls, topics };
+  return { page, open: () => [...open.values()].filter((by) => by === document).length, asked: () => asked, calls, topics };
 }
 const front = (tab: Tab) => chrome!.send("Target.activateTarget", { targetId: tab.page.targetId });
 const visibility = (tab: Tab) => tab.page.evaluate("document.visibilityState") as Promise<string>;
 const trouble = (tab: Tab) => tab.page.evaluate("document.querySelector('[data-testid=live-updates-notice]')?.dataset.trouble ?? null") as Promise<string | null>;
 const holding = (tabs: ReadonlyArray<Tab>) => tabs.filter((tab) => tab.open() > 0).length;
+/** The process that draws a tab, as Chrome's own trace names it. Which one was busy just now doesn't say: on a loaded machine they all are. */
+async function processOf(tab: Tab): Promise<number> {
+  let pid: number | undefined;
+  let complete = false;
+  const stop = tab.page.on((message: { method?: string; params?: { value?: Array<{ name: string; args?: { data?: { frames?: Array<{ frame: string; processId?: number }> } } }> } }) => {
+    if (message.method === "Tracing.tracingComplete") complete = true;
+    if (message.method !== "Tracing.dataCollected") return;
+    for (const event of message.params?.value ?? []) if (event.name === "TracingStartedInBrowser") pid = event.args?.data?.frames?.find((frame) => frame.frame === tab.page.targetId)?.processId ?? pid;
+  });
+  await tab.page.send("Tracing.start", { traceConfig: { includedCategories: ["disabled-by-default-devtools.timeline"], excludedCategories: ["*"] }, transferMode: "ReportEvents" });
+  await tab.page.send("Tracing.end", {});
+  await within(10_000, () => complete);
+  stop();
+  if (pid === undefined) throw new Error("Chrome's trace doesn't name the window's process");
+  // Only ever a window's process of the browser this run started.
+  const renderers = ((await chrome!.send("SystemInfo.getProcessInfo")) as { processInfo: Array<{ type: string; id: number }> }).processInfo.filter((process) => process.type === "renderer");
+  if (!renderers.some((process) => process.id === pid)) throw new Error("not this browser's window process");
+  return pid;
+}
 /** The places the launcher's own spelling has, as the browser's locks say. */
 const places = (tab: Tab) => tab.page.evaluate("navigator.locks.query().then((all) => all.held.filter((lock) => /^openbots:launcher-place:\\d+:\\d$/.test(lock.name)).length)") as Promise<number>;
+
+interface Spot {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  /** The button's own colour. */
+  readonly fill: string;
+}
+const addStyle = (tab: Tab, css: string) => tab.page.evaluate(`document.head.appendChild(Object.assign(document.createElement("style"), { textContent: ${JSON.stringify(css)} })), "noop"`);
+
+/** Whether a frame of a tab's picture has the button at its spot: its colour at both ends of it, and not just beside it. Read in another tab. */
+const isDrawn = (reader: Tab, frame: { readonly data: string; readonly width: number }, spot: Spot) =>
+  reader.page.evaluate(`(async () => {
+    const spot = ${JSON.stringify(spot)};
+    const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(${JSON.stringify(frame.data)}), (char) => char.charCodeAt(0))], { type: "image/png" }));
+    const pen = new OffscreenCanvas(picture.width, picture.height).getContext("2d", { willReadFrequently: true });
+    pen.fillStyle = spot.fill;
+    pen.fillRect(0, 0, 1, 1);
+    const fill = pen.getImageData(0, 0, 1, 1).data;
+    pen.drawImage(picture, 0, 0);
+    const scale = picture.width / ${frame.width};
+    const has = (x) => { const at = pen.getImageData(Math.round(x * scale), Math.round((spot.y + spot.height / 2) * scale), 1, 1).data; return at[3] === 255 && [0, 1, 2].every((part) => Math.abs(at[part] - fill[part]) < 24); };
+    return has(spot.x + 7) && has(spot.x + spot.width - 7) && !has(spot.x - 4);
+  })()`) as Promise<boolean>;
+
+/** \`--break\`: what stops a person from answering the card shown again, put on the page while it is hidden. */
+const CARD_BREAKS: ReadonlySet<string> = new Set(["missing", "covered", "outside", "dead", "undrawn", "late"]);
+const stage = (how: string) => {
+  const css: Record<string, string> = {
+    missing: "[data-testid=handoff-card] [data-action=send] { display: none !important; }",
+    covered: "body::after { content: ''; position: fixed; inset: 0; z-index: 99999; }",
+    outside: "[data-testid=decision-dock] { transform: translateY(200vh); }",
+    undrawn: "[data-testid=decision-dock] { opacity: 0 !important; }",
+    late: "[data-testid=decision-dock] { opacity: 0 !important; }",
+  };
+  const style = `const style = document.head.appendChild(Object.assign(document.createElement("style"), { textContent: ${JSON.stringify(css[how] ?? "")} }));`;
+  if (how === "dead") return "addEventListener('click', (event) => event.stopImmediatePropagation(), true), 'noop'";
+  if (css[how] === undefined) throw new Error(`--break ${how}: missing, covered, outside, dead, undrawn or late`);
+  return `(() => { ${style} ${how === "late" ? "document.addEventListener('visibilitychange', () => setTimeout(() => style.remove(), 1500));" : ""} return "noop"; })()`;
+};
 
 let exitCode = 0;
 try {
@@ -215,8 +286,13 @@ try {
     // ---- tabs
     const states = await Promise.all(tabs.map(visibility));
     check("tabs: nine real tabs, the last in view and the others hidden (what this checks)", states.filter((state) => state === "visible").length === 1 && states.at(-1) === "visible", states);
+    // As a tab that Chrome still calls visible: it never lets go.
+    if (values.break === "keeps") await tabs[0]!.page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     await sleep(6_000);
-    check("tabs: only the one in view holds a stream", holding(tabs) === 1 && last.open() === 1, tabs.map((tab) => tab.open()));
+    // The browser's own locks beside the count: more than one place is a hidden tab that kept its; one place and two streams is a stream without a place.
+    const taken = await places(last);
+    check("tabs: only the one in view holds a stream", holding(tabs) === 1 && last.open() === 1 && taken === 1, { open: tabs.map((tab) => tab.open()), places: taken });
+    if (values.break === "keeps") await tabs[0]!.page.send("Emulation.setFocusEmulationEnabled", { enabled: false });
     check("tabs: it says nothing of it", (await trouble(last)) === null);
     const from = last.calls.length;
     await last.page.goto(`${web}/settings`);
@@ -248,7 +324,7 @@ try {
       await front(b);
       await sleep(400);
     }
-    check("tabs: six times back and forth between two tabs opens and closes nothing", a.asked() === before[0] && b.asked() === before[1] && a.open() === 1 && b.open() === 1, { before, after: [a.asked(), b.asked()], ...(a.asked() + b.asked() > before[0]! + before[1]! ? { last: [a, b].map((tab) => tab.topics.slice(-2)) } : {}) });
+    check("tabs: six times back and forth between two tabs opens and closes nothing", a.asked() === before[0] && b.asked() === before[1] && a.open() === 1 && b.open() === 1, { before, after: [a.asked(), b.asked()], open: [a.open(), b.open()], places: await places(b), ...(a.asked() + b.asked() > before[0]! + before[1]! ? { last: [a, b].map((tab) => tab.topics.slice(-2)) } : {}) });
     // Back in a tab hidden for longer: live again how soon.
     const back: Array<number> = [];
     for (let round = 0; round < 3; round += 1) {
@@ -263,14 +339,75 @@ try {
 
     // ---- shown
     const card = "[...document.querySelectorAll('[data-testid=handoff-card] [data-action=send]')]";
-    // Each frame drawn since the tab was shown: is there a Send button that is both seen and pressable.
+    // The page fits the window: only what is in the window is in the tab's picture.
+    await a.page.send("Emulation.setDeviceMetricsOverride", { width: 760, height: 430, deviceScaleFactor: 1, mobile: false });
+    /**
+     * A handoff in view, answered in another place while its tab was hidden; the tab is shown again and the launcher's
+     * answer is held back. The card is still there, and nothing done to it is sent: Enter and Space on its Send, which
+     * has the focus, a click and a tap. Then the answer comes, and the card goes.
+     */
+    const presses = async (tab: Tab, away: Tab) => {
+      const id = await askHandoff();
+      await within(30_000, async () => (await tab.page.evaluate(`${card}.length`)) === 1);
+      await sleep(2_000);
+      const at = (await tab.page.evaluate(`(() => {
+        const button = ${card}[0];
+        button.focus();
+        window.__presses = [];
+        for (const type of ["keydown", "pointerdown", "click"]) addEventListener(type, (event) => window.__presses.push({ what: event.type === "keydown" ? event.key : event.pointerType === "" ? "key click" : event.type + " " + event.pointerType, now: document.documentElement.dataset.catchingUp === "now", onSend: event.target.closest?.("[data-action=send]") != null, onCard: event.target.closest?.("[data-testid=handoff-card]") != null }), true);
+        const box = button.getBoundingClientRect();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      })()`)) as { readonly x: number; readonly y: number };
+      if (values.break === "reachable") await addStyle(tab, ":root[data-catching-up=now] [data-launcher-fed] { pointer-events: auto !important; }");
+      await front(away);
+      await sleep(6_000);
+      const answered = await control.handoffs.decline(id);
+      if (!answered.ok) throw new Error(`decline: ${answered.error}`);
+      const held: Array<string> = [];
+      const stop = tab.page.on((message: { method?: string; params?: { requestId: string } }) => void (message.method === "Fetch.requestPaused" && held.push(message.params!.requestId)));
+      await tab.page.send("Fetch.enable", { patterns: [{ urlPattern: `http://127.0.0.1:${ports.control}/v1/stream*`, requestStage: "Request" }] });
+      const from = tab.calls.length;
+      await front(tab);
+      await within(2_000, async () => (await visibility(tab)) === "visible");
+      // All at once: after a second the card has no buttons, and a press proves nothing.
+      const key = (type: string, name: string, code: string, text: string) => tab.page.send("Input.dispatchKeyEvent", { type, key: name, code, windowsVirtualKeyCode: text.charCodeAt(0), ...(type === "keyDown" ? { text } : {}) });
+      const mouse = (type: string) => tab.page.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
+      await Promise.all([
+        key("keyDown", "Enter", "Enter", "\r"),
+        key("keyUp", "Enter", "Enter", "\r"),
+        key("keyDown", " ", "Space", " "),
+        key("keyUp", " ", "Space", " "),
+        tab.page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] }),
+        tab.page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }),
+        mouse("mousePressed"),
+        mouse("mouseReleased"),
+      ]);
+      const there = (await tab.page.evaluate(`${card}.length === 1 && document.documentElement.dataset.catchingUp === "now"`)) as boolean;
+      await sleep(300);
+      const made = (await tab.page.evaluate("window.__presses")) as Array<{ readonly what: string; readonly now: boolean; readonly onSend: boolean; readonly onCard: boolean }>;
+      const sent = () => tab.calls.slice(from).filter((call) => /^(POST|PUT|DELETE) \/v1\/handoffs/.test(call.what)).map((call) => call.what);
+      const keys = made.filter((press) => ["Enter", " ", "key click"].includes(press.what));
+      const pointers = made.filter((press) => press.what.startsWith("pointerdown") || (press.what.startsWith("click") && press.what !== "key click"));
+      check("shown: answered elsewhere, it stays until the launcher has said so (what this checks: its answer is held back)", held.length > 0 && there, { held: held.length, there });
+      check("shown: Enter and Space on its Send meanwhile reach the button and send nothing", ["Enter", " "].every((name) => keys.some((press) => press.what === name)) && keys.filter((press) => press.what === "key click").length === 2 && keys.every((press) => press.now && press.onSend) && sent().length === 0, { keys, sent: sent() });
+      check("shown: a click and a tap on it meanwhile don't reach it, and send nothing", ["mouse", "touch"].every((kind) => pointers.some((press) => press.what === `pointerdown ${kind}`)) && pointers.every((press) => press.now && !press.onCard) && sent().length === 0, { pointers, sent: sent() });
+      stop();
+      const more = tab.page.on((message: { method?: string; params?: { requestId: string } }) => void (message.method === "Fetch.requestPaused" && tab.page.send("Fetch.continueRequest", { requestId: message.params!.requestId }).catch(() => undefined)));
+      for (const requestId of held) await tab.page.send("Fetch.continueRequest", { requestId }).catch(() => undefined);
+      const gone = await within(3_000, async () => (await tab.page.evaluate(`${card}.length`)) === 0);
+      more();
+      await tab.page.send("Fetch.disable", {});
+      check("shown: with the launcher's answer it goes, and nothing was sent", gone.ok && sent().length === 0, { ms: gone.ms, sent: sent() });
+    };
+    // Each frame drawn since the tab was shown: is there a Send button in view, with nothing over it.
     const WATCH = `(() => {
       window.__frames = [];
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState !== "visible") return;
         const from = performance.now();
+        window.__shownAt = Date.now();
         const frame = () => {
-          const offered = ${card}.some((button) => { const box = button.getBoundingClientRect(); return button.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && box.width > 0 && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)); });
+          const offered = ${card}.some((button) => { const box = button.getBoundingClientRect(); return box.width > 0 && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)); });
           window.__frames.push({ ms: Math.round(performance.now() - from), offered });
           if (performance.now() - from < 2500) requestAnimationFrame(frame);
         };
@@ -278,31 +415,86 @@ try {
       });
       return "noop";
     })()`;
-    const first = await askHandoff();
+    type Film = ReadonlyArray<{ readonly at: number; readonly width: number; readonly data: string }>;
+    /** The first tab comes in front: its picture as the browser composes it, frame by frame. */
+    const filmed = async (): Promise<Film> => {
+      const film: Array<{ readonly at: number; readonly width: number; readonly data: string }> = [];
+      const stop = a.page.on((message: { method?: string; params?: { data: string; sessionId: number; metadata: { timestamp: number; deviceWidth: number } } }) => {
+        if (message.method !== "Page.screencastFrame") return;
+        const { data, sessionId, metadata } = message.params!;
+        film.push({ at: metadata.timestamp * 1_000, width: metadata.deviceWidth, data });
+        void a.page.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined);
+      });
+      await a.page.send("Page.startScreencast", { format: "png" });
+      await front(a);
+      await sleep(2_800);
+      await a.page.send("Page.stopScreencast", {});
+      stop();
+      return film;
+    };
+    const spotOf = async () => (await a.page.evaluate(`(() => { const button = ${card}[0]; if (!button) return null; const box = button.getBoundingClientRect(); return { x: box.x, y: box.y, width: box.width, height: box.height, fill: getComputedStyle(button).backgroundColor }; })()`)) as Spot | null;
+    /** Its frames since the tab was shown, and whether each has the button. */
+    const readFilm = async (film: Film, spot: Spot | null) => {
+      const shownAt = (await a.page.evaluate("window.__shownAt")) as number;
+      const after = film.filter((frame) => frame.at >= shownAt);
+      return { after, shownAt, drawn: spot === null ? [] : await Promise.all(after.map((frame) => isDrawn(b, frame, spot))) };
+    };
+    const elsewhere = await askHandoff();
     await front(a);
-    const drawn = await within(30_000, async () => (await a.page.evaluate(`${card}.length`)) === 1);
-    check("shown: the chat offers to send the handoff", drawn.ok);
+    const came = await within(30_000, async () => (await a.page.evaluate(`${card}.length`)) === 1);
+    check("shown: the chat offers to send the handoff", came.ok);
     await a.page.evaluate(WATCH);
     await front(b);
     await sleep(6_000);
-    const declined = await control.handoffs.decline(first);
+    const declined = await control.handoffs.decline(elsewhere);
     if (!declined.ok) throw new Error(`decline: ${declined.error}`);
     await sleep(300);
     await front(a);
     await sleep(2_800);
     const old = (await a.page.evaluate("window.__frames")) as Array<{ ms: number; offered: boolean }>;
     check("shown: answered elsewhere while the tab was hidden, no frame offers it again", old.length > 5 && old.every((frame) => !frame.offered), { frames: old.length, offered: old.filter((frame) => frame.offered).length });
-    await askHandoff();
+    await presses(a, b);
+    const waits = await askHandoff();
     await within(30_000, async () => (await a.page.evaluate(`${card}.length`)) === 1);
     await front(b);
     await sleep(6_000);
     await a.page.evaluate("window.__frames = [], 'noop'");
-    await front(a);
-    await sleep(2_800);
+    if (CARD_BREAKS.has(values.break!)) await a.page.evaluate(stage(values.break));
+    const film = await filmed();
     const still = (await a.page.evaluate("window.__frames")) as Array<{ ms: number; offered: boolean }>;
     const since = still.find((frame) => frame.offered)?.ms ?? null;
+    const spot = await spotOf();
+    const { after, drawn, shownAt } = await readFilm(film, spot);
+    const first = drawn.indexOf(true);
+    const picture = { frames: after.length, drawnAfter: first === -1 ? null : Math.round(after[first]!.at - shownAt), atTheEnd: drawn.at(-1) ?? false };
+    if (after.length > 0) fs.writeFileSync(path.join(out, "shown-again.png"), Buffer.from(after.at(-1)!.data, "base64"));
     check("shown: one that still waits is offered again within half a second, and stays", since !== null && since <= 500 && still.filter((frame) => frame.ms > since).every((frame) => frame.offered), { ms: since });
-    await a.page.screenshot(path.join(out, "shown-again.png"));
+    check("shown: it is drawn, in the tab's own picture, within half a second, and stays", picture.drawnAfter !== null && picture.drawnAfter <= 500 && drawn.slice(first).every(Boolean), picture);
+    // One the person had in view: it must not leave the picture for a single frame when they come back. What the
+    // browser shows first is the tab's old picture, with the card in it.
+    if (!CARD_BREAKS.has(values.break!)) {
+      if (values.break === "blank") await addStyle(a, ":root[data-catching-up=now] [data-launcher-fed] { opacity: 0 !important; transition: none !important; }");
+      const seen: Array<string> = [];
+      for (let round = 0; round < Number(values.seen); round += 1) {
+        await front(b);
+        await sleep(6_000);
+        const { after: frames, drawn: has, shownAt: from } = await readFilm(await filmed(), spot);
+        seen.push(frames.map((frame, at) => `${Math.round(frame.at - from)}${has[at] ? "" : " BLANK"}`).join(", "));
+      }
+      check("shown: one that was in view before is in every frame of the tab's picture", spot !== null && seen.length > 0 && seen.every((frames) => frames !== "" && !frames.includes("BLANK")), { rounds: seen.length, blank: seen.filter((frames) => frames.includes("BLANK")).length, framesMs: seen });
+    }
+    if (spot !== null) {
+      const at = { x: spot.x + spot.width / 2, y: spot.y + spot.height / 2, button: "left", clickCount: 1 };
+      for (const type of ["mousePressed", "mouseReleased"]) await a.page.send("Input.dispatchMouseEvent", { type, ...at });
+    }
+    let answer = "";
+    const sent = await within(5_000, async () => {
+      const list = await control.handoffs.list(CHIEF);
+      answer = (list.ok ? list.value.records : []).find((record) => record.id === waits)?.state ?? "gone";
+      return answer !== "awaiting-owner";
+    });
+    check("shown: a click on it sends the handoff", sent.ok, { state: answer, ms: sent.ms });
+    await a.page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
 
     // ---- discarded: as Chrome does by itself when memory is short, from its own page for it, in the moment a tab that
     // was just hidden still has its place (a hidden tab holds none for longer).
@@ -314,7 +506,8 @@ try {
     await internal.goto("chrome://discards/");
     await front(a);
     const holds = await within(3_000, async () => (await places(b)) === 1 && a.open() === 1);
-    await a.page.evaluate("document.title = 'discard me', 'noop'");
+    // The name Chrome's page lists it by. It stays: the app writes its count there, and the handoff just sent is answered about now.
+    await a.page.evaluate("document.title = 'discard me', Object.defineProperty(document, 'title', { set: () => undefined, configurable: true }), 'noop'");
     await sleep(1_500);
     await chrome.send("Target.activateTarget", { targetId: internal.targetId });
     const hiddenAt = Date.now();
@@ -372,16 +565,19 @@ try {
     await goes("closed", (tab) => tab.page.close(), 2_000);
     // Its process ended, as a crash or a full memory ends it. Not DevTools' Page.crash: in Chrome 159 on a runner that
     // process was still ending after 40 s, and a process that hasn't ended keeps its place and its connection.
+    const holder = windows.find((tab) => tab.open() > 0)!;
+    const pid = await processOf(values.break === "other" ? windows.at(-1)! : holder);
+    const crashed = new Set<Tab>();
+    for (const tab of windows) tab.page.on((message: { method?: string }) => void (message.method === "Inspector.targetCrashed" && crashed.add(tab)));
+    await Promise.all(windows.map((tab) => tab.page.send("Inspector.enable", {})));
     await goes("crashed", async (tab) => {
-      const renderers = async () => new Map(((await chrome!.send("SystemInfo.getProcessInfo")) as { processInfo: Array<{ type: string; id: number; cpuTime: number }> }).processInfo.filter((process) => process.type === "renderer").map((process) => [process.id, process.cpuTime]));
-      const before = await renderers();
-      await tab.page.evaluate("(() => { const end = performance.now() + 600; while (performance.now() < end); return 'noop'; })()");
-      // The one that was busy just now is this window's.
-      const [pid] = [...(await renderers())].sort((x, y) => y[1] - (before.get(y[0]) ?? y[1]) - (x[1] - (before.get(x[0]) ?? x[1])))[0]!;
-      const command = fs.existsSync("/proc/self/cmdline") ? fs.readFileSync(`/proc/${pid}/cmdline`, "utf8") : "--type=renderer";
-      if (!command.includes("--type=renderer")) throw new Error("not this browser's window process");
+      if (tab !== holder) throw new Error("another window holds the first stream now");
       process.kill(pid, "SIGKILL");
-    }, 3_000).then((tab) => tab.page.close());
+    }, 2_000);
+    // Chrome's own word for it: this window's process, and no other's.
+    const word = await within(2_000, async () => crashed.size > 0);
+    check("windows: the one that crashed is the one that held the stream", word.ok && crashed.size === 1 && crashed.has(holder), { crashed: crashed.size, holder: crashed.has(holder) });
+    await holder.page.close();
     await goes("hidden by another tab", async (tab) => {
       await tab.page.send("Emulation.setFocusEmulationEnabled", { enabled: false });
       // A link that opens a new tab, as a person's click does: it comes in front, in the same window.

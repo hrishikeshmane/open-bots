@@ -27,6 +27,9 @@ import { COARSE_TAP } from "../connection/ui";
 import { settingsLink } from "../settings/sections";
 import { allowInPlaceLines, answerInPlace } from "@open-bots/bot-kit/tasks";
 
+import { LeadsTo } from "@open-bots/bot-ui/chat/Cards";
+import { HeldEditLine } from "@open-bots/bot-ui/chat/HeldEditLine";
+import { useHeldCards } from "../chat/heldCards";
 import { allowOnce, answerOption, setTasksEnvironment, stopWork, taskPath, type TaskAction } from "./actions";
 import { mayAct, optionKey, rowKeyAction, whenText } from "./keys";
 import { chatIdOf, useMinute, useTasks, type Task } from "./useTasks";
@@ -281,7 +284,8 @@ function TaskList(props: {
         void navigate(settingsLink(task.group === "waiting" ? (task.signInRow ?? "providers") : "providers"));
         return;
       }
-      if (!settled(task.key, action.byKey === true)) return;
+      // One answer at a time: an Allow may wait for a command to end.
+      if (busy.has(task.key) || !settled(task.key, action.byKey === true)) return;
       setBusy((before) => new Set(before).add(task.key));
       const failed = action.kind === "allow" && task.group === "waiting" ? await allowOnce(task, records) : action.kind === "answer" && task.group === "waiting" ? await answerOption(task, action.index, records) : action.kind === "stop" && task.group === "working" ? await stopWork(task, records) : null;
       setBusy((before) => {
@@ -296,7 +300,7 @@ function TaskList(props: {
         if (after) focusRow(after.key);
       }
     },
-    [navigate, records, live, focusRow, settled],
+    [navigate, records, live, focusRow, settled, busy],
   );
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -446,6 +450,11 @@ function TaskRow(props: {
   };
   const keys = props.focused;
   const live = (question !== null || allow) && !props.leaving ? chatIdOf(task, [...records.values()]) : null;
+  const requestId = allow && task.group === "waiting" ? task.requestId : null;
+  const cards = useHeldCards(useBotDirectory().environmentId as EnvironmentId, (live ?? "") as ThreadId);
+  const held = live === null || requestId === null ? null : cards.of(requestId);
+  const place = live === null || requestId === null ? null : cards.place(requestId);
+  const waits = held?.note.kind === "waiting";
   return (
     <div
       aria-hidden={props.leaving ? true : undefined}
@@ -461,7 +470,7 @@ function TaskRow(props: {
           className={cn(
             "relative grid cursor-pointer grid-cols-[36px_minmax(0,1fr)_auto] items-start gap-x-3 rounded-row px-3 py-2.5 outline-none [--row-surface:var(--canvas)] hover:bg-row-hover hover:[--row-surface:var(--row-hover)] focus-visible:bg-row-hover focus-visible:inset-ring-2 focus-visible:inset-ring-ring focus-visible:[--row-surface:var(--row-hover)]",
             props.entering && "enter-rise",
-            props.busy && "opacity-60",
+            props.busy && !waits && "opacity-60",
           )}
           data-kind={task.group === "waiting" ? task.kind : task.group}
           data-slug={task.slug}
@@ -545,6 +554,13 @@ function TaskRow(props: {
               </Chip>
             </div>
           ) : null}
+          {place !== null ? <LeadsTo className="col-span-2 col-start-2 mt-1.5" place={place} /> : null}
+          {held !== null ? (
+            // Its Stop is the row's to press, never a way into the chat.
+            <div className="col-span-2 col-start-2 mt-1.5 text-xs text-muted-foreground max-md:text-13" onClick={(event) => event.stopPropagation()}>
+              <HeldEditLine held={held} />
+            </div>
+          ) : null}
           {question || allow ? (
             <div className="col-span-2 col-start-2 mt-2 flex flex-wrap gap-1.5">
               {question?.options.map((option, index) => (
@@ -562,11 +578,18 @@ function TaskRow(props: {
                   Something else
                 </Chip>
               ) : null}
+              {allow && waits ? (
+                <Chip data-testid="held-edit-take-back" muted onPress={(event) => (event.stopPropagation(), held?.takeBack?.())}>
+                  Take it back
+                </Chip>
+              ) : null}
               {allow ? (
                 <>
-                  <button aria-keyshortcuts={keys ? "Y" : undefined} className="press h-7 rounded-full bg-primary px-3 text-13 font-medium text-primary-foreground touch:h-11 max-md:px-4 max-md:text-15" data-testid="task-allow" onClick={(event) => press(event, { kind: "allow" })} type="button">
-                    Allow once{keys ? <Kbd aria-hidden className="ms-1.5 bg-primary-foreground/15 text-primary-foreground">Y</Kbd> : null}
-                  </button>
+                  {waits ? null : (
+                    <button aria-keyshortcuts={keys ? "Y" : undefined} className="press h-7 rounded-full bg-primary px-3 text-13 font-medium text-primary-foreground touch:h-11 max-md:px-4 max-md:text-15" data-testid="task-allow" onClick={(event) => press(event, { kind: "allow" })} type="button">
+                      Allow once{keys ? <Kbd aria-hidden className="ms-1.5 bg-primary-foreground/15 text-primary-foreground">Y</Kbd> : null}
+                    </button>
+                  )}
                   <Chip muted onPress={(event) => press(event, { kind: "open" })}>
                     Open
                   </Chip>

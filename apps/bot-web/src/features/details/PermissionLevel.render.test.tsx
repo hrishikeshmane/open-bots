@@ -22,7 +22,7 @@ vi.mock("../../lib/bots", () => ({ useBotRecord: () => ({ directory: { environme
 vi.mock("../../lib/connectors", () => ({ useBotAccess: () => ({ state: "none", compact: "No apps", line: "No apps" }) }));
 vi.mock("../../lib/savedRules", () => ({ useBotRules: () => ({ status: "ok", view: { status: "ok", rules: [] } }) }));
 vi.mock("../../lib/atomRegistry", () => ({ appAtomRegistry: {} }));
-vi.mock("../../connection/client", () => ({ t3: { thread: { editGrants: { subscribe: () => () => {}, peek: () => null } } } }));
+vi.mock("../chat/useEditGrant", () => ({ useEditGrantOf: () => ({ grantedAt: null, allowed: {}, waiting: {} }) }));
 vi.mock("../../lib/permissions", () => ({
   usePermissions: () => ({ view, error: null, save }),
   useBotPermissionLevel: (slug: string) => (view === null ? null : (view.bots[slug] ?? view.defaultLevel)),

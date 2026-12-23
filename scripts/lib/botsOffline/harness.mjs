@@ -241,8 +241,9 @@ async function sessionOnce(label, { settings, tool = null, tools = [], pathValue
   let lingerTimer = null;
   let lingerSince = 0;
   const lingerEnd = () => child.stdin.end();
-  // The permission mode Claude last reported (system init/status), for the T3-style reset between `followUps`.
+  // The permission mode Claude last reported (system init/status), and the one it was in at each of `followUps`.
   let liveMode = null;
+  const modes = [];
   if (sdk) {
     let pending = "";
     child.stdout.setEncoding("utf8").on("data", (chunk) => {
@@ -274,13 +275,10 @@ async function sessionOnce(label, { settings, tool = null, tools = [], pathValue
         } else if (message.type === "result") {
           resultCount += 1;
           if (followUps.length >= resultCount) {
-            // The next prompt the way T3 sends it: the live process back in the thread's mode first
-            // (ClaudeAdapterV2.ts "Put the live process back in the thread's mode"), then the message.
+            // The next prompt the way the server sends it: the process stays in the mode it is in (it is
+            // put back from plan mode only: ClaudeAdapterV2.ts `openedPermissionMode`), and `modes` says which.
             if (onTurnEnd) onTurnEnd(resultCount - 1);
-            if (liveMode !== null && liveMode !== "default") {
-              child.stdin.write(`${JSON.stringify({ type: "control_request", request_id: `t3-mode-${resultCount}`, request: { subtype: "set_permission_mode", mode: "default" } })}\n`);
-              liveMode = "default";
-            }
+            modes.push(liveMode);
             child.stdin.write(`${JSON.stringify({ type: "user", message: { role: "user", content: followUps[resultCount - 1] }, parent_tool_use_id: null, session_id: "" })}\n`);
           } else if (linger > 0 && resultCount === 1) {
             lingerSince = Date.now();
@@ -308,7 +306,7 @@ async function sessionOnce(label, { settings, tool = null, tools = [], pathValue
     sandboxProblem = witnessCall.problem(fs.existsSync(witnessFile), witnessed);
     fs.rmSync(witnessFile, { force: true });
   }
-  return { files: listed, fresh: listed.map(({ file }) => file).filter((file) => !before.has(file)), output, botDir, requests, bodies: script === null ? stub.bodies.join("\n") : "", results: resultCount, debugFile, sandboxProblem };
+  return { files: listed, fresh: listed.map(({ file }) => file).filter((file) => !before.has(file)), output, botDir, requests, modes, bodies: script === null ? stub.bodies.join("\n") : "", results: resultCount, debugFile, sandboxProblem };
 }
 /** How long until Claude's record of tool call `toolUseId` is in the folder's transcripts (ms, polled every 10 ms), or null after 3 s. */
 export async function rawRecordDelay(paths, folders, toolUseId) {

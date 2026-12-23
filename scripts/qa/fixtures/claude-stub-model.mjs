@@ -59,7 +59,7 @@ export async function startClaudeStubModel({ port = 0, logFile } = {}) {
   const unknown = [];
   /** Each "run" turn's tool result as Claude sent it back: `{ command, isError, text }`. */
   const results = [];
-  /** Each turn started: `{ kind, prompt }` (the person's words the turn answers); a "calls" turn is `over` once its last round is answered. */
+  /** Each turn started: `{ kind, prompt }` (the person's words the turn answers); a "calls" turn is `over` once its last round is answered; its own `results` in order; a tagged one `carries` the tags its conversation holds. */
   const turns = [];
   let current = null;
   let serial = 0;
@@ -141,7 +141,7 @@ export async function startClaudeStubModel({ port = 0, logFile } = {}) {
       const byTag = tagged.map((turn) => ({ turn, at: said.lastIndexOf(turn.tag) })).filter((each) => each.at >= 0).sort((a, b) => b.at - a.at)[0]?.turn;
       const key = crypto.createHash("sha256").update(JSON.stringify(messages)).digest("hex");
       if (byTag !== undefined && byTag.told === undefined) {
-        byTag.told = { kind: byTag.kind, prompt: byTag.tag };
+        byTag.told = { kind: byTag.kind, prompt: byTag.tag, carries: tagged.filter((turn) => said.includes(turn.tag)).map((turn) => turn.tag) };
         turns.push(byTag.told);
       } else if (byTag === undefined && ((fresh && key !== current?.key) || current === null)) {
         current = { ...(queue.shift() ?? { kind: "answer", text: "Hello from the stub model." }), prompt: textOf(last?.content), asked: false, key };
@@ -167,7 +167,12 @@ export async function startClaudeStubModel({ port = 0, logFile } = {}) {
       }
       if (turn.kind === "calls") {
         turn.round ??= 0;
-        for (const block of resultsOf(last?.content)) results.push({ command: null, id: block.tool_use_id, isError: block.is_error === true, text: typeof block.content === "string" ? block.content : textOf(block.content) });
+        // Claude Code may put a note of its own in a message after the results: all since the last call.
+        for (const block of messages.slice(messages.findLastIndex((message) => message?.role === "assistant") + 1).flatMap((message) => resultsOf(message?.content))) {
+          const result = { command: null, id: block.tool_use_id, isError: block.is_error === true, text: typeof block.content === "string" ? block.content : textOf(block.content) };
+          results.push(result);
+          (turn.told.results ??= []).push(result);
+        }
         const calls = turn.rounds[turn.round];
         if (calls === undefined) turn.told.over = true;
         if (calls === undefined) return void stream(res, [{ type: "text", text: "Done." }], "end_turn");

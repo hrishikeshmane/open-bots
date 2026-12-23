@@ -378,7 +378,7 @@ ones.
   - **No saved rule answers its cards.** The rules answerer looks the run up in the ledger and
     skips it. It already skips cards it can't attribute.
   - **No "Allow this session".** bot-web offers only Allow once and Deny on its cards, and the
-    tab's edit grant (`autoAllowEdit`) doesn't answer them.
+    launcher's edit grant (`handAllows.mjs`) doesn't answer them.
   - **No inherited session allows.** The delivery restarts the session first (§2.4), so allows
     granted earlier in the owner's own conversation don't apply.
   - **No draft shortcuts.** Draft cards keep their destination checks, and a handoff run is

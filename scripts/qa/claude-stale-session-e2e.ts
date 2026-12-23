@@ -4,8 +4,8 @@
 // A private throwaway T3 (this checkout's launcher, a scratch state dir, T3 on --t3-port, its
 // control API on --control-port; never 3773/3774 or the shared 4773/4779) runs a claude-bots Bot on
 // the native Claude binary, its model a local Anthropic Messages stub.
-//   1. no sandbox tools on the Bot's PATH (a host's own bwrap and socat are hidden from it, so this
-//      runs the same with or without them): the first turn fails at start for the sandbox, and
+//   1. no sandbox tools on the Bot's PATH (the launcher's own, which has none until step 2; a host's
+//      own bwrap and socat are hidden from it): the first turn fails at start for the sandbox, and
 //      Claude saved no transcript for the session T3 recorded;
 //   2. the tools installed, the next send just goes: it replies, and the chat's earlier message
 //      reaches the model, because the pinned server starts a fresh session with a context handoff
@@ -13,8 +13,14 @@
 //      launcher used to write an empty transcript first for this (its claude-session repair);
 //      that is gone, so this script is the check that the server still recovers by itself;
 //   3. the session after that resumes normally: a third turn replies on the saved transcript.
+// The launcher looks at the Bots' instance 5 s after it starts and every 30 s after that, and T3 ends
+// every turn of an instance it rewrites ("The provider event stream closed unexpectedly"). So no turn
+// is sent while the launcher has anything left to write: each change is waited for until its log says
+// it wrote it, and the instance then holds what the launcher wants. Only a host with its own bwrap and
+// socat needs a PATH that isn't the launcher's (`--hide`: as such a host, anywhere): that turn goes
+// right after a look, with the next one 30 s away.
 //
-//   node scripts/qa/claude-stale-session-e2e.ts [--t3-port 4881 --control-port 4882] [--claude <native binary>] [--keep]
+//   node scripts/qa/claude-stale-session-e2e.ts [--t3-port 4881 --control-port 4882] [--claude <native binary>] [--hide] [--keep]
 import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
@@ -38,6 +44,7 @@ const { values } = parseArgs({
     "t3-port": { type: "string", default: "4881" },
     "control-port": { type: "string", default: "4882" },
     claude: { type: "string" },
+    hide: { type: "boolean", default: false },
     keep: { type: "boolean", default: false },
   },
 });
@@ -125,11 +132,8 @@ const STUB_ENV: Record<string, string> = {
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-stale-session-e2e-")));
 fs.chmodSync(scratch, 0o700);
 /**
- * The launcher's PATH for the Bots, as it is: its provider pickup (control/providerPickup.mjs) looks
- * every 30 s and rewrites an instance whose environment is not the launcher's, and T3 ends every
- * turn of an instance it rewrites ("The provider event stream closed unexpectedly"), so a PATH of
- * our own was put back a few seconds in and could cut a turn off. Refused unless the `claude` it
- * finds is the native binary (never a wrapper that may reach a real provider).
+ * The launcher's PATH for the Bots, as it is. Refused unless the `claude` it finds is the native
+ * binary (never a wrapper that may reach a real provider).
  */
 function launcherClaudePath(value: string): string {
   const found = spawnSync("sh", ["-c", "command -v claude"], { encoding: "utf8", env: { PATH: value } }).stdout.trim();
@@ -163,7 +167,6 @@ delete env.OPEN_BOTS_T3_PORT;
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
 const t3 = (...scopes: Array<string>) => ({ url: t3Url, token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token });
-/** Every Claude transcript in the private claude-bots dir. */
 /**
  * `pathValue` without bwrap or socat: each dir that has one is replaced by a scratch dir of links to
  * everything else in it. Claude finds them on its own PATH, so a host's own are hidden this way.
@@ -188,6 +191,29 @@ const serverLog = (from = 0) => {
     return "";
   }
 };
+/** What the launcher's looks wrote to claude-bots so far, a log line each, said once the write is done. */
+const launcherWrites = () => {
+  try {
+    return fs.readFileSync(path.join(scratch, "logs", "supervisor.log"), "utf8").split("\n").filter((line) => /providers: (registered|updated) claude-bots/.test(line)).length;
+  } catch {
+    return 0;
+  }
+};
+/** The PATH T3 has for claude-bots now. */
+const instancePath = () => {
+  try {
+    const settings = JSON.parse(fs.readFileSync(path.join(scratch, "t3home", "userdata", "settings.json"), "utf8")) as { providerInstances?: Record<string, { environment?: Array<{ name: string; value?: string }> }> };
+    return settings.providerInstances?.["claude-bots"]?.environment?.find((entry) => entry.name === "PATH")?.value ?? null;
+  } catch {
+    return null; // mid-write: read again
+  }
+};
+/** Waits (three looks at most) for a look's write after the first `since` ones, and for T3 to hold `wanted` as the PATH. */
+const launcherWrote = async (since: number, wanted?: string) => {
+  for (const until = Date.now() + 100_000; Date.now() < until; await sleep(100)) if (launcherWrites() > since && (wanted === undefined || instancePath() === wanted)) return true;
+  return false;
+};
+/** Every Claude transcript in the private claude-bots dir. */
 const transcripts = () => {
   const root = path.join(scratch, "claude-bots", "projects");
   if (!fs.existsSync(root)) return [];
@@ -197,6 +223,8 @@ const transcripts = () => {
 try {
   say(`private T3 on :${values["t3-port"]}, control API :${values["control-port"]}, stub model ${stubUrl}, Claude ${native.version} (${native.path}); state ${scratch}`);
   openbots("start", "--no-web", "--with-claude", "--port", values["t3-port"]!, "--control-port", values["control-port"]!);
+  // The launcher's first look registers claude-bots itself; its write must not land on a turn, nor over the registration below.
+  check("setup: the launcher's first look registered claude-bots", await launcherWrote(0));
   const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
   const ensured = await control.ensureBotsProvider();
   if (!ensured.ok) throw new Error(`ensure: ${ensured.error}`);
@@ -206,22 +234,20 @@ try {
   fs.writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
   const info = await control.ensureBotsProvider();
   if (!info.ok) throw new Error(`ensure: ${info.error}`);
-  // The Bot's PATH, as the launcher builds it, without bwrap and socat (none in the scratch state yet; a host's own hidden).
-  let bare = { value: "", hidden: [] as Array<string>, left: [] as Array<string> };
-  const environment = [
-    ...info.value.providerEnvironment.map((entry) => {
-      if (entry.name !== "PATH") return entry;
-      bare = withoutSandbox(entry.value);
-      return { name: "PATH", value: `${nativeClaudeBin(native.path, claudeBin, bare.value)}${path.delimiter}${bare.value}` };
-    }),
-    ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value })),
-  ];
-  check("setup: no sandbox tools on the Bot's PATH yet (a host's own are hidden from it)", bare.value !== "" && bare.left.length === 0, { launcher: info.value.sandbox, hidden: bare.hidden, left: bare.left });
-  const register = async (environment: ReadonlyArray<{ readonly name: string; readonly value: string }>) => {
+  // The Bot's PATH: the launcher's own, which has no tools yet (none in the scratch state). A host whose own
+  // are on it has them hidden instead.
+  const launcherPath = info.value.providerEnvironment.find((entry) => entry.name === "PATH")?.value ?? "";
+  const onIt = (value: string) => SANDBOX_BINARIES.filter((binary) => value.split(path.delimiter).some((dir) => dir !== "" && isProgram(path.join(dir, binary))));
+  const hide = values.hide === true || onIt(launcherPath).length === SANDBOX_BINARIES.length;
+  const bare = hide ? withoutSandbox(launcherPath) : { value: launcherPath, hidden: [] as Array<string>, left: onIt(launcherPath) };
+  const barePath = hide ? `${nativeClaudeBin(native.path, claudeBin, bare.value)}${path.delimiter}${bare.value}` : launcherClaudePath(bare.value);
+  check(`setup: no sandbox on the Bot's PATH yet (${hide ? "a host's own tools are hidden from it" : "the launcher's own PATH"})`, launcherPath !== "" && bare.left.length < SANDBOX_BINARIES.length && (!hide || bare.left.length === 0), { launcher: info.value.sandbox, hidden: bare.hidden, left: bare.left });
+  const register = async () => {
+    const environment = [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: barePath } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
     await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.upsertProviderInstance("claude-bots", botsProviderInstanceConfig(info.value.configDir, environment, true)));
     await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.refreshProvider("claude-bots"));
   };
-  await register(environment);
+  await register();
 
   const slug = "stale-qa";
   const listing = await control.listBots();
@@ -258,13 +284,22 @@ try {
   // 1. The first turn fails at start: the sandbox is required and its tools are missing. The pinned
   // server shows its own words for a turn that could not start ("The provider could not start this
   // turn…") and logs Claude's reason; the Bot's setup page says the sandbox is unavailable.
+  if (hide) {
+    // The look puts the launcher's PATH back: ours again right after, 30 s before the next one.
+    const since = launcherWrites();
+    check("setup: a look put the launcher's PATH back", await launcherWrote(since, launcherPath));
+    await register();
+  }
+  const written = launcherWrites();
   const logFrom = serverLog().length;
   const first = await turn("hello STALE-ONE");
   const why = /Sandbox required but unavailable[^\n'"]{0,160}/.exec(serverLog(logFrom))?.[0] ?? null;
   check("1: the first turn fails before Claude starts (the sandbox is unavailable)", first.runs.at(-1)?.status === "failed" && (why !== null || errorsOf(first).some((text) => /sandbox/i.test(text))), { status: first.runs.at(-1)?.status, errors: errorsOf(first), logged: why });
+  check("1: the Bot's PATH was the one without a sandbox all along (no look wrote during the turn)", launcherWrites() === written && instancePath() === barePath, { writes: launcherWrites() - written, path: instancePath() });
   check("1: Claude saved no transcript for the session T3 started", transcripts().length === 0, transcripts());
 
   // 2. The tools arrive (the launcher's own copies, else this host's on the launcher's PATH).
+  const beforeTools = launcherWrites();
   if (toolsSource !== null) seedSandboxTools(scratch);
   const withTools = await control.ensureBotsProvider();
   if (toolsSource === null && !(withTools.ok && withTools.value.sandbox.available)) {
@@ -272,8 +307,10 @@ try {
     throw new Error(cannotRun);
   }
   check("2: the sandbox tools are installed", withTools.ok && withTools.value.sandbox.available === true, withTools.ok ? withTools.value.sandbox : withTools.error);
-  // The launcher's own PATH now (its pickup rewrites any other, and that rewrite ends a turn under way).
-  if (withTools.ok) await register([...withTools.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: launcherClaudePath(entry.value) } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))]);
+  // The launcher's next look gives the instance its PATH with the tools, as on a person's computer.
+  const toolsPath = withTools.ok ? launcherClaudePath(withTools.value.providerEnvironment.find((entry) => entry.name === "PATH")?.value ?? "") : "";
+  check("2: the launcher gave the Bots the PATH with the tools", await launcherWrote(beforeTools, toolsPath), { writes: launcherWrites() - beforeTools, path: instancePath(), wanted: toolsPath });
+  const settled = launcherWrites();
   // The thread's session restarts (bot-web's restart after a settings change), so the next turn runs with the tools on PATH.
   const restarted = await withT3Script(t3("orchestration:operate", "orchestration:read"), (client) => client.restartIdleSession(threadId));
   check("2: the chat's quiet session restarts onto the new PATH", restarted === "restarted" || restarted === "none", restarted);
@@ -289,6 +326,7 @@ try {
   const third = await turn("and STALE-THREE");
   const sent3 = bodies.slice(before3).join("\n");
   check("3: a third turn replies on the same session (its request carries STALE-TWO, no new handoff needed)", third.runs.at(-1)?.status === "completed" && repliesOf(third).includes("done") && sent3.includes("STALE-TWO") && sent3.includes("STALE-THREE"), { status: third.runs.at(-1)?.status, replies: repliesOf(third), errors: errorsOf(third) });
+  check("the launcher had nothing left to write: no look wrote during the later turns", launcherWrites() === settled, launcherWrites() - settled);
   say(`stub model requests: ${requests} (no other model was reachable)`);
 } catch (error) {
   if (cannotRun === null) {

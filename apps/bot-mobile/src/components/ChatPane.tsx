@@ -10,7 +10,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { createBotFeedDeriver, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import { cardTarget, type CardTarget } from "@open-bots/bot-kit/status";
 import type { ApprovalDecision, EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { runCommand, t3 } from "../connection/client";
@@ -22,7 +22,7 @@ import { historyLine, wantsEarlier } from "../lib/history";
 import { useScreenInsets } from "../lib/screenInsets";
 import { COLUMN, RADIUS, floatShadow, type Theme } from "../theme";
 import { connectionWord } from "../screens/HostsScreen";
-import { ApprovalCard } from "./ApprovalCard";
+import { ApprovalCard, type PhoneHeld } from "./ApprovalCard";
 import { RosterAvatar } from "./Avatar";
 import { Composer } from "./Composer";
 import { GlassFill } from "./Glass";
@@ -87,6 +87,19 @@ export function ChatPane(props: ChatPaneProps) {
     return result.ok ? null : result.error;
   };
 
+  // An edit's Allow that waits for a command to end, or didn't go through (the adapter's heldEdits.ts).
+  const heldVersion = useSyncExternalStore(t3.thread.heldEdits.subscribe, t3.thread.heldEdits.version);
+  const heldOf = (requestId: string): PhoneHeld => {
+    const note = t3.thread.heldEdits.note(environmentId, threadId, requestId);
+    const chatToStop = note?.kind === "waiting" ? note.threadId : null;
+    return {
+      note,
+      place: t3.thread.heldEdits.place(environmentId, threadId, requestId) ?? null,
+      takeBack: () => void t3.thread.heldEdits.takeBack(environmentId, threadId, requestId),
+      stop: chatToStop === null ? null : () => void runCommand(t3.thread.interrupt, { environmentId, threadId: chatToStop as ThreadId }).then((result) => (result.ok ? undefined : Alert.alert("Not stopped", result.error))),
+    };
+  };
+
   // Older messages: reaching the oldest row loads the page before it (lib/history.ts).
   const history = chat?.history ?? null;
   const earlier = useRef(false);
@@ -112,6 +125,8 @@ export function ChatPane(props: ChatPaneProps) {
             testID="chat-feed"
             inverted
             data={inverted}
+            // The rows' own cards change with what an Allow waits for.
+            extraData={heldVersion}
             keyExtractor={(row) => row.key}
             contentContainerStyle={[COLUMN, { paddingHorizontal: 16, paddingTop: composerHeight + 8, paddingBottom: props.topInset + 8 }]}
             keyboardDismissMode="interactive"
@@ -133,7 +148,7 @@ export function ChatPane(props: ChatPaneProps) {
                 </Pressable>
               )
             }
-            renderItem={({ item }) => <FeedRowView row={item} theme={botTheme} onAnswer={answer} targetOf={(requestId) => cardTarget(chat, requestId)} />}
+            renderItem={({ item }) => <FeedRowView row={item} theme={botTheme} onAnswer={answer} targetOf={(requestId) => cardTarget(chat, requestId)} heldOf={heldOf} />}
           />
         )}
         <View style={styles.floating} onLayout={(event) => setComposerHeight(Math.round(event.nativeEvent.layout.height))}>
@@ -184,7 +199,7 @@ export function useKeyboardShown(): boolean {
   return shown;
 }
 
-function FeedRowView(props: { readonly row: PhoneRow; readonly theme: Theme; readonly targetOf: (requestId: string) => CardTarget | null; readonly onAnswer: (row: Extract<BotFeedRow, { kind: "approval" }>, decision: ApprovalDecision) => Promise<string | null> }) {
+function FeedRowView(props: { readonly row: PhoneRow; readonly theme: Theme; readonly targetOf: (requestId: string) => CardTarget | null; readonly heldOf: (requestId: string) => PhoneHeld; readonly onAnswer: (row: Extract<BotFeedRow, { kind: "approval" }>, decision: ApprovalDecision) => Promise<string | null> }) {
   const { row, theme } = props;
   switch (row.kind) {
     case "caption":
@@ -220,7 +235,7 @@ function FeedRowView(props: { readonly row: PhoneRow; readonly theme: Theme; rea
     case "outcome":
       return <Text style={[styles.caption, { color: theme.faint }]}>{row.text}</Text>;
     case "approval":
-      return <ApprovalCard row={row} target={props.targetOf(row.approval.requestId)} theme={theme} onAnswer={(decision) => props.onAnswer(row, decision)} />;
+      return <ApprovalCard row={row} target={props.targetOf(row.approval.requestId)} held={props.heldOf(row.approval.requestId)} theme={theme} onAnswer={(decision) => props.onAnswer(row, decision)} />;
     case "question":
     case "draft":
     case "secret":

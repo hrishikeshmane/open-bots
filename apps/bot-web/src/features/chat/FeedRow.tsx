@@ -29,6 +29,7 @@ import { HandoffAnswerRow, HandoffRow, PeerRow, type HandoffChatContext } from "
 import type { AppChatContext } from "./appChat";
 import { LivePendingRow } from "./PendingRow";
 import { UnreadLine } from "./UnreadLine";
+import type { HeldCards } from "./heldCards";
 import type { ChatController } from "./useChat";
 import { appLocale } from "@open-bots/bot-kit/locale";
 
@@ -268,6 +269,8 @@ export const FeedRowView = memo(function FeedRowView(props: {
   readonly sentAt: number | null;
   /** Only approval and draft rows (and the line a closed card left) get it: the launcher's "Always allow" offers by request id (saved rules). */
   readonly ruleOffers?: ChatController["ruleOffers"] | undefined;
+  /** Only a docked approval gets it: what its Allow waits for, and where its file goes now. */
+  readonly held?: HeldCards | undefined;
   /** Only user rows get it: your newest message (Edit). */
   readonly lastUser?: boolean | undefined;
   /** Only reply rows get it: the newest reply (never folded). */
@@ -380,7 +383,8 @@ export const FeedRowView = memo(function FeedRowView(props: {
           <PendingApproval
             memoryScope={props.actions.chatScope ?? null}
             alwaysAllow={ruleOfferFor(props.ruleOffers, row.approval.requestId, () => controller.alwaysAllow(row.approval.requestId), bot.name)}
-            leadsTo={props.ruleOffers?.get(row.approval.requestId)?.leadsTo}
+            leadsTo={props.held === undefined ? props.ruleOffers?.get(row.approval.requestId)?.leadsTo : props.held.place(row.approval.requestId, props.ruleOffers?.get(row.approval.requestId)?.leadsTo)}
+            held={props.held?.of(row.approval.requestId)}
             fullFailed={row.toolItemId !== null && fullFetch.get(row.toolItemId) === "failed"}
             loadingFull={row.needsFullInput && row.toolItemId !== null && fullFetch.get(row.toolItemId) === "loading"}
             onRespond={(decision) => respondToApproval(controller, row, decision)}

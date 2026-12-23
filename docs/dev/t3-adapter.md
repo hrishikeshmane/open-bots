@@ -94,7 +94,7 @@ nothing before that, so there is nothing to repeat.
   or turned off.
 - Queries and subscriptions wait on their own (T3's atoms), as before.
 - A check made right before a command must not be older than the wait: do it after
-  `t3.servers.firstConnection` (the approval gates and a Codex Bot's folder check do).
+  `t3.servers.firstConnection` (the approval gates, an edit's Allow asked of the launcher, and a Codex Bot's folder check do).
 
 ## The orchestration cache
 

@@ -379,9 +379,9 @@ same `ChatView` at `/threads/:environmentId/:threadId`. Three layers, keep them 
   `resumeQueue`, `cancelQueued`, `steerQueued`, `respondToApproval` (refuses `acceptAlways`,
   and `acceptForSession` unless `@open-bots/t3-adapter/policy` allows it: an allowlist of
   native-linked commands, file edits, Claude built-ins and T3's own tools that say what they
-  run; "Allow edits this session" on a Claude Bot's file change also starts a session grant that
-  `autoAllowEdit` uses for that session's later file-change cards, answering each Allow once, in memory only, `editGrants`
-  for the chip and feed, FOUNDATION.md §11k), `answerQuestion` (refuses answers that remember a permission, for every ACP form
+  run; a Claude Bot's file change is allowed by the launcher only, once no command runs,
+  `t3.thread.heldEdits` for what its card says meanwhile (`heldCards.ts`); "Allow edits this session"
+  is kept there too, `useEditGrant.ts` for the chip and feed, FOUNDATION.md §11k), `answerQuestion` (refuses answers that remember a permission, for every ACP form
   elicitation), `dismissQuestion`,
   `answerSecret`, `loadEarlier`, `getItem` (full tool input over 16 KB), `setModel`,
   `setRuntimeMode`, `markVisited`, `markUnread` (T3 `thread.mark-unread`; needs a finished
@@ -425,7 +425,8 @@ same `ChatView` at `/threads/:environmentId/:threadId`. Three layers, keep them 
   send denies when a send leaves another card, a handoff, waiting ("Sending denies Run a command",
   `RedirectTargets`, `redirectDeniesLine`), and on a phone always (below).
   Enter runs useChat `redirect()`: it declines each card the adapter's `redirectPlan` names (live
-  cards minus any the edit grant would allow, `editGrantCandidate`, or a grant has claimed,
+  cards minus any the edit grant would allow, `editGrantCandidate`, any that wait under the owner's
+  own Allow, or a grant of an older tab has claimed,
   approvalClaims `heldByGrant`) through `respond` (the user's claim, the adapter's gates, the codex
   gate unchanged, rules' `afterUserAnswer`), one at a time, then steers the message in (queues when
   a grant still holds a card; `REDIRECT_QUEUES_ON` is the per-provider fallback, empty). It only
@@ -793,7 +794,7 @@ card (feed rows' `refused`); without a ledger a run is the owner's only by its o
 rows `peer` render only for message ids it names (never from text, `senderThreadId` or
 `creationSource`), and bot-kit `runOrigin` (owner, routine, handoff, unknown) decides that a
 card of a handoff run (or of one nobody can attribute, e.g. a broken ledger) offers Allow once
-and Deny only (adapter: `respondToApproval`/`autoAllowEdit` need `attended`), no saved rule
+and Deny only (adapter: `respondToApproval` and the launcher's grant need `attended`), no saved rule
 answers it, and no edit grant does. Handoff and result runs count as the receiver's automatic
 work. bot-web: `~/lib/handoffs` (`useBotHandoffs`, `tapHandoff`, `saveHandoffSettings`),
 `features/chat/handoffChat.tsx` (the card, the peer bubble, the answer row, the feed option),

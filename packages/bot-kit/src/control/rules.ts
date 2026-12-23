@@ -1,4 +1,6 @@
-/** Saved approval rules ("Always allow", docs/hld/saved-rules.md) and the edit grant's file check. */
+/** Saved approval rules ("Always allow", docs/hld/saved-rules.md), a person's Allow of an edit, and "Allow edits this session". */
+import type { AllowEditAnswer } from "@open-bots/t3-adapter/types";
+
 import { revealText } from "../bots/hidden.ts";
 import { record, text } from "./shape.ts";
 import type { ControlResult, Transport } from "./transport.ts";
@@ -99,20 +101,74 @@ export function normalizeSavedRule(raw: unknown): ReadonlyArray<SavedRule> {
   ];
 }
 
+/** What a person reads when the launcher that runs is older than the app it serves. */
+export const OLDER_LAUNCHER = "OpenBots was updated, but the version before is still running, so nothing was allowed. Restart OpenBots on your computer, then try again.";
+
+const nameOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
+const inTheWay = (raw: unknown): { readonly command: string | null; readonly threadId: string | null } => ({ command: nameOrNull(record(raw).command), threadId: nameOrNull(record(raw).threadId) });
+
+/** The launcher's answer to an Allow (its handAllows.mjs states) as the adapter reads it. */
+export function allowEditAnswer(raw: unknown): AllowEditAnswer {
+  const value = record(raw);
+  switch (value.state) {
+    case "sent":
+      return { state: "sent", session: value.session === true };
+    case "waiting":
+      return { state: "waiting", command: value.command === null || value.command === undefined ? null : inTheWay(value.command) };
+    case "changed":
+      return { state: "changed", place: nameOrNull(value.place) };
+    case "direct":
+      return { state: "direct" };
+    case "gone":
+      return /not a chat of this Bot/.test(nameOrNull(value.reason) ?? "") ? { state: "refused", why: "OpenBots doesn't know this chat's folder, so nothing was allowed. Reload the page, then try again." } : { state: "gone" };
+    case "unavailable":
+      return { state: "refused", why: "OpenBots can't read this chat right now, so nothing was allowed. Try again in a moment." };
+    case "failed":
+      return { state: "refused", why: "The server refused it, so nothing was allowed. Try again." };
+    default:
+      return { state: "unknown" };
+  }
+}
+
+/** "Allow edits this session" in one chat, as the launcher keeps it. */
+export interface EditGrantState {
+  /** Since when it holds, or null. */
+  readonly grantedAt: string | null;
+  /** The edits it allowed by itself: request id to files. */
+  readonly allowed: Readonly<Record<string, ReadonlyArray<string>>>;
+  /** Its cards that wait for a command to end: request id to what runs (nulls when not known). */
+  readonly waiting: Readonly<Record<string, { readonly command: string | null; readonly threadId: string | null }>>;
+}
+
+export const editGrantPath = (botId: string, threadId: string): string => `/v1/bots/${encodeURIComponent(botId)}/edit-grant?thread=${encodeURIComponent(threadId)}`;
+
+export function normalizeEditGrant(raw: unknown): EditGrantState {
+  const value = record(raw);
+  return {
+    grantedAt: nameOrNull(record(value.granted).at),
+    allowed: Object.fromEntries(Object.entries(record(value.allowed)).map(([requestId, files]) => [requestId, Array.isArray(files) ? files.filter((file): file is string => typeof file === "string") : []])),
+    waiting: Object.fromEntries(Object.entries(record(value.waiting)).map(([requestId, command]) => [requestId, inTheWay(command)])),
+  };
+}
+
 /** The control client's calls for this area (`makeControlClient` composes them). */
-export function rulesCalls({ call }: Transport) {
+export function rulesCalls({ call, mapped }: Transport) {
   return {
     /**
-     * May a Claude session's edit grant allow this file edit (RC3-08)? The launcher resolves each
-     * file (links followed) and allows it only inside `folder`, a known Bot folder, and never a
-     * persona or protected path. Anything else (or no answer) is a refusal: the card asks.
+     * A person's Allow of a Claude Bot's edit: the launcher sends it once no command runs in the
+     * Bot's folder, and waits at most `waitMs` before it says what is in the way (then: ask again).
+     * An answer that never came, or can't be read, is `unknown`: it may have been allowed.
      */
-    editGrantCheck: async (input: { readonly folder: string; readonly files: ReadonlyArray<string> }): Promise<ControlResult<{ readonly allowed: boolean; readonly reason: string | null }>> => {
-      const result = await call("POST", "/v1/bots/edit-check", { json: input });
-      if (!result.ok) return result;
-      const value = record(result.value);
-      return { ok: true, value: { allowed: value.allowed === true, reason: typeof value.reason === "string" ? value.reason : null } };
+    allowEdit: async (botId: string, card: RuleCardRef, input: { readonly place: string | null; readonly session: boolean; readonly waitMs: number }, signal?: AbortSignal): Promise<AllowEditAnswer> => {
+      const result = await call("POST", `/v1/bots/${encodeURIComponent(botId)}/allow-edit`, { json: { ...card, ...input } }, {}, signal);
+      if (result.ok) return allowEditAnswer(result.value);
+      if (result.status === 404) return { state: "refused", why: OLDER_LAUNCHER };
+      return result.status === 0 || result.status >= 500 ? { state: "unknown" } : { state: "refused", why: result.error };
     },
+    /** "Allow edits this session" in one chat, which the launcher keeps: whether it holds, and what it allowed. */
+    editGrant: async (botId: string, threadId: string): Promise<ControlResult<EditGrantState>> => mapped(call("GET", editGrantPath(botId, threadId)), normalizeEditGrant),
+    /** Takes it back: later edits of that chat ask again. */
+    revokeEditGrant: async (botId: string, threadId: string): Promise<ControlResult<null>> => mapped(call("DELETE", editGrantPath(botId, threadId)), () => null),
     /**
      * Saved approval rules ("Always allow", docs/hld/saved-rules.md). The launcher makes a rule
      * only from a card it reads from T3 itself: these calls name the card, never the rule.
@@ -136,12 +192,14 @@ export function rulesCalls({ call }: Transport) {
        * "Always allow": the rule from the card, and Allow once for the card. `exact`: the bytes the
        * card showed (the offer's `exact`); the launcher refuses unless they are the rule's now.
        * `nextTime`: "Allow next time" on a card whose session ended (the offer's `next`): the rule only.
+       * `place` (an edit; as `allowEdit`'s): its Allow once waits for a command to end too, and
+       * `allowed` says how that went; unless it was sent, the caller goes on with `allowEdit`.
        */
-      create: async (botId: string, card: RuleCardRef, exact: string, options: { readonly nextTime?: boolean } = {}): Promise<ControlResult<{ readonly rule: SavedRule | null; readonly answered: boolean; readonly summary: string | null }>> => {
-        const result = await call("POST", `/v1/bots/${encodeURIComponent(botId)}/rules`, { json: { ...card, exact, ...(options.nextTime ? { nextTime: true } : {}) } });
+      create: async (botId: string, card: RuleCardRef, exact: string, options: { readonly nextTime?: boolean; readonly place?: string | null } = {}): Promise<ControlResult<{ readonly rule: SavedRule | null; readonly answered: boolean; readonly summary: string | null; readonly allowed: AllowEditAnswer | null }>> => {
+        const result = await call("POST", `/v1/bots/${encodeURIComponent(botId)}/rules`, { json: { ...card, exact, ...(options.nextTime ? { nextTime: true } : {}), ...(options.place === undefined ? {} : { place: options.place }) } });
         if (!result.ok) return result;
         const value = record(result.value);
-        return { ok: true, value: { rule: normalizeSavedRule(value.rule)[0] ?? null, answered: value.answered === true, summary: typeof value.summary === "string" ? value.summary : null } };
+        return { ok: true, value: { rule: normalizeSavedRule(value.rule)[0] ?? null, answered: value.answered === true, summary: typeof value.summary === "string" ? value.summary : null, allowed: value.allowed === undefined ? null : allowEditAnswer(value.allowed) } };
       },
       revoke: async (botId: string, ruleId: string): Promise<ControlResult<null>> => {
         const result = await call("DELETE", `/v1/bots/${encodeURIComponent(botId)}/rules/${encodeURIComponent(ruleId)}`);

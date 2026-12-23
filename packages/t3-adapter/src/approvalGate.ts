@@ -30,7 +30,7 @@ export const SENDABLE_DECISIONS: ReadonlySet<string> = new Set<ApprovalDecision>
  */
 export function checkApprovalDecision(
   input: GateInput,
-  chat: Pick<ThreadChatView, "items" | "pending"> | null,
+  chat: Pick<ThreadChatView, "items" | "pending" | "model"> | null,
 ): string | null {
   if (!SENDABLE_DECISIONS.has(input.decision)) return `"${input.decision}" is not an approval the app sends`;
   if (input.decision !== "acceptForSession") return null;
@@ -40,7 +40,7 @@ export function checkApprovalDecision(
   if (input.connector === true) return "Connector tools are approved one call at a time";
   const approvalItem = chat.items.find((item) => item.kind === "approval" && item.requestId === input.requestId) ?? null;
   const link = linkApprovalTool(pending, chat.items, approvalItem);
-  return sessionAllowRefusal({ requestKind: pending.requestKind, link, prompt: pending.prompt });
+  return sessionAllowRefusal({ instanceId: chat.model.instanceId, requestKind: pending.requestKind, link, prompt: pending.prompt });
 }
 
 /**

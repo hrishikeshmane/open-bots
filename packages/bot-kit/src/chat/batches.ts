@@ -116,12 +116,13 @@ export function batchPlanLabel(included: number, total: number): string | null {
 }
 
 /** One item's outcome on the batch card. */
-export type BatchItemResult = { readonly status: "allowed" | "denied" } | { readonly status: "failed"; readonly reason: string };
+/** `open`: its Allow was taken back, so it still waits. */
+export type BatchItemResult = { readonly status: "allowed" | "denied" | "open" } | { readonly status: "failed"; readonly reason: string };
 
 /** "Allowed", "Denied", "Failed: the Bot's session ended". */
 export function batchResultLabel(result: BatchItemResult): string {
   if (result.status === "failed") return `Failed: ${result.reason}`;
-  return result.status === "allowed" ? "Allowed" : "Denied";
+  return result.status === "allowed" ? "Allowed" : result.status === "denied" ? "Denied" : "Not answered";
 }
 
 /** The card's summary once answered: "2 allowed, 1 denied", "1 failed". */
@@ -132,6 +133,7 @@ export function batchResultSummary(results: ReadonlyArray<BatchItemResult>): str
       [count("allowed"), "allowed"],
       [count("denied"), "denied"],
       [count("failed"), "failed"],
+      [count("open"), "not answered"],
     ] as const
   )
     .filter(([n]) => n > 0)

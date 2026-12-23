@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { RuleOffer } from "@open-bots/bot-kit/control";
 
-import { awayDeclinedOf, cardsToAsk, phoneOffer, declinedKey, MAX_CLOSED_ASKED, MAX_OWNER_NO, notifyRulesChanged, onRulesChanged, OWNER_NO_KEY, ownerNoOf, rememberOwnerNo, ruleCandidates, suspendRuleThatBeatDeny, withOffer } from "./savedRules";
+import { awayDeclinedOf, cardsToAsk, phoneOffer, declinedKey, MAX_CLOSED_ASKED, MAX_OWNER_NO, notifyRulesChanged, onRulesChanged, OWNER_NO_KEY, ownerNoOf, rememberOwnerNo, ruleCandidates, saveCardRule, suspendRuleThatBeatDeny, withOffer } from "./savedRules";
 
 type CandidateChat = Parameters<typeof ruleCandidates>[0] & object;
 const approvalItem = (requestId: string, requestKind = "file-change") => ({ kind: "approval", id: `ap-${requestId}`, requestId, requestKind }) as never;
@@ -174,5 +174,38 @@ describe("cards the away decliner closed (QA design note: not the owner's \"Deni
     const requests = [{ id: REAL, decision: "decline" }, { id: "req-ok", decision: "accept" }] as never;
     expect(declinedKey(requests)).toBe(REAL);
     expect(declinedKey(undefined)).toBe("");
+  });
+});
+
+describe("saving a card's rule", () => {
+  const offer = { offered: true, kind: "edit", summary: null, exact: "/a.md", next: false, saved: false, tool: null, note: null, reason: null } as const;
+  const card = { threadId: "t1", requestId: "r1" };
+  const run = async (over: { readonly offer?: Partial<RuleOffer>; readonly grant?: unknown; readonly allowed?: unknown; readonly failure?: string }) => {
+    const calls: Array<unknown> = [];
+    const control = {
+      editGrant: async () => over.grant ?? { ok: true, value: { grantedAt: null, allowed: {}, waiting: {} } },
+      rules: { create: async (...args: Array<unknown>) => (calls.push(args.slice(2)), { ok: true, value: { rule: null, answered: true, summary: null, allowed: over.allowed ?? null } }) },
+    } as never;
+    let went = 0;
+    const made = await saveCardRule(control, "scout", card, { ...offer, ...over.offer } as never, { place: "/real/a.md", allow: async () => ((went += 1), over.failure ?? null) });
+    return { calls, made, failure: made.saved ? await made.allow() : null, went: () => went };
+  };
+
+  it("an edit's says where the card's file goes, and its Allow goes on while a command runs", async () => {
+    const waits = await run({ allowed: { state: "waiting", command: null }, failure: "Not now." });
+    expect([waits.calls, waits.went(), waits.failure]).toEqual([[["/a.md", { nextTime: false, place: "/real/a.md" }]], 1, "Not now."]);
+    for (const state of ["sent", "gone"]) expect((await run({ allowed: { state } })).went()).toBe(0);
+  });
+
+  it("a launcher that can't hold an edit's Allow makes no rule and allows nothing", async () => {
+    const old = await run({ grant: { ok: false, status: 404, error: "no such route" } });
+    expect([old.calls, old.made]).toEqual([[], { saved: false, failure: expect.stringMatching(/version before is still running/) }]);
+    expect((await run({ grant: { ok: false, status: 0, error: "Can't reach your computer right now." } })).calls).toEqual([]);
+  });
+
+  it("a command's, and a rule for next time only, are saved as before", async () => {
+    const no = { ok: false, status: 404, error: "no such route" };
+    expect((await run({ offer: { kind: "command" }, grant: no })).calls).toEqual([["/a.md", { nextTime: false }]]);
+    expect((await run({ offer: { next: true }, grant: no })).calls).toEqual([["/a.md", { nextTime: true }]]);
   });
 });
