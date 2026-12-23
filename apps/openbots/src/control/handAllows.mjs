@@ -7,7 +7,8 @@
 // `allow` answers with a state: "sent"; "waiting" (`command`: what is in the way), and the caller
 // asks again for as long as the person is there; "changed" (`place`: where the file goes now); "gone"
 // (no such open card); "direct" (not a Claude Bot's edit: the caller sends it as before);
-// "unavailable" (no server just now); "failed" (the server refused it).
+// "unavailable" (no server just now); "failed" (the server refused it); "unknown" (it was sent and no
+// answer came back: allowed or not).
 //
 // "Allow edits this session" is Allow once for this card and a grant kept here, in memory: this
 // chat, this Claude session, edits only, each file checked inside the Bot's folder in its turn
@@ -24,6 +25,9 @@ const NOT_YET = /not open|not linked|no live session|names no file/;
 /** Cards sent from here that are remembered, so none is sent twice. */
 const MAX_SENT = 2_000;
 
+/** Whether the server itself said no (or the adapter's gate, before anything was sent): any other failure of a send leaves it open whether it was taken. */
+export const saidNo = (error) => error?.word === "REFUSED" || /^(?:OrchestrationV2\w*|EnvironmentAuthorization)Error$/u.test(error?.cause?._tag ?? "");
+
 /** Why a grant given at `given` no longer holds, or null: what the adapter's `editGrantEnded` can't know. */
 export function handGrantEnded(given, chat) {
   if (!given.alive()) return "who gave it is signed out";
@@ -37,7 +41,8 @@ export function handGrantEnded(given, chat) {
  * card(chat, requestId), attended(chat, runId), respond(requestId) }` (rulesAnswerer.mjs).
  */
 export function createHandAllows({ turns, claims, find, log = () => {}, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), kit = () => importKit("t3-adapter/editGrant") }) {
-  const sent = new Set();
+  /** Card -> what became of its Allow: whoever asks again shares the first one's outcome, while it is still out too. */
+  const sent = new Map();
   /** The grants (the adapter's, keyed by chat), and per chat what else each was given under. */
   let grants = null;
   const given = new Map();
@@ -62,27 +67,40 @@ export function createHandAllows({ turns, claims, find, log = () => {}, sleep = 
     return null;
   }
 
-  async function send(at, threadId, requestId) {
+  /** Sends the Allow; `granted()` once the server took it. Resolves to the state it left, and never fails. */
+  function send(at, threadId, requestId, granted = async () => false) {
     const key = claimKey(threadId, requestId);
-    sent.add(key);
-    if (sent.size > MAX_SENT) sent.delete(sent.values().next().value);
-    try {
-      await at.respond(requestId);
-    } catch (error) {
-      sent.delete(key);
-      throw error;
-    }
+    const outcome = (async () => {
+      try {
+        await at.respond(requestId);
+      } catch (error) {
+        // Not sent as far as anyone knows: the card, if it is still open, can be allowed again.
+        sent.delete(key);
+        const reason = String(error?.message ?? error);
+        log(`rules: ${requestId}: ${saidNo(error) ? "the server refused the Allow" : "no answer to the Allow, so it isn't known whether it was taken"} (${reason})`);
+        return { state: saidNo(error) ? "failed" : "unknown", reason };
+      }
+      const session = await granted().catch((error) => {
+        log(`rules: ${requestId} was allowed once only (${error?.message ?? error})`);
+        return false;
+      });
+      return { state: "sent", session };
+    })();
+    sent.set(key, outcome);
+    if (sent.size > MAX_SENT) sent.delete(sent.keys().next().value);
+    return outcome;
   }
 
   async function allow(botId, threadId, requestId, { place = null, session = false, waitMs = 0, by = "computer", alive = () => true, left = () => false } = {}) {
     const key = claimKey(threadId, requestId);
     const at = find(botId, threadId);
     if (at.state !== undefined) return at;
-    if (sent.has(key)) return { state: "sent", session: given.has(threadId) };
+    if (sent.has(key)) return sent.get(key);
     let out = { state: "waiting", command: null };
     try {
       const seen = await at.chat();
       const card = await at.card(seen, requestId);
+      if (sent.has(key)) return sent.get(key);
       if (card.direct) return { state: "direct" };
       if (!card.ok) return { state: "gone", reason: card.reason };
       // The person's own answer: no rule and no grant takes the card meanwhile.
@@ -96,8 +114,8 @@ export function createHandAllows({ turns, claims, find, log = () => {}, sleep = 
           // Read again in the turn: denied, answered or stopped while it waited, there is nothing to allow.
           const chat = await at.chat();
           const now = await at.card(chat, requestId);
-          if (!now.ok) out = { state: "gone", reason: now.reason };
-          else if (sent.has(key)) out = { state: "sent", session: false };
+          if (sent.has(key)) out = await sent.get(key);
+          else if (!now.ok) out = { state: "gone", reason: now.reason };
           // The page was closed, the Allow taken back, or who gave it signed out.
           else if (left() || !alive()) out = { state: "waiting", command: null };
           else {
@@ -105,17 +123,18 @@ export function createHandAllows({ turns, claims, find, log = () => {}, sleep = 
             const leads = now.file === undefined ? null : linkedPlace(now.file, at.root);
             if (leads !== place) out = { state: "changed", place: leads };
             else {
-              const granted = typeof start !== "string" && editGrantCheck({ folder: at.folder, files: start.files }, { botFolders: at.botFolders }).allowed;
-              await send(at, threadId, requestId);
-              if (granted) {
-                others = (chat.pending?.approvals ?? []).map((approval) => approval.requestId).filter((id) => id !== requestId);
+              const lasting = typeof start !== "string" && editGrantCheck({ folder: at.folder, files: start.files }, { botFolders: at.botFolders }).allowed;
+              out = await send(at, threadId, requestId, async () => {
+                if (!lasting) return false;
                 const { EditGrants } = await kit();
                 grants ??= new EditGrants();
                 grants.start(threadId, { ...start, requestId });
                 given.set(threadId, { botId, model: chat.model?.model, alive, stopped: (chat.runs ?? []).filter((run) => run.status === "interrupted").map((run) => run.id) });
-              }
-              out = { state: "sent", session: granted };
-              return true;
+                others = (chat.pending?.approvals ?? []).map((approval) => approval.requestId).filter((id) => id !== requestId);
+                return true;
+              });
+              // Not known: it may be written now, so no command goes before it shows or the turn runs out.
+              return out.state !== "failed";
             }
           }
           return false;
@@ -126,8 +145,9 @@ export function createHandAllows({ turns, claims, find, log = () => {}, sleep = 
       for (const other of others) void consider(botId, threadId, other).catch((error) => log(`rules: ${botId}: ${other} left to the user (${error?.message ?? error})`));
       return out;
     } catch (error) {
+      // Before the send: the chat or the path couldn't be read.
       log(`rules: ${botId}: ${requestId} was not allowed (${error?.message ?? error})`);
-      return find(botId, threadId).state === undefined ? { state: "failed", reason: String(error?.message ?? error) } : { state: "unavailable" };
+      return { state: "unavailable" };
     }
   }
 
@@ -167,8 +187,7 @@ export function createHandAllows({ turns, claims, find, log = () => {}, sleep = 
           if (!editGrantCheck({ folder: at.folder, files: now.files }, { botFolders: at.botFolders }).allowed) return false;
           if (!claims.claim(threadId, requestId, "grant", { by: "launcher" })) return false;
           grants.answered(threadId, requestId, now.files);
-          await send(at, threadId, requestId);
-          return true;
+          return (await send(at, threadId, requestId, async () => true)).state !== "failed";
         },
         // No limit of its own: a command ends within its own, and the card can be answered meanwhile.
         { waitMs: Infinity, left: () => !holds(), onWait: (command) => held.set(key, { requestId, threadId, command }) },

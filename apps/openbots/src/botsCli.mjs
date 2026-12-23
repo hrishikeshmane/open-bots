@@ -196,10 +196,13 @@ export function createBotsCli(ctx) {
    * False: not an edit the launcher holds back (a Codex Bot's).
    */
   async function allowEdit(card, record) {
-    const stays = (why, word = "REFUSED") => {
+    const stays = (why, word = "REFUSED", what = "nothing was allowed") => {
       ctx.forgetAnswer?.(record);
-      die(`nothing was allowed: ${why}`, word);
+      die(`${what}: ${why}`, word);
     };
+    /** It went out and no answer came back: allowed or not. The terminal's note stays, as it may be the terminal's. */
+    const unknown = (why) =>
+      die(`no answer came back (${why}), so it isn't known whether the edit was allowed. Look with \`openbots status --bots\`: while the card is still there, nothing was; once it is gone, the file or ${card.botName}'s chat says`, "NOT_KNOWN");
     let said = null;
     for (;;) {
       // The first ask doesn't wait, so what is in the way is said at once.
@@ -209,16 +212,19 @@ export function createBotsCli(ctx) {
       try {
         done = await ctx.apiTry("POST", `/v1/bots/${encodeURIComponent(card.bot)}/allow-edit`, { threadId: card.chatId, requestId: card.requestId, place: card.leadsTo ?? null, waitMs: said === null ? 0 : 10_000 });
       } catch (error) {
-        stays(error?.word === "NOT_FOUND" ? "OpenBots was updated and still runs the version before; run `openbots restart`, then try again" : (error?.message ?? String(error)), error?.word ?? "INTERNAL");
+        if (error?.lost === true || (error?.word ?? "INTERNAL") === "INTERNAL") unknown(error?.message ?? String(error));
+        stays(error?.word === "NOT_FOUND" ? "OpenBots was updated and still runs the version before; run `openbots restart`, then try again" : error.message, error.word);
       }
+      done ??= {};
       if (done.state === "sent") return true;
       if (done.state === "direct") return false;
       if (done.state === "changed") stays(`${card.botName}'s file now goes ${done.place === null ? "where its path says" : `through a link, to ${done.place}`}, not where the preview said; preview it again`);
-      if (done.state === "gone") stays("the card isn't waiting any more", "NO_SUCH_CARD");
+      if (done.state === "gone") stays("the card isn't waiting any more (answered somewhere else, or its turn ended)", "NO_SUCH_CARD", "nothing was sent from here");
       if (done.state === "failed") stays(`the server refused it (${done.reason})`);
-      if (done.state !== "waiting") stays("OpenBots isn't connected to its server just now; try again in a moment", "UNAVAILABLE");
+      if (done.state === "unavailable") stays("OpenBots isn't connected to its server just now; try again in a moment", "UNAVAILABLE");
+      if (done.state !== "waiting") unknown(done.reason ?? "the launcher's answer couldn't be read");
       const command = done.command?.command ?? null;
-      const line = `${card.botName} is still running ${command === null ? "a command" : `\`${(await ctx.statusKit()).terminalSafe(command, { maxLines: 1, maxChars: 120 }).text}\``}: the edit goes ahead once that ends. To end it now, stop ${card.botName} in the app. Ctrl-C gives up, and nothing is allowed.`;
+      const line = `${card.botName} is still running ${command === null ? "a command" : `\`${(await ctx.statusKit()).terminalSafe(command, { maxLines: 1, maxChars: 120 }).text}\``}: the edit goes ahead once that ends. To end it now, stop ${card.botName} in the app. Ctrl-C stops waiting; the card stays unless the edit was just let through.`;
       if (line !== said) say(line);
       said = line;
       await (ctx.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))))(250);

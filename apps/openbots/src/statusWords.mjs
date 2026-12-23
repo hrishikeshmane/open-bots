@@ -55,6 +55,7 @@ export const STATUS_WORDS = Object.freeze({
   NO_SUCH_BOT: "`openbots status --bots` lists your Bots by name.",
   AMBIGUOUS_BOT: "More than one Bot matches: name it exactly (`openbots status --bots` lists them).",
   NO_SUCH_CARD: "`openbots status --bots` lists what is waiting; the card may be answered already.",
+  NOT_KNOWN: "`openbots status --bots` lists what is still waiting: a card that is there was not answered.",
   NO_SUCH_ROUTINE: "`openbots routines` lists your Bots' routines with their ids.",
   AMBIGUOUS_CARD: "Name the card by its id (`openbots status --bots --json` lists them).",
   NEEDS_USER_APPROVAL: "Ask the owner about this card; only after their yes for it pass `--user-approved` (or answer it in the app).",

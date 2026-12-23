@@ -238,15 +238,23 @@ describe("openbots answer", () => {
       const old = Object.assign(new Error("not found"), { word: "NOT_FOUND" });
       for (const [state, word, why] of [
         [{ state: "changed", place: "/etc/x" }, "REFUSED", /through a link, to \/etc\/x.*preview it again/],
-        [{ state: "gone" }, "NO_SUCH_CARD", /isn't waiting any more/],
+        [{ state: "gone" }, "NO_SUCH_CARD", /^nothing was sent from here: the card isn't waiting any more/],
         [{ state: "failed", reason: "no" }, "REFUSED", /refused it \(no\)/],
         [{ state: "unavailable" }, "UNAVAILABLE", /isn't connected/],
-        [{}, "UNAVAILABLE", /isn't connected/],
         [old, "NOT_FOUND", /openbots restart/],
       ]) {
         const run = edit({ states: [state] });
         await assert.rejects(run.cli.answer(), (error) => error.word === word && why.test(error.message), JSON.stringify(state));
         assert.deepEqual([run.calls.sent, run.calls.recorded], [[], []]);
+      }
+    });
+
+    it("whose answer never came says it isn't known, how to look, and keeps its note", async () => {
+      const lost = Object.assign(new Error("fetch failed"), { lost: true });
+      for (const state of [lost, Object.assign(new Error("OpenBots is running but busy"), { word: "TIMEOUT", lost: true }), Object.assign(new Error("internal"), { word: "INTERNAL", lost: false }), { state: "unknown", reason: "interrupted" }, {}, null]) {
+        const run = edit({ states: [state] });
+        await assert.rejects(run.cli.answer(), (error) => error.word === "NOT_KNOWN" && /isn't known whether the edit was allowed.*openbots status --bots/.test(error.message) && !/nothing was allowed:/.test(error.message), JSON.stringify(state));
+        assert.deepEqual([run.calls.sent, run.calls.recorded.map((note) => note.sent)], [[], [undefined]]);
       }
     });
 

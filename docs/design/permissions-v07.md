@@ -65,6 +65,8 @@ Allow goes straight to the server, as an older page's always will.
   out takes its Allow with it, and the card stays.
 - When it can't be sent (not connected, the file moved, the server refused), nothing is, and the
   caller says why. There is no second way.
+- When it was sent and no answer came back, it isn't known whether the edit was allowed. The caller
+  says that, and the folder's turn is kept as if it was.
 - "Always allow" takes the turn when the page says `place`; without it the card is answered at once.
 - A group chat's edit takes the turn in that chat's own folder.
 

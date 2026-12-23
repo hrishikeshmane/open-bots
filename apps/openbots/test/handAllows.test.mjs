@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { after, beforeEach, describe, it } from "node:test";
 
 import { createFolderTurns } from "../src/control/folderTurns.mjs";
-import { createHandAllows } from "../src/control/handAllows.mjs";
+import { createHandAllows, saidNo } from "../src/control/handAllows.mjs";
 import { createClaims } from "../src/control/ruleClaims.mjs";
 import { ruleCard } from "../src/control/rulesAnswerer.mjs";
 
@@ -22,6 +22,9 @@ fs.mkdirSync(path.join(folder, "notes"), { recursive: true });
 fs.mkdirSync(outside);
 const inNotes = (name) => path.join(folder, "notes", name);
 
+/** The server's own no, as the script client brings it. */
+const no = Object.assign(new Error("no"), { cause: { _tag: "OrchestrationV2DispatchCommandError" } });
+
 describe("an edit a person allows", () => {
   let chats;
   let sent;
@@ -30,6 +33,7 @@ describe("an edit a person allows", () => {
   let turns;
   let here;
   let refuse;
+  let slowRead;
   let attended;
   /** A chat with one open edit card `requestId` for `file`. */
   const chat = (requestId, file, over = {}) => ({
@@ -55,14 +59,14 @@ describe("an edit a person allows", () => {
           root: folder,
           botFolders: [folder],
           seat: threadId === "seat",
-          chat: async () => chats[threadId],
+          chat: async () => (await slowRead?.(), chats[threadId]),
           card: async (view, requestId) => {
             const card = ruleCard(view, requestId, { linkApprovalTool });
             return view.model.instanceId !== "claude-bots" || (card.ok && card.kind !== "edit") ? { ok: false, direct: true } : card;
           },
           attended: async () => attended,
           respond: async (requestId) => {
-            if (refuse) throw new Error("no");
+            if (refuse) throw await refuse();
             sent.push(requestId);
             chats[threadId] = { ...chats[threadId], pending: { approvals: chats[threadId].pending.approvals.filter((approval) => approval.requestId !== requestId) }, items: chats[threadId].items.map((item) => (item.nativeId === `n-${requestId}` && item.kind === "file_change" ? { ...item, status: "completed" } : item)) };
           },
@@ -79,7 +83,8 @@ describe("an edit a person allows", () => {
     chats = { a: chat("r1", inNotes("a.md")), b: { pending: { approvals: [] }, items: [] } };
     sent = [];
     here = true;
-    refuse = false;
+    refuse = null;
+    slowRead = null;
     attended = true;
     claims = createClaims();
     turns = createFolderTurns({ threadsIn: () => [{ id: "a", activeRunId: "run-1" }, { id: "b", activeRunId: "run-b" }], readChat: async (id) => chats[id], sleep: () => new Promise((resolve) => setImmediate(resolve)) });
@@ -147,11 +152,66 @@ describe("an edit a person allows", () => {
     here = { state: "unavailable" };
     assert.deepEqual(await allow(), { state: "unavailable" });
     here = true;
-    refuse = true;
+    refuse = () => no;
     assert.deepEqual(await allow(), { state: "failed", reason: "no" });
-    refuse = false;
+    refuse = null;
     assert.equal((await allow()).state, "sent", "it can be allowed again");
     assert.deepEqual(sent, ["r1"]);
+  });
+
+  it("two asks at once share one send: refused, both hear so; taken, both hear that, and it went once", async () => {
+    let answer;
+    let asked = 0;
+    refuse = () => {
+      asked += 1;
+      return new Promise((resolve) => (answer = resolve));
+    };
+    const first = allow();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const second = allow();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    answer(no);
+    assert.deepEqual(await Promise.all([first, second]), [{ state: "failed", reason: "no" }, { state: "failed", reason: "no" }]);
+    assert.equal(asked, 1);
+    // Both past the first look before either has sent.
+    asked = 0;
+    refuse = async () => ((asked += 1), no);
+    assert.deepEqual((await Promise.all([allow(), allow()])).map((said) => said.state), ["failed", "failed"]);
+    assert.equal(asked, 1);
+    refuse = null;
+    const lasting = allow({ session: true });
+    while (sent.length === 0) await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(await Promise.all([lasting, allow()]), [{ state: "sent", session: true }, { state: "sent", session: true }]);
+    assert.deepEqual(sent, ["r1"]);
+  });
+
+  it("an ask that reads the card just after another's Allow took it hears that it was sent, not that it is gone", async () => {
+    let read;
+    slowRead = () => new Promise((resolve) => (read = resolve));
+    const second = allow();
+    slowRead = null;
+    assert.equal((await allow()).state, "sent");
+    read();
+    assert.equal((await second).state, "sent");
+    assert.deepEqual(sent, ["r1"]);
+  });
+
+  it("says it isn't known when the server's answer never came, gives no grant, and keeps the folder's turn", async () => {
+    refuse = () => new Error("All fibers interrupted without error");
+    assert.deepEqual(await allow({ session: true }), { state: "unknown", reason: "All fibers interrupted without error" });
+    assert.equal((await hand.session("scout", "a")).granted, null);
+    let ran = false;
+    const command = turns.command({ folder, threadId: "b", requestId: "c" }, async () => (ran = true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(ran, false, "the edit may be written now");
+    chats.a = { ...chats.a, items: chats.a.items.map((item) => ({ ...item, status: "completed" })) };
+    await command;
+    assert.equal(ran, true);
+  });
+
+  it("knows the server's no, and the gate's, from an answer that never came", () => {
+    for (const error of [no, Object.assign(new Error("x"), { word: "REFUSED" }), Object.assign(new Error("x"), { cause: { _tag: "EnvironmentAuthorizationError" } })]) assert.equal(saidNo(error), true);
+    for (const error of [new Error("All fibers interrupted without error"), Object.assign(new Error("x"), { cause: { _tag: "RpcClientError" } }), undefined]) assert.equal(saidNo(error), false);
   });
 
   it("is the person's from the moment it is allowed: no rule takes the card while it waits", async () => {

@@ -8,6 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
+import { createBotsCli, targetHash } from "../src/botsCli.mjs";
 import * as Bots from "../src/control/bots.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { createClaims } from "../src/control/ruleClaims.mjs";
@@ -16,6 +17,7 @@ import { createRulesAnswerer } from "../src/control/rulesAnswerer.mjs";
 import { rulesRoutes } from "../src/control/rulesApi.mjs";
 import { forgetBrowserSites, startControlServer } from "../src/control/server.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
+import { createControlCall } from "../src/controlCall.mjs";
 import { canonicalPath, resolveLayout } from "../src/paths.mjs";
 import { claudeProjectKey } from "../src/control/transcripts.mjs";
 
@@ -49,6 +51,8 @@ describe("saved rules control API", () => {
   let chat;
   let closedChat;
   let paths;
+  let layout;
+  let onAnswer = () => {};
   /** What the browser host says each computer token stands for (its `tokenInfo`). */
   const tokenInfos = new Map();
 
@@ -56,7 +60,7 @@ describe("saved rules control API", () => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-rules-api-")));
     const state = path.join(root, "home", "opne-bots-dev");
     fs.mkdirSync(state, { recursive: true });
-    const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } });
+    layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } });
     paths = controlPaths(layout, { home: path.join(root, "home") });
     folder = path.join(layout.projectsDir, "scout");
     fs.mkdirSync(path.join(folder, "notes"), { recursive: true });
@@ -104,7 +108,10 @@ describe("saved rules control API", () => {
     fs.writeFileSync(path.join(recordDir, "11111111-1111-4111-8111-111111111111.jsonl"), recorded.map(([id, target]) => `${record(id, target)}\n`).join(""));
     let current = chat("req-1");
     const watch = async (_options, { signal, onOpen, onItem }) => {
-      onOpen({ threadChat: async () => current, respond: async (...args) => answers.push(args), pendingPreview: async () => null, runRoutineId: async () => null, routines: async () => [] });
+      onOpen({ threadChat: async () => current, respond: async (...args) => {
+        answers.push(args);
+        onAnswer();
+      }, pendingPreview: async () => null, runRoutineId: async () => null, routines: async () => [] });
       onItem({ kind: "snapshot", projects: [{ id: "project-1", title: "Scout", workspaceRoot: folder }], threads: [{ id: "thread-1", projectId: "project-1", pendingRuntimeRequest: null }] });
       await new Promise((resolve) => signal.addEventListener("abort", resolve));
     };
@@ -244,6 +251,39 @@ describe("saved rules control API", () => {
     assert.deepEqual((await request(port, grant)).json, { granted: null, allowed: {}, waiting: {} });
     assert.equal((await request(port, { ...grant, url: "/v1/bots/scout/edit-grant" })).status, 400);
     assert.deepEqual((await request(port, { ...grant, method: "DELETE" })).json, { ended: false });
+    answerer.setChat(chat("req-1"));
+  });
+
+  it("openbots answer says it isn't known when the launcher's answer is lost after the edit was allowed", async () => {
+    answerer.setChat(chat("req-lost"));
+    const before = answers.length;
+    onAnswer = () => server.closeAllConnections();
+    const notes = [];
+    const call = createControlCall({ layout, port, die: assert.fail, running: () => true });
+    const card = { chat: "Scout", chatId: "thread-1", requestId: "req-lost", kind: "approval", label: "Wants to edit files", since: null, target: { kind: "files", text: path.join(folder, "notes", "a.md"), cut: false, exact: true } };
+    const cli = createBotsCli({
+      values: { decision: "allow", "user-approved": true, expect: targetHash(card) },
+      positionals: ["answer", "req-lost"],
+      say: () => {},
+      die: (message, word) => {
+        throw Object.assign(new Error(message), { word });
+      },
+      confirm: async () => true,
+      api: async () => ({ bots: [{ slug: "scout", name: "Scout", routines: [], waiting: { cards: [card] } }] }),
+      apiTry: call.apiTry,
+      withSession: () => assert.fail("no send of its own"),
+      statusKit: async () => ({ targetLines: () => [], terminalSafe: (text) => ({ text }) }),
+      recordAnswer: (note) => notes.push(note.requestId),
+      forgetAnswer: () => notes.pop(),
+    });
+    try {
+      await assert.rejects(cli.answer(), (error) => error.word === "NOT_KNOWN");
+    } finally {
+      onAnswer = () => {};
+    }
+    assert.deepEqual([answers.slice(before), notes], [[["thread-1", "req-lost", "accept"]], ["req-lost"]], "it was allowed, and the terminal's note says by whom");
+    // A no the launcher speaks is no lost answer.
+    await assert.rejects(call.apiTry("POST", "/v1/bots/scout/allow-edit", {}), (error) => error.word === "BAD_REQUEST" && error.lost === false);
     answerer.setChat(chat("req-1"));
   });
 

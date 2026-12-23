@@ -29,14 +29,30 @@ export function createControlCall({ layout, port, die, running, notRunning = (li
     return call(method, route, body, die);
   }
 
-  /** The same call, throwing (StatusError) instead of exiting: for a check made inside an open server session, which must still be revoked. */
+  const send = doFetch;
+  /**
+   * The same call, throwing (StatusError) instead of exiting: for a check made inside an open server session, which must still be revoked.
+   * `error.lost`: the call went out and no answer came back, so it may have been done all the same.
+   */
   async function apiTry(method, route, body) {
-    return call(method, route, body, (message, word) => {
+    let lost = false;
+    const watched = async (...args) => {
+      lost = true;
+      const response = await send(...args);
+      lost = false;
+      return response;
+    };
+    const fail = (message, word) => {
       throw new StatusError(word, message);
-    });
+    };
+    try {
+      return await call(method, route, body, fail, watched);
+    } catch (error) {
+      throw Object.assign(error, { lost });
+    }
   }
 
-  async function call(method, route, body, die) {
+  async function call(method, route, body, die, doFetch = send) {
     if (!running()) {
       const [message, word] = notRunning(`this install isn't running: \`${cli} start\` first`);
       die(message, word);
