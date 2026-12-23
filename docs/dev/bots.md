@@ -293,8 +293,16 @@ A CLI command still runs the pass on its own thread (`ensureBotsSettings`): it h
 answer. `scripts/qa/launcher-silence.ts` measures the longest silence; `test/botsSettingsThread.test.mjs`
 holds the order, the bytes, the stop and the fallback.
 
+Two things still wait for a pass, both by its length (measured once at 400 Bots, the most OpenBots
+keeps apart; one pass took about 2 s there):
+- A Bot's create or delete asked for while a pass runs waits for it, then runs its own: a create took
+  5.0 s (3.9 s with nothing running), a delete 8.7 s.
+- `openbots stop` waits for the pass under way and kills the launcher after 20 s, so a pass longer
+  than that can be cut. At 400 a stop in the middle of one took 2.7 s. Passes near 20 s were seen only
+  with more folders than Bots can have (1,356 made by hand, on a busy computer).
+
 What else reads every Bot on the launcher's thread gives it back every few Bots (`listBotsInTurns`,
-`refreshAgentsFilesInTurns`, the Codex config's steps), and the kits its workers need are loaded
+`refreshAgentsFilesInTurns`, the Codex config's steps, the search for who holds a connection), and the kits its workers need are loaded
 before it listens (`kitPreload.mjs`): loading the server's client alone held it for 0.5 s from a
 checkout. A look at who holds the server's port reads the system's connection tables off the thread
 (`checkListenerAway`, `connectionPeer`): 25 to 33 ms each with 6,200 rows before, 2 ms now. Measured,
