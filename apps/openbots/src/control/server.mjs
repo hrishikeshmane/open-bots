@@ -174,7 +174,7 @@ import { activeRemote, remoteUrls } from "../remote/config.mjs";
 import { isRemoteRequest, ownerRefusal, remoteAuthority } from "../remote/requests.mjs";
 import { createDevices, deviceMayCall, isNativeClient } from "./devices.mjs";
 import { BROWSER_ID, browserMayCall, browserView, createBrowsers } from "./browsers.mjs";
-import { ALL_PROOFS_PER_MINUTE, answerProof, isSince, PROOF_NONCE, PROOF_PATH, PROOFS_PER_MINUTE, sharedLook } from "./browserProof.mjs";
+import { ALL_PROOFS_PER_MINUTE, answerProof, answerSocket, isSince, PROOF_NONCE, PROOF_PATH, PROOFS_PER_MINUTE, questionInAddress, refuseSocket, sharedLook, socketKey } from "./browserProof.mjs";
 import { bearerBucket, createBearerLimiter } from "./bearerLimit.mjs";
 import { createTickets, TICKET_REFUSALS } from "./tickets.mjs";
 import { createPairingRequests, REQUEST_REFUSALS } from "./pairingRequests.mjs";
@@ -984,6 +984,43 @@ export async function startControlServer({
   // OpenBots' own Executor changes (a sign-in completed on the return page, an add): a waiting sign-in reads its connection now.
   const offExecutorChange = Executor.onExecutorChange(() => launcherStream.invalidate(["v1", "executor"]));
 
+  /**
+   * The answer to a page's question about the server's port (browserProof.mjs), whichever road it came
+   * by; the Host and an allowed Origin were checked before. `read`: the question's fields.
+   */
+  const answerQuestion = async ({ isRemote, origin, read }) => {
+    const no = (status, body, headers = {}) => ({ status, body, headers });
+    if (isRemote) return no(403, { error: "This works only on your computer.", code: "local_only" });
+    if (origin === undefined) return no(403, { error: "only the OpenBots web app asks about the server's port", code: "browser_only" });
+    const asked = await read();
+    if (typeof asked?.id !== "string" || !BROWSER_ID.test(asked.id) || typeof asked.nonce !== "string" || !PROOF_NONCE.test(asked.nonce) || !isSince(asked.since)) return no(400, { error: "id: a browser's id; nonce: 43 base64url characters; since: an earlier { nonce, mark }" });
+    if (serverPort === null) return no(503, { error: "this launcher runs no server" });
+    // Counted by the id asked about, known or not: the limit is no list of ids either.
+    const wait = Math.max(allProofs.retryAfter("all"), proofLimiter.retryAfter(asked.id));
+    if (wait > 0) return no(429, { error: "too many questions; wait a minute", code: "rate_limited" }, { "retry-after": String(Math.ceil(wait / 1000)) });
+    proofLimiter.fail(asked.id);
+    allProofs.fail("all");
+    const seen = await lookAtServer();
+    return { status: 200, body: answerProof({ id: asked.id, origin, nonce: asked.nonce, since: asked.since, launcherPort: boundPort, serverPort: serverPort.port, token, known: browserRegistry.secretOf, seen, run: serverPort.run() }), headers: {} };
+  };
+  /**
+   * The one WebSocket this API has: the same question (browserProof.mjs). Everything the POST is
+   * checked for is checked before the handshake is answered, and any other upgrade is refused. The
+   * address never goes into a log.
+   */
+  const onUpgrade = async (request, socket) => {
+    const { record: remote } = activeRemote(paths.controlDir);
+    const { origin } = request.headers;
+    const key = socketKey(request);
+    if (!LOOPBACK_PEERS.has(request.socket.remoteAddress ?? "")) return refuseSocket(socket, 403);
+    if (!allowedHosts.has(String(request.headers.host ?? ""))) return refuseSocket(socket, 421);
+    if (String(request.url).split("?")[0] !== PROOF_PATH) return refuseSocket(socket, 404);
+    if (key === null) return refuseSocket(socket, 400);
+    if (origin === undefined || !allowedOrigin(origin)) return refuseSocket(socket, 403);
+    const { status, body } = await answerQuestion({ isRemote: isRemoteRequest(request, remote, "launcher"), origin, read: () => questionInAddress(request.url) });
+    return status === 200 ? answerSocket(socket, key, body) : refuseSocket(socket, status);
+  };
+
   const server = http.createServer(async (request, response) => {
     let cors = {};
     try {
@@ -1092,18 +1129,8 @@ export async function startControlServer({
       // request from an allowed browser Origin, JSON.
       if (pathname === PROOF_PATH) {
         if (request.method !== "POST") return send(response, 405, { error: "method not allowed" }, cors);
-        if (isRemote) return send(response, 403, { error: "This works only on your computer.", code: "local_only" }, cors);
-        if (origin === undefined) return send(response, 403, { error: "only the OpenBots web app asks about the server's port", code: "browser_only" }, cors);
-        const body = await readJson(request, 1024);
-        if (typeof body?.id !== "string" || !BROWSER_ID.test(body.id) || typeof body.nonce !== "string" || !PROOF_NONCE.test(body.nonce) || !isSince(body.since)) return send(response, 400, { error: "id: a browser's id; nonce: 43 base64url characters; since: an earlier { nonce, mark }" }, cors);
-        if (serverPort === null) return send(response, 503, { error: "this launcher runs no server" }, cors);
-        // Counted by the id asked about, known or not: the limit is no list of ids either.
-        const wait = Math.max(allProofs.retryAfter("all"), proofLimiter.retryAfter(body.id));
-        if (wait > 0) return send(response, 429, { error: "too many questions; wait a minute", code: "rate_limited" }, { ...cors, "retry-after": String(Math.ceil(wait / 1000)) });
-        proofLimiter.fail(body.id);
-        allProofs.fail("all");
-        const seen = await lookAtServer();
-        return send(response, 200, answerProof({ id: body.id, origin, nonce: body.nonce, since: body.since, launcherPort: boundPort, serverPort: serverPort.port, token, known: browserRegistry.secretOf, seen, run: serverPort.run() }), cors);
+        const { status, body, headers } = await answerQuestion({ isRemote, origin, read: () => readJson(request, 1024) });
+        return send(response, status, body, { ...cors, ...headers });
       }
       // A browser on this computer asks to connect (pairingRequests.mjs). No bearer, so it grants
       // nothing by itself: only the code typed on the computer approves it. A local request from an
@@ -1259,6 +1286,13 @@ export async function startControlServer({
       // the answer, and a launcher bug reads to a person as "Can't reach your computer".
       return send(response, 500, { error: UNEXPECTED_FAILURE(dev), word: "INTERNAL" }, cors);
     }
+  });
+  server.on("upgrade", (request, socket) => {
+    socket.on("error", () => socket.destroy());
+    onUpgrade(request, socket).catch((error) => {
+      onError(new Error(`a page's question by WebSocket: ${error?.code ?? error?.name ?? "error"}`));
+      socket.destroy();
+    });
   });
   server.requestTimeout = 30_000;
   server.headersTimeout = 10_000;

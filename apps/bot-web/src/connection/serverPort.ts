@@ -15,7 +15,7 @@
  * A server anywhere else (a phone, another computer: through remote access) is never asked about:
  * the launcher's gate checks that road itself.
  */
-import { askServerPort, isOwnBrowserToken, type ProofSince, type ServerPortAnswer, type ServerPortQuestion, type ServerPortReply } from "@open-bots/bot-kit/control";
+import { askServerPort, askServerPortBySocket, isOwnBrowserToken, type ProofSince, type ServerPortAnswer, type ServerPortQuestion, type ServerPortReply } from "@open-bots/bot-kit/control";
 import { onIpv4, onThisComputer, type Asked } from "@open-bots/t3-adapter";
 import { useSyncExternalStore } from "react";
 
@@ -74,24 +74,49 @@ export function onEnded(listener: (environmentId: string) => void): () => void {
 /** What counts when several launchers were asked (two installs on one computer): the one that knows most. */
 const RANK: ReadonlyArray<PortAnswer> = ["still", "yes", "ended", "taken", "no", "unproved", "busy", "silent", "no-key"];
 
-/** The question goes to the launcher's other name too after this long without a proof. */
-const OTHER_WAY_MS = 250;
-const isProof = ({ answer }: ServerPortReply) => answer !== "silent" && answer !== "unproved" && answer !== "busy";
+/** A question by HTTP that has waited this long goes by WebSocket too. */
+const OTHER_ROAD_MS = 250;
 /**
- * Asks as `localhost` first. A browser opens six connections to one address at most, and every open tab
- * holds one to 127.0.0.1 (the launcher's stream): from the seventh tab on, a question there would wait
- * for ever. It carries no secret, so another program that has the number on [::1] may hear it; that one
- * can't give a proof, and 127.0.0.1 is asked as well. Keys and requests go to 127.0.0.1 only.
+ * The launchers this page has no HTTP connection left for. A browser opens six to one address at most
+ * and every open tab holds one (the launcher's stream), so from the seventh tab on a POST waits for
+ * ever. WebSockets are counted apart: such a page asks by one first.
  */
-async function askEitherWay(question: ServerPortQuestion): Promise<ServerPortReply> {
-  const address = onIpv4(question.launcherUrl);
-  const byName = askServerPort({ ...question, launcherUrl: address.replace("//127.0.0.1", "//localhost") });
-  const quick = await Promise.race([byName, new Promise<null>((resolve) => setTimeout(resolve, OTHER_WAY_MS, null))]);
-  if (quick !== null && isProof(quick)) return quick;
-  const byAddress = askServerPort({ ...question, launcherUrl: address });
-  return new Promise((resolve) => {
-    for (const [one, other] of [[byName, byAddress], [byAddress, byName]] as const) void one.then((reply) => (isProof(reply) ? resolve(reply) : other.then(() => one === byAddress && resolve(reply))));
-  });
+const full = new Set<string>();
+const isProof = ({ answer }: ServerPortReply) => answer !== "silent" && answer !== "unproved" && answer !== "busy";
+
+async function askOnEitherRoad(question: ServerPortQuestion): Promise<ServerPortReply> {
+  const launcherUrl = onIpv4(question.launcherUrl);
+  const [byHttp, bySocket] = [new AbortController(), new AbortController()];
+  const http = () => askServerPort({ ...question, launcherUrl }, undefined, byHttp.signal);
+  const socket = () => askServerPortBySocket({ ...question, launcherUrl }, bySocket.signal);
+  const socketFirst = full.has(launcherUrl);
+  const first = socketFirst ? socket() : http();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const quick = await Promise.race([first, new Promise<null>((resolve) => (timer = setTimeout(resolve, OTHER_ROAD_MS, null)))]);
+  clearTimeout(timer);
+  // What HTTP says at once stands, a refusal too: the launcher's port is the same one on either road.
+  if (quick !== null && (!socketFirst || isProof(quick))) return quick;
+  const roads = socketFirst ? { http: http(), socket: first } : { http: first, socket: socket() };
+  try {
+    return await new Promise<ServerPortReply>((resolve) => {
+      void roads.http.then((reply) => {
+        if (!isProof(reply)) return;
+        full.delete(launcherUrl);
+        resolve(reply);
+      });
+      void roads.socket.then((reply) => {
+        if (!isProof(reply)) return;
+        full.add(launcherUrl);
+        resolve(reply);
+      });
+      // No proof on either: what HTTP heard says more than a handshake that failed.
+      void Promise.all([roads.http, roads.socket]).then(([heard]) => resolve(heard));
+    });
+  } finally {
+    // Nobody waits for the other one: it must not stay in the browser's queue.
+    byHttp.abort();
+    bySocket.abort();
+  }
 }
 
 /** A yes: which key's launcher said it, and what to ask it about later. */
@@ -109,7 +134,7 @@ async function ask(url: string, before: Yes | null = null): Promise<Heard> {
   const serverPort = Number(port || 80);
   const one = async (key: Key): Promise<Heard> => {
     const since = before?.token === key.token ? (before.since ?? undefined) : undefined;
-    const reply = await askEitherWay({ launcherUrl: key.url, token: key.token, origin: window.location.origin, serverPort, since });
+    const reply = await askOnEitherRoad({ launcherUrl: key.url, token: key.token, origin: window.location.origin, serverPort, since });
     return { answer: reply.answer, yes: isYes(reply.answer) ? { token: key.token, since: reply.since } : null };
   };
   if (pairing !== null) return one(pairing);

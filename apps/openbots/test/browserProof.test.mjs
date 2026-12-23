@@ -5,11 +5,12 @@ import assert from "node:assert/strict";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as http from "node:http";
+import * as net from "node:net";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
-import { askServerPort } from "../../../packages/bot-kit/src/control/serverProof.ts";
-import { ALL_PROOFS_PER_MINUTE, ANSWERS, answerProof, PROOF_PATH, PROOFS_PER_MINUTE, proofKey, proofOf, serverAnswer, sharedLook } from "../src/control/browserProof.mjs";
+import { askServerPort, askServerPortBySocket } from "../../../packages/bot-kit/src/control/serverProof.ts";
+import { ALL_PROOFS_PER_MINUTE, ANSWERS, answerProof, PROOF_PATH, PROOFS_PER_MINUTE, proofKey, proofOf, serverAnswer, sharedLook, SOCKET_ENDS_MS } from "../src/control/browserProof.mjs";
 import { BROWSERS_FILE, createBrowsers, ENDED_MS } from "../src/control/browsers.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { startControlServer } from "../src/control/server.mjs";
@@ -264,6 +265,117 @@ describe("a page asks who holds the server's port, and gets an answer only its o
     assert.deepEqual(await statuses(known), [200, 429]);
     assert.deepEqual(await statuses(unknown), [200, 429]);
     assert.equal(await ask(browsers.issue({ agent: "Chrome/140 Linux", origin: WEB }).token), "yes");
+  });
+});
+
+describe("the same question by WebSocket, for a page whose browser has no connection left", () => {
+  /** A raw handshake: `{ status, rest }` once the launcher ended the connection. `null` leaves a header out; `sent`: written behind it. */
+  const shake = (address, headers = {}, { method = "GET", sent = "", at = port } = {}) =>
+    new Promise((resolve, reject) => {
+      const all = { host: `127.0.0.1:${at}`, upgrade: "websocket", connection: "Upgrade", "sec-websocket-version": "13", "sec-websocket-key": Buffer.alloc(16, 7).toString("base64"), origin: WEB, ...headers };
+      const socket = net.connect({ port: at, host: "127.0.0.1" });
+      const got = [];
+      socket.on("data", (chunk) => got.push(chunk)).on("error", reject).on("close", () => {
+        const text = Buffer.concat(got).toString("latin1");
+        resolve({ status: Number(/^HTTP\/1\.1 (\d+)/.exec(text)?.[1]), rest: text.slice(text.indexOf("\r\n\r\n") + 4) });
+      });
+      socket.write(`${method} ${address} HTTP/1.1\r\n${Object.entries(all).filter(([, value]) => value !== null).map(([name, value]) => `${name}: ${value}\r\n`).join("")}\r\n${sent}`);
+    });
+  const about = (id, more = "") => `${PROOF_PATH}?id=${id}&nonce=${NONCE}${more}`;
+  /** The page's own side, its Origin put on as a browser does. */
+  const askBySocket = async (token, { origin = WEB, since, signal = new AbortController().signal } = {}) => {
+    const Real = globalThis.WebSocket;
+    globalThis.WebSocket = class extends Real {
+      constructor(address) {
+        super(address, { headers: { origin } });
+      }
+    };
+    try {
+      return await askServerPortBySocket({ launcherUrl: `http://127.0.0.1:${port}`, token, origin, serverPort: SERVER_PORT, since }, signal);
+    } finally {
+      globalThis.WebSocket = Real;
+    }
+  };
+
+  it("answers as the POST does, with the same proof and mark", async () => {
+    for (const answer of ["yes", "no", "taken"]) {
+      holds = answer;
+      assert.equal((await askBySocket(mine.token)).answer, answer);
+    }
+    holds = "yes";
+    const { rest, status } = await shake(about(mine.id));
+    assert.equal(status, 101);
+    assert.deepEqual(JSON.parse(/\{.*\}/.exec(rest)[0]), (await raw({ id: mine.id, nonce: NONCE })).body);
+    const first = await askBySocket(mine.token);
+    assert.equal((await askBySocket(mine.token, { since: first.since })).answer, "still");
+    assert.equal(await ask(mine.token, { since: first.since }), "still");
+    assert.equal((await askBySocket(mine.token, { signal: AbortSignal.abort() })).answer, "silent");
+  });
+
+  it("refuses before the handshake is answered, and looks at nothing", async () => {
+    const from = looks;
+    const refused = async (status, ...given) => {
+      const got = await shake(...given);
+      assert.deepEqual([got.status, got.rest], [status, ""], JSON.stringify(given));
+    };
+    await refused(404, "/v1/stream?topic=/v1/health");
+    await refused(404, `${PROOF_PATH}/x?id=${mine.id}&nonce=${NONCE}`);
+    await refused(421, about(mine.id), { host: "evil.example" });
+    await refused(421, about(mine.id), { host: `box.tail1234.ts.net:9443` });
+    await refused(403, about(mine.id), { origin: null });
+    await refused(403, about(mine.id), { origin: "https://evil.example" });
+    await refused(403, about(mine.id), { origin: "null" });
+    // What only a proxy adds: a phone's way in.
+    await refused(403, about(mine.id), { "x-forwarded-for": "100.64.0.7" });
+    await refused(403, about(mine.id), { "tailscale-user-login": "me@example.com" });
+    for (const headers of [{ upgrade: "h2c" }, { "sec-websocket-version": "8" }, { "sec-websocket-key": "short" }, { "sec-websocket-key": null }]) await refused(400, about(mine.id), headers);
+    await refused(400, about(mine.id), {}, { method: "POST" });
+    for (const address of [PROOF_PATH, `${PROOF_PATH}?id=${mine.id}`, `${PROOF_PATH}?id=brw_x&nonce=${NONCE}`, `${PROOF_PATH}?id=${mine.id}&nonce=short`, about(mine.id, `&nonce=${NONCE}`), about(mine.id, "&token=x"), about(mine.id, "&__proto__=x"), about(mine.id, `&sinceNonce=${NONCE}`), about(mine.id, `&sinceNonce=${NONCE}&sinceMark=short`)]) await refused(400, address);
+    assert.equal(looks, from);
+  });
+
+  it("reads nothing the page sends, and ends a connection that is left open", async () => {
+    for (const [address, status] of [[about(mine.id), 101], ["/v1/health", 404]]) {
+      const theirs = new Promise((resolve) => server.once("upgrade", (_request, socket) => resolve(socket)));
+      // Never ends its own side, and goes on sending: frames no page would.
+      const socket = net.connect({ port, host: "127.0.0.1", allowHalfOpen: true });
+      let head = "";
+      socket.on("data", (chunk) => (head += chunk.toString("latin1"))).on("error", () => {});
+      socket.write(`GET ${address} HTTP/1.1\r\nhost: 127.0.0.1:${port}\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-version: 13\r\nsec-websocket-key: ${Buffer.alloc(16, 7).toString("base64")}\r\norigin: ${WEB}\r\n\r\n`);
+      const sending = setInterval(() => socket.writable && socket.write(Buffer.alloc(20_000, 0x81)), 50);
+      try {
+        const upgraded = await theirs;
+        const closed = new Promise((resolve) => upgraded.once("close", () => resolve("closed")));
+        const late = new Promise((resolve) => setTimeout(resolve, SOCKET_ENDS_MS + 1_500, "still open"));
+        assert.equal(await Promise.race([closed, late]), "closed", address);
+        assert.match(head, new RegExp(`^HTTP/1\\.1 ${status} `));
+      } finally {
+        clearInterval(sending);
+        socket.destroy();
+      }
+    }
+  });
+
+  it("counts with the POST's questions about the same id", async () => {
+    const { id } = browsers.issue({ agent: "Chrome/140 Linux", origin: WEB }).browser;
+    for (let asked = 0; asked < PROOFS_PER_MINUTE - 1; asked += 1) await raw({ id, nonce: NONCE });
+    assert.equal((await shake(about(id))).status, 101);
+    assert.equal((await shake(about(id))).status, 429);
+    assert.equal((await raw({ id, nonce: NONCE })).status, 429);
+  });
+
+  it("what goes wrong is logged without the question", async () => {
+    const said = [];
+    const broken = await startControlServer({ port: 0, paths, launcherVersion: "test", t3Version: "test", dev: true, ensureOnStart: false, browsers, onError: (error) => said.push(String(error?.stack ?? error)), serverPort: { port: SERVER_PORT, look: () => { throw Object.assign(new Error(`could not look for ${NONCE}`), { code: "EMFILE" }); }, run: () => null } });
+    try {
+      const got = await shake(about(mine.id), {}, { at: broken.address().port });
+      assert.ok(Number.isNaN(got.status), "no answer at all");
+      assert.ok(said.some((line) => line.includes("EMFILE")), said.join("\n"));
+      assert.ok(!said.join("\n").includes(NONCE) && !said.join("\n").includes(mine.id), said.join("\n"));
+    } finally {
+      broken.close();
+      broken.closeAllConnections();
+    }
   });
 });
 
