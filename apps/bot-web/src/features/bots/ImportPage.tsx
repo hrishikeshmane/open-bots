@@ -384,7 +384,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
       const open = made.find((entry) => entry.lead) ?? made[0];
       if (open !== undefined) {
         handNewBotTheTyping(directory.environmentId, open);
-        void navigate({ to: botPath(open.slug) });
+        void navigate({ to: botPath(open.slug), replace: true });
       }
     } catch (cause) {
       setError(errorSentence(cause));

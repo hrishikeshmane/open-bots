@@ -18,3 +18,5 @@ export * from "./peerMarkdown.ts";
 export * from "./roster.ts";
 // A helper's task is held to a handoff's rule (the launcher's T3 guard, t3Guard/helpers.mjs).
 export { handoffTaskProblem } from "../chat/maintenance.ts";
+// A run a restart cut, as a handoff's or a group chat's end says it.
+export { isServerCutNotice } from "../chat/serverCut.ts";

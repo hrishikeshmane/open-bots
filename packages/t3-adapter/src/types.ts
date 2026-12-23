@@ -281,6 +281,8 @@ export interface AttentionInput {
    * subagent, a background command, a monitor), counted. Optional for older fixtures.
    */
   readonly backgroundTasks?: number;
+  /** Which of them are helpers with a chat of their own: those chats' ids. */
+  readonly backgroundHelpers?: ReadonlyArray<string>;
   /** The run waits on another chat it started (T3's `blockedOnThreadWait`). Optional for older fixtures. */
   readonly blockedOnThreadWait?: boolean;
 }

@@ -952,3 +952,85 @@ describe("a helper's card (B2): answered as the run of the parent that started t
     assert.deepEqual(await run(() => Promise.reject(new Error("gone"))), [], "the parent can't be read: the owner's");
   });
 });
+
+describe("an edit allowed by hand, in a group chat", () => {
+  it("takes the turn in that chat's own folder, for the Bot whose seat it is and no other", async () => {
+    const m = machine();
+    const seat = path.join(m.paths.roomsDir, "team", "scout");
+    const beside = path.join(m.paths.roomsDir, "team", "ana");
+    for (const dir of [seat, beside]) fs.mkdirSync(path.join(dir, "notes"), { recursive: true });
+    const answers = [];
+    let runs = false;
+    let card = chatOf({ file: path.join(seat, "notes", "a.md") });
+    const watch = async (_options, { signal, onOpen, onItem }) => {
+      onOpen({ threadChat: async (id) => (id === "s1" ? card : { items: runs ? [{ kind: "command", status: "running", command: "make", nativeId: "c" }] : [], pending: { approvals: [] } }), respond: async (...args) => answers.push(args), pendingPreview: async () => null, runRoutineId: async () => null, routines: async () => [] });
+      onItem({
+        kind: "snapshot",
+        projects: [{ id: "p1", title: "Team", workspaceRoot: seat }, { id: "p2", title: "Team", workspaceRoot: beside }, { id: "p3", title: "Scout", workspaceRoot: m.folder }],
+        threads: [{ id: "s1", projectId: "p1", activeRunId: "r", pendingRuntimeRequest: null }, { id: "s2", projectId: "p1", activeRunId: "r2", pendingRuntimeRequest: null }],
+      });
+      await new Promise((resolve) => signal.addEventListener("abort", resolve));
+    };
+    const answerer = createRulesAnswerer({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t", invalidate: () => {} }, claims: createClaims(), watch });
+    answerer.start();
+    await settle();
+    try {
+      assert.equal((await answerer.handAllows.allow("ana", "s1", "req-1")).state, "gone");
+      runs = true;
+      assert.deepEqual(await answerer.handAllows.allow("scout", "s1", "req-1"), { state: "waiting", command: { command: "make", threadId: "s2" } });
+      runs = false;
+      assert.deepEqual(await answerer.handAllows.allow("scout", "s1", "req-1", { session: true }), { state: "sent", session: false });
+      assert.deepEqual(answers, [["s1", "req-1", "accept"]]);
+      // A card that names no one file gets no rule, and can be allowed; a command, or a Codex Bot's edit, is the caller's.
+      card = chatOf({ file: "/x/a.md", requestId: "req-2", paths: ["/x/a.md", "/x/b.md"] });
+      assert.equal((await answerer.handAllows.allow("scout", "s1", "req-2")).state, "sent");
+      card = chatOf({ file: "/x/a.md", requestId: "req-3", requestKind: "command" });
+      assert.equal((await answerer.handAllows.allow("scout", "s1", "req-3")).state, "direct");
+      card = chatOf({ file: "/x/a.md", requestId: "req-4", instanceId: "codex-bots" });
+      assert.equal((await answerer.handAllows.allow("scout", "s1", "req-4")).state, "direct");
+      card = chatOf({ file: "/x/a.md", requestId: "req-5", live: false });
+      assert.equal((await answerer.handAllows.allow("scout", "s1", "req-5")).state, "gone");
+      assert.equal(answers.length, 2);
+    } finally {
+      answerer.stop();
+    }
+    assert.deepEqual(await answerer.handAllows.allow("scout", "s1", "req-1"), { state: "unavailable" }, "not connected: nothing is sent");
+  });
+});
+
+describe("Allow edits this session, kept by the launcher", () => {
+  it("answers that chat's next edit card as it comes, at a level that asks for everything", async () => {
+    const m = machine();
+    const answers = [];
+    const at = (requestId) => {
+      const chat = chatOf({ file: path.join(m.folder, "notes", `${requestId}.md`), requestId });
+      return { ...chat, providerSession: { ...chat.providerSession, createdAt: "2026-10-16T12:00:00Z" } };
+    };
+    let chat = at("req-1");
+    let comes;
+    const watch = async (_options, { signal, onOpen, onItem }) => {
+      onOpen({ threadChat: async () => chat, respond: async (...args) => answers.push(args), pendingPreview: async () => null, runRoutineId: async () => null, routines: async () => [] });
+      onItem({ kind: "snapshot", projects: [{ id: "p1", title: "Scout", workspaceRoot: m.folder }], threads: [{ id: "thread-1", projectId: "p1", pendingRuntimeRequest: null }] });
+      comes = (requestId) => {
+        chat = at(requestId);
+        onItem({ kind: "thread", thread: { id: "thread-1", projectId: "p1", activeRunId: "run-1", pendingRuntimeRequest: { id: requestId, kind: "file_change_approval" } } });
+      };
+      await new Promise((resolve) => signal.addEventListener("abort", resolve));
+    };
+    const answerer = createRulesAnswerer({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t", invalidate: () => {} }, claims: createClaims(), watch });
+    answerer.start();
+    await settle();
+    try {
+      comes("req-0");
+      await settle();
+      assert.deepEqual(answers, [], "without the grant it asks");
+      chat = at("req-1");
+      assert.deepEqual(await answerer.handAllows.allow("scout", "thread-1", "req-1", { session: true }), { state: "sent", session: true });
+      comes("req-2");
+      await settle();
+      assert.deepEqual(answers, [["thread-1", "req-1", "accept"], ["thread-1", "req-2", "accept"]]);
+    } finally {
+      answerer.stop();
+    }
+  });
+});

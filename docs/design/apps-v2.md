@@ -74,6 +74,11 @@ browser; building the others is a separate decision). `http://` only for this co
    closes itself after 1.5 s. On failure: the §4 line and Back to OpenBots.
 4. **While waiting** the card shows a spinner, its line, Show window (focuses the popup) and Cancel. The dialog stays
    usable; polling stays as the fallback; after 10 minutes the sign-in times out.
+   **Cancel is final.** Allow in a window left open afterwards connects nothing, and that window says the sign-in was
+   cancelled. A sign-in that finished just before the Cancel is undone: its account is unlinked and removed. Only an
+   account that sign-in made is ever removed, and only when no other account signs in at the same service: removing one
+   asks the service to revoke it, which can sign the same person's other account out. Otherwise, or when the runtime
+   refused, the card says Connected with the account. A Cancel nobody heard says "Couldn't cancel. Try again."
 5. **Popup blocked:** the tab itself goes; `sessionStorage` `openbots.apps.return` brings it back to `/apps?app=<id>`.
    **Phone:** the return address is the computer's, so the card asks you to sign in there. A new account is named
    by its email (else "Account 2"), never asked.

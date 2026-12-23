@@ -70,13 +70,14 @@ describe("one at a time in a Bot's folder", () => {
     assert.deepEqual(done, ["edit"]);
   });
 
+  /** Whether an edit gets the folder's turn now. */
+  const free = async () => {
+    const turn = await turns.noteEdit(F, ["/bots/scout/a.md"]);
+    turn?.drop();
+    return turn !== null;
+  };
+
   it("counts background work, a chat it can't read and an unknown folder as a command", async () => {
-    /** Whether an edit gets the folder's turn now. */
-    const free = async () => {
-      const turn = await turns.noteEdit(F, ["/bots/scout/a.md"]);
-      turn?.drop();
-      return turn !== null;
-    };
     threads[1] = { id: "b", activeRunId: null, backgroundTasks: 1 };
     assert.equal(await free(), false);
     threads[1] = { id: "b", activeRunId: "run-b" };
@@ -85,6 +86,52 @@ describe("one at a time in a Bot's folder", () => {
     chats.b = chat();
     assert.equal(await free(), true);
     threads = null;
+    assert.equal(await free(), false);
+  });
+
+  it("a helper at work is looked at itself, so its own edit doesn't wait for it to end", async () => {
+    // The parent's turn is over; its helper, chat b, works on.
+    threads[0] = { id: "a", activeRunId: null, backgroundTasks: 1, backgroundHelpers: ["b"] };
+    assert.equal(await free(), true);
+    chats.b = chat([command("running")]);
+    assert.equal(await free(), false, "the helper runs a command");
+    threads[1] = { id: "b", activeRunId: null };
+    assert.equal(await free(), false, "whether or not it has a run of its own");
+    chats.b = chat();
+    threads[0] = { ...threads[0], backgroundTasks: 2 };
+    assert.equal(await free(), false, "something else goes on beside it");
+    threads[0] = { ...threads[0], backgroundTasks: 1, backgroundHelpers: ["elsewhere"] };
+    assert.equal(await free(), false, "a helper whose chat isn't listed here");
+  });
+
+  it("sees the command of a subagent, whose chat has no run of its own", async () => {
+    const child = (status) => ({ kind: "subagent", status, childThreadId: "b" });
+    threads[1] = { id: "b", activeRunId: null };
+    chats.b = chat([command("running")]);
+    chats.a = chat([child("running")]);
+    assert.equal(await free(), false);
+    // Its card waits in the chat that started it: it has not begun.
+    chats.a = chat([child("running")], [{ requestId: "r1", nativeId: "c1" }]);
+    assert.equal(await free(), true);
+    chats.a = chat([child("running")]);
+    chats.b = new Error("gone");
+    assert.equal(await free(), false, "one it can't read");
+    chats.a = chat([child("completed")]);
+    assert.equal(await free(), true, "one that is over isn't read");
+  });
+
+  it("a subagent's command allowed while the chats are read is seen", async () => {
+    threads[1] = { id: "b", activeRunId: null };
+    const asks = chat([{ kind: "subagent", status: "running", childThreadId: "b" }], [{ requestId: "r1", nativeId: "c1" }]);
+    chats.a = asks;
+    turns = createFolderTurns({
+      threadsIn: () => threads,
+      readChat: async (id) => {
+        // Allowed by hand between the look at the parent and the one at the subagent.
+        if (id === "b") chats.a = chat(asks.items);
+        return id === "b" ? chat([command("running")]) : chats.a;
+      },
+    });
     assert.equal(await free(), false);
   });
 

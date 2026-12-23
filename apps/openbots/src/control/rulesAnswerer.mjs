@@ -50,8 +50,9 @@ import { awayEntries, createAwayDecliner } from "./awayDecline.mjs";
 import { createCodexTurnWatch } from "./codexTurnFailures.mjs";
 import { createSignInRefusalWatch } from "./signInRefusal.mjs";
 import { createFolderTurns } from "./folderTurns.mjs";
+import { createHandAllows } from "./handAllows.mjs";
 import { ledgerAttribution } from "./handoffs.mjs";
-import { underRoomsRoot } from "./roomSeats.mjs";
+import { seatOf, underRoomsRoot } from "./roomSeats.mjs";
 import { botsPath, sandboxToolsBin } from "./sandbox.mjs";
 import { isUnauthorized, watchFailureMatters } from "../serverGuard.mjs";
 
@@ -475,6 +476,36 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     else await answer();
   }
 
+  /** A chat of the Bot, a group chat's included, as handAllows.mjs reads and answers it. */
+  function handChat(botId, threadId) {
+    if (lookups === null || !shellReady || stopping) return { state: "unavailable" };
+    const open = lookups;
+    const thread = threads.get(threadId);
+    const project = thread === undefined ? undefined : projects.get(thread.projectId);
+    if (project === undefined) return { state: "gone", reason: "not a chat of this Bot" };
+    const seat = seatOf(paths, project.workspaceRoot);
+    const bot = seat === null ? botOf(thread) : { botId: seat.bot, folder: canonicalPath(project.workspaceRoot), botFolders: [] };
+    if (bot === null || bot.botId !== botId) return { state: "gone", reason: "not a chat of this Bot" };
+    return {
+      folder: bot.folder,
+      botFolders: bot.botFolders,
+      root: project.workspaceRoot,
+      seat: seat !== null,
+      chat: () => open.threadChat(threadId),
+      card: async (chat, requestId) => {
+        const approval = (chat?.pending?.approvals ?? []).find((candidate) => candidate.requestId === requestId);
+        if (approval === undefined) return { ok: false, reason: "the card is not open" };
+        if (chat.model?.instanceId !== RULES_INSTANCE_ID || approval.requestKind !== "file-change") return { ok: false, direct: true };
+        const card = ruleCard(chat, requestId, await cardHelpers());
+        // One that names no file, or several, gets no rule, but the person may allow it all the same.
+        return card.ok || /session/.test(card.reason) ? card : { ok: true, approval };
+      },
+      attended: (chat, runId) => attribution(chat, runId, threadId, readChat).then((run) => run.attended === true, () => false),
+      respond: (requestId) => open.respond(threadId, requestId, "accept"),
+    };
+  }
+  const handAllows = createHandAllows({ turns: folderTurns, claims, find: handChat, log });
+
   // Cards nobody can answer where they were asked: declined after their wait (awayDecline.mjs). Not a room seat's.
   const away = createAwayDecliner({
     paths,
@@ -512,6 +543,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     const bot = botOf(thread);
     if (bot === null || bot.identity === null) return;
     if (only !== null && !only.has(bot.botId)) return;
+    if (await handAllows.consider(bot.botId, threadId, requestId)) return;
     const usable = usableRules(paths, bot.botId, { identity: bot.identity });
     if (!usable.ok) {
       if (problems.get(bot.botId) !== usable.reason) log(`rules: ${bot.botId}: ${usable.reason}; answering nothing for it`);
@@ -847,14 +879,17 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     },
     inspect,
     folderTurns,
+    handAllows,
     /** The live shell (Maps of its projects and threads, and its open session's reads), or null while not connected: the T3 guard's context. */
     shell: () => (lookups === null || !shellReady ? null : { projects, threads, lookups }),
     /**
      * "Always allow" on a card: the rule (from the card the launcher read itself), then Allow once
      * for that card. `exact`: the bytes the user saw on the card; refused unless they are exactly
-     * what the rule would match now (the card changed, or a link moved the canonical path).
+     * what the rule would match now (the card changed, or a link moved the canonical path). `turn`:
+     * an edit's Allow once goes in the folder's turn (handAllows.mjs `allow`, whose options these are);
+     * its `state` comes back, and while it is "waiting" the caller goes on asking there.
      */
-    async createFromCard(botId, threadId, requestId, { exact, nextTime = false } = {}) {
+    async createFromCard(botId, threadId, requestId, { exact, nextTime = false, turn = null } = {}) {
       const seen = await inspect(botId, threadId, requestId);
       if (!seen.ok) return seen;
       // "Allow next time" is for a card whose session ended, and only for it (nothing is answered then).
@@ -870,6 +905,10 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       // A browser-site rule keeps its line ("Use news.test in the browser").
       const label = seen.qualified.kind === "destination" ? seen.qualified.exact : seen.qualified.kind === "browser-site" ? seen.qualified.summary : undefined;
       const { rule, existing } = addRule(paths, botId, { identity: seen.bot.identity, kind: seen.qualified.kind, match: seen.qualified.match, origin: { threadId, requestId }, label, nextTime: seen.closed });
+      if (turn !== null && !seen.closed && seen.card.kind === "edit") {
+        const allowed = await handAllows.allow(botId, threadId, requestId, turn);
+        return { ok: true, rule, existing, answered: allowed.state === "sent", allowed, summary: seen.qualified.summary };
+      }
       let answeredOrigin = false;
       if (!seen.closed && claims.claim(threadId, requestId, "user")) {
         try {

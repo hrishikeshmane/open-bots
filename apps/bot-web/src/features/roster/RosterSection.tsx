@@ -556,7 +556,7 @@ export const PhoneRow = memo(function PhoneRow(props: PhoneRowProps) {
         </span>
         <span
           className={cn(
-            "mt-px block min-h-[1.5em] truncate text-14.5 leading-normal transition-opacity duration-(--duration-enter) ease-out",
+            "mt-px block min-h-[1.5em] truncate text-left text-14.5 leading-normal transition-opacity duration-(--duration-enter) ease-out",
             row.unread ? "text-foreground" : "text-muted-foreground",
             !row.statusLine && "opacity-0",
           )}

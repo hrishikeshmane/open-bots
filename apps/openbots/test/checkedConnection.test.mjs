@@ -191,6 +191,23 @@ describe("a credential goes out only on a connection to this install's server", 
     }
   });
 
+  it("an end that was gone before anyone saw who it was: the session is withdrawn too, without a word in the log", async () => {
+    const server = await program();
+    try {
+      for (const [peer, withdrawn] of [[{ peer: "gone", doubt: true, reason: "ending" }, 1], [{ peer: "gone", reason: "closed" }, 0]]) {
+        const inner = heldSession();
+        const said = [];
+        const guard = createServerGuard({ port: server.port, pids: () => [server.pid], peer: async () => peer });
+        const session = guardedSession(inner, guard, { log: (line) => said.push(line) });
+        await assert.rejects(freshFetch(`http://127.0.0.1:${server.port}/x`, { createConnection: session.connection("the-bearer") }), notOurs);
+        assert.deepEqual([inner.withdrawn, said], [withdrawn, []]);
+      }
+      assert.deepEqual(server.asked(), []);
+    } finally {
+      await server.stop();
+    }
+  });
+
   it("where nobody can say who holds the connection, nothing is sent", async () => {
     const server = await program();
     const guard = createServerGuard({ port: server.port, pids: () => [server.pid], peer: async () => ({ peer: "unknown", reason: "no /proc/net here" }) });

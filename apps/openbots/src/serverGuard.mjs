@@ -115,14 +115,14 @@ export function checkedConnection(guard, { current = () => true, refused = () =>
     const failed = (error) => refuse({ ok: false, exposed: false, reason: `no connection to 127.0.0.1:${guard.port} (${error?.code ?? error?.message ?? error})` });
     const look = async (until, wait) => {
       if (settled) return;
-      const { peer, reason } = await guard.peer(socket.localPort);
+      const { peer, reason, doubt = false } = await guard.peer(socket.localPort);
       if (settled) return;
       if (peer === "ours") {
         if (!current()) return refuse({ ok: false, exposed: false, reason: "the session it was for has been withdrawn" });
         return settle(null);
       }
       // `gone`: the server ending under us, as every restart does. Nothing was sent, and nobody else was seen.
-      if (peer !== "waiting") return refuse({ ok: false, exposed: peer !== "gone", reason });
+      if (peer !== "waiting") return refuse({ ok: false, exposed: peer !== "gone", doubt, reason });
       // Nobody accepted it yet: a busy server, or a program that took the port and doesn't answer.
       const listener = await checkedAway(guard);
       if (settled) return;
@@ -169,8 +169,9 @@ export function isUnauthorized(error, pattern = BEARER_REFUSED) {
 export function guardedSession(session, guard, { log = () => {} } = {}) {
   /** A credential given out before may have reached whoever holds the port now. */
   const withdrawIfExposed = (verdict) => {
-    if (!verdict.exposed || session.issued?.() !== true) return;
-    log(`server guard: ${verdict.reason}; the launcher's server session is withdrawn, and a new one is made once this install's server holds the port again`);
+    if (!(verdict.exposed || verdict.doubt) || session.issued?.() !== true) return;
+    // In doubt it is withdrawn without a word: nearly always the server ending, whose exit withdraws it a moment later anyway.
+    if (verdict.exposed) log(`server guard: ${verdict.reason}; the launcher's server session is withdrawn, and a new one is made once this install's server holds the port again`);
     session.invalidate();
   };
   const refuseUnlessOurs = async () => {

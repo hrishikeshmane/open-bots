@@ -255,8 +255,8 @@ function CopyLinkItem() {
     const here = new URL(path, window.location.origin).href;
     const away = remoteConfig() !== null ? here : status?.state === "on" && status.urls !== null ? new URL(path, status.urls.web).href : null;
     void navigator.clipboard.writeText(away ?? here).then(
-      () => toast(away === null ? { title: "Link copied", description: "Link works on this computer." } : { title: "Link copied" }),
-      () => toast({ type: "error", title: "Couldn't copy the link" }),
+      () => toast(away === null ? { id: "share-link", title: "Link copied", description: "Link works on this computer." } : { id: "share-link", title: "Link copied" }),
+      () => toast({ id: "share-link", type: "error", title: "Couldn't copy the link" }),
     );
   };
   return (

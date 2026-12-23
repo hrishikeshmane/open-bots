@@ -104,7 +104,7 @@ const cases: ReadonlyArray<DecodeCase> = [
     bad: [{ kind: "redirect", connection: "c1" }, { kind: "popup", connection: "c1" }, { kind: "fields", connection: "c1", method: "key", label: "Key", fields: [{ name: "token" }], providerName: "G", expiresAt: null }],
   },
   { route: "POST /v1/executor/sign-in (fields)", run: (c) => c.signIn({ app: "gmail", requirement: "google", method: "key" }), good: { kind: "fields", connection: "c1", method: "key", label: "Key", fields: [field], providerName: "Google", expiresAt: null }, bad: [{ kind: "client-required", connection: "c1", method: "oauth" }] },
-  { route: "POST /v1/executor/sign-in/complete", run: (c) => c.completeSignIn("http://127.0.0.1/apps/callback?code=1"), good: { account, app: "gmail", appName: "Gmail" }, bad: [{ app: "gmail" }, { account: { id: "acc_1" } }] },
+  { route: "POST /v1/executor/sign-in/complete", run: (c) => c.completeSignIn("http://127.0.0.1/apps/callback?code=1"), good: { account, app: "gmail", appName: "Gmail", connection: "c1" }, bad: [{ app: "gmail" }, { account, connection: 7 }, { account: { id: "acc_1" } }] },
   { route: "POST /v1/executor/sign-in/submit", run: (c) => c.submitSignIn({ connection: "c1", method: "key", fields: { token: "t" } }), good: { account }, bad: [{ account, app: 3 }] },
   { route: "GET /v1/executor/sign-in-keys", run: (c) => c.signInKeys(), good: { keys: [key] }, bad: [{}, { keys: [{ ...key, family: "apple" }] }, { keys: [without(key, "hasSecret")] }] },
   { route: "PUT /v1/executor/sign-in-keys/:family", run: (c) => c.saveSignInKey("google", { clientId: "cid", clientSecret: "s" }), good: { keys: [key] }, bad: [{ keys: [{ ...key, ids: "k1" }] }] },

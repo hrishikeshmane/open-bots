@@ -33,19 +33,22 @@ export const withOperateSession = (cli, body) =>
 export const codexApprovalCheckOverApi = (cli, input) => createControlCall({ layout: cli.layout, port: cli.ctlPort, die: cli.die, running: () => supervisorAlive(cli, readPid(cli)), notRunning: (line) => notRunningWords(cli, line) }).apiTry("POST", "/v1/codex-bots/approval-check", input);
 
 /** `answer`, `routines`, `receipts` (botsCli.mjs): the launcher API for reads, a fresh session for changes. */
-export const botsCli = (cli) =>
-  createBotsCli({
+export const botsCli = (cli) => {
+  const { api, apiTry } = createControlCall({ layout: cli.layout, port: cli.ctlPort, die: cli.die, running: () => supervisorAlive(cli, readPid(cli)), notRunning: (line) => notRunningWords(cli, line) });
+  return createBotsCli({
     values: cli.values,
     positionals: cli.positionals,
     say: cli.say,
     die: cli.die,
-    api: createControlCall({ layout: cli.layout, port: cli.ctlPort, die: cli.die, running: () => supervisorAlive(cli, readPid(cli)), notRunning: (line) => notRunningWords(cli, line) }).api,
+    api,
+    apiTry,
     withSession: (...args) => withOperateSession(cli, ...args),
     recordAnswer: (answer) => recordTerminalAnswer(controlPaths(cli.layout), answer),
     forgetAnswer: (answer) => forgetTerminalAnswer(controlPaths(cli.layout), answer),
     markAnswerSent: (answer) => markTerminalAnswerSent(controlPaths(cli.layout), answer),
     statusKit: () => importKit("bot-kit/status"),
   });
+};
 
 /**
  * `reset`: deletes this install's T3 home (every chat, T3's settings, paired browsers and T3's

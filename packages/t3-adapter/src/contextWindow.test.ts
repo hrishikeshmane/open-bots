@@ -10,6 +10,7 @@ import {
   formatContextWindowTokens,
   latestProviderTurnTokenUsage,
 } from "./contextWindow.ts";
+import { supportsCompact } from "./providers.ts";
 import { isResumeCompactionQuestion, keepEverythingAnswers, presentResumeCompaction, RESUME_COMPACTION_ANSWERS } from "./resumeCompaction.ts";
 
 const compaction = (id: string, extra: Record<string, unknown> = {}) => ({
@@ -166,8 +167,7 @@ describe("Claude's resume question", () => {
 });
 
 describe("supportsCompact (Tidy up offered)", () => {
-  it("is T3's rule (the provider lists compact), never on an ACP-registry agent T3 can't compact", async () => {
-    const { supportsCompact } = await import("./providers.ts");
+  it("is T3's rule (the provider lists compact), never on an ACP-registry agent T3 can't compact", () => {
     const compact = [{ name: "compact", description: "" }];
     expect(supportsCompact({ driver: "claudeAgent", slashCommands: compact } as never)).toBe(true);
     expect(supportsCompact({ driver: "codex", slashCommands: compact } as never)).toBe(true);

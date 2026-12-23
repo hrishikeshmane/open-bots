@@ -45,10 +45,12 @@ vi.mock("../../lib/bots", () => ({
   },
 }));
 vi.mock("../../connection/control", () => ({ launcherControlClient: () => ({}), useIsPhoneCredential: () => false }));
+/** Where the page went. */
+const went: Array<unknown> = [];
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   Link: (props: { readonly children?: unknown; readonly to?: string; readonly "data-testid"?: string }) => createElement("a", { href: props.to, "data-testid": props["data-testid"] }, props.children as never),
-  useNavigate: () => () => undefined,
+  useNavigate: () => (to: unknown) => void went.push(to),
 }));
 
 const { DraftPreview } = await import("./DraftPreview");
@@ -120,6 +122,8 @@ describe("a described Bot's preview", () => {
     expect(create.disabled).toBe(false);
     await act(async () => create.click());
     expect(state.plans).toHaveLength(1);
+    // In the form's place: Back is not the described form again.
+    expect(went.at(-1)).toMatchObject({ to: "/bots/garden-helper", replace: true });
   });
 
   it("keeps the instructions one tap away, without file names", async () => {

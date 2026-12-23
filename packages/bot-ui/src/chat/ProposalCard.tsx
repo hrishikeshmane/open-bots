@@ -143,7 +143,7 @@ export function RoutineProposalCard(props: {
         ) : state.kind === "created" && state.note ? (
           <p className="mt-2 text-xs text-muted-foreground max-md:text-13">{state.note}</p>
         ) : null}
-        {props.error ? (
+        {props.error && state.kind !== "created" ? (
           <p className="mt-2 text-xs text-error-foreground max-md:text-13" data-testid="proposal-error" role="alert">
             {props.error}
           </p>

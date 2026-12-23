@@ -59,6 +59,9 @@ function useApp(appId: string | null): CatalogApp | null {
   return listed ?? (seen?.id === appId ? seen : null);
 }
 
+/** A field's label inside a sentence: "Token" is "token"; "API key" and "Client ID" keep their capitals. */
+const inSentence = (label: string) => (/^[A-Z][a-z]/.test(label) ? label[0]!.toLowerCase() + label.slice(1) : label);
+
 export function KeyFormView(props: { readonly appId: string }) {
   const app = useApp(props.appId);
   const requirement = app?.requirements[0] ?? null;
@@ -127,7 +130,7 @@ export function KeyFormView(props: { readonly appId: string }) {
       ) : null}
       <div className={cn("grid gap-4", PHONE_INPUT)}>
         {flow.fields.map((field) => (
-          <Field error={touched && missing.includes(field) ? `Paste the ${field.label.toLowerCase()}.` : null} hint={field.hint} key={field.name} label={field.label}>
+          <Field error={touched && missing.includes(field) ? `Paste the ${inSentence(field.label)}.` : null} hint={field.hint} key={field.name} label={field.label}>
             {(id) => (
               <Input
                 autoCapitalize="none"

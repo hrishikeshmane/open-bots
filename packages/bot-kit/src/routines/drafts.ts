@@ -212,6 +212,34 @@ export interface RoutineTarget {
   readonly model: ModelRef;
 }
 
+const SCHEDULE_FIELDS = ["cadence", "time", "weekdays", "every", "everyUnit", "at"] as const;
+
+/** Whether two drafts run at the same times (a routine's schedule is one thing: its fields go together). */
+export const sameSchedule = (a: RoutineDraft, b: RoutineDraft): boolean => SCHEDULE_FIELDS.every((field) => JSON.stringify(a[field]) === JSON.stringify(b[field]));
+
+/**
+ * An open form over a routine that changed elsewhere: what was edited since `from` stays, the rest
+ * is what the routine says now (`to`). `keepSchedule`: its time zone was edited here.
+ */
+export function rebaseDraft(draft: RoutineDraft, from: RoutineDraft, to: RoutineDraft, { keepSchedule = false }: { readonly keepSchedule?: boolean } = {}): RoutineDraft {
+  const schedule = keepSchedule || !sameSchedule(draft, from) ? draft : to;
+  const { runsIn: _runsIn, ...rest } = to;
+  const runsIn = (draft.runsIn ?? "home") === (from.runsIn ?? "home") ? to.runsIn : draft.runsIn;
+  return {
+    ...rest,
+    title: draft.title === from.title ? to.title : draft.title,
+    prompt: draft.prompt === from.prompt ? to.prompt : draft.prompt,
+    enabled: draft.enabled === from.enabled ? to.enabled : draft.enabled,
+    cadence: schedule.cadence,
+    time: schedule.time,
+    weekdays: schedule.weekdays,
+    every: schedule.every,
+    everyUnit: schedule.everyUnit,
+    at: schedule.at,
+    ...(runsIn === undefined ? {} : { runsIn }),
+  };
+}
+
 /** The adapter input for a checked draft (create without `id`, update with it). */
 export function routineInput(draft: RoutineDraft, schedule: RoutineInput["schedule"], target: RoutineTarget, id?: string): RoutineInput {
   return {

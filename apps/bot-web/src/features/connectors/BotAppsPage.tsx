@@ -183,19 +183,25 @@ function GrantEditor(props: {
     if (drafts !== null && sameGrant(drafts, saved)) setDrafts(null);
   }, [saved, drafts]);
 
+  /** Choices made so far: one made while a save is under way stays, and that save's "Saved" isn't said of it. */
+  const edits = useRef(0);
   const edit = (next: ReadonlyArray<GrantDraft>) => {
+    edits.current += 1;
     setResult(null);
     setError(null);
     setDrafts(next);
   };
 
   const apply = async (next: ReadonlyArray<GrantDraft>, kind: "save" | string) => {
+    const at = edits.current;
     setBusy(kind);
     setError(null);
+    // The grant shows here before its save is done (the launcher's stream): the last one's "Saved" goes now.
+    setResult(null);
     const outcome = await saveBotGrants(props.slug, next);
     setBusy(null);
     if (!outcome.ok) return setError({ text: outcome.error, ...(outcome.code === undefined ? {} : { code: outcome.code }) });
-    setResult("snapshot" in outcome.value ? { kind: "saved", value: outcome.value } : { kind: "revoked" });
+    if (edits.current === at) setResult("snapshot" in outcome.value ? { kind: "saved", value: outcome.value } : { kind: "revoked" });
     return true;
   };
 
@@ -208,18 +214,20 @@ function GrantEditor(props: {
 
   const save = async () => {
     if ((await apply(current, "save")) === true) {
-      setDrafts(null);
+      setDrafts((now) => (now !== null && sameGrant(now, current) ? null : now));
       if (props.setup) void navigate({ to: botPath(props.slug) });
     }
   };
 
   /** One click: the app goes at once (from what is saved; other unsaved edits stay). */
   const remove = async (slug: string) => {
-    if ((await apply(removeApp(saved, slug), slug)) === true && drafts !== null) setDrafts(removeApp(drafts, slug));
+    if ((await apply(removeApp(saved, slug), slug)) === true) setDrafts((now) => (now === null ? null : removeApp(now, slug)));
   };
 
   const revokeAll = async () => {
     setBusy("revoke");
+    setError(null);
+    setResult(null);
     const outcome = await revokeBotGrants(props.slug);
     setBusy(null);
     if (!outcome.ok) return setError({ text: outcome.error });
@@ -342,6 +350,7 @@ function GrantEditor(props: {
             <GrantCard
               app={apps?.find((app) => app.slug === draft.slug) ?? null}
               busy={busy === draft.slug}
+              canRemove={busy === null}
               canAct={canAct}
               ceiling={ceiling.enforced ? (ceiling.byApp.get(draft.slug)?.classes ?? []) : null}
               paused={paused !== null && saved.some((entry) => entry.slug === draft.slug)}
@@ -464,7 +473,10 @@ export function GrantCard(props: {
   /** Imported Bots: the classes the spec allows (null: no limit). */
   readonly ceiling: ReadonlyArray<ToolClassName> | null;
   readonly saved: boolean;
+  /** Its save or its removal is under way: nothing on it changes until that is done. */
   readonly busy: boolean;
+  /** False while another app is being saved or removed: one at a time (each writes the whole grant). */
+  readonly canRemove?: boolean;
   /** Acting classes may be turned on (the sandbox, or the opt-in). */
   readonly canAct: boolean;
   /** The saved grant is paused (the launcher starts none of its apps, reads included). */
@@ -497,6 +509,7 @@ export function GrantCard(props: {
         </div>
         {accounts.length > 0 ? (
           <Select
+            disabled={props.busy}
             onValueChange={(value) => {
               if (typeof value === "string") props.onChange((drafts) => setAccount(drafts, draft.slug, value === "any" ? null : value));
             }}
@@ -526,7 +539,7 @@ export function GrantCard(props: {
           </Select>
         ) : null}
         {props.removable === false ? null : (
-          <SmallButton className={accounts.length > 0 ? undefined : "col-start-3 sm:col-start-4"} data-testid="remove-app" disabled={props.busy} onClick={props.onRemove} variant="ghost-destructive">
+          <SmallButton className={accounts.length > 0 ? undefined : "col-start-3 sm:col-start-4"} data-testid="remove-app" disabled={props.busy || props.canRemove === false} onClick={props.onRemove} variant="ghost-destructive">
             {props.busy ? <Spinner className="size-3.5" /> : null} Remove
           </SmallButton>
         )}
@@ -541,7 +554,7 @@ export function GrantCard(props: {
           const count = app?.classes[cls] ?? 0;
           const needsSandbox = !props.canAct && ACTING_CLASSES.includes(cls);
           // Something on can always be turned off; a new acting class needs the sandbox (or the opt-in).
-          const disabled = always || denied || (beyond && !on) || (needsSandbox && !on);
+          const disabled = props.busy || always || denied || (beyond && !on) || (needsSandbox && !on);
           // Sending and deleting carry the same weight here as in the details pane and the cards.
           const weighty = on && (cls === "outbound" || cls === "destructive");
           return (
@@ -604,6 +617,7 @@ export function GrantCard(props: {
       {app !== null ? (
         <ToolSwitches
           appName={name}
+          disabled={props.busy}
           groups={toolSwitches(app.tools, { off: draft.off ?? [], everyBot, classes: draft.classes })}
           onToggle={(appTool, on) => props.onChange((drafts) => setToolOff(drafts, draft.slug, appTool, !on))}
         />
