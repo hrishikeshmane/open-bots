@@ -67,12 +67,13 @@ export function blockerWords(blocker, { running }) {
 /** How long `status` waits for a busy launcher before it says so: the rest of what it knows is read without it. */
 const STATUS_WAIT_MS = 10_000;
 
-/** What `status` says while the launcher API doesn't answer (launcherBusy.mjs), or null when it does. */
-async function launcherLine(cli) {
+/** What `status` says while the launcher API doesn't answer (launcherBusy.mjs), or something else answers there; null when it is this install's. */
+export async function launcherLine(cli) {
   const { controlDir } = controlPaths(cli.layout);
   const token = fs.existsSync(controlDir) ? readControlToken(controlDir) : null;
   if (!token) return null;
   const proof = await proveLauncher(cli.ctlPort, token, { attempts: 2, waitMs: STATUS_WAIT_MS, look: () => launcherState(cli.layout, cli.ctlPort) });
+  if (proof.answer === "other") return `! ${silentWords("taken", controlUrl(cli.ctlPort))[0]}`;
   if (proof.answer !== "none" || proof.state === null) return null;
   return `${comesBack(proof.state) ? "" : "! "}${silentWords(proof.state, controlUrl(cli.ctlPort))[0]}`;
 }

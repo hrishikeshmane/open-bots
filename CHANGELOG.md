@@ -361,6 +361,9 @@ version with rough edges.
   program has the port, the page says so and which command names it. Reload pages you had open
   before the update. This doesn't cover everything: an instant between that check and the send,
   OpenBots' other ports while it is stopped, and reloading a page while it is stopped.
+- **A browser OpenBots no longer knows says so and connects again.** One unused for 60 days, for
+  example, now says "OpenBots doesn't recognize this browser" and offers **Connect this browser**.
+  `openbots status` also says when another program answers where OpenBots' own service belongs.
 - **A pairing code alone no longer connects a browser on the computer itself.** Use the link
   `openbots pair` prints, or **Connect this browser**. The code still connects another device.
 - **"Sign out others" really signs other browsers out**: each browser now has its own key. A

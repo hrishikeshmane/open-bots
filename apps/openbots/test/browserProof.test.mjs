@@ -395,13 +395,11 @@ describe("what one look at the port says to a page", () => {
 
   it("the run is the one of the turn the owner was decided in, however late the answer is read", async () => {
     let run = "first";
-    const guard = createServerGuard({ port: 1, platform: "linux", pids: () => [7], check: () => listening(true), checkAway: async () => listening(true) });
-    const looked = lookAtServer(guard, () => {
-      // Ends in the very next step after the decision, before anyone who waits hears of it.
-      queueMicrotask(() => (run = "second"));
-      return run;
-    });
-    assert.deepEqual(await looked, { seen: "yes", run: "first", spent: 0 });
+    let read = false;
+    // Once the tables are read, who the server is is asked again, in the turn of the decision: it is replaced in the very next step.
+    const pids = () => (read && queueMicrotask(() => (run = "second")), [7]);
+    const guard = createServerGuard({ port: 1, platform: "linux", pids, check: () => listening(true), checkAway: async () => ((read = true), listening(true)) });
+    assert.deepEqual(await lookAtServer(guard, () => run), { seen: "yes", run: "first", spent: 0 });
     assert.equal(run, "second");
   });
 });

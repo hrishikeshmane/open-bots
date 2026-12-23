@@ -296,6 +296,12 @@ before the last update can be in its way: close or reload them, and the page goe
 tunnel, forward all three ports with the same numbers (`openbots connect` does): the page names the
 one that is missing. On the computer itself, run `openbots stop`, then `openbots start`.
 
+**The app says "OpenBots doesn't recognize this browser".**
+Either OpenBots no longer knows this browser (one you haven't used for 60 days is forgotten), or
+another program answers on OpenBots' port. The page can't tell which, so it sends nothing. Run
+`openbots status`: if it names another program, stop that program. If it says OpenBots is running and
+names none, choose **Connect this browser** or **Connect again**.
+
 **The signed-in link doesn't work.**
 It works once, within a minute, in a browser on the same computer. Run `openbots open` for a new one
 (`openbots open --print` prints it). The pairing code printed beside it is for another device's

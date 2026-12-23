@@ -5,21 +5,25 @@
  * hand it this browser's session. The adapter calls `askServer` on every road (its askFirst.ts).
  *
  *   askServer(url)          resolves when the server at `url` may be sent something; rejects otherwise
- *   whilePairing(key, run)  `run` pairs with a key not saved yet: questions meanwhile use it
+ *   whilePairing(key, run)  `run` pairs with a key not saved yet and saves it: its own requests are asked about with it
  *   useServerPort(url)      the last answer about that server's port, for what the screens say
  *   askAgain(url)           asks again while the connection is down; true when it can work now
  *   needsKey(server, key)   pairing with that server would need a launcher key this browser hasn't got
  *   lacksKey(server)        a server on this computer this browser has no key to ask about
  *   onEnded(listener)       the launcher proved this browser was signed out
  *
+ * A yes counts only for the server whose key it was proved with. A program on the launcher's port may
+ * have given this browser a key of its own (it connected there by mistake), and can prove that one: it
+ * must not get the sign-in of another server saved at that address, nor one from before that key.
+ *
  * A server anywhere else (a phone, another computer: through remote access) is never asked about:
  * the launcher's gate checks that road itself.
  */
 import { askServerPort, isOwnBrowserToken, type ProofSince, type ServerPortAnswer } from "@open-bots/bot-kit/control";
-import { onIpv4, onThisComputer, type Asked } from "@open-bots/t3-adapter";
+import { onIpv4, onThisComputer, savedServers, type Asked } from "@open-bots/t3-adapter";
 import { useSyncExternalStore } from "react";
 
-import { allLauncherControls, readLauncherControl, upgradeLauncherToken, type LauncherControl } from "./control";
+import { launcherKeyOfThisPage, readLauncherControl, upgradeLauncherToken, type LauncherControl } from "./control";
 
 /** `no-key`: this browser has no launcher key, so it can't ask. */
 export type PortAnswer = ServerPortAnswer | "no-key";
@@ -40,15 +44,19 @@ export class ServerNotProved extends Error {
 }
 
 type Key = Pick<LauncherControl, "url" | "token">;
-/** The key a pairing under way was given: nothing saves it until the server is known. */
-let pairing: Key | null = null;
+/** The pairing under way: the key it was given, which nothing saves until the server is known, its end, and whether this browser had a sign-in that it may replace. */
+let pairing: { readonly key: Key; readonly over: Promise<void>; readonly replaces: boolean } | null = null;
 
 export async function whilePairing<A>(key: Key | null, run: () => Promise<A>): Promise<A> {
-  pairing = key;
+  if (key === null) return run();
+  let end = () => {};
+  const mine = { key, over: new Promise<void>((resolve) => (end = resolve)), replaces: savedHere().length > 0 };
+  pairing = mine;
   try {
     return await run();
   } finally {
-    if (pairing === key) pairing = null;
+    if (pairing === mine) pairing = null;
+    end();
   }
 }
 
@@ -71,8 +79,8 @@ export function onEnded(listener: (environmentId: string) => void): () => void {
   return () => endedListeners.delete(listener);
 }
 
-/** What counts when several launchers were asked (two installs on one computer): the one that knows most. */
-const RANK: ReadonlyArray<PortAnswer> = ["still", "yes", "ended", "taken", "no", "unproved", "busy", "silent", "no-key"];
+/** What counts when several servers were saved at one address: the answer that says most. */
+const RANK: ReadonlyArray<PortAnswer> = ["ended", "taken", "no", "unproved", "busy", "silent", "no-key"];
 
 /** A yes: which key's launcher said it, and what to ask it about later. */
 interface Yes {
@@ -84,7 +92,31 @@ interface Heard {
   readonly yes: Yes | null;
 }
 
-async function ask(url: string, before: Yes | null = null): Promise<Heard> {
+/** The servers on this computer that this browser has saved. */
+function savedHere(): ReadonlyArray<{ readonly environmentId: string; readonly host: string }> {
+  try {
+    return savedServers(window.localStorage).flatMap(({ environmentId, httpBaseUrl }) => (URL.canParse(httpBaseUrl) && onThisComputer(httpBaseUrl) ? [{ environmentId, host: hostOf(httpBaseUrl) }] : []));
+  } catch {
+    return [];
+  }
+}
+/** Those at the address of `url`: usually one. */
+const savedAt = (url: string): ReadonlyArray<string> => savedHere().flatMap(({ environmentId, host }) => (host === hostOf(url) ? [environmentId] : []));
+/** Other servers saved at the address of this one. */
+export function savedBeside(environmentId: string): ReadonlyArray<string> {
+  const all = savedHere();
+  const host = all.find((server) => server.environmentId === environmentId)?.host;
+  return all.flatMap((server) => (server.host === host && server.environmentId !== environmentId ? [server.environmentId] : []));
+}
+const keyOf = (environmentId: string): LauncherControl | null => {
+  const control = readLauncherControl(environmentId);
+  return control === null || control.device ? null : control;
+};
+
+const not = (answer: PortAnswer): Heard => ({ answer, yes: null });
+let reloading = false;
+
+async function ask(url: string, before: Yes | null = null, forPairing = false): Promise<Heard> {
   const { port } = new URL(url);
   const serverPort = Number(port || 80);
   const one = async (key: Key): Promise<Heard> => {
@@ -92,30 +124,62 @@ async function ask(url: string, before: Yes | null = null): Promise<Heard> {
     const reply = await askServerPort({ launcherUrl: onIpv4(key.url), token: key.token, origin: window.location.origin, serverPort, since });
     return { answer: reply.answer, yes: isYes(reply.answer) ? { token: key.token, since: reply.since } : null };
   };
-  if (pairing !== null) return one(pairing);
-  let best: PortAnswer = "no-key";
-  for (const saved of allLauncherControls()) {
-    if (saved.device) continue;
+  if (forPairing && pairing !== null) return one(pairing.key);
+  // Any other request waits for a pairing's end. If that saved another key it isn't sent: it may still
+  // carry the sign-in the pairing replaced. The new connection tries again (pairServer.ts).
+  if (pairing !== null) {
+    const keys = () => JSON.stringify(savedAt(url).map((environmentId) => [environmentId, keyOf(environmentId)?.token]));
+    const earlier = keys();
+    let replaces = false;
+    while (pairing !== null) {
+      replaces ||= pairing.replaces;
+      await pairing.over;
+    }
+    if (replaces && keys() !== earlier) return not("busy");
+  }
+  const heard: Array<Heard> = [];
+  for (const environmentId of savedAt(url)) {
+    const saved = keyOf(environmentId);
+    if (saved === null) {
+      heard.push(not("no-key"));
+      continue;
+    }
+    const own = launcherKeyOfThisPage(environmentId);
+    if (saved.token !== own?.token) {
+      // Connected again in another tab: this page asks with the key its own sign-in came with, and
+      // once that is good for nothing it loads the new one.
+      const said = own === null ? not("no-key") : await one(own);
+      if (["no-key", "unproved", "ended"].includes(said.answer) && !reloading) {
+        reloading = true;
+        window.location.reload();
+      }
+      heard.push(said);
+      continue;
+    }
     // A key from before each browser had its own is swapped first: only this browser's own can check a proof.
     if (!isOwnBrowserToken(saved.token)) await upgradeLauncherToken(saved);
-    const control = readLauncherControl(saved.environmentId);
-    if (control === null) continue;
-    const heard = await one(control);
-    const { answer } = heard;
-    if (heard.yes !== null) return heard;
-    if (answer === "ended") for (const listener of endedListeners) listener(control.environmentId);
-    if (RANK.indexOf(answer) < RANK.indexOf(best)) best = answer;
+    const key = keyOf(environmentId);
+    const said = key === null ? not("no-key") : await one(key);
+    if (said.answer === "ended") for (const listener of endedListeners) listener(environmentId);
+    heard.push(said);
   }
-  return { answer: best, yes: null };
+  const no = heard.filter(({ yes }) => yes === null).map(({ answer }) => answer);
+  if (heard.length > 0 && no.length === 0) return heard[0]!;
+  const best = no.toSorted((a, b) => RANK.indexOf(a) - RANK.indexOf(b))[0] ?? "no-key";
+  // Two servers saved at one address, and only one of them proved: its yes doesn't speak for the other.
+  const mixed = no.length < heard.length && ["ended", "unproved", "no-key"].includes(best);
+  return not(mixed ? "unproved" : best);
 }
 
 const isYes = (answer: PortAnswer) => answer === "yes" || answer === "still";
 const ELSEWHERE: Asked = { still: true, answer: null };
 
-export async function askServer(url: string, since?: Asked): Promise<Asked> {
+export async function askServer(url: string, since?: Asked, forPairing = false): Promise<Asked> {
   if (!onThisComputer(url)) return ELSEWHERE;
-  const { answer, yes } = await ask(url, (since?.answer ?? null) as Yes | null);
-  answered(url, answer);
+  // A pairing's answer is about its own key, not this browser's.
+  const aside = forPairing && pairing !== null;
+  const { answer, yes } = await ask(url, (since?.answer ?? null) as Yes | null, forPairing);
+  if (!aside) answered(url, answer);
   if (yes === null) throw new ServerNotProved(answer);
   return { still: answer === "still", answer: yes };
 }
@@ -129,11 +193,14 @@ export async function askAgain(url: string): Promise<boolean> {
 
 /**
  * Whether pairing with the server at `url` can't work: it is on this computer, and neither the link
- * (`key`) nor this browser has a launcher key to ask with. A pairing code alone carries none.
+ * (`key`) nor this browser has a launcher key to ask with. A pairing code alone carries none, and a
+ * key the launcher doesn't know any more, or ended, gets no yes.
  */
 export function needsKey(url: string, key: Key | null = null): boolean {
   try {
-    return onThisComputer(url) && key === null && allLauncherControls().every((control) => control.device);
+    if (!onThisComputer(url) || key !== null) return false;
+    const last = answers.get(hostOf(url));
+    return last === "unproved" || last === "ended" || savedAt(url).every((environmentId) => keyOf(environmentId) === null);
   } catch {
     return false;
   }
@@ -150,7 +217,7 @@ export function useServerPort(url: string | null | undefined): PortAnswer | null
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    () => (url ? (answers.get(hostOf(url)) ?? null) : null),
+    () => (url && URL.canParse(url) ? (answers.get(hostOf(url)) ?? null) : null),
     () => null,
   );
 }

@@ -92,10 +92,13 @@ local request, JSON, from an allowed Origin; a phone's gets 403 `local_only`, on
   server has started again.
 - 600 questions a minute about one id, known or not, and 6,000 about all of them together, then 429
   `rate_limited`. The page reads that as no answer, and keeps what it knew.
-- Those who ask while a look at the port is still to come share it, and looking takes a fifth of the
-  launcher's thread at most, however many ask.
+- Those who ask while a look at the port is still to come share it. The system's tables are read off
+  the launcher's thread and only a yes is taken from them; anything else is looked at again on the
+  thread, which takes a fifth of it at most, however many ask.
 
-A browser signed out is remembered for 30 days (its hash only), so its page can be told `ended`.
+A browser signed out is remembered for 30 days (its hash only), so its page can be told `ended`. After
+that it is an id nobody has, like one unseen for 60 days: its page gets no proof it can use, says that
+OpenBots doesn't recognize this browser, and offers to connect it again.
 
 **Wrong bearers are rate-limited** (`control/bearerLimit.mjs`): each wrong bearer counts against
 the browser or phone it names when that one exists, else one shared bucket (the master, the T3

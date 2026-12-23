@@ -15,9 +15,10 @@ const pair = { name: "servers.pair" };
 const runCommand = vi.fn(async (_command: unknown, _input: unknown) => ({ ok: false as const, error: "stop here" }));
 vi.mock("../../lib/commands", () => ({ runCommand }));
 vi.mock("../../connection/client", () => ({ t3: { servers: { pair } } }));
+vi.mock("@open-bots/t3-adapter", async (original) => ({ ...(await original<object>()), savedServers: () => [{ environmentId: "env", httpBaseUrl: "http://127.0.0.1:4773" }] }));
 vi.mock("../../connection/control", async (original) => ({
   ...(await original<object>()),
-  allLauncherControls: () => state.controls,
+  readLauncherControl: (id: string) => state.controls.find(({ environmentId }) => environmentId === id) ?? null,
   redeemLinkControl: async () => ({ ok: true, control: KEY }),
 }));
 vi.mock("./ConnectBrowser", () => ({ ConnectBrowser: () => createElement("div", { "data-testid": "connect-browser" }), withdrawOwnRequest: async () => undefined }));

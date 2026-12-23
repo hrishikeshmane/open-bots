@@ -30,7 +30,11 @@ export const TOUCH_EVERY_MS = 5 * 60_000;
 export const UNSEEN_DROP_MS = 60 * 24 * 3_600_000;
 /** How long a browser paired before per-browser tokens may still swap the old shared token for its own. */
 export const LEGACY_MS = 14 * 24 * 3_600_000;
-/** How long a signed-out browser that asks is still told so: a server session lasts 30 days, so past that it knows by itself. */
+/**
+ * How long a signed-out browser that asks is still told so. After that it is one this launcher doesn't
+ * know, like one unseen for 60 days: its page learns nothing here and, without a yes, nothing from the
+ * server either, so it offers to connect again. What it kept goes after its own week (bot-web keptData.ts).
+ */
 export const ENDED_MS = 30 * 24 * 3_600_000;
 export const BROWSER_ID = /^brw_[0-9a-f]{16}$/;
 const TOKEN = /^obb_(brw_[0-9a-f]{16})\.([A-Za-z0-9_-]{43})$/;

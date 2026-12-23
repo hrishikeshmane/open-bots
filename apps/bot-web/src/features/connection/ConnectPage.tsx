@@ -8,12 +8,11 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
-import { t3 } from "../../connection/client";
-import { redeemLinkControl, setLauncherControl } from "../../connection/control";
+import { redeemLinkControl } from "../../connection/control";
 import { setActiveEnvironment } from "../../connection/hooks";
+import { pairServer } from "../../connection/pairServer";
 import { runtimeConfigReady } from "../../connection/runtimeConfig";
-import { needsKey, whilePairing } from "../../connection/serverPort";
-import { runCommand } from "../../lib/commands";
+import { needsKey, useServerPort } from "../../connection/serverPort";
 import { ConnectBrowser } from "./ConnectBrowser";
 import { ConnectionNotice } from "./ConnectionNotice";
 import { afterPairing } from "./firstRun";
@@ -53,6 +52,7 @@ export function ConnectPage() {
   const reserved = parsed.kind === "link" ? pairingRefusal({ pairingUrl: parsed.pairingUrl }) : pairingRefusal({ host: shownHost });
   // A browser on this computer asks the launcher before it sends the server anything, and a code
   // brings it no key to ask with: refused here, before it is sent (connection/serverPort.ts).
+  useServerPort(parsed.kind === "code" || parsed.kind === "link" ? parsed.host : null);
   const linkNeeded = reserved === null && (parsed.kind === "code" || (parsed.kind === "link" && parsed.control === null)) && needsKey(parsed.host);
   const refusal = reserved ?? (linkNeeded ? CODE_NEEDS_LINK : null);
 
@@ -78,13 +78,12 @@ export function ConnectPage() {
       control = redeemed.control;
     }
     const input = parsed.kind === "link" ? { pairingUrl: parsed.pairingUrl } : { host: parsed.host, pairingCode: parsed.code };
-    const result = await whilePairing(control, () => runCommand(t3.servers.pair, input));
+    const result = await pairServer(input, control);
     setPending(false);
     if (!result.ok) {
       setError(humanizePairingError(result.error, { pairCommand, kind: parsed.kind === "link" ? "link" : "code" }));
       return;
     }
-    if (control !== null) setLauncherControl(result.value, control);
     setActiveEnvironment(result.value);
     void refreshLauncher();
     setSecret("");

@@ -3,11 +3,16 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
+import * as http from "node:http";
 import * as net from "node:net";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
+import { launcherLine } from "../src/cli/status.mjs";
+import { challengeProof } from "../src/control/challenge.mjs";
+import { ensureControlToken } from "../src/control/token.mjs";
 import { busySignal, launcherState, proveLauncher, silentWords } from "../src/launcherBusy.mjs";
+import { resolveLayout } from "../src/paths.mjs";
 import { freePorts } from "./freePorts.mjs";
 import { scratchDir } from "./scratch.mjs";
 import { baseEnv, cli, plantStandInServer } from "./standInServer.mjs";
@@ -64,6 +69,29 @@ describe("what this install's supervisor says about a silent launcher API", linu
     } finally {
       await made.stop();
       other.close();
+    }
+  });
+});
+
+describe("what status says of whoever answers on the launcher's port", () => {
+  it("nothing of this install's own; another program that answers there is named as one", async () => {
+    const state = fs.mkdtempSync(path.join(root, "state-"));
+    const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } });
+    const token = ensureControlToken(path.join(state, "control"));
+    let ours = true;
+    const server = http.createServer((request, response) => {
+      const nonce = new URL(request.url, "http://x").searchParams.get("nonce");
+      response.end(JSON.stringify(ours ? { proof: challengeProof(token, { port: server.address().port, nonce }) } : { hello: "world" }));
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    const asked = { layout, ctlPort: port };
+    try {
+      assert.equal(await launcherLine(asked), null);
+      ours = false;
+      assert.match(await launcherLine(asked), new RegExp(`^! another program holds http://127\\.0\\.0\\.1:${port}\\b.*nothing was sent to it`));
+    } finally {
+      server.close();
     }
   });
 });

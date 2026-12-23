@@ -71,6 +71,26 @@ function readEntries(): Entries {
   return value;
 }
 
+/**
+ * The keys this page's own sign-ins belong to, by server: as saved when it loaded, then as it saved
+ * them itself. Another tab that connects again saves a new key beside a new sign-in, and this page
+ * still holds the sign-in from before: whoever proves the new key gets none of it (serverPort.ts).
+ */
+type PageKey = Pick<LauncherControl, "url" | "token">;
+const pageKeys = new Map(Object.entries(savedKeys()));
+function savedKeys(): Record<string, PageKey> {
+  try {
+    const saved = JSON.parse(storage()?.getItem(STORAGE_KEY) ?? "null") as Record<string, { readonly url?: unknown; readonly token?: unknown } | null> | null;
+    return Object.fromEntries(Object.entries(saved ?? {}).flatMap(([environmentId, entry]) => (typeof entry?.token === "string" && typeof entry.url === "string" ? [[environmentId, { url: entry.url, token: entry.token }]] : [])));
+  } catch {
+    return {};
+  }
+}
+export function launcherKeyOfThisPage(environmentId: string): PageKey | null {
+  const key = pageKeys.get(environmentId);
+  return key === undefined || loopbackUrl(key.url) === null ? null : key;
+}
+
 // The remote launcher URL arrives with /openbots.json: entries for it become readable then.
 void runtimeConfigReady.then(() => {
   for (const listener of listeners) listener();
@@ -102,16 +122,12 @@ export function migrateLegacyLauncherControl(savedEnvironmentIds: ReadonlyArray<
     const url = typeof parsed.url === "string" ? loopbackUrl(parsed.url) : null;
     const only = savedEnvironmentIds.length === 1 ? savedEnvironmentIds[0] : undefined;
     if (only !== undefined && only === activeEnvironmentId && url !== null && typeof parsed.token === "string" && !(only in readEntries())) {
+      pageKeys.set(only, { url, token: parsed.token });
       writeEntries({ ...readEntries(), [only]: { url, token: parsed.token } });
     }
   } catch {
     // drop it
   }
-}
-
-/** Every saved server's launcher this app may reach, for a question any of them may answer (serverPort.ts). */
-export function allLauncherControls(): ReadonlyArray<LauncherControl> {
-  return Object.entries(readEntries()).map(([environmentId, entry]) => ({ environmentId, url: entry.url, token: entry.token, device: entry.device === true }));
 }
 
 /**
@@ -220,6 +236,8 @@ export function setLauncherControl(environmentId: string, control: { readonly ur
     dropDirectorySnapshot(environmentId);
     forgetKept(environmentId);
   }
+  if (control === null) pageKeys.delete(environmentId);
+  else pageKeys.set(environmentId, { url: control.url, token: control.token });
   const { [environmentId]: _previous, ...rest } = readEntries();
   writeEntries(control === null ? rest : { ...rest, [environmentId]: { url: control.url, token: control.token, ...(control.device === true ? { device: true } : {}) } });
 }
