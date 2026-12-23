@@ -191,9 +191,24 @@ describe("a docked card's room", () => {
     expect(dock.room().style.maxHeight).toBe("44px");
   });
 
-  it("on a phone counts the header's fade, but for a gap of 8px", async () => {
+  it("on a phone counts the header's fade, but for a gap of 8px, and follows the header when it grows (a safe area)", async () => {
     const dock = await laidOut({ header: 131, foot: 320, content: 400, phone: true });
     expect(dock.cardTop()).toBe(121);
+    // It floats over the chat: neither the chat nor the card changes size with it.
+    await dock.change({ header: 151 }, "header");
+    expect(dock.cardTop()).toBe(141);
+  });
+
+  it("fades its foot while there is more below, and not at the end", async () => {
+    const dock = await laidOut({ header: 60, foot: 320, content: 400 });
+    const room = dock.room();
+    Object.defineProperty(room, "clientHeight", { configurable: true, get: () => 236 });
+    Object.defineProperty(room, "scrollHeight", { configurable: true, get: () => 400 });
+    const scrollTo = (top: number) => act(async () => (room.scrollTop = top, void room.dispatchEvent(new Event("scroll"))));
+    await scrollTo(0);
+    expect(room.hasAttribute("data-more")).toBe(true);
+    await scrollTo(164);
+    expect(room.hasAttribute("data-more")).toBe(false);
   });
 
   it("caps a card's own scrollers at 24rem on a tall screen, and leaves the card whole", async () => {
