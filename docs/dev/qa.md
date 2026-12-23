@@ -64,6 +64,7 @@ fail](#checks-that-sometimes-fail).
 | `handoffs-e2e.ts` | `--only handoffs` | Handoffs phase 1 | the suite | 6 min (load 7-4, suite) |
 | `hold-tap-e2e.ts` | `--only hold-tap` | Taps and long presses on a phone, production build | CI (every PR) and the suite | 48 s (load 7-8, suite) |
 | `honest-routines-e2e.ts` | `--only honest-routines` | Honest routines and the cap on automatic work | the suite | 4 min (load 8-4, suite) |
+| `level-commands-e2e.ts` | `--only level-commands` | What a Claude Bot at "Asks for important things" runs with nobody asked: eight ways to write a delete, a `git checkout` over new work and five ways to read a file outside its folder each wait for the person (the file is still there, its text never reached the Bot), four everyday commands run by themselves, a pattern of many stars is answered in time (real Claude Code, stub model) | the suite (skips without a Claude Code binary or user namespaces) | 2 min (load 4-20), 19 checks |
 | `lifecycle-cleanup-e2e.ts` | `--only lifecycle-cleanup` | Create, rename, delete a Bot and what deleting removes | the suite | 75 s (load 8-5, suite) |
 | `long-chat-e2e.ts` | `--only long-chat` | A long chat's collapsed work | CI (every PR) and the suite | 51 s (load 5-4, suite) |
 | `lost-answer-e2e.ts` | `--only lost-answer` | An answer lost with the page is sent again | the suite | 69 s (load 5-4, suite) |
@@ -1123,6 +1124,7 @@ kept in `unknown`; every request is in `log`.
 | --- | --- |
 | `claude-refused-e2e.ts` | The sign-in ends mid-chat: the card, its Sign in, status and Settings while refused and after signing in again, Try again once |
 | `claude-routine-signed-out-e2e.ts` | A routine due while signed out: fails once, Tasks lists it under Needs you in the card's words with the card's Sign in, nothing reruns by itself, Try again runs the routine (not the person's last message), then the old card drops its buttons and Tasks lets it go |
+| `level-commands-e2e.ts` | Deletes and reads outside the folder, each in a spelling the level once let by: a card each, denied, nothing deleted and nothing read; everyday commands run unasked |
 | `claude-locked-down-e2e.ts` | The card and the sandbox before (the call that ran reads "Ran touch"); past Claude's settings limit the lock-down: no card, no tool offered, the witness command never runs and its step reads "Couldn't run touch". The filler folders are counted from the launcher's own record (a folder's share of the settings file follows this host's path lengths), at most 4 restarts and 4,000 folders; short of the lock-down it fails that one check |
 
 ## A Claude chat after a failed first run

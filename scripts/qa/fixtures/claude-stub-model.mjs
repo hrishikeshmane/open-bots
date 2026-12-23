@@ -10,6 +10,11 @@
 //                                 (`command` is then only the result's label);
 //                                 `force`: asked for even when Claude offers no tool at all (a
 //                                 locked-down Bot is offered none), as the offline suite's (size-lock);
+//   { kind: "calls", rounds }     asks for the tool calls of each round in turn (`rounds`: lists of
+//                                 `{ name, input }`; a round's calls go out together, as Claude's
+//                                 parallel calls do); each result is kept in `results`, and the turn
+//                                 ends "Done." after the last round. `tag`: words of the message it
+//                                 answers, whatever else runs meanwhile (two chats at once);
 //   { kind: "refuse" }            this turn's token is refused, the way the API refuses an expired or
 //                                 revoked claude.ai token (401 authentication_error, the message the
 //                                 API sends);
@@ -46,12 +51,14 @@ const tokenId = (headers) => {
 export async function startClaudeStubModel({ port = 0, logFile } = {}) {
   /** Turns told but not started yet, in order. */
   const queue = [];
+  /** Turns told with a `tag`, for as long as the stub runs. */
+  const tagged = [];
   const revoked = new Set();
   const log = [];
   const unknown = [];
   /** Each "run" turn's tool result as Claude sent it back: `{ command, isError, text }`. */
   const results = [];
-  /** Each turn started: `{ kind, prompt }` (the person's words the turn answers). */
+  /** Each turn started: `{ kind, prompt }` (the person's words the turn answers); a "calls" turn is `over` once its last round is answered. */
   const turns = [];
   let current = null;
   let serial = 0;
@@ -128,12 +135,19 @@ export async function startClaudeStubModel({ port = 0, logFile } = {}) {
       }
       // Claude asks again with the same messages after a refusal or a failure (a retry, a token
       // refresh): that is the same turn, never the next one told.
+      // A turn told by its tag: the one whose tag the conversation names last.
+      const said = JSON.stringify(messages);
+      const byTag = tagged.map((turn) => ({ turn, at: said.lastIndexOf(turn.tag) })).filter((each) => each.at >= 0).sort((a, b) => b.at - a.at)[0]?.turn;
       const key = crypto.createHash("sha256").update(JSON.stringify(messages)).digest("hex");
-      if ((fresh && key !== current?.key) || current === null) {
+      if (byTag !== undefined && byTag.told === undefined) {
+        byTag.told = { kind: byTag.kind, prompt: byTag.tag };
+        turns.push(byTag.told);
+      } else if (byTag === undefined && ((fresh && key !== current?.key) || current === null)) {
         current = { ...(queue.shift() ?? { kind: "answer", text: "Hello from the stub model." }), prompt: textOf(last?.content), asked: false, key };
-        turns.push({ kind: current.kind, prompt: current.prompt });
+        current.told = { kind: current.kind, prompt: current.prompt };
+        turns.push(current.told);
       }
-      const turn = current;
+      const turn = byTag ?? current;
       const answer = turn.kind === "refuse" ? 401 : turn.kind === "fail" ? (turn.status ?? 500) : 200;
       record({ at, method: req.method, path: route, token, model: body.model ?? null, main, tools: offered, system, turn: turn.kind, answer });
       if (turn.kind === "refuse") return void json(res, 401, REFUSED_TOKEN_BODY);
@@ -149,6 +163,15 @@ export async function startClaudeStubModel({ port = 0, logFile } = {}) {
         // What the Bot says next follows what it was told: a refused or failed call is not "Ran it.".
         const refused = back.length === 0 || back.some((block) => block.is_error === true);
         return void stream(res, [{ type: "text", text: refused ? "I couldn't run it." : "Ran it." }], "end_turn");
+      }
+      if (turn.kind === "calls") {
+        turn.round ??= 0;
+        for (const block of resultsOf(last?.content)) results.push({ command: null, id: block.tool_use_id, isError: block.is_error === true, text: typeof block.content === "string" ? block.content : textOf(block.content) });
+        const calls = turn.rounds[turn.round];
+        if (calls === undefined) turn.told.over = true;
+        if (calls === undefined) return void stream(res, [{ type: "text", text: "Done." }], "end_turn");
+        turn.round += 1;
+        return void stream(res, calls.map((call, index) => ({ type: "tool_use", id: `toolu_stub_${serial + 1}_${index}`, name: call.name, input: call.input })), "tool_use");
       }
       return void stream(res, [{ type: "text", text: turn.text ?? "Hello from the stub model." }], "end_turn");
     });
@@ -166,7 +189,9 @@ export async function startClaudeStubModel({ port = 0, logFile } = {}) {
     results,
     turns,
     /** Queues what the next turns do, in order. */
-    next: (...told) => void queue.push(...told),
+    next: (...told) => {
+      for (const turn of told) (typeof turn.tag === "string" ? tagged : queue).push(turn);
+    },
     /** Refuses every token seen so far (the sign-in ended); a new sign-in's token is answered. */
     revoke: () => {
       for (const entry of log) if (entry.token) revoked.add(entry.token);

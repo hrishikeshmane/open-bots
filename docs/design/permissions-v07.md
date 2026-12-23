@@ -28,7 +28,16 @@ reason to answer:
 1. A card arrives. A saved rule that matches answers first, as before.
 2. Otherwise `rulesLevel.mjs` names the card's action class from what the launcher reads itself.
    An edit is in or out of the folder after links are followed (ruleMatch `qualifyEdit`). A command
-   is classed by the host's sandbox posture and the paths it names. A web card is classed by the
+   is classed by the host's sandbox posture and by its words read the way bash and zsh read them
+   (`shellWords.mjs`): quotes, variables, braces, substitutions, here-documents, loops and links
+   included. A delete the words name asks: a deleting program wherever it stands, a program's own
+   way to delete (`git checkout` of a file, `zip -m`, `tar --remove-files`, `find -delete`), and
+   the known words for it in code on the line (`python3 -c`, `ruby -e`). So does a place outside
+   the folder, and so does a command that can't be read, or not within the reading's budget
+   (`readingBudget.mjs`: steps and time, since the launcher answers nothing else meanwhile). What a
+   program or script does by itself is not read (`make clean`, a script file, an editor's own delete, code that
+   builds a name or replaces a file, `: > x`, `cp /dev/null x`): the sandbox is what holds that. A
+   web card is classed by the
    tool Claude recorded. A connector call takes the class connectors-mcp gave the tool.
 3. If the Bot's level runs that class, the launcher records the use and answers Allow once. The
    checks that guard rules apply too. Claude's own record must equal T3's copy. Handoff runs and
