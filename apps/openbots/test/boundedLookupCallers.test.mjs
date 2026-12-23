@@ -5,7 +5,7 @@
 // asked, never what a check lets through: with either lookup the address checked is the address
 // connected to. And one in flight no longer holds the launcher's exit.
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import * as dgram from "node:dgram";
 import * as fs from "node:fs";
 import * as http from "node:http";
@@ -16,6 +16,7 @@ import { pathToFileURL } from "node:url";
 
 import { boundedLookupAll } from "../src/boundedLookup.mjs";
 import { publishNtfy } from "../src/notify/ntfy.mjs";
+import { exitHeld } from "./stubDns.mjs";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const src = (file) => JSON.stringify(pathToFileURL(path.join(here, "../src", file)).href);
@@ -167,45 +168,8 @@ describe("a pinned lookup in flight can't hold the launcher's exit", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  /**
-   * A child on a network whose DNS never answers (its servers: a socket that drops every query) and
-   * whose system lookup is a thread pool job that does not end (a fifo nobody writes). It starts
-   * `start` (a push or a CONNECT through the proxy), then exits; `held` when it is still there 2.5 s
-   * after its process.exit.
-   */
-  async function exitAfter(name, start) {
-    const fifo = path.join(root, `${name}.fifo`);
-    assert.equal(spawnSync("mkfifo", [fifo]).status, 0);
-    const script = path.join(root, `${name}.mjs`);
-    fs.writeFileSync(
-      script,
-      `import { createRequire, syncBuiltinESMExports } from "node:module";
-import * as http from "node:http";
-import * as path from "node:path";
-const require = createRequire(import.meta.url);
-const dns = require("node:dns");
-const dnsPromises = require("node:dns/promises");
-const fs = require("node:fs");
-dns.setServers([${JSON.stringify(dns.server)}]);
-const hang = () => void fs.open(${JSON.stringify(fifo)}, "r", () => {});
-dns.lookup = hang;
-dnsPromises.lookup = () => new Promise(() => hang());
-dns.promises.lookup = dnsPromises.lookup;
-syncBuiltinESMExports();
-const systemLookup = (host) => dnsPromises.lookup(host, { all: true, verbatim: true });
-${start}
-setTimeout(() => { process.stdout.write("exiting\\n"); process.exit(0); }, 300);
-`,
-    );
-    const child = spawn(process.execPath, [script], { stdio: ["ignore", "pipe", "inherit"] });
-    const exited = new Promise((resolve) => child.on("exit", () => resolve(Date.now())));
-    const saidAt = await Promise.race([new Promise((resolve) => child.stdout.on("data", (chunk) => chunk.toString().includes("exiting") && resolve(Date.now()))), exited]);
-    const first = await Promise.race([exited, new Promise((resolve) => setTimeout(() => resolve(null), 2500))]);
-    // Held: end its thread pool job (a reader waits on the fifo), then it exits.
-    if (first === null) fs.closeSync(fs.openSync(fifo, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK));
-    const at = await exited;
-    return { exitMs: at - saidAt, held: first === null };
-  }
+  /** Runs `start` (a push or a CONNECT through the proxy for `host`) in a child that exits once it asks (stubDns.mjs). */
+  const exitAfter = (name, host, start) => exitHeld(root, name, { dnsServerAddress: dns.server, start, asked: () => dns.asked.includes(`A ${host}`) });
 
   const push = (lookup) => `const { publishNtfy } = await import(${src("notify/ntfy.mjs")});
 publishNtfy({ server: "https://push.example.test", topic: "t" }, null, { title: "x", message: "y" }${lookup ? `, { lookup: ${lookup} }` : ""}).catch(() => {});`;
@@ -218,20 +182,20 @@ req.on("error", () => {});
 req.end();`;
 
   it("control: a push with the system's lookup holds the exit", { timeout: 20_000 }, async () => {
-    const run = await exitAfter("push-system", push("systemLookup"));
+    const run = await exitAfter("push-system", "push.example.test", push("systemLookup"));
     assert.equal(run.held, true, `exited ${run.exitMs} ms after process.exit: this check can't see a held exit`);
   });
   it("an ntfy push: the child exits as soon as it asks", { timeout: 20_000 }, async () => {
-    const run = await exitAfter("push-bounded", push(null));
+    const run = await exitAfter("push-bounded", "push.example.test", push(null));
     assert.equal(run.held, false, "process.exit waited for a lookup in the thread pool");
     assert.ok(dns.asked.includes("A push.example.test"), "the name went to the DNS servers, not the system's lookup");
   });
   it("control: the proxy with the system's lookup holds the exit", { timeout: 20_000 }, async () => {
-    const run = await exitAfter("proxy-system", proxied("systemLookup"));
+    const run = await exitAfter("proxy-system", "site.example.test", proxied("systemLookup"));
     assert.equal(run.held, true, `exited ${run.exitMs} ms after process.exit: this check can't see a held exit`);
   });
   it("the computer proxy: the child exits as soon as it asks", { timeout: 20_000 }, async () => {
-    const run = await exitAfter("proxy-bounded", proxied(null));
+    const run = await exitAfter("proxy-bounded", "site.example.test", proxied(null));
     assert.equal(run.held, false, "process.exit waited for a lookup in the thread pool");
     assert.ok(dns.asked.includes("A site.example.test"), "the name went to the DNS servers, not the system's lookup");
   });

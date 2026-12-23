@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { RuleOffer } from "@open-bots/bot-kit/control";
 
-import { awayDeclinedOf, cardsToAsk, declinedKey, MAX_CLOSED_ASKED, MAX_OWNER_NO, notifyRulesChanged, onRulesChanged, OWNER_NO_KEY, ownerNoOf, rememberOwnerNo, ruleCandidates, suspendRuleThatBeatDeny, withOffer } from "./savedRules";
+import { awayDeclinedOf, cardsToAsk, phoneOffer, declinedKey, MAX_CLOSED_ASKED, MAX_OWNER_NO, notifyRulesChanged, onRulesChanged, OWNER_NO_KEY, ownerNoOf, rememberOwnerNo, ruleCandidates, suspendRuleThatBeatDeny, withOffer } from "./savedRules";
 
 type CandidateChat = Parameters<typeof ruleCandidates>[0] & object;
 const approvalItem = (requestId: string, requestKind = "file-change") => ({ kind: "approval", id: `ap-${requestId}`, requestId, requestKind }) as never;
@@ -102,9 +102,10 @@ describe("which cards the launcher is asked about (Allow next time, QA RQ-02)", 
     expect(withOffer(before, "req-other", offer, ownerNoOf("thread-r", null)).get("req-other")).toBe(offer);
   });
 
-  it("a phone asks about no card at all, live ones included (it can never save a rule)", () => {
+  it("a phone asks about live cards only, and is never offered a rule (it can never save one)", () => {
     const listed = [{ requestId: "live", state: "live" as const }, { requestId: "closed", state: "closed" as const }];
-    expect(cardsToAsk(listed, { phone: true })).toEqual([]);
+    expect(cardsToAsk(listed, { phone: true })).toEqual(listed.filter((card) => card.state === "live"));
+    expect(phoneOffer({ offered: true, kind: "edit", summary: "Edit a.md", exact: "/b/a.md", next: false, saved: false, tool: null, note: null, reason: null, leadsTo: "/srv/a.md" })).toMatchObject({ offered: false, exact: null, leadsTo: "/srv/a.md" });
     expect(cardsToAsk(listed, { phone: false })).toEqual(listed);
   });
 

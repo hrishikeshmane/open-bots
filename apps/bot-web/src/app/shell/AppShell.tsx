@@ -46,6 +46,7 @@ import { hasBotPanel, PANEL_OPEN_KEY, panelOpen, showsDetailsColumn, storedPanel
 import { selectionFromPath, type ShellSelection } from "./selection";
 import { ShellContext, type ShellState } from "./ShellContext";
 import { SheetDone } from "./Toolbar";
+import { CatchingUpMark, LiveUpdatesNotice } from "./LiveUpdatesNotice";
 import { ServerLinksBanner } from "./ServerLinksBanner";
 import { Sidebar } from "./Sidebar";
 import { useGlobalShortcuts } from "./useGlobalShortcuts";
@@ -361,6 +362,7 @@ export function AppShell() {
 
   return (
     <ShellContext value={state}>
+      <CatchingUpMark />
       <div
         // overflow-clip: nothing inside grows the page past the viewport on either axis (QA MVP: a docked
         // card at 390; B1: a stray absolute span made it 3810px tall and scrollIntoView moved the whole
@@ -409,6 +411,7 @@ export function AppShell() {
             <VersionSkewBanner />
             {/* A phone's is atop its home, the roster (RosterSection), which this pane is not. */}
             {mode === "phone" ? null : <ServerLinksBanner />}
+            <LiveUpdatesNotice />
             {host !== null ? (
               // A hosted page (registry `mainHosts`): the same element whatever the route, so a chat
               // stays mounted under the modal. The Outlet's Suspense and error boundary, here.

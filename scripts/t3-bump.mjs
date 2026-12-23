@@ -22,6 +22,7 @@ import * as path from "node:path";
 
 import { capture, fail, log, readJson, repoRoot, requireSubmodule, run, t3Root } from "./lib/common.mjs";
 import { followMobileVersions } from "./lib/mobileDeps.mjs";
+import { recordPins } from "./lib/phoneParsers.mjs";
 import { install, restoreVendorLockfile } from "./overlay.mjs";
 
 const args = process.argv.slice(2);
@@ -90,6 +91,8 @@ log(`vendor/t3code now at ${commit.slice(0, 10)}${tag ? ` (${tag})` : " (main)"}
     log(`apps/bot-mobile follows T3's mobile versions: ${changes.map(({ name, to }) => `${name} ${to.replace(/^file:.*\//, "")}`).join(", ")}`);
   }
 }
+// The code parsers that commit's markdown library builds from: a digest for each file it names.
+if (!mainMode) await recordPins();
 
 if (!mainMode) {
   const { cachedArchive, checkArchiveFile, downloadArchive, fetchSums, platformKey, privateServerCache, serverArchivePin, serverBlockFromSums } = await import("../apps/openbots/src/serverFetch.mjs");

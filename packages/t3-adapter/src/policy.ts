@@ -182,6 +182,13 @@ export function webCallOf(
   return url === null ? { kind: "web" } : { kind: "fetch", url: url.href, host: url.host };
 }
 
+/** The address or the words of the web call an approval is about, whole, or null (T3 cuts its prompt's copy at 400 characters). */
+export function webCallText(approval: { readonly nativeId: string | null }, items: ReadonlyArray<ChatItem>, approvalItem?: ChatItem | null): string | null {
+  const nativeId = approval.nativeId ?? approvalItem?.nativeId ?? null;
+  const item = nativeId === null ? undefined : items.findLast((candidate) => candidate.kind === "web_search" && candidate.nativeId === nativeId);
+  return item?.kind === "web_search" ? (item.patterns.find((value) => value.trim() !== "")?.trim() ?? null) : null;
+}
+
 /** True when the linked tool is a connector tool (name or source). */
 export function linkIsConnector(link: ApprovalToolLink | null): boolean {
   return link !== null && link.tool.kind === "tool" && isConnectorTool(link.tool.toolName, link.tool.toolSource?.key);
@@ -207,6 +214,14 @@ export function realCommand(tool: { readonly command: string }): string | null {
   return command && !PLACEHOLDER_COMMAND.test(command) ? command : null;
 }
 
+/**
+ * The files of a change, one to a line. A line break in a file's name is spelled out: written as it
+ * is, one file would read as two, and the second line could name a place the change never touches.
+ */
+export function fileLines(paths: ReadonlyArray<string>): string {
+  return paths.map((path) => path.replace(/[\n\r\u000b\u000c\u0085\u2028\u2029]/g, (char) => `⟦U+${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}⟧`)).join("\n");
+}
+
 /** Input fields that say concretely what a tool call does, in order of preference. */
 const DETAIL_FIELDS = ["command", "cmd", "file_path", "notebook_path", "path", "url", "pattern", "query", "text", "body", "message"] as const;
 
@@ -228,7 +243,7 @@ export function approvalDetail(approval: { readonly prompt: string | null }, lin
     if (command !== null) return { text: command, isCommand: true };
   }
   if (tool?.kind === "file_change") {
-    const paths = tool.paths.length > 0 ? tool.paths.join("\n") : tool.fileName.trim();
+    const paths = fileLines(tool.paths.length > 0 ? tool.paths : [tool.fileName.trim()]);
     if (paths) return { text: paths, isCommand: false };
   }
   if (tool?.kind === "tool" && tool.input.kind === "object") {

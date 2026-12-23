@@ -4,7 +4,7 @@
  * commands; every card disables itself while its command is in flight and shows the error inline.
  */
 import {
-  assessDestination,
+  assessDraftCard,
   shortDigest,
   shownApprovalTarget,
   buildAnswers,
@@ -153,7 +153,7 @@ export const DraftCard = memo(function DraftCard(props: {
   const requestId = useId();
   const AppIcon = draft.kind === "email" ? MailIcon : draft.kind === "message" ? HashIcon : appIcon(draft.app.icon);
   const disabled = busy !== null || !approval.live;
-  const where = useMemo(() => props.destination ?? assessDestination(draft.destination, draft.app), [props.destination, draft.destination, draft.app]);
+  const where = useMemo(() => props.destination ?? assessDraftCard(draft), [props.destination, draft]);
   // A confirmation holds for the destination it was given to: a changed input asks again.
   const whereKey = `${where.status}|${where.summary}|${where.keys.join(",")}`;
   // Kept per request across remounts (the dock remounts a card on a layout change): lib/cardMemory.
@@ -222,7 +222,7 @@ export const DraftCard = memo(function DraftCard(props: {
               </p>
             ) : draft.body ? (
               <p
-                className={cn("line-clamp-[8] whitespace-pre-line", editable !== null && !disabled && "cursor-text")}
+                className={cn("max-h-40 overflow-auto whitespace-pre-line [overflow-wrap:anywhere] [scrollbar-width:thin]", editable !== null && !disabled && "cursor-text")}
                 data-testid="draft-body"
                 dir="auto"
                 onClick={editable !== null && !disabled ? () => edit.setEditing(true) : undefined}
@@ -239,7 +239,7 @@ export const DraftCard = memo(function DraftCard(props: {
                 ) : null}
               </p>
             ) : (
-              <p className="text-muted-foreground">{props.loadingFull ? "Loading the full draft…" : "The draft is too long to preview here."}</p>
+              <p className="text-muted-foreground">{props.loadingFull ? "Loading the full draft…" : props.row.needsFullInput ? "The draft is too long to preview here." : "This card can't show its text."}</p>
             )}
             {changed ? <EditedLine botName={props.botName} disabled={disabled} onReset={edit.reset} /> : null}
           </>
@@ -499,6 +499,15 @@ export function FullAccessWhy(props: { readonly fullAccess: { readonly why: stri
   );
 }
 
+/** Where an edit is really written when a link leads its path elsewhere (the launcher looked): said whole, beside the path the Bot gave. */
+export function LeadsTo(props: { readonly place: string; readonly className?: string }) {
+  return (
+    <p className={cn("text-xs text-warning-foreground [overflow-wrap:anywhere] max-md:text-13", props.className)} data-testid="approval-leads-to" dir="auto">
+      A link in this path leads to <span className="font-mono">{shownApprovalTarget(props.place).text}</span>
+    </p>
+  );
+}
+
 /** Allow once / Always allow / Deny (Always allow never shows for connector tools). */
 export const ApprovalCard = memo(function ApprovalCard(props: {
   readonly row: ApprovalRow;
@@ -510,6 +519,8 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
   readonly onRetryFull?: (() => void) | undefined;
   /** "Always allow" or, for a card whose session ended, "Allow next time" (AlwaysAllowOffer). */
   readonly alwaysAllow?: AlwaysAllowOffer | null | undefined;
+  /** An edit's real place, when a link leads its path there (LeadsTo). */
+  readonly leadsTo?: string | null | undefined;
 }) {
   const { row } = props;
   const { request } = row;
@@ -526,7 +537,7 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
   const actions = row.ended ? [] : row.actions;
   const primary = actions.filter((action) => action.tone === "primary");
   const secondary = actions.filter((action) => action.tone !== "primary").reverse();
-  const shown = row.detail ? shownApprovalTarget(row.detail) : null;
+  const shown = row.detail ? shownApprovalTarget(row.detail, { prose: row.connector }) : null;
   return (
     <ChatCard aria-labelledby={titleId} className="rounded-card max-md:rounded-card" data-request-id={row.approval.requestId} data-testid="approval-card">
       <ChatCardHeader end={row.app ? <AppChip app={row.app} /> : null} icon={<Icon />} subtitle={row.subtitle} title={row.title} titleId={titleId} />
@@ -550,6 +561,7 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
               {shown.hidden === 1 ? "A key in it is hidden here." : `${shown.hidden} keys in it are hidden here.`} View full request shows the exact text.
             </p>
           ) : null}
+          {props.leadsTo ? <LeadsTo className="mt-1" place={props.leadsTo} /> : null}
           {row.reason ? <ApprovalReason className="mt-1.5" reason={row.reason} /> : null}
           {row.fullAccess ? <FullAccessWhy className="mt-1.5" fullAccess={row.fullAccess} /> : null}
         </ChatCardBody>

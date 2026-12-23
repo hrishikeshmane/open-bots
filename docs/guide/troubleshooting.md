@@ -355,6 +355,15 @@ OpenBots was stopped, is restarting, or the computer is asleep. Once OpenBots ru
 (`openbots start`), the page comes back by itself within a few seconds, with no reload. Still
 there? `openbots status` on that computer says why.
 
+**A page says "Some updates come late in this tab: too many OpenBots tabs are in view".**
+A browser keeps only a few connections open to your computer, and tabs in view share them: four are
+live at once. Close a tab or a window, or switch to another tab in one of them, and this one catches up
+by itself. Your chats stay live either way. Tabs you don't see never count.
+
+**A page says "Some updates can't reach this tab".**
+OpenBots tabs that were open before the last update keep their connections even when you don't see them.
+Close or reload those tabs, and this one goes on by itself.
+
 **A Bot's routines are paused.**
 Routines from templates and imports start paused; resume them in the Bot's panel (**Routines**). If
 the Bot hit its daily cap on automatic work, its Routines section offers **Raise to N and resume**.

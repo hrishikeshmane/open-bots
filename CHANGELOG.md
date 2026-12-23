@@ -329,6 +329,9 @@ version with rough edges.
   after a click or a tap.
 - **Settings › Models and usage draws the same picture every load**: "Checking…" while it finds
   out, then what is true, never a flash of "Not set up" first.
+- **Small words are easier to read.** Comments and some colours in a code block in a dark chat,
+  "Off" in Models and usage, the shortcuts in the dark palette, and white words on a red button
+  (Remove, Discard) are a little stronger, in the same hues.
 - The app no longer stops on its first screen when the browser blocks site data.
 
 ### Safety and privacy
@@ -361,6 +364,25 @@ version with rough edges.
   every Bot down instead: a Bot can still answer you, but can't use its tools, and the app and
   setup say "Too many Bots to keep apart". Delete Bots or group chats you no longer use and your
   Bots work again by themselves.
+- **A card shows what the Bot's call really does.** Characters that don't show, or that turn text
+  around, are spelled out (`⟦U+202E⟧`). A file name with a line break in it stays one line. When a
+  link leads a file somewhere else, the card names the real place at that moment. A long web address is shown
+  whole, and so is a long draft, which scrolls. When a send carries more than its card shows (a
+  second version of the text, a file or a template named by its id, an extra field with words in
+  it), you read the full request before **Send** works. A delete or a payment in an app shows
+  everything it was given.
+- **A Bot's edits stay in its folder while it works in two chats.** A command in one chat could
+  swap a folder for a link just as another chat saved a file there, and the file landed outside.
+  Edits and commands that run without asking now take turns in a Bot's folder, so a file may be
+  saved a moment later while a long command runs. An edit you allow yourself while a command of the
+  same Bot runs is not held back yet.
+- **"Asks for important things" sees more of the deletes in a Bot's command.** The command is now
+  read the way the shell reads it: a delete on a second line, in a loop, or through `bash -c`,
+  `env -S`, `find -exec`, `tar --to-command` or `python3 -c` asks, and so do `git checkout` of a
+  file, `zip -m` and a file outside the Bot's folder reached through `..` or a link. Before, each
+  ran without asking. A command that can't be read, or not quickly, asks too. What a program or a
+  script does by itself is not read: `make clean`, a script file, an editor's own delete, or code
+  that replaces a file still run without asking, inside the Bot's sandbox.
 - **An app's action that starts doing more is stopped.** When a connected app changes one of its
   actions, so that what only changed something now sends, deletes or pays, the action no longer
   goes through on the old setting. The Bot says the app's rules need making again, and nothing is
@@ -375,6 +397,11 @@ version with rough edges.
   Connect apps' status. A Bot that has used its saved rules thousands of times no longer slows it.
 - A page you come back to with Back or Forward no longer keeps its old connections open, so going
   back and forth can't stall the next page.
+- **Many OpenBots tabs in one browser work.** From the seventh tab on, Settings and the Bots' lists
+  used to wait for ever, because each open tab kept a connection and a browser has six. A tab you
+  don't see now lets go of its own and catches up when you come back; the count in its title can be a
+  minute old. With more than four in view at once, one says that its updates come late, and why. Tabs
+  left open from before this update still hold theirs: reload or close them.
 - Opening a Bot's panel no longer freezes OpenBots for a moment. An open tab no longer slowly
   gathers memory, and several tabs in one browser no longer hang on "Connecting to OpenBots…".
 - With a chat open, OpenBots uses about a third of the processor time it did.

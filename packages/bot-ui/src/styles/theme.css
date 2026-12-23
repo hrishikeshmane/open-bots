@@ -121,6 +121,8 @@
   --group: #f4f4f5;
   --group-border: transparent;
   --pill: #f0f0f2;
+  /* A key's cap on a lit row (the palette's chosen one): a step off that row that keeps the muted tier at 4.5:1. */
+  --keycap-lit: var(--control);
   --pill-hover: #e8e8eb;
   --popover: #ffffff;
   --shadow-popover: 0 0 0 1px rgb(0 0 0 / 6%), 0 12px 32px -12px rgb(0 0 0 / 22%);
@@ -200,6 +202,9 @@
   --error-foreground: #b91c1c;
   --error-surface: color-mix(in srgb, var(--error) 8%, transparent);
   --destructive: var(--error);
+  /* The red under white words (Remove, Discard): --error's hue, darker, in every palette. T3 writes them on
+     --error itself, 3.76:1 in light and 3.36:1 in dark; this is 5.0:1, and 4.6:1 at the hover's 90%. */
+  --destructive-fill: #dd1313;
   --destructive-foreground: var(--error-foreground);
   --success-foreground: #047857;
   /* T3's diff colours (apps/web index.css :root): an edited draft's added and removed words. */
@@ -393,6 +398,8 @@
   --group: #1a1a1a;
   --group-border: rgb(255 255 255 / 6%);
   --pill: #1f1f1f;
+  /* 5% of the ink was 4.37:1 under the palette's lit row. */
+  --keycap-lit: color-mix(in srgb, var(--text) 3%, transparent);
   --pill-hover: #282828;
   --popover: #1c1c1c;
   --shadow-popover: 0 0 0 1px rgb(255 255 255 / 7%), 0 16px 40px -12px rgb(0 0 0 / 70%);
@@ -677,6 +684,8 @@
   --color-icon-muted: var(--icon-muted);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  /* `text-destructive` writes words: in the red made for words (--error is 3.76:1 on white). Fills, borders and dots keep --error. */
+  --text-color-destructive: var(--destructive-foreground);
   --color-error: var(--error);
   --color-error-foreground: var(--error-foreground);
   --color-error-surface: var(--error-surface);
@@ -721,6 +730,7 @@
   --color-group: var(--group);
   --color-group-border: var(--group-border);
   --color-pill: var(--pill);
+  --color-keycap-lit: var(--keycap-lit);
   --color-pill-hover: var(--pill-hover);
   /* shell-s5 */
   --color-dialog: var(--dialog);
@@ -1353,6 +1363,13 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+}
+
+/* White words on the destructive fill: that element's own --destructive is the darker red, so its fill,
+   border, shadow and hover move together, and T3's copies stay verbatim. A dot, a tint or
+   the round Stop button (a mark, not words) keeps --error. */
+[class~="text-white"][class~="bg-destructive"] {
+  --destructive: var(--destructive-fill);
 }
 
 /* A filled pill's neighbours follow it (D142.3): in one row of buttons (Keep editing beside
