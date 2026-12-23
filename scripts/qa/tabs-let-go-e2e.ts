@@ -8,9 +8,10 @@
 //             quickly from tab to tab opens and closes none;
 //   shown     a handoff's card in a hidden tab, answered elsewhere: when the tab is shown again no frame draws its
 //             buttons. While the launcher's answer is held back it stays, and no key, click or tap on it sends
-//             anything. One that was in view is in every frame. One that still waits has them back in a moment: there, in view, on top, drawn in the
-//             tab's own picture, and a real click on Send goes through. What the page says of the card's opacity
-//             is not asked: after a switch of tabs Chrome can say 0 for a card that is drawn and works;
+//             anything. One that was in view is in every frame. One that still waits has them back in a moment:
+//             there, in view, on top, drawn in the tab's own picture, and a real click on Send goes through. What
+//             the page says of the card's opacity is not asked: after a switch of tabs Chrome can say 0 for a card
+//             that is drawn and works;
 //   discarded a tab the browser throws out to save memory gives its place up;
 //   windows   nine windows, all in view: four hold a stream, the others work and say why in one line, and one gets
 //             a place as soon as another is closed, crashes, is hidden or is put away for Back;
