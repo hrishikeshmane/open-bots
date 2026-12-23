@@ -8,7 +8,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { findNativeCodex } from "../lib/codexOffline.mjs";
-import { nativeCandidates } from "../lib/nativeClaude.mjs";
+import { launcherClaudePath, nativeCandidates } from "../lib/nativeClaude.mjs";
 
 const roots = [];
 after(() => {
@@ -113,5 +113,21 @@ describe("findNativeCodex (the Codex the offline suite runs and stamps)", () => 
     assert.deepEqual(said, []);
     // The setting is a choice: an old one named there is the one run.
     assert.equal(find([plain], { OPEN_BOTS_CODEX_NATIVE: path.join(old, "codex") }).version, "0.144.3");
+  });
+});
+
+describe("launcherClaudePath (the launcher's PATH for the Bots, as a script may use it)", () => {
+  it("is the PATH unchanged when its first `claude` is the native binary, and refused otherwise", () => {
+    const root = scratch();
+    const native = elf(path.join(root, "versions", "2.1.300"));
+    const linked = path.join(root, "linked");
+    fs.mkdirSync(linked);
+    fs.symlinkSync(native, path.join(linked, "claude"));
+    const wrapper = path.dirname(elf(path.join(root, "wrapper", "claude")));
+    const empty = path.join(root, "empty");
+    fs.mkdirSync(empty);
+    assert.equal(launcherClaudePath(native, `${empty}:${linked}:${wrapper}`), `${empty}:${linked}:${wrapper}`);
+    assert.throws(() => launcherClaudePath(native, `${wrapper}:${linked}`), /is .*wrapper\/claude, not the native .*refusing/);
+    assert.throws(() => launcherClaudePath(native, empty), /is missing, not the native/);
   });
 });
