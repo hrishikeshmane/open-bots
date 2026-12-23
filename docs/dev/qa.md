@@ -285,11 +285,13 @@ it did not come without `will-change: transform` on the feed's content (0 of 12 
 frames, against 12 of 12 over 12,433 with it), but at 2 it came without it too (6 of 6
 with garbage collection forced, 2 of 6 without), so taking the property away is no fix.
 
-Real input was not seen to bring it on: 0 of 180 runs of about three minutes (the same Chrome, garbage
-collection forced four times a second), by wheel, keys and finger, and through every moment in which
-OpenBots writes `scrollTop` itself: a reply growing at the end, the same with the wheel going up and
-back, "Jump to latest", sending, a long message typed, an older page landing. The loop froze 6 pages of
-6 there. Not tried: a computer with a real GPU, a window with a head.
+Real input was not seen to bring it on: 0 of 246 runs of three to five minutes, by wheel, keys and
+finger, and through every moment in which OpenBots writes `scrollTop` itself: a reply growing at the
+end, the same with the wheel going up and back, "Jump to latest", sending, a long message typed, an
+older page landing. The two with a reply growing are 96 of those runs: 822 finished replies over
+1,063,781 frames. All on tree 234c85e21, Chrome for Testing 151.0.7922.34, headless, at a pixel ratio of
+2 (12 runs of mixed input at 1), garbage collection forced four times a second. The loop froze 6 pages
+of 6 there. Not tried: a computer with a real GPU, a window with a head.
 
 The `memory` phase used to scroll with such a loop, and about one run in three on the runners ended in
 "no frame for 10 s" and then `stream` in "no answer within 60000 ms". It now scrolls with real wheel
@@ -1176,6 +1178,11 @@ kept in `unknown`; every request is in `log`.
 local stub model, no credentials): a first turn that fails before Claude saved anything, then the
 next send just replies with the earlier message handed over, by the pinned server's own recovery
 (T3 #37610). It is the canary for a server bump: the launcher no longer repairs the session itself.
+The launcher looks at the Bots' instance 5 s after it starts and then every 30 s, and a turn under way
+ends when that look rewrites the instance ("The provider event stream closed unexpectedly"). So the
+script uses the launcher's own PATH, which has no sandbox tools until it installs them, and sends
+nothing before the look has written what it had to write. On a computer with its own bwrap and socat it
+hides them (`--hide`: the same anywhere) and sends right after a look, 30 s before the next.
 
 ## Faces while a reply streams
 
@@ -1396,6 +1403,7 @@ means read from the code and not yet shown by a run.
 | `sharing-e2e.ts` | "a: export says the knowledge file is included, and carries it" | once in four runs; 3 of 3 alone, both before and after the changes that run had | Not known. |
 | `settings-modal-e2e.ts` | "1440: every row in sections.ts is on its page" (`notifications#check-ins` missing, the page still saying "Checking…" under Push) | once in a whole-suite run on a GitHub runner (shard 2, the script 326 s); 1 of 1 here on the old script with the launcher's answers held 8 s for that row (CDP `Fetch`) | Fixed in the script. The Quiet hours group (its Morning brief and Check-ins rows) is drawn only once the launcher answered the push settings and the brief (`PushSettings.tsx`, `ProactiveSettings.tsx`), and the launcher's stream sends its first snapshot once every topic the page watches has answered. The script gave each row 6 s from the page load. It now waits up to 30 s for the page's own loading rows (`push-loading`, `brief-loading`) to go, then 6 s for the row, and its detail says which (`loaded`). Same hold after: 1 of 1 passes; with the `push-loading` id taken out, the old failure again. A person sees "Checking…" under Push until the answer comes, never for good; a search result's row was lit only if it was drawn within 2 s then (`reveal.ts`; now whenever it is drawn, `settings-links-e2e.ts`). |
 | `feed-window-e2e.ts` | "open (first load)" (both its checks: the chat opened at the top of the loaded rows, gap 65,076 px) | 4 of 4 runs (on `main` and two branches of it) at load 37 to 104; 0 of 6 at load 3 to 12 on a later tree and 0 of 6 on a later `main`; with the page's CPU slowed 8 times, 4 of 4 on the old script | Fixed in the script. The seeded chat's turns all came after the server's first read mark, so until a page marks it read it opens at its "New" line (designed). The script relied on the page the pairing link lands on (it shows this chat) marking it read within a fixed 1.5 s; on a slow page it had not, and the first load opened at the line. It now waits until the server's read mark reaches the chat's newest message, as its own check ("open setup: the chat is read on the server before it opens"; 35 to 58 ms at low load, 2 to 4 s with the CPU slowed 8 times). After: 3 of 3 with the CPU slowed 8 times, 6 of 6 at load 3 to 13. |
+| `claude-stale-session-e2e.ts` | "1: the first turn fails before Claude starts" ("The provider event stream closed unexpectedly") | 3 of 20 on runners on `main` | Fixed in the script. It gave the Bots a PATH of its own, and the launcher's look put its own back while the turn ran, which ends the turn. Sent 0.3 to 0.8 s before that look: 5 of 6 cut; after, 0 of 18 turns (6 runs, each turn sent just before a look). |
 | `feed-window-e2e.ts` | "memory: ran to the end" and then "stream: ran to the end" ("no frame for 10 s", "no answer within 60000 ms") | on runners with two lanes: 11 of 24 on `main` 0ddd41d30 | Traced: the page waits inside Chrome for good ("A page that waits for Chrome" above). The script's own loop, a `scrollTop` write in every frame, brought it on; it scrolls with real wheel input now. |
 | `sign-in-state-e2e.ts` | "the computer's browser is never asked about a code no screen shows" | 2 of 5 runs at load 8 to 100 | Fixed in the script. It held the launcher's answer 2.5 s while it made the link; when the link took longer, the code was on screen and the computer rightly asked. That page now never gets the answer, and each pairing must be the case it stands for. |
 | `settled-chats-e2e.ts` | "(d) the newest side chat opens by its URL with its message" (a title, no message) | once at load 29 to 103; every run with the page's CPU slowed 20 times | Fixed in the script: it read at the title, drawn while the page still says "Loading the conversation". It waits for the title and a message. After: 3 of 3 slowed 20 times. |

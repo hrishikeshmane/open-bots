@@ -32,7 +32,7 @@
 //            that writes scrollTop every frame, in a browser of its own, while garbage is collected.
 //            Chrome's main thread ends up waiting for its own compositor for good (docs/dev/qa.md "A page
 //            that waits for Chrome"): FAIL is that fault still there.
-//            Never a gate: at a pixel ratio of 2 the loop froze 6 pages of 6, real input 0 of 180 runs.
+//            Never a gate: at a pixel ratio of 2 the loop froze 6 pages of 6, real input 0 of 246 runs.
 // A page that does not answer is asked why (whyNoAnswer): its main thread asleep (waiting for the
 // browser itself), busy (and where), its frames stopped, or a loop still going with frames coming; a
 // wait for a frame that never comes ends by itself.
