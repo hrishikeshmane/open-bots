@@ -11,13 +11,18 @@
 //
 // A chat is looked at after each of its turns, and once when the server's list is read (a restart, a
 // new connection), when its session may still be alive. Not only after a card was seen open in it:
-// the server lists a chat at most every 50 ms, so a card answered at once is never listed. Asked to end, a session leaves
-// the server's record before its process is gone, so its absence proves nothing: the chat stays
-// watched until a live session of it is seen that was told nothing, the next turn's. One that is
-// seen again is ended again, and one that couldn't be read or asked is tried again; each is logged.
+// the server lists a chat at most every 50 ms, so a card answered at once is never listed. The record
+// read then is never older than the row that led to it: the server lists a change once it is stored,
+// with a row read from the same database, and Claude hears an answer only once that is stored. So "it
+// was told nothing" holds until the chat works again.
+//
+// Asked to end, a session leaves the server's record before its process is gone, so its absence
+// proves nothing: the chat stays watched until a live session of it is seen that was told nothing,
+// the next turn's. One that is seen again is ended again, and one that couldn't be read or asked is
+// tried again; each is logged.
 import { BOTS_INSTANCE_ID } from "./config.mjs";
 
-/** Between looks while it can't be read, or its record is behind the list; the last one repeats. */
+/** Between looks while it can't be read, or its record is ahead of the list; the last one repeats. */
 export const LOOK_AGAIN_MS = Object.freeze([2_000, 10_000, 30_000, 60_000]);
 /** The server keeps a quiet Claude process for minutes, and one it holds open at most 4 hours. */
 const ALIVE_AT_MOST_MS = 5 * 60 * 60_000;
@@ -88,7 +93,7 @@ export function createSessionAllows({ lookups, log = () => {}, now = Date.now, s
     if (outcome === "busy") {
       if (entry.asked) log(`session allows: ${id}: its Claude session was asked to end and still runs; ending it again once the chat is quiet`);
       entry.asked = false;
-      // The list says when that is over. When it says so already, the record is a moment behind.
+      // The list says when that is over. When it says quiet already, a turn is about to begin.
       if (!working(entry.row)) again(entry);
       return;
     }

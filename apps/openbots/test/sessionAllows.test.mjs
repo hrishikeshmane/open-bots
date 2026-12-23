@@ -93,6 +93,18 @@ describe("a session an older page allowed to go on without asking", () => {
     assert.deepEqual(asked, ["c1"]);
   });
 
+  it("a helper's card answered after the turn is over is found once the helper is done", async () => {
+    // The turn's end is listed with the helper still at work: nothing is looked at yet, nor given up.
+    await see(turn());
+    await see(row({ backgroundTasks: 1 }));
+    await see(row({ backgroundTasks: 1, pendingRuntimeRequest: { id: "q2", kind: "file-change" } }));
+    await see(row({ backgroundTasks: 1 }));
+    assert.deepEqual([asked, watch.watching()], [[], ["c1"]]);
+    answers.push("restarted");
+    await see(row());
+    assert.deepEqual(asked, ["c1"]);
+  });
+
   it("with a message queued behind the turn it waits for that turn too, and ends the session after it", async () => {
     // The list is quiet for a moment between the two; the record says a run is about to start.
     answers.push("busy", "restarted");

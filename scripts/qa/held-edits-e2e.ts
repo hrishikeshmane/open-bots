@@ -195,7 +195,9 @@ try {
     const early = !fs.existsSync(path.join(folder, "done.txt"));
     await ended(run.tag, other);
     await sleep(1_500);
-    check("deny: works while the Allow waits, and nothing is saved then or later", waited && early && saved(name).where === null, { waited, early, ...saved(name) });
+    const at = saved(name);
+    const why = at.where !== null ? "an edit was saved" : !early ? "the command had already ended" : !waited ? "the card didn't say it waits" : undefined;
+    check("deny: works while the Allow waits, and nothing is saved then or later", why === undefined, why === undefined ? undefined : { why, ...at });
   }
 
   if (wants.has("back")) {
