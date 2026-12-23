@@ -141,6 +141,14 @@ const type = (element: HTMLElement, value: string) =>
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(element, value);
     element.dispatchEvent(new Event("input", { bubbles: true }));
   });
+/** The app is on another computer now (its answers as `world` has them). */
+async function changeComputer(name: string) {
+  world.server = name;
+  await act(async () => {
+    for (const listener of switched) listener();
+  });
+  await settle();
+}
 const search = () => document.querySelector<HTMLInputElement>("[data-testid=connect-apps-page] input")!;
 const valueOf = (testId: string) => ($(testId) as HTMLInputElement | null)?.value ?? null;
 
@@ -281,16 +289,44 @@ describe("what a person typed in Connect apps stays while apps get ready, stop a
     await render(ConnectAppsPage);
     await act(async () => pushView({ kind: "url", url: "" }));
     await type($("url-key")!, "sk-typed-here");
-    world.server = `${world.server}-other`;
-    await act(async () => {
-      for (const listener of switched) listener();
-    });
-    await settle();
+    await changeComputer(`${world.server}-other`);
     expect(valueOf("url-key")).toBe("");
   });
 });
 
+describe("from one computer's apps to another's", () => {
+  it("never shows a typed key on the other one, also when both were looked at before", async () => {
+    const one = world.server;
+    const other = `${one}-other`;
+    await render(ConnectAppsPage);
+    await changeComputer(other);
+    await changeComputer(one);
+    // Both have answered in this page load. The next answers are held, so what shows meanwhile is seen.
+    for (const [from, to] of [[one, other], [other, one]] as const) {
+      expect(world.server).toBe(from);
+      await act(async () => pushView({ kind: "url", url: "" }));
+      await type($("url-key")!, "sk-typed-here");
+      executor.held = true;
+      await changeComputer(to);
+      expect($("connectors-loading"), to).not.toBeNull();
+      expect($("url-key"), to).toBeNull();
+      await executor.answer();
+      await settle();
+      expect(valueOf("url-key"), to).toBe("");
+    }
+  });
+});
+
 describe("a Bot's Apps page", () => {
+  it("says no apps are connected on another computer without apps, though the first one had them", async () => {
+    await render(BotAppsPage);
+    expect($("grant-editor")).not.toBeNull();
+    world.status = OFF;
+    await changeComputer(`${world.server}-other`);
+    expect($("bot-apps-none")).not.toBeNull();
+    expect($("grant-editor")).toBeNull();
+  });
+
   it("keeps the unsaved choices while apps stop and start again", async () => {
     await render(BotAppsPage);
     await click("add-app");
