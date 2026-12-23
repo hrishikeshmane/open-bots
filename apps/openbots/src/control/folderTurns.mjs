@@ -17,11 +17,15 @@ export const UNSEEN_EDIT_MS = 3_000;
 /** "unreported": its run ended with no word of how it did (t3-adapter UNREPORTED_STATUS). */
 const OVER = new Set(["completed", "failed", "cancelled", "interrupted", "unreported"]);
 
-/** Whether a chat has a command that started and is not over: one whose card still waits has not started. */
-export function chatRunsCommand(chat) {
-  const waiting = new Set((chat?.pending?.approvals ?? []).map((approval) => approval.nativeId).filter((id) => typeof id === "string"));
-  return (chat?.items ?? []).some((item) => item.kind === "command" && !OVER.has(item.status) && !waiting.has(item.nativeId));
-}
+const cardsOf = (chat) => new Set((chat?.pending?.approvals ?? []).map((approval) => approval.nativeId).filter((id) => typeof id === "string"));
+/** The commands of a chat that are not over, but for those whose card still waits in it: they have not started. */
+const commandsIn = (chat) => {
+  const waiting = cardsOf(chat);
+  return (chat?.items ?? []).filter((item) => item.kind === "command" && !OVER.has(item.status) && !waiting.has(item.nativeId));
+};
+
+/** Whether a chat has a command that started and is not over. */
+export const chatRunsCommand = (chat) => commandsIn(chat).length > 0;
 
 /**
  * `threadsIn(folder)`: the folder's chats as the shell lists them, or null while it isn't known;
@@ -40,18 +44,39 @@ export function createFolderTurns({ threadsIn, readChat, sleep = (ms) => new Pro
   /** How many commands were allowed per folder: one allowed and let go during a look is known by it. */
   const allowed = new Map();
 
-  /** Whether some chat of the folder shows a command that may be running. */
+  /**
+   * Whether some chat of the folder shows a command that may be running. A helper's chat is looked at
+   * as well: one still at work counts as background work of the chat that started it, and would hold
+   * its own edit up for as long as it works; a subagent's has no run of its own, and is known only
+   * from the chat that started it, which also shows its cards.
+   */
   async function chatsRunCommand(folder) {
     const threads = threadsIn(folder);
     if (threads === null) return true;
+    const listed = new Set(threads.map((thread) => thread.id));
+    /** Each chat to look at, and the one that started it. */
+    const chats = new Map();
     for (const thread of threads) {
-      if ((thread.backgroundTasks ?? 0) > 0) return true;
-      if (typeof thread.activeRunId !== "string" || thread.activeRunId === "") continue;
-      try {
-        if (chatRunsCommand(await readChat(thread.id))) return true;
-      } catch {
-        return true;
+      const helpers = (thread.backgroundHelpers ?? []).filter((id) => listed.has(id));
+      if ((thread.backgroundTasks ?? 0) > helpers.length) return true;
+      for (const id of helpers) chats.set(id, thread.id);
+      if (typeof thread.activeRunId === "string" && thread.activeRunId !== "" && !chats.has(thread.id)) chats.set(thread.id, null);
+    }
+    try {
+      for (const [id, parent] of chats) {
+        const chat = await readChat(id);
+        for (const item of chat?.items ?? []) {
+          if (item.kind === "subagent" && !OVER.has(item.status) && typeof item.childThreadId === "string" && !chats.has(item.childThreadId)) chats.set(item.childThreadId, id);
+        }
+        const commands = commandsIn(chat);
+        if (commands.length === 0) continue;
+        if (parent === null) return true;
+        // Read after the helper's chat: a card that still waits now had not been answered then.
+        const waiting = cardsOf(await readChat(parent));
+        if (commands.some((item) => !waiting.has(item.nativeId))) return true;
       }
+    } catch {
+      return true;
     }
     return false;
   }
