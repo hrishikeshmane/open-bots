@@ -14,10 +14,13 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
+        side: [old, new]
         run: [1, 2]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with: { submodules: false, fetch-depth: 1, persist-credentials: false }
+      - if: matrix.side == 'old'
+        run: cp scripts/qa/browsers-old.ts /tmp/ && git fetch -q --depth 1 https://github.com/${{ github.repository }} 0ddd41d304eca40b18d487c9351616b815a6e742 && git checkout -q FETCH_HEAD && cp /tmp/browsers-old.ts scripts/qa/
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26.14.0 }
       - run: npm install -g corepack@0.36.0 && corepack enable
@@ -26,4 +29,4 @@ jobs:
       - name: Measured
         env:
           MEASURE_BROWSER: ${{ matrix.browser }}
-        run: node scripts/qa/browsers-measure.ts 2>&1 | grep -vE '[A-Za-z0-9_-]{40,}'
+        run: node scripts/qa/browsers-old.ts 2>&1 | grep -vE '[A-Za-z0-9_-]{40,}'
