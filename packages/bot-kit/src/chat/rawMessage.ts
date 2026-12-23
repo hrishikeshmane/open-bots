@@ -82,6 +82,8 @@ export interface RawMessage {
   readonly headers: ReadonlyArray<readonly [name: string, value: string]>;
   /** Lines in the header block that aren't headers (so something there wasn't read). */
   readonly unreadLines: number;
+  /** Its text, when the message is one plain text as it stands; null when it is anything else (parts, HTML, an encoding). */
+  readonly text: string | null;
 }
 
 /**
@@ -104,7 +106,10 @@ export function parseRawMessage(raw: string): RawMessage | null {
     if (match) headers.push([match[1]!.toLowerCase(), decodeWords(match[2]!.trim())]);
     else unreadLines += 1;
   }
-  return headers.length > 0 ? { headers, unreadLines } : null;
+  const all = (name: string) => headers.filter(([header]) => header === name).map(([, value]) => value.toLowerCase());
+  const plain = all("content-type").every((type) => /^text\/plain\s*(?:;\s*charset="?(?:utf-8|us-ascii)"?\s*)?$/.test(type)) && all("content-transfer-encoding").every((encoding) => /^(?:7bit|8bit|binary)$/.test(encoding));
+  const text = plain ? (end === -1 ? "" : message.slice(end).replace(/^\r?\n\r?\n/, "").replace(/\r\n/g, "\n")) : null;
+  return headers.length > 0 ? { headers, unreadLines, text } : null;
 }
 
 /** The first value of each header of a raw message (for its Subject), or null. */

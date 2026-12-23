@@ -41,6 +41,7 @@ import { getAllowlist, getManifest } from "./connectors.mjs";
 import { RULE_DAILY_CAP, loadDestinationKit, matchDestination, qualifyDestination } from "./ruleDestination.mjs";
 import { emitRuleEvent } from "./ruleEvents.mjs";
 import { registrableDomain } from "../computer/psl.mjs";
+import { linkedPlace } from "./editGrant.mjs";
 import { commandReady, EDIT_TOOLS, matchCommand, matchEdit, matchWebHost, qualifyEdit, qualifyWebHost } from "./ruleMatch.mjs";
 import { addRule, browserSiteProblem, recordRuleUse, usableRules } from "./rules.mjs";
 import { botLevel, loadPermissionsKit, recordLevelUse } from "./permissions.mjs";
@@ -817,7 +818,22 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     return { ok: true, bot, card, closed, qualified };
   }
 
+  /**
+   * Where an edit card's file really is when a link on its way leads somewhere else than its path
+   * reads, else null. Claude Code writes through links, and a Bot's own shell can make one, so the
+   * card says so. Any chat of the Bot, whoever started it.
+   */
+  async function leadsTo(botId, threadId, requestId) {
+    if (lookups === null || !shellReady) return null;
+    const thread = threads.get(threadId);
+    const bot = thread === undefined ? null : botOf(thread);
+    if (bot === null || bot.botId !== botId) return null;
+    const card = ruleCard(await lookups.threadChat(threadId), requestId, { ...(await cardHelpers()), instances: [RULES_INSTANCE_ID, ...(paths.devRuleOfferInstances ?? [])] });
+    return card.ok && card.kind === "edit" ? linkedPlace(card.file, projects.get(thread.projectId)?.workspaceRoot ?? bot.folder) : null;
+  }
+
   return {
+    leadsTo,
     start() {
       void run();
       codexTurns.start();

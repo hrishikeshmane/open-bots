@@ -12,6 +12,7 @@ import { batchTitle, clampWords, FILE_CONTENT_NOTE, folderRelativeTarget, type B
 import type { BatchItemView, BatchPhase } from "@open-bots/bot-ui/chat/BatchApproval";
 import { useCallback, useRef, useState } from "react";
 
+import { visibleText } from "@open-bots/bot-kit/bots";
 import { assessDraft, respondToApproval, respondToDraft, type DraftDestinationContext, type RowController } from "./FeedRow";
 import type { ChatController } from "./useChat";
 
@@ -69,7 +70,7 @@ export function useBatchAnswers(controller: Pick<ChatController, "chat"> & Pick<
 }
 
 /** A batch's rows as the card shows them: the target in full, one line, what a single card would ask you to confirm. */
-export function batchItemViews(batch: DecisionBatch, context: { readonly drafts: DraftDestinationContext | null; readonly botFolder: string | null }): ReadonlyArray<BatchItemView> {
+export function batchItemViews(batch: DecisionBatch, context: { readonly drafts: DraftDestinationContext | null; readonly botFolder: string | null; readonly leadsTo?: (requestId: string) => string | null }): ReadonlyArray<BatchItemView> {
   return batch.rows.map((row): BatchItemView => {
     if (row.kind === "draft") {
       const where = assessDraft(row, context.drafts);
@@ -105,14 +106,15 @@ export function batchItemViews(batch: DecisionBatch, context: { readonly drafts:
     const target = context.botFolder !== null ? folderRelativeTarget(row.detail ?? "", context.botFolder) : (row.detail ?? "");
     const outside = context.botFolder !== null && target.split("\n").some((line) => line.startsWith("/"));
     const { request } = row;
+    const place = context.leadsTo?.(row.approval.requestId) ?? null;
     return {
       key: row.key,
       requestId: row.approval.requestId,
       targetLabel: target.includes("\n") ? "Paths" : "Path",
-      target,
+      target: visibleText(target),
       // T3's own words for a file change ("Changed files") say nothing a row doesn't.
       summary: request.prompt !== null && !/^(changed?|edit|write)\s+files?\.?$/i.test(request.prompt.trim()) && !request.prompt.includes(target) ? request.prompt : null,
-      flags: outside ? ["Outside the Bot's folder"] : [],
+      flags: [...(outside ? ["Outside the Bot's folder"] : []), ...(place === null ? [] : [`A link leads to ${visibleText(place)}`])],
       needsTick: false,
       detail: (
         <div className="grid gap-1.5 text-12.5">

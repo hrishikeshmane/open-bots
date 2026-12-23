@@ -49,6 +49,31 @@ reason to answer:
    written. An edit that waited five minutes is the owner's card. The session's edit grant is refused
    while a command runs.
 
+### Not held: an edit a person allows while a command runs
+
+A person's Allow goes from the page, the phone or the terminal straight to the server. The launcher
+is not asked, so the edit takes no turn in the folder. Commands that run in another chat of the Bot
+while the card waits can then change where the path leads. Measured with Claude Code 2.1.352, the
+test itself changing the folder in the place of those commands:
+
+| the folder on the path | what the card says | where the file goes |
+| --- | --- | --- |
+| plain when Claude asks, a link when allowed | nothing | nowhere: Claude Code refuses, the path no longer leads where it did |
+| a link all along | the real place | the real place, as allowed |
+| a link when Claude asks, plain when the card is drawn, a link when allowed | **nothing** | **through the link** |
+| back and forth every 30 ms, allowed after a second | nothing on 22 of 40 cards | outside for 12 of 40, 9 of them with nothing on the card |
+
+What holds then:
+
+- The card names the place as it is when the card is drawn. It is not looked at again.
+- Claude Code refuses when the path leads somewhere else than when it asked. It doesn't know what
+  the card said.
+- Claude's own deny rules still hold behind a link: `.ssh`, the launcher's folders and the Bot's
+  `.claude` were refused.
+- Nothing else holds. The person's other files (`.bashrc`, `.config`, `.local/bin`) and another
+  Bot's `MEMORY.md` were written, because the edit tools run outside the sandbox.
+- A Deny writes nothing, whatever the path does.
+
 Levels live in `<state>/control/permissions.json` (0600, denied to Bots). The API is
 `GET /v1/permissions` and `PUT /v1/permissions` with `{ defaultLevel }` or `{ bot, level|null }`
 (admin scope). Answers go to `permission-uses.jsonl` and come back through
