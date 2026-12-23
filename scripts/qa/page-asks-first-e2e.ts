@@ -46,6 +46,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { withLockSync } from "../../apps/openbots/src/lock.mjs";
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
@@ -585,7 +586,9 @@ try {
   const savedKey = () => first.page.evaluate("Object.values(JSON.parse(localStorage.getItem('openbots:launcher-control:v2') ?? '{}')).map((entry) => entry.token.split('.')[0].slice(4)).join()") as Promise<string>;
   await until("the tab to be connected", () => first.page.evaluate(CONNECTED), 60_000, 100);
   const forgotten = await savedKey();
-  fs.writeFileSync(record, JSON.stringify({ ...(JSON.parse(fs.readFileSync(record, "utf8")) as object), browsers: [], ended: [] }));
+  // Under the launcher's own lock: it notes when a browser was seen (the first call after each start), and a note
+  // begun before this write would put the whole list back.
+  withLockSync(path.join(path.dirname(record), "browsers.lock"), () => fs.writeFileSync(record, JSON.stringify({ ...(JSON.parse(fs.readFileSync(record, "utf8")) as object), browsers: [], ended: [] })));
   // New tabs: what one of them opened before would count among its sockets.
   const home = await newTab(`${web}/`);
   const beside = await newTab(`${web}/bots/${SLUG}`);
