@@ -399,76 +399,57 @@ try {
   await goto(bot);
   await connected();
   say(`one window, one tab: ${await run("document.visibilityState + ', focus ' + document.hasFocus()")}`);
-  await sleep(5_000);
-  report("1. sent by another client, nothing asks the page", await messages("quiet", N), await sleep(8_000).then(read));
-
-  const typed = [];
-  for (let i = 0; i < N; i += 1) {
-    const key = token("typed");
-    await browser.type(`Are you there ${key}`);
-    typed.push({ key, at: Date.now() });
-    await sleep(5_000);
-  }
-  await sleep(6_000);
-  report("2a. typed in the page: its own bubble (ms from the Enter that was given)", typed, await read());
-  report("2b. ... and the Bot's reply", typed, await read(), "reply ");
-
-  const polled = [];
-  for (let i = 0; i < N; i += 1) {
-    const one = await send(token("polled"));
-    const said = await until("the message", () => run(`document.querySelector('[data-testid=chat-feed]')?.textContent.includes(${JSON.stringify(one.key)}) === true`), 20_000, 50).then(() => Date.now() - one.at, () => "never");
-    polled.push({ ...one, said });
+  await sleep(3_000);
+  /** The script before: a new session for each message, counted in the time, and the page asked every 50 ms. */
+  const both = async (name: string, n: number) => {
+    for (let i = 0; i < n; i += 1) {
+      const line: Array<string> = [];
+      for (const way of ["new session", "kept session"]) {
+        const key = token(way === "new session" ? "old" : "kept");
+        const from = Date.now();
+        let opened = from;
+        if (way === "new session") await withT3Script(admin, (client) => ((opened = Date.now()), client.send(threadId, `Are you there ${key}`)));
+        else await link2.send(`Are you there ${key}`);
+        const told = Date.now();
+        const said = await until("the message", () => run(`document.querySelector('[data-testid=chat-feed]')?.textContent.includes(${JSON.stringify(key)}) === true`), 20_000, 50).then(() => Date.now() - from, () => "never");
+        await sleep(300);
+        const times = await read();
+        line.push(`${way}: opened ${opened - from}, answered ${told - from}, another client ${after(from, link2.seen(key))}, socket ${after(from, times.got[key])}, frame ${after(from, times.frame[key])}, driver ${said}`);
+        await sleep(700);
+      }
+      say(`${name} ${i + 1}: ${line.join(" || ")}`);
+    }
+  };
+  /** What the server did in that time, by its own trace. */
+  const traces = (dir: string): Array<string> => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? traces(path.join(dir, entry.name)) : entry.name.startsWith("server.trace.ndjson") ? [path.join(dir, entry.name)] : []));
+  const firsts = [];
+  for (let i = 0; i < 4; i += 1) {
+    firsts.push(await send(token("first")));
     await sleep(3_000);
   }
-  await sleep(3_000);
-  report("3. the page asked every 50 ms, as the script before did", polled, await read());
-  say(`   the driver saw it after: ${polled.map(({ said }) => said).join(" ")}`);
-
-  await run("(window.__late.beat(), 1)");
-  await sleep(1_000);
-  const beaten = await messages("beat", N);
-  await sleep(4_000);
-  const beat = await read();
-  report("4. with a timer and a frame loop of the probe's own", beaten, beat);
-  say(`   stops of the page over 400 ms [what, at, ms]: ${JSON.stringify(beat.gaps).slice(0, 600)}`);
-
-  say("5. a message right after the page is loaded, ten loads");
-  for (let i = 0; i < N; i += 1) {
-    const from = Date.now();
-    await goto(bot);
-    await connected();
-    const ready = Date.now() - from;
-    const one = await send(token("load"));
-    await sleep(16_000);
-    const times = await read();
-    say(`   load ${i + 1}: page script after ${times.loaded - from}, chat shown ${ready}, sockets ${JSON.stringify(times.sockets.map((socket) => [socket.made, socket.open, socket.first, socket.closed].map((at) => (at === null || at === undefined ? null : at - from))))}; sent at ${one.at - from}: another client ${after(one.at, link2.seen(one.key))} | socket ${after(one.at, times.got[one.key])} | page ${after(one.at, times.drawn[one.key])} | frame ${after(one.at, times.frame[one.key])} ${times.seen[one.key] ?? ""}`);
+  report("the first messages after the start", firsts, await read());
+  const from = firsts[0]!.at;
+  const took = firsts[0]!.told - from;
+  const spans: Array<readonly [number, number, string]> = [];
+  for (const file of traces(scratch)) for (const line of readText(file).split("\n")) {
+    try {
+      const span = JSON.parse(line) as { startTimeUnixNano?: string; durationMs?: number; name?: string };
+      const at = Number(span.startTimeUnixNano) / 1e6 - from;
+      if (span.durationMs !== undefined && at <= took && at + span.durationMs >= 0 && span.durationMs > Math.max(15, took / 15)) spans.push([Math.round(at), Math.round(span.durationMs), String(span.name)]);
+    } catch {}
   }
-
-  for (const type of ["tab", "window"] as const) {
-    const handles: Array<Handle> = [browser.first];
-    for (const many of type === "tab" ? [3, 6, 9] : [2, 3, 6]) {
-      while (handles.length < many) {
-        handles.push(await open(type));
-        await goto(bot);
-        await connected().catch(() => undefined);
-      }
-      await sleep(5_000);
-      const sent = await messages(type, 5);
-      await sleep(16_000);
-      say(`6. ${many} ${type}s of the same chat, the last opened in front; five messages`);
-      for (const [n, handle] of handles.entries()) {
-        await front(handle);
-        const times = await read();
-        say(`   ${type} ${n + 1}: ${[...new Set(sent.map(({ key }) => times.seen[key] ?? "nothing came"))].join("/")}: another client ${sent.map(({ key, at }) => after(at, link2.seen(key))).join(" ")} | socket ${sent.map(({ key, at }) => after(at, times.got[key])).join(" ")} | frame ${sent.map(({ key, at }) => after(at, times.frame[key])).join(" ")}`);
-      }
-      await front(handles.at(-1)!);
-    }
-    // Closed again but for the first: the next kind starts with one.
-    for (const handle of handles.slice(1)) {
-      await front(handle);
-      await goto("about:blank");
-    }
-    await front(browser.first);
+  for (const [at, ms, name] of spans.sort((x, y) => x[0] - y[0] || y[1] - x[1]).slice(0, 70)) say(`   span ${at} +${ms} ${name}`);
+  await both("one tab", 5);
+  const wins: Array<Handle> = [];
+  for (let n = 0; n < 6; n += 1) {
+    wins.push(await open("window"));
+    await goto(bot);
+    await connected().catch(() => undefined);
+  }
+  await sleep(3_000);
+  for (const [n, handle] of wins.entries()) {
+    await front(handle);
+    await both(`window ${n + 1} of 6`, 1);
   }
   await browser.end();
 } catch (error) {

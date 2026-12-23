@@ -16,8 +16,6 @@ jobs:
         browser: [safari]
         side: [main, asks]
         run: [1, 2]
-        include:
-          - { browser: firefox, side: main, run: 1 }
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with: { submodules: false, fetch-depth: 1, persist-credentials: false }
