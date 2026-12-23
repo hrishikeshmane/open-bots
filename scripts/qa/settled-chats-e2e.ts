@@ -92,6 +92,8 @@ const paletteState = (label: string) =>
      const groups = [...(popup?.querySelectorAll('[data-slot=command-group]') ?? [])].map((group) => ({ label: group.querySelector('[data-slot=command-group-label]')?.textContent ?? '', items: [...group.querySelectorAll('[data-slot=command-item]')].map((item) => item.textContent) }));
      return { groups, empty: popup?.querySelector('[data-testid=palette-empty]')?.textContent ?? null, status: popup?.querySelector('[data-testid=palette-status]')?.textContent ?? null };`,
   );
+/** A side chat with its message: its title shows a while before it, over "Loading the conversation". */
+const sideChatOpens = until("document.querySelector('[data-testid=user-message]') || document.querySelector('[data-testid=chat-missing]')");
 /** Waits for the palette's search to finish (a result naming `text`, an empty state, or the timeout). */
 const paletteSettles = (text: string, ms = 15_000) => until(`(() => { const p = document.querySelector('[data-testid=command-palette]'); return !!p && (p.textContent.includes(${JSON.stringify(text)}) && !p.querySelector('[data-testid=palette-status]')?.textContent?.match(/Searching/i)); })()`, ms);
 /**
@@ -293,13 +295,13 @@ try {
     { press: "Escape" },
     // (d) The oldest side chat by its URL (and the newest, for comparison).
     { goto: `${web}${oldestPath}` },
-    until("document.querySelector('[data-testid=side-chat-title]') || document.querySelector('[data-testid=chat-missing]')", 20_000),
+    sideChatOpens,
     ...dark,
     { sleep: 2_500 },
     json("url-oldest", `return { path: location.pathname, title: document.querySelector('[data-testid=side-chat-title]')?.textContent ?? null, missing: document.querySelector('[data-testid=chat-missing]')?.textContent ?? null, messages: [...document.querySelectorAll('[data-testid=user-message]')].map((node) => node.textContent), inList: !!document.querySelector('[data-testid=details-chats] [data-testid=chat-row][data-thread="${sideIds[0]}"]') };`),
     { screenshot: path.join(out, "05-oldest-by-url-1440-dark.png") },
     { goto: `${web}${newestPath}` },
-    until("document.querySelector('[data-testid=side-chat-title]') || document.querySelector('[data-testid=chat-missing]')", 20_000),
+    sideChatOpens,
     { sleep: 2_000 },
     json("url-newest", "return { title: document.querySelector('[data-testid=side-chat-title]')?.textContent ?? null, missing: document.querySelector('[data-testid=chat-missing]')?.textContent ?? null, messages: [...document.querySelectorAll('[data-testid=user-message]')].map((node) => node.textContent) };"),
     // Last (a page after it may not load): the ⌘K message result for the oldest side chat, opened.
@@ -312,7 +314,7 @@ try {
     paletteSettles("receipt batch 01"),
     { sleep: 2_500 },
     { eval: "(() => { const item = [...document.querySelectorAll('[data-testid=command-palette] [data-slot=command-item]')].find((node) => node.textContent.includes('receipt batch 01')); item?.click(); return 'noop'; })()" },
-    until("document.querySelector('[data-testid=side-chat-title]') || document.querySelector('[data-testid=chat-missing]')", 20_000),
+    sideChatOpens,
     { sleep: 2_000 },
     json("search-open-oldest", "return { path: location.pathname, title: document.querySelector('[data-testid=side-chat-title]')?.textContent ?? null, missing: document.querySelector('[data-testid=chat-missing]')?.textContent ?? null };"),
     { screenshot: path.join(out, "07-search-result-oldest-opened-1440-dark.png") },
