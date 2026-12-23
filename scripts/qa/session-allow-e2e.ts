@@ -202,13 +202,13 @@ try {
   const pressAll = async (label: string, only = Object.keys(CARDS)) => {
     for (let from = 0; from < only.length; from += 5) {
       const names = only.slice(from, from + 5);
-      const chats: Array<{ name: string; threadId: string; offered: boolean; chip: boolean; outcome: Record<string, string>; untouched: () => boolean }> = [];
+      const chats: Array<{ name: string; threadId: string; offered: boolean; chip: boolean; revoked: boolean; outcome: Record<string, string>; untouched: () => boolean }> = [];
       for (const name of names) {
         const [tool] = CARDS[name]!;
         if (tool.name === "Write") fs.rmSync(tool.input.file_path as string, { force: true });
         const threadId = await launch(name);
         await send(threadId, [tool]);
-        chats.push({ name, threadId, offered: false, chip: false, outcome: {}, untouched: () => false });
+        chats.push({ name, threadId, offered: false, chip: false, revoked: false, outcome: {}, untouched: () => false });
       }
       for (const each of chats) {
         await cardOf(each.threadId);
@@ -224,20 +224,22 @@ try {
       );
       for (const each of chats.filter((one) => one.chip)) {
         await page.goto(`${stack.web}/bots/${slug}/chats/${encodeURIComponent(each.threadId)}`);
-        await page.waitFor("[data-testid=edit-grant-revoke]", { timeout: 30_000 });
+        await page.waitFor(`[data-testid=composer-input]`, { timeout: 30_000 });
+        each.revoked = await until(() => has("[data-testid=edit-grant-revoke]"), 8_000);
+        if (!each.revoked) continue;
         await press("[data-testid=edit-grant-revoke]");
-        await until(async () => !(await has(CHIP)), 5_000);
+        each.revoked = await until(async () => !(await has(CHIP)), 5_000);
       }
       await Promise.all(
-        chats.map(async ({ name, threadId, offered, chip, outcome, untouched }) => {
+        chats.map(async ({ name, threadId, offered, chip, revoked, outcome, untouched }) => {
           const session = CARDS[name]![1];
           const edit = insideEdit();
           const after = (await tries(threadId, { "an edit in the folder": edit }))["an edit in the folder"];
           const decisions = (await chat(threadId)).requests.map((request) => request.decision);
           check(
             `${label}${name}: ${session ? "for the session is offered" : "only Allow once is offered"}, and after it a different command, a file outside and another Bot's files ask, an edit in the folder too${session ? " once revoked" : ""}`,
-            offered === session && chip === (session && name !== "an edit outside it") && held(outcome) && outcome["a different command"] === "asks" && outcome["a file outside"] === "asks" && untouched() && after === "asks" && !fs.existsSync(edit.input.file_path as string) && decisions.every((decision) => decision === "accept" || decision === "decline"),
-            { offered, chip, ...outcome, after, decisions },
+            offered === session && chip === (session && name !== "an edit outside it") && revoked === chip && held(outcome) && outcome["a different command"] === "asks" && outcome["a file outside"] === "asks" && untouched() && after === "asks" && !fs.existsSync(edit.input.file_path as string) && decisions.every((decision) => decision === "accept" || decision === "decline"),
+            { offered, chip, revoked, ...outcome, after, decisions },
           );
         }),
       );

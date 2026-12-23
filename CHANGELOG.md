@@ -404,8 +404,9 @@ version with rough edges.
   and nothing else: the Bot went on saving edits in its folder without asking until its Claude
   session ended. "Allow this command this session" went further than it said, too: it could allow
   later commands as well, as long as they stayed in the Bot's folder and off new websites, or later
-  edits. In one case, "Allow edits this session" pressed again on a settings file, edits outside the
-  folder were saved without asking, another Bot's folder included. Now only edits can be allowed for
+  edits. In two cases files outside the folder were saved without asking: more files in an outside
+  folder you had allowed one file in, and, when "Allow edits this session" was pressed again on a
+  settings file, files anywhere outside, another Bot's folder included. Now only edits can be allowed for
   the session, the chat always shows it, and after Revoke the next edit asks. Commands and web pages
   have **Allow once** and, where it fits, **Always allow**. Reload pages you had open before the
   update: such a page can still press the old button, and OpenBots then ends that session as soon as

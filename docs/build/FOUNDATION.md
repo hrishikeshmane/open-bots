@@ -1771,7 +1771,8 @@ are disabled in dev (Codex would also run thread-title generation).
   Claude stays in acceptEdits until its process ends: later edits in the folder were saved with no
   card, and so were `mkdir`, `touch`, `cp` and `rm` there, after Revoke, a reload and in every tab.
   (An older T3 reset the mode before every prompt, and this section said it still did: Revoke did
-  nothing from then on.) A `mkdir` or `touch` card suggests the same, with the folder it writes in.
+  nothing from then on.) A `mkdir` or `touch` card suggests the same, and so
+  does an edit outside the folder, each with the folder it writes in: later files there went through.
   A call Claude suggests nothing for (`$(…)`, a loop, a heredoc, `cd x && …`, `find -delete`, a
   sensitive file while in acceptEdits) becomes a rule for the whole tool: `Bash` let later commands
   run with no card as long as they stayed in the folder and off new hosts (a write outside failed in
