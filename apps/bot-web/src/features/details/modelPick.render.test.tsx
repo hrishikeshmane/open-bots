@@ -279,6 +279,15 @@ describe("a pick on the Bot panel shows at once", () => {
     expect(shown(ana)).toBe("c");
   });
 
+  it("another tab putting the old one back, once the pick was saved, shows", async () => {
+    await open(ana);
+    await pick(ana, "a");
+    await settle();
+    await end(0);
+    await act(async () => store(ana, { model: OLD }));
+    expect(shown(ana)).toBe("old");
+  });
+
   it("a change from another tab that the save lost to shows with the failure", async () => {
     await open(ana);
     await pick(ana, "a");
@@ -312,6 +321,18 @@ describe("a pick on the Bot panel shows at once", () => {
     expect(shown(ben)).toBe("old");
     await open(ana);
     expect(shown(ana)).toBe("a");
+  });
+
+  it("Every Bot leaves alone a Bot moved a moment ago, its save still on its way", async () => {
+    await open(ana, ben, cleo);
+    await pick(ben, "a");
+    await settle();
+    await act(async () => el(ana, "model").click());
+    await settle();
+    await press("[data-testid=model-picker-scope-every]");
+    await press("[data-testid=model-picker-model][data-model=b]");
+    await settle();
+    expect([ana, ben, cleo].map((slug) => shown(slug))).toEqual(["b", "a", "b"]);
   });
 
   it("Every Bot: each Bot that follows shows it at once, and one that fails goes back", async () => {

@@ -15,7 +15,7 @@ import type { ComponentType } from "react";
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
 import type { BotFallback } from "@open-bots/bot-kit/fallback";
 
-import { lastBotRecord, pickFallback, pickModel, useBotRecord, useShownFallback, useShownModel } from "../../lib/bots";
+import { pickFallback, pickModel, useBotRecord, useShownFallback, useShownModel } from "../../lib/bots";
 import { toast } from "../../lib/toast";
 import { useShell } from "../../app/shell/ShellContext";
 import { botChatOfPath } from "../../lib/presence";
@@ -39,7 +39,7 @@ function PanelModelPicker(props: { readonly bot: DetailsBot; readonly role?: "mo
   const phone = useIsPhoneCredential();
   const onChange = (model: ModelRef) => {
     const control = launcherControlClient();
-    if (control === null || lastBotRecord(bot.slug) === null) return;
+    if (control === null) return;
     void pickModel({ environmentId: bot.environmentId, control, slug: bot.slug, model, driver: providers.driverOf(model.instanceId) }).then((result) => {
       if (!result.ok) toast({ type: "error", title: "Couldn't change its model", description: result.error });
     });

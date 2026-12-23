@@ -11,7 +11,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const world = vi.hoisted(() => ({
-  commands: { markVisited: { label: "mark-visited" }, send: { label: "send" }, createChat: { label: "create-chat" } },
+  commands: { markVisited: { label: "mark-visited" }, send: { label: "send" }, createChat: { label: "create-chat" }, resumeQueue: { label: "resume-queue" } },
   chatAtom: { current: null as unknown },
   runCommand: vi.fn(async (_command: unknown, _input: unknown): Promise<unknown> => ({ ok: true, value: { threadId: "side" } })),
   toast: vi.fn(),
@@ -88,8 +88,8 @@ function pick(instanceId = "fake") {
   });
   void hold.run();
 }
-async function open(instanceId = "fake") {
-  world.chatAtom.current = Atom.make<ThreadChatView | null>(chat(instanceId));
+async function open(instanceId = "fake", extra: Partial<ThreadChatView> = {}) {
+  world.chatAtom.current = Atom.make<ThreadChatView | null>({ ...chat(instanceId), ...extra });
   function Probe() {
     controller = useChat("env-1" as never, "thread-1" as never, { isBot: true, botSlug: "ana" });
     return null;
@@ -168,6 +168,43 @@ describe("a message sent while the Bot's model is being saved", () => {
     await act(async () => end());
     await settle();
     expect(sends().map((input) => input.messageId)).toEqual([failed!.messageId]);
+  });
+
+  it("is checked for Codex when the save off or onto it failed and the chat is on Codex", async () => {
+    await open("codex-bots");
+    world.folder.mockResolvedValue("its folder holds .codex");
+    pick("fake");
+    await act(async () => void controller.send("hello"));
+    await act(async () => end("It broke."));
+    await settle();
+    expect(world.folder).toHaveBeenCalledTimes(1);
+    expect(sends()).toEqual([]);
+  });
+
+  it("isn't held back by Codex when the pick moved the chat off it", async () => {
+    await open("codex-bots");
+    world.folder.mockResolvedValue("its folder holds .codex");
+    pick("fake");
+    await act(async () => void controller.send("hello"));
+    await act(async () => {
+      appAtomRegistry.set(world.chatAtom.current as never, chat("fake") as never);
+      end();
+    });
+    await settle();
+    expect(sends()).toHaveLength(1);
+  });
+
+  it("messages held in line wait for it too, before they are let go", async () => {
+    await open("fake", { queue: { messages: [{ messageId: "m0", text: "earlier" }], held: true, canPromoteToSteer: false } as never });
+    pick();
+    await act(async () => void controller.send("hello"));
+    await settle();
+    const resumed = () => world.runCommand.mock.calls.filter(([command]) => command === world.commands.resumeQueue).length;
+    expect(resumed()).toBe(0);
+    await act(async () => end());
+    await settle();
+    expect(resumed()).toBe(1);
+    expect(sends()).toHaveLength(1);
   });
 
   it("the desktop's quick ask waits too", async () => {

@@ -40,7 +40,8 @@ export interface PickHold<A = unknown> {
 export const SAVED_HOLD_MS = 5_000;
 
 const DONE: ActionResult = { ok: true, value: undefined };
-const holds = new Map<string, PickHold>();
+/** Never changed in place: a new map per change, so React sees each one. */
+let holds: ReadonlyMap<string, PickHold> = new Map();
 /** Per Bot: the end of its last save. */
 const saving = new Map<string, Promise<unknown>>();
 const listeners = new Set<() => void>();
@@ -48,8 +49,10 @@ const botKey = (environmentId: string, slug: string) => `${environmentId}\u0000$
 const holdKey = (environmentId: string, slug: string, field: PickField) => `${botKey(environmentId, slug)}\u0000${field}`;
 
 function write(key: string, hold: PickHold | null): void {
-  if (hold === null) holds.delete(key);
-  else holds.set(key, hold);
+  const next = new Map(holds);
+  if (hold === null) next.delete(key);
+  else next.set(key, hold);
+  holds = next;
   for (const listener of [...listeners]) listener();
 }
 
@@ -58,7 +61,10 @@ export const subscribePicks = (listener: () => void): (() => void) => {
   return () => void listeners.delete(listener);
 };
 
-export const pickHold = (environmentId: string, slug: string, field: PickField): PickHold | null => holds.get(holdKey(environmentId, slug, field)) ?? null;
+/** Every hold now (one object until something changes). */
+export const allPicks = (): ReadonlyMap<string, PickHold> => holds;
+
+export const pickHold = (environmentId: string, slug: string, field: PickField, among: ReadonlyMap<string, PickHold> = holds): PickHold | null => among.get(holdKey(environmentId, slug, field)) ?? null;
 
 /**
  * Whether a hold still speaks for the record: always while it is being saved; once saved, until
@@ -149,6 +155,6 @@ export function modelPickLanded(environmentId: string, slug: string): Promise<Mo
 
 /** Tests only: what a reload does. */
 export function forgetPicks(): void {
-  holds.clear();
+  holds = new Map();
   saving.clear();
 }

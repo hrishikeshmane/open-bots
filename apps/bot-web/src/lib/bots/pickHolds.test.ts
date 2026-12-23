@@ -1,7 +1,7 @@
 /** A pick that shows before it is saved: when it stops speaking for the record, and what waits for it. */
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { forgetPicks, holdPick, holdStands, modelPickLanded, pickHold, SAVED_HOLD_MS, type PickHold, type PickSources } from "./pickHolds";
+import { dropPick, forgetPicks, holdPick, holdStands, modelPickLanded, pickHold, SAVED_HOLD_MS, type PickHold, type PickSources } from "./pickHolds";
 
 const saved: PickHold = { value: "new", wanted: ["new", "new"], before: ["old", "old"], passing: [], run: async () => ({ ok: true, value: undefined }) };
 type Ended = { ok: true; value: PickSources } | { ok: false; error: string };
@@ -93,6 +93,25 @@ describe("holdPick", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(shown()).toBeNull();
+  });
+});
+
+describe("a later pick", () => {
+  it("is not dropped with the one before it, and that one's wait ends quietly", async () => {
+    vi.useFakeTimers();
+    const refresh = vi.fn(async () => undefined);
+    const first = pick("first", { refresh });
+    const run = first.hold.run();
+    await vi.advanceTimersByTimeAsync(0);
+    first.end();
+    await run;
+    const old = pickHold("env", "ana", "model")!;
+    pick("last");
+    dropPick("env", "ana", "model", old);
+    expect(shown()).toBe("last");
+    await vi.advanceTimersByTimeAsync(SAVED_HOLD_MS);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(shown()).toBe("last");
   });
 });
 

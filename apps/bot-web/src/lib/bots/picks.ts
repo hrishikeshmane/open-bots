@@ -12,7 +12,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { lastBotRecord, refreshBotDirectory } from "./directory";
 import { modelOf, setFallbackBySlug, switchBotModel, type ActionResult } from "./lifecycle";
 import { NOT_ON_COMPUTER } from "./lifecycleCore";
-import { dropPick, holdPick, holdStands, pickHold, subscribePicks, type PickField, type PickHold, type PickSources } from "./pickHolds";
+import { allPicks, dropPick, holdPick, holdStands, pickHold, subscribePicks, type PickField, type PickHold, type PickSources } from "./pickHolds";
 
 const modelKey = (model: ModelRef | null) => JSON.stringify(model === null ? null : [model.instanceId, model.model, (model.options ?? []).map((option) => [option.id, option.value])]);
 const fallbackKey = (fallback: BotFallback) => JSON.stringify(encodeBotFallback(fallback) ?? null);
@@ -102,10 +102,10 @@ export function useShownFallback(environmentId: EnvironmentId, slug: string, rec
 
 /** Every Bot's model as its own pill would show it (who follows the starting model now). */
 export function useShownModels(environmentId: EnvironmentId | null, records: ReadonlyArray<BotRecord>): ReadonlyArray<{ readonly slug: string; readonly model: ModelRef | null }> {
-  // One string of the Bots with a pick: a new one only when a pick starts, changes or ends.
-  useSyncExternalStore(subscribePicks, () => (environmentId === null ? "" : records.map((record) => modelKey((pickHold(environmentId, record.slug, "model")?.value as ModelRef | undefined) ?? null)).join("\n")));
+  // The snapshot is what is read below: the React compiler keeps a render that reads the live one.
+  const picks = useSyncExternalStore(subscribePicks, allPicks);
   return records.map((record) => {
-    const hold = environmentId === null ? null : pickHold(environmentId, record.slug, "model");
+    const hold = environmentId === null ? null : pickHold(environmentId, record.slug, "model", picks);
     return { slug: record.slug, model: hold !== null && holdStands(hold, SOURCES.model(record)) ? (hold.value as ModelRef) : modelOf(record) };
   });
 }
