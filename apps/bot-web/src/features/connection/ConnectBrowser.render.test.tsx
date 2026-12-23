@@ -45,7 +45,9 @@ function Probe(props: { readonly launcher: string | null }) {
   return null;
 }
 
-const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+/** An answer whose body never came whole. */
+const CUT = Symbol("cut off");
+const reply = (status: number, body: unknown) => new Response(body === CUT ? '{"state":"wai' : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 /** Time passing in small steps, each its own act, so renders land between timers as in a browser. */
 async function flush(ms = 0) {
@@ -158,6 +160,64 @@ describe("connecting this browser with a code", () => {
     expect(withdrawn).toEqual([]);
     expect(seen).toEqual({ kind: "waiting", request: ASKED });
     expect(asks).toHaveLength(1);
+  });
+
+  it("a screen handed on twice (a window made narrow, then wide again) keeps its code: each hand-over has its whole time", async () => {
+    const handOn = async (gap: number) => {
+      act(() => root.unmount());
+      root = createRoot(host);
+      await flush(gap);
+      act(() => root.render(createElement(Probe, { launcher: LAUNCHER })));
+      await flush();
+    };
+    act(() => root.render(createElement(Probe, { launcher: LAUNCHER })));
+    await flush();
+    await handOn(0);
+    await flush(750);
+    // The first hand-over's second ends inside this one.
+    await handOn(500);
+    await flush(1_500);
+    expect(withdrawn).toEqual([]);
+    expect(seen).toEqual({ kind: "waiting", request: ASKED });
+    expect(asks).toHaveLength(1);
+  });
+
+  it("a screen gone after a hand-over still takes its request back", async () => {
+    act(() => root.render(createElement(Probe, { launcher: LAUNCHER })));
+    await flush();
+    act(() => root.unmount());
+    root = createRoot(host);
+    act(() => root.render(createElement(Probe, { launcher: LAUNCHER })));
+    await flush(1_500);
+    act(() => root.unmount());
+    root = createRoot(host);
+    await flush(1_500);
+    expect(withdrawn).toEqual([{ id: ASKED.id, secret: ASKED.secret }]);
+  });
+
+  it("an answer cut off by a reload ends nothing: the request stays saved for the page that comes", async () => {
+    act(() => root.render(createElement(Probe, { launcher: LAUNCHER })));
+    await flush();
+    for (const status of [202, 401, 500]) {
+      collects.push({ status, body: CUT });
+      await flush(1_500);
+      expect(seen).toEqual({ kind: "waiting", request: ASKED });
+      expect(window.sessionStorage.getItem("openbots:browser-request:v1")).toContain(ASKED.code);
+    }
+    // The launcher's own word still ends it.
+    collects.push({ status: 401, body: { error: "This request isn't known here any more. Ask for a new code.", code: "request_unknown" } });
+    await flush(1_500);
+    expect(seen.kind).toBe("ended");
+    expect(window.sessionStorage.getItem("openbots:browser-request:v1")).toBeNull();
+  });
+
+  it("past its time, an answer that can't be read ends the wait", async () => {
+    act(() => root.render(createElement(Probe, { launcher: LAUNCHER })));
+    await flush();
+    vi.setSystemTime(Date.parse(ASKED.expiresAt) + 1_000);
+    collects.push({ status: 202, body: CUT });
+    await flush(1_500);
+    expect(seen).toEqual({ kind: "ended", text: "This code ran out. Ask for a new one." });
   });
 
   it("an ask that comes back after its screen went is taken back, never saved or shown (the race of a link pairing)", async () => {
