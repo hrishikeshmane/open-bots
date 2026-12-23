@@ -12,7 +12,7 @@ import { after, describe, it } from "node:test";
 import { BOTS_SETTINGS_LOCK, ensureBotsSettings, ensureBotsSettingsWhenFree, settingsBusy, settingsSettled } from "../src/control/botsSettings.mjs";
 import { botsProviderRoutes } from "../src/control/botsProviderApi.mjs";
 import { botsProviderInfo } from "../src/control/botsProviderInfo.mjs";
-import { inTurn, runInThread } from "../src/control/botsSettingsThread.mjs";
+import { inTurn, notWriting, runInThread, whileWriting } from "../src/control/botsSettingsThread.mjs";
 import { scanCodexFolders, scanCodexFoldersAsync } from "../src/control/codexBotsConfig.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { GuardError } from "../src/control/fsguard.mjs";
@@ -95,6 +95,36 @@ describe("the Bots' settings ensure off the launcher's thread", () => {
     assert.ok(waits > 1);
     assert.deepEqual(order, ["a", false, "b", false, "c", false]);
     assert.equal(settingsBusy(paths), false);
+  });
+
+  it("what a caller does once no pass is writing is never in the middle of the next one, however soon that begins", async () => {
+    const file = path.join(root, "same-turn.lock");
+    for (let steps = 0; steps < 12; steps += 1) {
+      let release;
+      let writing = false;
+      const first = inTurn(file, () => whileWriting(file, () => new Promise((resolve) => (release = resolve))));
+      while (release === undefined) await null;
+      const acted = notWriting(file, () => writing);
+      const next = inTurn(file, async () => {
+        for (let step = 0; step < steps; step += 1) await null;
+        return whileWriting(file, async () => {
+          writing = true;
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          writing = false;
+        });
+      });
+      release();
+      assert.equal(await acted, false, `the next pass began ${steps} steps after the first was let go`);
+      await Promise.all([first, next]);
+    }
+  });
+
+  it("with no pass writing yet, a caller acts before one asked for in the same event begins", async () => {
+    const file = path.join(root, "same-event.lock");
+    let writing = false;
+    const acted = notWriting(file, () => writing);
+    await Promise.all([whileWriting(file, async () => (writing = true)), acted]);
+    assert.equal(await acted, false);
   });
 
   it("nothing waits for an ensure that is itself waiting for another process's lock", async () => {

@@ -51,10 +51,15 @@ export async function whileWriting(file, pass) {
   }
 }
 
-/** Resolves when no pass of this process is writing the settings of `file`: what the caller does in the same turn runs before the next begins. */
-export async function notWriting(file) {
+/**
+ * Runs `act` (synchronous) once no pass of this process is writing the settings of `file`, and
+ * resolves to what it returned. In the very turn of the last look: a caller that acted after an
+ * `await` of its own would leave a moment in which the next pass can begin.
+ */
+export async function notWriting(file, act = () => {}) {
   const key = path.resolve(file);
   while (writing.has(key)) await writing.get(key);
+  return act();
 }
 
 /** The passes in a worker thread now. */

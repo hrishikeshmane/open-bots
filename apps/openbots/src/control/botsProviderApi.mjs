@@ -41,14 +41,14 @@ export function botsProviderRoutes({ paths, readJson, ensure, refreshPersonas, f
   return [
     // After any ensure under way: it writes the settings, then the record this answer is read from.
     ["GET", ["v1", "bots-provider"], async () => {
-      await settingsSettled(paths);
+      const due = () => lastProbeFailed(paths) && fs.existsSync(paths.claudeBotsDir);
+      const info = await settingsSettled(paths, () => (due() ? null : botsProviderInfo(paths)));
+      if (info !== null) return info;
       // A failed check of T3's address is looked at again (readiness' Re-check): once T3 answers,
       // an ensure records it and the problem goes; while it still fails, nothing is rewritten.
-      if (lastProbeFailed(paths) && fs.existsSync(paths.claudeBotsDir)) {
-        const probe = await probeT3(readEndpoints(paths).t3);
-        if (probe.ok) return ensure({}, { probe });
-      }
-      return botsProviderInfo(paths);
+      const probe = await probeT3(readEndpoints(paths).t3);
+      if (probe.ok) return ensure({}, { probe });
+      return settingsSettled(paths, () => botsProviderInfo(paths));
     }],
     ["POST", ["v1", "bots-provider", "ensure"], async (request) => {
       await readJson(request);

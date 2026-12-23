@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
+import * as http from "node:http";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -163,5 +164,34 @@ describe("a worker's failed shell watch is logged only when it matters (QA v0.5)
       for (let failures = 1; failures <= QUIET_WATCH_FAILURES; failures += 1) assert.equal(watchFailureMatters(error, failures), false, `${error.message} #${failures}`);
       assert.equal(watchFailureMatters(error, QUIET_WATCH_FAILURES + 1), true, error.message);
     }
+  });
+});
+
+describe("the guard's check with the system's tables read off the thread", { skip: process.platform !== "linux" && "reads /proc" }, () => {
+  it("answers as the check on the thread does, and other work of the thread runs while the tables are read", async () => {
+    const server = http.createServer(() => {});
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    try {
+      for (const pids of [[process.pid], [1]]) {
+        const guard = createServerGuard({ port, pids: () => pids });
+        assert.deepEqual(await guard.checkAway(), guard.check());
+      }
+      let ran = false;
+      const asked = createServerGuard({ port, pids: () => [process.pid] }).checkAway();
+      setImmediate(() => (ran = true));
+      await asked;
+      assert.equal(ran, true);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("only a yes is taken from those tables: what they refuse is looked at again on the thread", async () => {
+    const no = { supported: true, listening: true, ok: false, reason: "old tables", holders: [] };
+    const yes = { supported: true, listening: true, ok: true, reason: null, holders: [] };
+    const guard = (away, now) => createServerGuard({ port: 1, pids: () => [], platform: "linux", check: () => now, checkAway: async () => away });
+    assert.equal((await guard(no, yes).checkAway()).ok, true);
+    assert.deepEqual(await guard(no, { ...no, reason: "now" }).checkAway(), { ok: false, exposed: true, reason: "now" });
   });
 });

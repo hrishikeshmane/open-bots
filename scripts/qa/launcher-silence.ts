@@ -10,7 +10,8 @@
 //
 // For each count, per run: the launcher restarted with that many folders and probed until it has
 // written nothing for 20 s (its own ensures at a start), then through one ensure asked for (as a Bot
-// made or deleted runs one). `--max-silence`: exit 1 when any silence is longer.
+// made or deleted runs one). `--max-silence`: exit 1 when any silence is longer. Beside it, asked the
+// same way at the same time, a server that does nothing else: its longest answer is the computer's own share.
 // Fake agent, stand-in `claude` and `codex` (`--version` only), a scratch HOME: no model, no sign-in.
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -110,7 +111,7 @@ const openbots = (...args: ReadonlyArray<string>) =>
 const started = ["--no-web", "--port", String(t3Port), "--control-port", String(controlPort), "--with-claude"];
 const url = `http://127.0.0.1:${controlPort}`;
 const token = () => fs.readFileSync(path.join(state, "control", "token"), "utf8").trim();
-type Size = { readonly at: string; readonly bytes: number; readonly folders: number; readonly locked?: boolean };
+type Size = { readonly bytes: number; readonly folders: number; readonly locked?: boolean };
 const record = () => (JSON.parse(fs.readFileSync(path.join(state, "control", "bots-settings.state.json"), "utf8")) as { settingsSize: Size }).settingsSize;
 const ensure = async () => {
   const at = performance.now();
@@ -119,11 +120,16 @@ const ensure = async () => {
   await response.arrayBuffer();
   return Math.round(performance.now() - at);
 };
-/** Until the launcher has counted `count` folders and written nothing for 20 s. */
+/**
+ * Until the launcher has counted `count` folders, writes nothing now, and has written nothing for 20 s.
+ * By when the record was written, never by the time in it: that is when its pass began, so a pass of
+ * 20 s would end the watch at once and leave the start's next pass to be counted as the ensure's.
+ */
 const quiet = async (count: number) => {
+  const control = path.join(state, "control");
   for (const deadline = Date.now() + 600_000; Date.now() < deadline; await sleep(500)) {
-    const size = record();
-    if (size.folders === count && Date.now() - Date.parse(size.at) > 20_000) return;
+    if (fs.existsSync(path.join(control, "bots-settings.lock"))) continue;
+    if (record().folders === count && Date.now() - fs.statSync(path.join(control, "bots-settings.state.json")).mtimeMs > 20_000) return;
   }
   throw new Error(`the launcher never settled on ${count} folders`);
 };
@@ -131,14 +137,18 @@ const quiet = async (count: number) => {
 const inAll = (seen: Seen) => seen.slow.reduce((sum, ms) => sum + ms, 0);
 const load = () => os.loadavg()[0]!.toFixed(1);
 
+/** A process that only answers, for the computer's own share of a silence. */
+const idle = spawn(process.execPath, ["-e", `require("node:http").createServer((_q, r) => r.end("{}")).listen(0, "127.0.0.1", function () { console.log(this.address().port); })`], { stdio: ["ignore", "pipe", "ignore"] });
+const idlePort = await new Promise<number>((resolve) => idle.stdout.once("data", (chunk) => resolve(Number(String(chunk)))));
+
 let longest = 0;
 let failed = false;
 // The install's own command: it knows what it started.
 const stop = () => spawnSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", "stop"], { env, cwd: root, stdio: "ignore" });
-for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => (stop(), removeState(root), process.exit(1)));
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => (idle.kill(), stop(), removeState(root), process.exit(1)));
 try {
-  say("| Bot folders | run | written | silence after a start, longest (ms) | in all (ms) | over 50 ms | silence in an ensure asked for, longest (ms) | in all (ms) | that ensure (ms) | load |");
-  say("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+  say("| Bot folders | run | written | silence after a start, longest (ms) | in all (ms) | over 50 ms | silence in an ensure asked for, longest (ms) | in all (ms) | that ensure (ms) | an idle server, longest (ms): after the start, in the ensure | load |");
+  say("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
   await openbots("start", ...started);
   await ensure();
   for (let run = 1; run <= runs; run += 1) {
@@ -146,24 +156,28 @@ try {
     for (const count of counts) {
       for (let index = 0; index < count; index += 1) fs.mkdirSync(path.join(state, "projects", `filler-bot-${String(index).padStart(4, "0")}`), { recursive: true });
       const probe = new Worker(PROBE, { eval: true, workerData: { url: `${url}/v1/health`, token: token() } });
-      const take = () => new Promise<Seen>((resolve) => (probe.once("message", resolve), probe.postMessage("take")));
+      const beside = new Worker(PROBE, { eval: true, workerData: { url: `http://127.0.0.1:${idlePort}/`, token: "none" } });
+      const ask = (of: Worker) => new Promise<Seen>((resolve) => (of.once("message", resolve), of.postMessage("take")));
+      const take = () => Promise.all([ask(probe), ask(beside)]);
       await openbots("restart", ...started);
       await quiet(count);
-      const start = await take();
+      const [start, startBeside] = await take();
       const took = await ensure();
       await sleep(500);
-      const asked = await take();
+      const [asked, askedBeside] = await take();
       probe.postMessage("stop");
+      beside.postMessage("stop");
       const size = record();
       if (start.answers === 0 || size.folders !== count) throw new Error(`the launcher answered ${start.answers} times and counted ${size.folders} of ${count} folders`);
       longest = Math.max(longest, start.longest, asked.longest);
-      say(`| ${count} | ${run} | ${size.locked === true ? "lock-down" : "in full"}, ${size.bytes} bytes in full | ${Math.round(start.longest)} | ${inAll(start)} | ${start.slow.join(", ") || "none"} | ${Math.round(asked.longest)} | ${inAll(asked)} | ${took} | ${load()} |`);
+      say(`| ${count} | ${run} | ${size.locked === true ? "lock-down" : "in full"}, ${size.bytes} bytes in full | ${Math.round(start.longest)} | ${inAll(start)} | ${start.slow.join(", ") || "none"} | ${Math.round(asked.longest)} | ${inAll(asked)} | ${took} | ${Math.round(startBeside.longest)}, ${Math.round(askedBeside.longest)} | ${load()} |`);
     }
   }
 } catch (error) {
   failed = true;
   say(`FAIL ${(error as Error).stack}`);
 } finally {
+  idle.kill();
   stop();
   if (values.keep) say(`kept: ${root}`);
   else removeState(root);

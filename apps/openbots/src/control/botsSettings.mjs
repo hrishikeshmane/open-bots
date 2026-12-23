@@ -253,10 +253,10 @@ export const settingsBusy = (paths) => !settingsIdleNow(path.join(paths.controlD
 
 /**
  * Before the launcher makes or removes a folder the ensure writes into (a Bot's, a group chat
- * seat's), or reads what an ensure writes in two steps: resolves once none of its own ensures is
- * writing, so what the caller does in the same turn is never in the middle of one.
+ * seat's), or reads what an ensure writes in two steps: `act` (synchronous) runs once none of its own
+ * ensures is writing, never in the middle of one. Resolves to what `act` returned.
  */
-export const settingsSettled = (paths) => notWriting(path.join(paths.controlDir, BOTS_SETTINGS_LOCK));
+export const settingsSettled = (paths, act) => notWriting(path.join(paths.controlDir, BOTS_SETTINGS_LOCK), act);
 
 /** How long a new Bot waits for another process's ensure before it is refused (409 settings_busy; a test sets `paths.createLockWaitMs`). */
 export const CREATE_LOCK_WAIT_MS = 20_000;
@@ -267,15 +267,15 @@ export const CREATE_LOCK_WAIT_MS = 20_000;
  * `settings_busy`), since its own folder's denies could not be written and its shell could write
  * its persona files until they are.
  */
-export async function awaitSettingsWritable(paths, { waitMs = CREATE_LOCK_WAIT_MS } = {}) {
+export async function awaitSettingsWritable(paths, { waitMs = CREATE_LOCK_WAIT_MS, act } = {}) {
   try {
     await waitForLockFree(path.join(paths.controlDir, BOTS_SETTINGS_LOCK), { timeoutMs: waitMs });
-    await settingsSettled(paths);
   } catch (error) {
     if (!isLockTimeout(error, path.join(paths.controlDir, BOTS_SETTINGS_LOCK))) throw error;
     const pid = error.lock.pid === null ? "" : ` (pid ${error.lock.pid})`;
     throw new GuardError(409, `Another OpenBots command${pid} is changing the Bots' safety settings, so a new Bot can't be kept apart yet: try again once it ends. If it is stuck, stop it${pid}.`, "settings_busy");
   }
+  return settingsSettled(paths, act);
 }
 
 /**
