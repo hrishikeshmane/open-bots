@@ -14,6 +14,7 @@ import { usePrefs } from "~/lib/prefs";
 import { Feed } from "../Feed";
 import type { FeedActions } from "../FeedRow";
 import type { MessageActions } from "../MessageRows";
+import { standInController } from "./standIn";
 
 const T0 = "2026-10-14T16:40:00.000Z";
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -98,26 +99,6 @@ const CHATS = [
   },
 ] as const;
 
-const noop = async () => null;
-const controllerFor = (rows: ReturnType<ReturnType<typeof createBotFeedDeriver>>) =>
-  ({
-    rows,
-    chat: { history: { hasMore: false, loading: false, error: null }, sync: { status: "live", error: null } },
-    respond: noop,
-    answer: noop,
-    dismiss: noop,
-    answerSecret: noop,
-    toggleRun: () => {},
-    loadWork: async () => null,
-    retryLocal: () => {},
-    sentAt: null,
-    sentHere: new Set<string>(),
-    fullFetch: new Map(),
-    retryFullInput: () => {},
-    stop: noop,
-    loadEarlier: async () => "noop",
-  }) as never;
-
 const feedActions: FeedActions = { onEditDraft: () => {}, onRetryRun: () => {} };
 
 const messageActions = (threadId: string, botName: string, phone: boolean): MessageActions => ({
@@ -165,12 +146,13 @@ export function ChatLookPage() {
   const shown = useMemo(() => CHATS.filter((entry) => only === null || entry.id === only), [only]);
   // One deriver per chat, as a real chat keeps: rows that didn't change stay the same objects.
   const derivers = useMemo(() => new Map(CHATS.map((entry) => [entry.id, createBotFeedDeriver()])), []);
+  const views = useMemo(() => shown.map((entry) => (entry.id === "coach" && step > 0 ? chat("coach", liveTurns(step)) : entry.view)), [shown, step]);
   const rows = useMemo(
     () =>
-      shown.map((entry) =>
-        derivers.get(entry.id)!(entry.id === "coach" && step > 0 ? chat("coach", liveTurns(step)) : entry.view, { expandedRunIds: new Set(), now: Date.parse("2026-10-14T18:00:00Z"), locale: "en-US", timeZone: "UTC" }),
+      shown.map((entry, index) =>
+        derivers.get(entry.id)!(views[index]!, { expandedRunIds: new Set(), now: Date.parse("2026-10-14T18:00:00Z"), locale: "en-US", timeZone: "UTC" }),
       ),
-    [derivers, shown, step],
+    [derivers, shown, views],
   );
   return (
     <div className="grid min-h-0 flex-1 gap-px bg-border md:grid-flow-col md:auto-cols-fr" data-testid="chat-look">
@@ -183,7 +165,7 @@ export function ChatLookPage() {
           key={entry.id}
           style={{ "--bot": entry.bot.color } as CSSProperties}
         >
-          <Feed actions={feedActions} bot={entry.bot} bottomInset={24} controller={controllerFor(rows[index]!)} empty={null} environmentId={"dev" as never} messageActions={messageActions(entry.id, entry.bot.name, phone)} />
+          <Feed actions={feedActions} bot={entry.bot} bottomInset={24} controller={standInController(views[index]!, rows[index]!)} empty={null} environmentId={"dev" as never} messageActions={messageActions(entry.id, entry.bot.name, phone)} />
         </div>
       ))}
     </div>

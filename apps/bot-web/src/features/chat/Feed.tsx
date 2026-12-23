@@ -30,7 +30,7 @@ import { copyWithSpeakers } from "./copyTranscript";
 import { rowSpacing } from "./spacing";
 import type { ChatController } from "./useChat";
 
-import { type FeedActions, type DraftDestinationContext, NO_FETCH, FeedRowView } from "./FeedRow";
+import { type FeedActions, type DraftDestinationContext, NO_FETCH, FeedRowView, type RowController } from "./FeedRow";
 const BOTTOM_SLACK_PX = 48;
 /** Away from the bottom this long before the jump pill shows (T3's delay): a nudge never flashes it. */
 const JUMP_PILL_DELAY_MS = 150;
@@ -94,11 +94,14 @@ export interface FeedHandle {
   readonly rows: () => ReadonlyArray<{ readonly key: string; readonly filled: boolean }>;
 }
 
+/** What the feed reads of the chat's controller (a dev page's stand-in gives exactly this). */
+export type FeedController = RowController & Pick<ChatController, "rows" | "chat" | "sentAt" | "sentHere" | "fullFetch" | "ruleOffers" | "loadEarlier">;
+
 export function Feed(props: {
   /** Filled while mounted (the find bar). */
   readonly handle?: RefObject<FeedHandle | null> | undefined;
   readonly environmentId: EnvironmentId;
-  readonly controller: ChatController;
+  readonly controller: FeedController;
   readonly bot: BotIdentity;
   readonly actions: FeedActions;
   /** Space reserved under the last row for the floating composer. */

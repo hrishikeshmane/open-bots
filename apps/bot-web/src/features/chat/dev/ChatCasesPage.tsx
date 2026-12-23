@@ -10,26 +10,7 @@ import { PageBody, PageHeader } from "../../../app/shell/PageHeader";
 import { Feed } from "../Feed";
 import type { FeedActions } from "../FeedRow";
 import { chatCases } from "./chatCases";
-
-const noop = async () => null;
-const controllerFor = (rows: ReturnType<ReturnType<typeof createBotFeedDeriver>>) =>
-  ({
-    rows,
-    chat: { history: { hasMore: false, loading: false, error: null }, sync: { status: "live", error: null } },
-    respond: noop,
-    answer: noop,
-    dismiss: noop,
-    answerSecret: noop,
-    toggleRun: () => {},
-    loadWork: async () => null,
-    retryLocal: () => {},
-    sentAt: null,
-    sentHere: new Set<string>(),
-    fullFetch: new Map(),
-    retryFullInput: () => {},
-    stop: noop,
-    loadEarlier: async () => "noop",
-  }) as never;
+import { standInController } from "./standIn";
 
 const actions: FeedActions = {
   onEditDraft: () => {},
@@ -65,7 +46,7 @@ export function ChatCasesPage() {
               <h2 className="text-sm font-semibold text-strong">{entry.title}</h2>
               <p className="text-xs text-muted-foreground">{entry.note}</p>
               <div className="relative flex h-[440px] flex-col overflow-hidden rounded-2xl border border-border-soft bg-canvas">
-                <Feed actions={actions} bot={bot} bottomInset={24} controller={controllerFor(entry.rows)} empty={null} environmentId={"dev" as never} />
+                <Feed actions={actions} bot={bot} bottomInset={24} controller={standInController(entry.chat, entry.rows)} empty={null} environmentId={"dev" as never} />
               </div>
             </section>
           ))}

@@ -6,8 +6,9 @@
  */
 import type { FileEntry } from "@open-bots/bot-kit/files";
 import { buildRosterView, PHONE_PIN_LIMIT, type RosterBotInput, type RosterThread } from "@open-bots/bot-kit/roster";
-import type { ChatAttachmentView, ChatItem, ChatPendingApproval, ChatPendingQuestion, ThreadChatView } from "@open-bots/t3-adapter";
+import { heldEditText, type ChatAttachmentView, type ChatItem, type ChatPendingApproval, type ChatPendingQuestion, type HeldEdit, type ThreadChatView } from "@open-bots/t3-adapter";
 
+import { NO_HELD, type HeldCards } from "../chat/heldCards";
 import type { Roster } from "../roster/useRoster";
 
 export const DATA_MODES = ["demo", "worst", "empty", "one", "huge"] as const;
@@ -206,6 +207,28 @@ function approval(prompt: string): ChatPendingApproval {
   return { requestId: "req-worst", requestKind: "command", createdAt: "2026-12-31T23:50:00.000Z", prompt, appName: null, options: null, nativeId: "call-cmd", providerTurnId: "pt1", runId: "r1", live: true };
 }
 
+/** A path with one folder name no line can break at, and a folder deep in both. */
+const LONG_PATH = (file: string) => `/Users/aleksandra/Library/Mobile Documents/com~apple~CloudDocs/Northwind-Industries-Holdings/${LONG_NAME}-${LONG_NAME}/Board-Prep/2026-Q4/revisions/${file}`;
+const COMMAND = `rsync -av --delete --exclude='*.tmp' /Users/aleksandra/Library/Mobile\\ Documents/com~apple~CloudDocs/Northwind-Industries-Holdings/Board-Prep/2026-Q4/ ops@sub.department.region.example.co.uk:/srv/exports/${LONG_NAME}/`;
+
+/** Two edits a person allowed: one waits for that command to end, one didn't go through (a link leads its path elsewhere). Each in a run of its own, so each is a card. */
+export const HELD_EDITS = ["waiting", "moved"] as const;
+const editOf = (state: (typeof HELD_EDITS)[number]) => ({ requestId: `req-${state}`, nativeId: `call-${state}`, runId: `r-${state}`, path: LONG_PATH(`${state}-minutes-of-the-extraordinary-general-meeting-final-v12.md`) });
+const heldEdit = (requestId: string): HeldEdit | null =>
+  requestId === "req-waiting" ? { kind: "waiting", command: COMMAND, threadId: "worst-case" } : requestId === "req-moved" ? { kind: "moved", place: LONG_PATH("shared/minutes-of-the-extraordinary-general-meeting-final-v12.md") } : null;
+export const held: HeldCards = {
+  of: (requestId) => {
+    const note = heldEdit(requestId);
+    if (note === null) return null;
+    return note.kind === "waiting" ? { note, text: heldEditText(note), takeBack: () => {}, stop: async () => null } : { note, text: heldEditText(note) };
+  },
+  place: (requestId, said) => {
+    const note = heldEdit(requestId);
+    return note?.kind === "moved" ? note.place : NO_HELD.place(requestId, said);
+  },
+  waits: (requestId) => heldEdit(requestId)?.kind === "waiting",
+};
+
 export function chatView(mode: DataMode): ThreadChatView {
   position = 0;
   switch (mode) {
@@ -226,7 +249,6 @@ export function chatView(mode: DataMode): ThreadChatView {
         ),
       );
     case "worst": {
-      const command = `rsync -av --delete --exclude='*.tmp' /Users/aleksandra/Library/Mobile\\ Documents/com~apple~CloudDocs/Northwind-Industries-Holdings/Board-Prep/2026-Q4/ ops@sub.department.region.example.co.uk:/srv/exports/${LONG_NAME}/`;
       const items = [
         user("2025-12-31T23:59:00.000Z", "Last one of the year: send me the summary tomorrow."),
         reply("2026-01-01T00:01:00.000Z", "Happy New Year! I'll send it at 9."),
@@ -240,10 +262,11 @@ export function chatView(mode: DataMode): ThreadChatView {
         user("2027-01-01T07:20:00.000Z", WALL),
         reply("2027-01-01T07:30:00.000Z", CODE),
         user("2027-01-01T07:40:00.000Z", "Here are the receipts and the deck.", ATTACHMENTS),
-        item("command", "2027-01-01T07:50:00.000Z", { title: "Ran command", command, program: "rsync", exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false, status: "running", nativeId: "call-cmd" }),
+        item("command", "2027-01-01T07:50:00.000Z", { title: "Ran command", command: COMMAND, program: "rsync", exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false, status: "running", nativeId: "call-cmd" }),
+        ...HELD_EDITS.map(editOf).map((edit, index) => item("file_change", `2027-01-01T07:5${index + 1}:00.000Z`, { title: "Edit", fileName: edit.path, paths: [edit.path], additions: 1, deletions: 0, status: "running", nativeId: edit.nativeId, runId: edit.runId })),
       ];
       return view(items, {
-        approvals: [approval(command)],
+        approvals: [approval(COMMAND), ...HELD_EDITS.map(editOf).map((edit) => ({ ...approval(edit.path), requestId: edit.requestId, requestKind: "file-change" as const, createdAt: "2026-12-31T23:57:00.000Z", nativeId: edit.nativeId, runId: edit.runId }))],
         questions: [{ requestId: QUESTION_REQUEST_ID, createdAt: "2026-12-31T23:55:00.000Z", questions: Array.from({ length: 25 }, (_, index) => question(index + 1)), dismissible: true, nativeId: "toolu-ask", runId: "r1", live: true }],
       });
     }
