@@ -11,6 +11,7 @@ import { runCommand } from "../../lib/commands";
 import { appSavedHere, reachCause, reachCopy, useAppReach, useOutageHealth, useServerRestarting, useServerStopping, useSteadyReason } from "../../lib/reach";
 import { ConnectBrowser } from "./ConnectBrowser";
 import { onMac, startFromDesktop } from "./desktopStart";
+import { dropHeldWords } from "../../connection/heldWords";
 import { useSignedOutShown } from "./signedOut";
 import { StartOpenBots } from "./StartOpenBots";
 import { useActiveServer } from "./health";
@@ -215,6 +216,8 @@ export function SignedOutScreen() {
     if (!shown) return;
     const app = document.getElementById("root");
     app?.setAttribute("inert", "");
+    // Typed between the sign-out (./keptData dropped what was held then) and this screen.
+    dropHeldWords();
     return () => app?.removeAttribute("inert");
   }, [shown]);
   if (!shown) return null;

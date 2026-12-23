@@ -83,13 +83,12 @@ describe("a draft card shows all of what goes, or asks for the full request to b
   });
 
   it("reads an address at once however long it is", () => {
-    // Under half a second alone; a search that goes over the text again and again takes many. The bound leaves room for a busy computer.
-    const long = 50_000;
+    const long = 100_000;
     for (const to of ["a".repeat(long), `a${" ".repeat(long)}b`, `a${"\t".repeat(long)}<b`, `"${" ".repeat(long)}`, `${"a".repeat(long)}@${"a.".repeat(long)}`, `x <${"a".repeat(long)}`]) {
       const from = performance.now();
       displayRecipient(to);
       card(GMAIL, { ...mail, to, cc: to });
-      expect(performance.now() - from, to.slice(0, 5)).toBeLessThan(2_500);
+      expect(performance.now() - from, to.slice(0, 5)).toBeLessThan(1_500);
     }
   });
 

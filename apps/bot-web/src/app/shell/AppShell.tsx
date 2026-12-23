@@ -48,6 +48,7 @@ import { ShellContext, type ShellState } from "./ShellContext";
 import { SheetDone } from "./Toolbar";
 import { ServerLinksBanner } from "./ServerLinksBanner";
 import { Sidebar } from "./Sidebar";
+import { useTypedAhead } from "./typedAhead";
 import { useGlobalShortcuts } from "./useGlobalShortcuts";
 import { VersionSkewBanner } from "./VersionSkewBanner";
 
@@ -170,6 +171,8 @@ export function AppShell() {
   const pathname = shown.pathname;
   const host = hostOf(shown);
   const selection = useMemo(() => selectionFromPath(pathname), [pathname]);
+  // Before the focus below: the words typed on the way are in the box when it takes the focus.
+  useTypedAhead(router, shown, pageKey(shown) === pageKey(target));
   // A chat opened with a mouse or a key (a row, ⌘1…9, ⌃Tab, the palette): you can type at once.
   // Not on touch, where the focus would raise the keyboard.
   const openedChat = host !== null && hasBotPanel(selection) ? pageKey(shown) : null;

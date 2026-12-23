@@ -9,6 +9,11 @@ import { useMemo } from "react";
 
 import { addCatalogApp, addCustomApp, appsOnNow, readConnectorCatalog, useAvailableApps, useConnectorCatalog, type ActionResult } from "../../lib/connectors";
 
+/**
+ * The grid's cards, null until both lists have answered (or failed): the feed of apps to add and
+ * the apps added. With one of them alone the grid would be drawn short, or with Connect on an app
+ * that is connected, and drawn again a moment later under a person's pointer.
+ */
 export function useAppCards(status: ExecutorStatus | null): { readonly cards: ReadonlyArray<AppCard> | null; readonly error: string | null; readonly apps: ReadonlyArray<CatalogApp> } {
   const on = status?.configured === true && status.reachable;
   const available = useAvailableApps(on);
@@ -17,9 +22,10 @@ export function useAppCards(status: ExecutorStatus | null): { readonly cards: Re
   const apps = useMemo(() => (on && "value" in catalog ? (catalog.value?.apps ?? []) : []), [on, catalog]);
   const cards = useMemo(() => {
     if (!on) return buildAppCards({ entries: [], apps: [], presets: MCP_PRESETS });
+    if (available.status === "loading" || catalog.status === "loading") return null;
     if (entries === null && catalog.status !== "ready") return null;
     return buildAppCards({ entries: entries ?? [], apps, presets: MCP_PRESETS });
-  }, [on, entries, apps, catalog.status]);
+  }, [on, entries, apps, available.status, catalog.status]);
   const error = available.status === "error" && on ? available.error : catalog.status === "error" && on ? catalog.error : null;
   return { cards, error, apps };
 }
