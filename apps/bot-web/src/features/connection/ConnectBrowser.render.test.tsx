@@ -11,8 +11,9 @@ import { act, createElement, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { useBrowserAsk, withdrawOwnRequest, type BrowserAsk } from "./ConnectBrowser";
+import { ConnectBrowser, useBrowserAsk, withdrawOwnRequest, type BrowserAsk } from "./ConnectBrowser";
 
+vi.mock("../../connection/runtimeConfig", async (importOriginal) => ({ ...(await importOriginal<object>()), runtimeConfig: () => ({ controlUrl: "http://127.0.0.1:4779" }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const LAUNCHER = "http://127.0.0.1:4779";
@@ -24,6 +25,8 @@ let seen: BrowserAsk = { kind: "unavailable" };
 let again: () => void = () => {};
 const opened: Array<string> = [];
 let collects: Array<{ status: number; body: unknown }> = [];
+/** What the page read at each collect, as it was asked. */
+const shownAtCollect: Array<string> = [];
 const asks: Array<string> = [];
 const withdrawn: Array<unknown> = [];
 /** When set, the launcher's answer to an ask waits for `release()` (an ask still in flight). */
@@ -65,6 +68,7 @@ beforeEach(() => {
   withdrawn.length = 0;
   held = null;
   collects = [];
+  shownAtCollect.length = 0;
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url.endsWith("/v1/pairing/browser-requests")) {
       asks.push(url);
@@ -75,6 +79,7 @@ beforeEach(() => {
       withdrawn.push(JSON.parse(String(init?.body)));
       return reply(200, { withdrawn: true });
     }
+    shownAtCollect.push(host.textContent ?? "");
     const next = collects.shift() ?? { status: 202, body: { state: "waiting", expiresAt: ASKED.expiresAt } };
     return reply(next.status, next.body);
   });
@@ -101,6 +106,13 @@ describe("connecting this browser with a code", () => {
     expect(seen.kind).toBe("connecting");
     expect(opened).toEqual(["/pair?host=x#token=y&controlTicket=z"]);
     expect(window.sessionStorage.getItem("openbots:browser-request:v1")).toBeNull();
+  });
+
+  it("has the code on the page by the first time it asks after it: only then is the computer asked about it", async () => {
+    act(() => root.render(createElement(ConnectBrowser, { command: "openbots pair" })));
+    await flush();
+    expect(shownAtCollect.length).toBeGreaterThan(0);
+    expect(shownAtCollect[0]).toContain(ASKED.code);
   });
 
   it("a reload keeps the same code instead of asking again", async () => {
