@@ -66,6 +66,8 @@ export function makeTransport(options: ControlClientOptions, doFetch: (input: st
     path: string,
     body?: { json: unknown } | { bytes: Uint8Array },
     extraHeaders: Readonly<Record<string, string>> = {},
+    /** Hangs up: the launcher sees its caller gone, and this answers as when nothing did. */
+    signal?: AbortSignal,
   ): Promise<ControlResult<unknown>> {
     const headers: Record<string, string> = { authorization: `Bearer ${options.token}`, ...extraHeaders };
     let payload: string | Uint8Array | undefined;
@@ -81,6 +83,7 @@ export function makeTransport(options: ControlClientOptions, doFetch: (input: st
       response = await doFetch(`${base}${path}`, {
         method,
         headers,
+        ...(signal === undefined ? {} : { signal }),
         ...(payload === undefined ? {} : { body: payload as NonNullable<RequestInit["body"]> }),
       });
     } catch {

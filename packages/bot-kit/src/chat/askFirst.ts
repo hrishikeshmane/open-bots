@@ -17,7 +17,7 @@ import { PERMISSION_LEVEL_COPY, type PermissionLevel } from "../permissions/inde
 
 /** The short label (headers, template cards). */
 export const ASKS_FIRST = "Asks first";
-/** The edits grant's part of the line (adapter `editGrants`: "Allow edits this session"). */
+/** The edits grant's part of the line (the launcher keeps it: "Allow edits this session"). */
 export const EDITS_ALLOWED_THIS_SESSION = "edits allowed this session";
 
 const MODES: Readonly<Record<string, { readonly label: string; readonly description: string }>> = {

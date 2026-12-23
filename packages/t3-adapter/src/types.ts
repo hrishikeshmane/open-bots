@@ -120,6 +120,33 @@ export const RUNTIME_MODES = Object.freeze({
 /** How to answer an approval card. Never offer `acceptForSession` for connector tools (decision 3). */
 export type ApprovalDecision = "accept" | "acceptForSession" | "decline" | "cancel";
 
+/**
+ * What the launcher answers when it is asked to allow a Claude Bot's edit (heldEdits.ts; its route's
+ * states, docs/dev/control-api.md). `refused`: nothing was allowed, `why` for a person. `unknown`:
+ * no answer came back, so it may have been.
+ */
+export type AllowEditAnswer =
+  | { readonly state: "sent"; readonly session: boolean }
+  | { readonly state: "waiting"; readonly command: { readonly command: string | null; readonly threadId: string | null } | null }
+  | { readonly state: "changed"; readonly place: string | null }
+  | { readonly state: "gone" | "direct" | "unknown" }
+  | { readonly state: "refused"; readonly why: string };
+
+/** What a card says of an Allow that didn't go through at once. */
+export type HeldEdit =
+  /** A command runs: which, and the chat to stop for it to end (nulls when not known). */
+  | { readonly kind: "waiting"; readonly command: string | null; readonly threadId: string | null }
+  /** The file goes somewhere else than the card said: `place` through a link, null where its path says. */
+  | { readonly kind: "moved"; readonly place: string | null }
+  | { readonly kind: "refused"; readonly why: string }
+  | { readonly kind: "unsure" };
+
+/** What an answer to an approval came to. `session`: whether "this session" was given (null: not asked, or not the launcher's to say). */
+export interface ApprovalAnswered {
+  readonly outcome: "sent" | "taken-back" | "superseded";
+  readonly session: boolean | null;
+}
+
 /** A secret T3 reads from one of its secret providers (T3's SecretReference); never the secret itself. */
 export interface InstanceSecretReference {
   readonly provider: string;

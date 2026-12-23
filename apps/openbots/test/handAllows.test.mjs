@@ -35,6 +35,7 @@ describe("an edit a person allows", () => {
   let refuse;
   let slowRead;
   let attended;
+  let marks;
   /** A chat with one open edit card `requestId` for `file`. */
   const chat = (requestId, file, over = {}) => ({
     model: { instanceId: "claude-bots", model: "sonnet" },
@@ -51,6 +52,7 @@ describe("an edit a person allows", () => {
       turns,
       claims,
       kit,
+      changed: (botId) => marks.push(botId),
       sleep: async () => {},
       find: (botId, threadId) => {
         if (here !== true) return here;
@@ -82,6 +84,7 @@ describe("an edit a person allows", () => {
   beforeEach(() => {
     chats = { a: chat("r1", inNotes("a.md")), b: { pending: { approvals: [] }, items: [] } };
     sent = [];
+    marks = [];
     here = true;
     refuse = null;
     slowRead = null;
@@ -227,7 +230,7 @@ describe("an edit a person allows", () => {
       await grant();
       assert.equal(await later("r2"), true);
       assert.deepEqual(sent, ["r1", "r2"]);
-      assert.deepEqual((await hand.session("scout", "a")).allowed, { r2: [inNotes("b.md")] });
+      assert.deepEqual((await hand.session("scout", "a")).allowed, { r1: [inNotes("a.md")], r2: [inNotes("b.md")] });
       chats.b = running("sleep 9");
       const third = later("r3");
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -334,6 +337,41 @@ describe("an edit a person allows", () => {
       assert.equal(await second, false, "at once, whatever the command does");
       assert.deepEqual(sent, ["r1"]);
       assert.equal((await hand.session("scout", "a")).granted, null);
+    });
+
+    it("says each time what a page shows of it changed: given, an edit that waits, one allowed, a run that ends, taken back", async () => {
+      /** The marks one step makes: at least one, all for the Bot. */
+      const marked = (step) => {
+        assert.ok(marks.length > 0 && marks.every((bot) => bot === "scout"), `${step}: ${marks}`);
+        marks = [];
+      };
+      await grant();
+      marked("given");
+      chats.b = running();
+      const second = later("r2");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      marked("waits");
+      chats.b = { pending: { approvals: [] }, items: [] };
+      await second;
+      marked("allowed");
+      const row = { id: "a", status: "running", activeRunId: "run-1", model: { model: "sonnet" } };
+      hand.noticed(row);
+      marked("first seen");
+      hand.noticed({ ...row, lastMessage: "more words" });
+      hand.noticed({ ...row, id: "b", status: "idle" });
+      assert.deepEqual(marks, [], "nothing it depends on");
+      hand.noticed({ ...row, status: "idle", activeRunId: null });
+      marked("a run ended");
+      chats.b = running();
+      const third = later("r3");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      marked("waits");
+      chats.a = { ...chats.a, pending: { approvals: [] } };
+      chats.b = { pending: { approvals: [] }, items: [] };
+      assert.equal(await third, false);
+      marked("denied, so it waits no more");
+      hand.revoke("scout", "a");
+      marked("taken back");
     });
 
     it("leaves a card the person holds, or one denied while it waited", async () => {

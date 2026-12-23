@@ -10,6 +10,7 @@ import { alsoWaitingText, decisionLabel, dockAnnouncement, withoutOnceOnly, type
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { DockedCard } from "@open-bots/bot-ui/chat/ChatCard";
 import { DockAlsoWaiting } from "@open-bots/bot-ui/chat/DockAlsoWaiting";
+import type { HeldOnCard } from "@open-bots/bot-ui/chat/HeldEditLine";
 import { PendingApproval } from "@open-bots/bot-ui/chat/PendingApproval";
 import { PendingUserInput } from "@open-bots/bot-ui/chat/PendingUserInput";
 import { cn } from "@open-bots/bot-ui/lib/utils";
@@ -29,6 +30,9 @@ export interface RoomDecision {
   readonly row: SeatCardRow;
   readonly respond: (decision: "accept" | "decline" | "cancel") => Promise<string | null>;
   readonly answer: (answers: ChatAnswers) => Promise<string | null>;
+  /** What an edit's Allow waits for, or why it didn't go through; and where a link on its path leads, once known. */
+  readonly held: HeldOnCard | null;
+  readonly place: string | null;
 }
 
 export function RoomDock(props: {
@@ -55,6 +59,8 @@ export function RoomDock(props: {
       row.kind === "approval" ? (
         <PendingApproval
           onRespond={(choice) => decision.respond(choice === "acceptForSession" ? "accept" : choice)}
+          held={decision.held}
+          leadsTo={decision.place}
           position={position}
           // At 390 the note is only where it was asked: its two buttons already say "once" (v0.5 review).
           row={{ ...row, actions: row.actions.filter((action) => action.decision === "accept" || action.decision === "decline"), note: props.phone ? withoutOnceOnly(row.note) : row.note }}

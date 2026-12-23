@@ -3,6 +3,7 @@
  * A task done (design-2): a row that arrives in Done today while the page is open gets one check
  * beside its time. A page that opens on finished work shows none, and neither does a failure.
  */
+import { Atom } from "effect/reactivity";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -11,7 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 const asked = vi.hoisted(() => [] as Array<string>);
 const tasks = vi.hoisted(() => ({ value: { ready: true, settled: true, unreachable: false, waiting: [] as Array<unknown>, working: [] as Array<unknown>, done: [] as Array<unknown>, waitingCount: 0, botsWaiting: 0, next: null, askPreview: (task: { readonly key: string }) => void asked.push(task.key) } }));
-vi.mock("./useTasks", () => ({ useTasks: () => tasks.value, useMinute: () => Math.floor(Date.parse("2026-12-13T10:30:00Z") / 60_000), chatIdOf: () => null }));
+vi.mock("./useTasks", () => ({ useTasks: () => tasks.value, useMinute: () => Math.floor(Date.parse("2026-12-13T10:30:00Z") / 60_000), chatIdOf: () => chat.id }));
+const chat = vi.hoisted(() => ({ id: null as string | null }));
 vi.mock("./actions", () => ({ setTasksEnvironment: () => undefined, allowOnce: vi.fn(), answerOption: vi.fn(), stopWork: vi.fn(), taskPath: () => "/" }));
 vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop" }) }));
 // One directory, as the app's store hands every reader the same one.
@@ -19,7 +21,8 @@ const directory = vi.hoisted(() => ({ records: [], environmentId: null }));
 vi.mock("../../lib/bots", () => ({ botName: (_record: unknown, slug: string) => slug, useBotDirectory: () => directory }));
 vi.mock("../roster/parts", () => ({ RosterAvatar: () => null }));
 vi.mock("../roster/previews", () => ({ usePreviewScope: () => undefined }));
-vi.mock("../../connection/client", () => ({ t3: {} }));
+const held = vi.hoisted(() => ({ note: null as unknown, place: undefined as unknown, takeBack: vi.fn() }));
+vi.mock("../../connection/client", () => ({ t3: { thread: { interrupt: { label: "interrupt" }, chatOutlineAtom: () => Atom.make(null), heldEdits: { subscribe: () => () => undefined, version: () => 0, note: () => held.note, place: () => held.place, takeBack: held.takeBack } } } }));
 const navigated = vi.hoisted(() => [] as Array<unknown>);
 vi.mock("@tanstack/react-router", () => ({ Link: (props: { children?: unknown }) => createElement("a", null, props.children as never), useNavigate: () => (to: unknown) => void navigated.push(to) }));
 
@@ -143,6 +146,34 @@ describe("Tasks: Stop under a finger (QA d-08)", () => {
     expect(stop.className).toMatch(/\bh-7\b/);
     expect(stop.className).toMatch(/pointer-coarse:after:min-h-11/);
     expect(stop.className).toMatch(/\brelative\b/);
+  });
+});
+
+describe("Tasks: an edit allowed while a command runs", () => {
+  it("says what it waits for on its row, with Take it back in place of Allow once; then where the file goes now", async () => {
+    const edit = { requestId: "a", requestKind: "file-change", appName: null, tool: { kind: "file_change", id: "t", paths: ["/b/scout/a.md"], failed: false } };
+    tasks.value = { ...tasks.value, waiting: [{ ...base, key: "wait:a", requestId: "a", other: null, line: "Wants to edit a file", kind: "approval", detail: edit }], waitingCount: 1 } as never;
+    chat.id = "t1";
+    held.note = { kind: "waiting", command: "npm run build", threadId: "t2" };
+    try {
+      draw();
+      expect(host.querySelector("[data-testid=held-edit-command]")?.textContent).toBe("npm run build");
+      expect(host.querySelector("[data-testid=task-allow]")).toBeNull();
+      await act(async () => host.querySelector<HTMLElement>("[data-testid=held-edit-take-back]")!.click());
+      expect(held.takeBack).toHaveBeenCalledWith(directory.environmentId, "t1", "a");
+      expect(navigated).toEqual([]);
+      act(() => root.unmount());
+      root = createRoot(host);
+      held.note = { kind: "moved", place: "/else/a.md" };
+      held.place = "/else/a.md";
+      draw();
+      expect(host.querySelector("[data-testid=approval-leads-to]")?.textContent).toContain("/else/a.md");
+      expect(host.querySelector("[data-testid=task-allow]")).not.toBeNull();
+    } finally {
+      chat.id = null;
+      held.note = null;
+      held.place = undefined;
+    }
   });
 });
 

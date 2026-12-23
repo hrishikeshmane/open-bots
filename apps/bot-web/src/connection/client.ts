@@ -86,13 +86,12 @@ export const t3 = makeT3Client(browserHost, {
     if (!result.ok) throw new Error(result.error);
     return result.value;
   },
-  // A Claude Bot's "Allow edits this session" answers later edits only for files the launcher
-  // resolves inside the Bot folder, never a persona or protected path (RC3-08). No launcher: none.
-  editCheck: async (input) => {
+  // A Claude Bot's edit is allowed by the launcher, once no command of the Bot runs (heldEdits.ts):
+  // no launcher, no Allow.
+  allowEdit: async ({ bot, threadId, requestId, place, session, waitMs, signal }) => {
     const { launcherControlClient } = await import("./control");
     const control = launcherControlClient();
-    if (control === null) return { allowed: false, reason: "no launcher to check the files" };
-    const result = await control.editGrantCheck(input);
-    return result.ok ? result.value : { allowed: false, reason: result.error };
+    if (control === null) return { state: "refused", why: "Connect this browser again to allow a Bot's edits." };
+    return control.allowEdit(bot, { threadId, requestId }, { place, session, waitMs }, signal);
   },
 });

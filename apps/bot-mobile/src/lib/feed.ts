@@ -29,11 +29,13 @@ export interface PhoneApproval {
 }
 
 /** What the phone offers on an approval row (see the header); `target`: bot-kit `cardTarget` for its request. */
-export function phoneApproval(row: Extract<BotFeedRow, { readonly kind: "approval" }>, target: CardTarget | null): PhoneApproval {
+/** `waits`: it was allowed, and waits for a command to end: what is left to say is Deny. */
+export function phoneApproval(row: Extract<BotFeedRow, { readonly kind: "approval" }>, target: CardTarget | null, waits = false): PhoneApproval {
   if (row.ended !== null || !row.approval.live) return { actions: [], note: row.ended ?? "This request ended before anyone answered it." };
   const deny = row.actions.filter((action) => action.decision === "decline");
   const plain = row.via === "approval" && (row.editable ?? null) === null;
   const shownExactly = target !== null && target.exact && (target.kind === "command" || target.kind === "files");
   if (!plain || !shownExactly) return { actions: deny, note: ON_COMPUTER };
+  if (waits) return { actions: deny, note: row.note };
   return { actions: row.actions.filter((action) => action.decision === "accept" || action.decision === "decline"), note: row.note };
 }

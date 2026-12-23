@@ -4,6 +4,7 @@
  * only the card in front mounts, the rest are said on an "Also waiting … · Show" line, "Show" walks
  * them in the order they came (the new front settles first), and the phone handoff note still shows.
  */
+import { NO_HELD, TAKEN_BACK } from "./heldCards";
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -87,6 +88,7 @@ const controller = {
   dropEdit: () => {},
   fullFetch: new Map(),
   ruleOffers: new Map(),
+  held: NO_HELD,
 };
 
 async function render(rows: ReadonlyArray<ApprovalRow>, note: string | null = null, noteTestId?: string) {
@@ -180,6 +182,62 @@ describe("the decisions dock", () => {
     expect(toastSpy).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
   });
 
+  it("an Allow that waits for a command keeps its card up; taken back or refused, the card says it and no toast does", async () => {
+    toastSpy.mockClear();
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    let settle: (value: string | null) => void = () => {};
+    let note: unknown = null;
+    const show = () => {
+      const held = { ...NO_HELD, of: () => (note === null ? null : { note, text: (note as { why?: string }).why ?? "Waiting" }), waits: () => (note as { kind?: string } | null)?.kind === "waiting" };
+      const props = { actions: {} as never, bot: { name: "Scout", shape: null, color: null } as never, controller: { ...controller, held, respond: () => new Promise<string | null>((resolve) => (settle = resolve)) } as never, drafts: null, environmentId: "env" as never, note: null, phone: true, rows: [approval("a", "Edit a file?")], threadId: "t1" };
+      return act(async () => root!.render(createElement(DecisionDock, props)));
+    };
+    const press = () => act(async () => [...host!.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Allow once")!.click());
+    await show();
+    await press();
+    expect(host.querySelector("[data-testid=decision-dock]")).toBeNull();
+    note = { kind: "waiting", command: "make", threadId: null };
+    await show();
+    expect(frontKeys(host)).toEqual(["request:a"]);
+    expect(host.querySelector("[data-testid=held-edit-command]")?.textContent).toBe("make");
+    // Sent: it leaves again until the server closes it.
+    note = null;
+    await show();
+    expect(host.querySelector("[data-testid=decision-dock]")).toBeNull();
+    await act(async () => settle(TAKEN_BACK));
+    expect(frontKeys(host)).toEqual(["request:a"]);
+    await press();
+    note = { kind: "refused", why: "Not now." };
+    await show();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await act(async () => settle("Not now."));
+    // Past the wait a failed answer's toast would come after.
+    await act(async () => vi.advanceTimersByTime(ANSWERED_ELSEWHERE_WAIT_MS));
+    expect(frontKeys(host)).toEqual(["request:a"]);
+    expect(host.querySelector("[data-testid=held-edit]")?.textContent).toBe("Not now.");
+    expect(toastSpy).not.toHaveBeenCalled();
+  });
+
+  it("Deny on a card that waits leaves at once, and one that fails is said in a toast", async () => {
+    toastSpy.mockClear();
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let settle: (value: string | null) => void = () => {};
+    const held = { ...NO_HELD, of: () => ({ note: { kind: "waiting", command: null, threadId: null }, text: "Waiting" }) };
+    const props = { actions: {} as never, bot: { name: "Scout", shape: null, color: null } as never, controller: { ...controller, held, respond: () => new Promise<string | null>((resolve) => (settle = resolve)) } as never, drafts: null, environmentId: "env" as never, note: null, phone: true, rows: [approval("a", "Edit a file?")], threadId: "t1" };
+    await act(async () => root!.render(createElement(DecisionDock, props)));
+    await act(async () => host!.querySelector<HTMLElement>("[data-decision=decline]")!.click());
+    expect(host.querySelector("[data-testid=decision-dock]")).toBeNull();
+    await act(async () => settle("Offline"));
+    await act(async () => vi.advanceTimersByTime(ANSWERED_ELSEWHERE_WAIT_MS));
+    expect(frontKeys(host)).toEqual(["request:a"]);
+    expect(toastSpy).toHaveBeenCalledWith({ type: "error", title: "Couldn't send your answer. Try again." });
+  });
+
   describe("a press the page lost (the tab closed or the phone slept before the answer left)", () => {
     const PRESSED = "openbots:pressed:v1";
     const mount = async (rows: ReadonlyArray<ApprovalRow>, respond: (...args: Array<unknown>) => Promise<string | null>) => {
@@ -217,6 +275,17 @@ describe("the decisions dock", () => {
       expect(respond).toHaveBeenCalledTimes(1);
       expect(element.querySelector("[data-testid=decision-dock] [data-testid=dock-not-sent]")).toBeNull();
       expect(localStorage.getItem(PRESSED)).toBeNull();
+    });
+
+    it("one that waited for a command says that nothing was allowed because the page closed, not that it never arrived", async () => {
+      const first = await mount([approval("a", "Edit a file?")], () => new Promise<string | null>(() => {}));
+      await act(async () => [...first.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Allow once"))!.click());
+      const held = { ...NO_HELD, of: () => ({ note: { kind: "waiting", command: null, threadId: null }, text: "Waiting" }), waits: () => true };
+      await act(async () => root!.render(createElement(DecisionDock, { actions: {} as never, bot: { name: "Scout", shape: null, color: null } as never, controller: { ...controller, held } as never, drafts: null, environmentId: "env" as never, note: null, phone: true, rows: [approval("a", "Edit a file?")], threadId: "t1" })));
+      await act(async () => root?.unmount());
+      first.remove();
+      const element = await mount([approval("a", "Edit a file?")], noop);
+      expect(element.querySelector("[data-testid=dock-not-sent]")?.textContent).toBe("You pressed Allow once, but this page closed while it waited for a command to finish, so nothing was allowed. Press it again.");
     });
 
     it("a request that asks something else now is never said as pressed, and nothing is sent", async () => {

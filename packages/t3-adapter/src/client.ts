@@ -13,7 +13,8 @@ import { makeSearch } from "./search.ts";
 import { makeT3Runtime, type T3Host } from "./runtime.ts";
 import { makeServers } from "./servers.ts";
 import { makeShell } from "./shell.ts";
-import { makeThread, type EditCheck } from "./thread.ts";
+import { makeThread } from "./thread.ts";
+import type { AllowEdit } from "./heldEdits.ts";
 import type { CodexApprovalCheck } from "./codexBots.ts";
 import { makeUsage } from "./usage.ts";
 import { makeVoice } from "./voice.ts";
@@ -22,8 +23,8 @@ export interface T3ClientOptions {
   readonly bots?: BotsOptions;
   /** What a codex-bots approval would do (the launcher's approval check); without it none is approved. */
   readonly codexApprovalCheck?: CodexApprovalCheck;
-  /** May a Claude Bot's session edit grant allow these files (the launcher's edit check)? Without it no grant starts. */
-  readonly editCheck?: EditCheck;
+  /** Allows a Claude Bot's edit once no command of it runs (the launcher, heldEdits.ts); without it none is allowed. */
+  readonly allowEdit?: AllowEdit;
 }
 
 export function makeT3Client(host: T3Host, options: T3ClientOptions = {}) {
@@ -43,7 +44,7 @@ export function makeT3Client(host: T3Host, options: T3ClientOptions = {}) {
     thread: makeThread(runtime, shell, {
       ...(options.bots?.allowAnyProvider === undefined ? {} : { devBotProvider: options.bots.allowAnyProvider }),
       ...(options.codexApprovalCheck === undefined ? {} : { codexApprovalCheck: options.codexApprovalCheck }),
-      ...(options.editCheck === undefined ? {} : { editCheck: options.editCheck }),
+      ...(options.allowEdit === undefined ? {} : { allowEdit: options.allowEdit }),
     }),
     files: makeFiles(runtime),
     attachments: makeAttachments(runtime),

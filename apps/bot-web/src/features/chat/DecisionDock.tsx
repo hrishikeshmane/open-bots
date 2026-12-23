@@ -19,13 +19,14 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { fingerprint, lostPress, sendRemembered, type Press } from "../../connection/pressedAnswers";
+import { fingerprint, lostPress, pressWaits, sendRemembered, type Press } from "../../connection/pressedAnswers";
 import { DOCK_FRONT_EVENT } from "../../lib/cards";
 import { readCssDuration } from "../../lib/cssTime";
 import { toast } from "../../lib/toast";
 import { batchItemViews, batchLook, useBatchAnswers, type HeldBatch } from "./DockBatch";
 import { assessDraft, CardWaiting, FeedRowView, NO_FETCH, type DraftDestinationContext, type FeedActions, type RowController } from "./FeedRow";
 import { DOCK_LEFT_EVENT } from "./Feed";
+import { TAKEN_BACK } from "./heldCards";
 import type { ChatController } from "./useChat";
 
 /**
@@ -170,7 +171,8 @@ function choiceOf(row: DockedRow | undefined, decision: string): string | null {
 }
 
 /** On a card whose answer never left this browser (a press remembered from a page that went away): what was pressed, and what to do. */
-export function lostPressNote(press: Pick<Press, "choice" | "edited">): string {
+export function lostPressNote(press: Pick<Press, "choice" | "edited" | "waited">): string {
+  if (press.waited === true) return `You pressed ${press.choice ?? "Allow once"}, but this page closed while it waited for a command to finish, so nothing was allowed. Press it again.`;
   if (press.edited) return `You pressed ${press.choice ?? "Send"} with your edit, but it didn't reach your computer, and the edit wasn't kept. Edit it again, then send.`;
   if (press.choice === null) return "Your answer didn't reach your computer. Answer it again.";
   return `You pressed ${press.choice}, but it didn't reach your computer. Press it again.`;
@@ -190,6 +192,8 @@ export function lostPressNote(press: Pick<Press, "choice" | "edited">): string {
  */
 function useAnsweredOnPress(controller: ChatController, rows: ReadonlyArray<DockedRow>, environmentId: string) {
   const [answered, setAnswered] = useState(NO_ANSWERS);
+  // Denied ones leave on the press whatever an Allow of them waits for, and a Deny that fails is said in a toast.
+  const denied = useRef(new Set<string>());
   // Pressed on this page: its own press is in flight or settled here, never a lost one.
   const pressedHere = useRef(new Set<string>());
   const latestRows = useRef(rows);
@@ -219,7 +223,9 @@ function useAnsweredOnPress(controller: ChatController, rows: ReadonlyArray<Dock
       }),
     [],
   );
-  const { respond, respondEdited, answer, dismiss, alwaysAllow } = controller;
+  const { respond, respondEdited, answer, dismiss, alwaysAllow, held } = controller;
+  const latestHeld = useRef(held);
+  latestHeld.current = held;
   const remembered = useCallback(
     async (requestId: string, choice: (row: DockedRow | undefined) => string | null, edited: boolean, send: () => Promise<string | null>): Promise<string | null> => {
       const row = latestRows.current.find((candidate) => requestIdOf(candidate) === requestId);
@@ -229,16 +235,26 @@ function useAnsweredOnPress(controller: ChatController, rows: ReadonlyArray<Dock
     [environmentId],
   );
   const optimistic = useCallback(
-    async (requestId: string, choice: (row: DockedRow | undefined) => string | null, edited: boolean, send: () => Promise<string | null>): Promise<string | null> => {
+    async (requestId: string, choice: (row: DockedRow | undefined) => string | null, edited: boolean, send: () => Promise<string | null>, deny = false): Promise<string | null> => {
+      if (deny) denied.current.add(requestId);
       setAnswered((current) => new Set(current).add(requestId));
       const failure = await remembered(requestId, choice, edited, send);
       if (failure === null) return null;
+      const back = () => {
+        if (deny) denied.current.delete(requestId);
+        setAnswered((current) => new Set([...current].filter((id) => id !== requestId)));
+      };
+      // Taken back, or the card itself says why nothing was allowed: no toast besides.
+      if (failure === TAKEN_BACK || (!deny && latestHeld.current.of(requestId) !== null)) {
+        back();
+        return "";
+      }
       // Another tab or a rule answered first: the card is closed, so there is nothing to try again.
       if (await closedMeanwhile(requestId)) {
         toast({ title: ANSWERED_ELSEWHERE_FIRST, description: "The chat shows what was decided." });
         return "";
       }
-      setAnswered((current) => new Set([...current].filter((id) => id !== requestId)));
+      back();
       toast({ type: "error", title: "Couldn't send your answer. Try again." });
       return "";
     },
@@ -246,20 +262,28 @@ function useAnsweredOnPress(controller: ChatController, rows: ReadonlyArray<Dock
   );
   const handlers = useMemo(
     () => ({
-      respond: (...args: Parameters<ChatController["respond"]>) => optimistic(args[0], (row) => choiceOf(row, args[1]), false, () => respond(...args)),
+      respond: (...args: Parameters<ChatController["respond"]>) => optimistic(args[0], (row) => choiceOf(row, args[1]), false, () => respond(...args), args[1] === "decline"),
       respondEdited: (...args: Parameters<ChatController["respondEdited"]>) => optimistic(args[0], (row) => choiceOf(row, "accept"), true, () => respondEdited(...args)),
       answer: (...args: Parameters<ChatController["answer"]>) => remembered(args[0], () => null, false, () => answer(...args)),
       dismiss: (...args: Parameters<ChatController["dismiss"]>) => remembered(args[0], () => "Not now", false, () => dismiss(...args)),
-      alwaysAllow: (...args: Parameters<ChatController["alwaysAllow"]>) => remembered(args[0], () => "Always allow", false, () => alwaysAllow(...args)),
+      // Its card stays while it is sent: what holds it up, or why nothing was allowed, is said there.
+      alwaysAllow: async (...args: Parameters<ChatController["alwaysAllow"]>) => {
+        const failure = await remembered(args[0], () => "Always allow", false, () => alwaysAllow(...args));
+        return failure === TAKEN_BACK || latestHeld.current.of(args[0]) !== null ? "" : failure;
+      },
     }),
     [optimistic, remembered, respond, respondEdited, answer, dismiss, alwaysAllow],
   );
+  // A press that waits for a command to end is lost with its page: the next load says that, not that it never arrived.
+  useEffect(() => {
+    for (const row of rows) if (row.kind === "approval" && held.waits(row.approval.requestId)) pressWaits(environmentId, row.approval.requestId);
+  }, [rows, held, environmentId]);
   const waiting = useMemo(() => new Set(rows.flatMap((row) => (row.kind === "approval" || row.kind === "draft" ? [row.approval.requestId] : []))), [rows]);
   // The server closed them: forgotten (a request id never comes back).
   useEffect(() => {
     if ([...answered].some((id) => !waiting.has(id))) setAnswered((current) => new Set([...current].filter((id) => waiting.has(id))));
   }, [answered, waiting]);
-  const shown = useMemo(() => (answered.size === 0 ? rows : rows.filter((row) => !((row.kind === "approval" || row.kind === "draft") && answered.has(row.approval.requestId)))), [rows, answered]);
+  const shown = useMemo(() => (answered.size === 0 ? rows : rows.filter((row) => !((row.kind === "approval" || row.kind === "draft") && answered.has(row.approval.requestId) && (denied.current.has(row.approval.requestId) || held.of(row.approval.requestId) === null)))), [rows, answered, held]);
   /** A lost press on this card, or null: another page's, on a request that still asks what it asked then. */
   const lost = useCallback(
     (row: DockedRow): Press | null => {
@@ -317,7 +341,7 @@ export function DecisionDock(props: {
     window.addEventListener(DOCK_FRONT_EVENT, onFront);
     return () => window.removeEventListener(DOCK_FRONT_EVENT, onFront);
   }, []);
-  const { answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, undoFresh, fullFetch, ruleOffers, dropEdit } = controller;
+  const { answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, undoFresh, fullFetch, ruleOffers, dropEdit, held: heldNow } = controller;
   const handlers: RowController = useMemo(
     () => ({ respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow, undoFresh }),
     [respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow, undoFresh],
@@ -389,13 +413,14 @@ export function DecisionDock(props: {
                 app={look.app}
                 batchKey={batch.key}
                 icon={look.icon}
-                items={batchItemViews(batch, { drafts: props.drafts, botFolder, leadsTo: (requestId) => ruleOffers.get(requestId)?.leadsTo ?? null })}
+                items={batchItemViews(batch, { drafts: props.drafts, botFolder, leadsTo: (requestId) => heldNow.place(requestId, ruleOffers.get(requestId)?.leadsTo) })}
                 memoryScope={memoryScope}
                 onAllowAll={(included) => void batches.answer(batch, included)}
                 onDenyAll={() => void batches.answer(batch, null)}
                 onDone={() => batches.dismiss(batch.key)}
                 phase={held?.phase ?? { kind: "waiting" }}
                 position={{ index: arrival(entry), count: ordered.length }}
+                held={held?.phase.kind === "running" ? heldNow.of(batch.rows.find((row) => held.phase.kind === "running" && row.key === held.phase.current)?.approval.requestId ?? "") : null}
                 results={held?.results ?? {}}
                 title={look.title}
                 waiting={held === null ? <CardWaiting createdAt={batch.rows[0]?.approval.createdAt} inline open /> : null}
@@ -416,6 +441,7 @@ export function DecisionDock(props: {
         environmentId={props.environmentId}
         fullFetch={row.kind === "draft" || row.kind === "approval" ? fullFetch : NO_FETCH}
         row={row}
+        held={row.kind === "approval" ? heldNow : undefined}
         ruleOffers={row.kind === "approval" || row.kind === "draft" ? ruleOffers : undefined}
         sentAt={null}
       />
@@ -436,7 +462,7 @@ export function DecisionDock(props: {
       </div>
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ordered, props.actions, props.bot, props.drafts, props.environmentId, handlers, fullFetch, ruleOffers, settling, batches.answer, batches.dismiss, memoryScope, botFolder]);
+  }, [ordered, props.actions, props.bot, props.drafts, props.environmentId, handlers, fullFetch, ruleOffers, heldNow, settling, batches.answer, batches.dismiss, memoryScope, botFolder]);
   // The rest, in words, from the one after the front in the order they came, round to the first:
   // "Show" brings it forward (and it settles, as any new front card), so each card is reached in turn.
   const rest = ordered.length < 2 ? [] : (() => {

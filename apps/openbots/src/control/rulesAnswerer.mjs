@@ -51,6 +51,7 @@ import { createCodexTurnWatch } from "./codexTurnFailures.mjs";
 import { createSignInRefusalWatch } from "./signInRefusal.mjs";
 import { createFolderTurns } from "./folderTurns.mjs";
 import { createHandAllows } from "./handAllows.mjs";
+import { markChanged } from "./changed.mjs";
 import { ledgerAttribution } from "./handoffs.mjs";
 import { seatOf, underRoomsRoot } from "./roomSeats.mjs";
 import { botsPath, sandboxToolsBin } from "./sandbox.mjs";
@@ -476,6 +477,12 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     else await answer();
   }
 
+  /** Whether a folder is a Bot's or a group chat's, or anywhere inside one. */
+  const ofABot = (folder) => {
+    const real = canonicalPath(folder);
+    return underRoomsRoot(paths, folder) || Bots.botFolderPaths(paths).map(canonicalPath).some((root) => real === root || real.startsWith(`${root}${path.sep}`));
+  };
+
   /** A chat of the Bot, a group chat's included, as handAllows.mjs reads and answers it. */
   function handChat(botId, threadId) {
     if (lookups === null || !shellReady || stopping) return { state: "unavailable" };
@@ -485,6 +492,8 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     if (project === undefined) return { state: "gone", reason: "not a chat of this Bot" };
     const seat = seatOf(paths, project.workspaceRoot);
     const bot = seat === null ? botOf(thread) : { botId: seat.bot, folder: canonicalPath(project.workspaceRoot), botFolders: [] };
+    // A chat in a folder of no Bot's at all: no command of a Bot runs there, and there is no turn to wait for.
+    if (bot === null && !ofABot(project.workspaceRoot)) return { state: "direct" };
     if (bot === null || bot.botId !== botId) return { state: "gone", reason: "not a chat of this Bot" };
     return {
       folder: bot.folder,
@@ -504,7 +513,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       respond: (requestId) => open.respond(threadId, requestId, "accept"),
     };
   }
-  const handAllows = createHandAllows({ turns: folderTurns, claims, find: handChat, log });
+  const handAllows = createHandAllows({ turns: folderTurns, claims, find: handChat, changed: (botId) => markChanged(["v1", "bots", botId, "edit-grant"]), log });
 
   // Cards nobody can answer where they were asked: declined after their wait (awayDecline.mjs). Not a room seat's.
   const away = createAwayDecliner({
@@ -755,6 +764,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
         if (pending && pending.kind !== "user_input") void consider(thread.id, pending.id).catch((error) => log(`rules: ${error?.message ?? error}`));
         continue;
       }
+      handAllows.noticed(thread);
       codexTurns.observe(thread);
       refusals.observe(thread);
       if (pending && pending.kind !== "user_input") {

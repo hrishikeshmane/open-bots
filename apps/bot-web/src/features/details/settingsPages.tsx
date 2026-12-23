@@ -25,6 +25,7 @@ import { useBotAccess } from "../../lib/connectors";
 import { useBotRules } from "../../lib/savedRules";
 import { toast } from "../../lib/toast";
 import { COMPUTER_HELP, computerStatus } from "./computerStatus";
+import { useEditGrantOf } from "../chat/useEditGrant";
 import { NotificationsRow, UsageRow } from "./OverviewSection";
 import { PaneNote, PaneSection, RowList, RowStatic, browserZone, useMinuteNow } from "./ui";
 import type { DetailsBot } from "./useDetailsBot";
@@ -32,19 +33,15 @@ import { DetailsLoading, useSelectedBot } from "./useSelectedBot";
 
 /**
  * Whether the Bot's chat on screen (its home chat, or the side chat behind the panel or the modal)
- * holds "Allow edits this session" in this tab (features/chat/useEditGrant): then edits go ahead
+ * holds "Allow edits this session" (features/chat/useEditGrant): then edits go ahead
  * without asking, and the safety line says so.
  */
 export function useShownChatEditsAllowed(slug: string | null): boolean {
   const { pathname } = useShell();
-  const { directory, record } = useBotRecord(slug ?? "");
+  const { record } = useBotRecord(slug ?? "");
   const shown = slug === null ? null : botChatOfPath(pathname, slug);
   const threadId = shown === null ? null : (shown.threadId ?? record?.homeThread?.id ?? null);
-  const environmentId = directory.environmentId;
-  const grant = useSyncExternalStore(t3.thread.editGrants.subscribe, () =>
-    environmentId === null || threadId === null ? null : t3.thread.editGrants.peek(appAtomRegistry, environmentId, threadId as ThreadId),
-  );
-  return grant !== null;
+  return useEditGrantOf(threadId === null ? null : slug, threadId).grantedAt !== null;
 }
 
 /** The safety line, as the panel's foot says it ("Asks first · 2 rules · Gmail"), for one Bot: never more than holds. */

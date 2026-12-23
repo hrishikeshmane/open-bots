@@ -39,8 +39,9 @@ export function handGrantEnded(given, chat) {
 /**
  * `find(botId, threadId)`: `{ state }` or the chat's `{ folder, root, botFolders, seat, chat(),
  * card(chat, requestId), attended(chat, runId), respond(requestId) }` (rulesAnswerer.mjs).
+ * `changed(botId)`: what `session` says of one of its chats is different now.
  */
-export function createHandAllows({ turns, claims, find, log = () => {}, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), kit = () => importKit("t3-adapter/editGrant") }) {
+export function createHandAllows({ turns, claims, find, changed = () => {}, log = () => {}, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), kit = () => importKit("t3-adapter/editGrant") }) {
   /** Card -> what became of its Allow: whoever asks again shares the first one's outcome, while it is still out too. */
   const sent = new Map();
   /** The grants (the adapter's, keyed by chat), and per chat what else each was given under. */
@@ -50,8 +51,11 @@ export function createHandAllows({ turns, claims, find, log = () => {}, sleep = 
   const held = new Map();
 
   const end = (threadId) => {
+    const mine = given.get(threadId);
     given.delete(threadId);
-    return grants?.revoke(threadId) ?? false;
+    const had = grants?.revoke(threadId) ?? false;
+    if (mine !== undefined) changed(mine.botId);
+    return had;
   };
 
   /** The chat's grant while it holds. */
@@ -129,7 +133,9 @@ export function createHandAllows({ turns, claims, find, log = () => {}, sleep = 
                 const { EditGrants } = await kit();
                 grants ??= new EditGrants();
                 grants.start(threadId, { ...start, requestId });
+                grants.answered(threadId, requestId, start.files);
                 given.set(threadId, { botId, model: chat.model?.model, alive, stopped: (chat.runs ?? []).filter((run) => run.status === "interrupted").map((run) => run.id) });
+                changed(botId);
                 others = (chat.pending?.approvals ?? []).map((approval) => approval.requestId).filter((id) => id !== requestId);
                 return true;
               });
@@ -187,13 +193,17 @@ export function createHandAllows({ turns, claims, find, log = () => {}, sleep = 
           if (!editGrantCheck({ folder: at.folder, files: now.files }, { botFolders: at.botFolders }).allowed) return false;
           if (!claims.claim(threadId, requestId, "grant", { by: "launcher" })) return false;
           grants.answered(threadId, requestId, now.files);
+          changed(botId);
           return (await send(at, threadId, requestId, async () => true)).state !== "failed";
         },
         // No limit of its own: a command ends within its own, and the card can be answered meanwhile.
-        { waitMs: Infinity, left: () => !holds(), onWait: (command) => held.set(key, { requestId, threadId, command }) },
+        { waitMs: Infinity, left: () => !holds(), onWait: (command) => {
+          held.set(key, { requestId, threadId, command });
+          changed(botId);
+        } },
       );
     } finally {
-      held.delete(key);
+      if (held.delete(key)) changed(botId);
       claims.release(threadId, requestId, "grant", { by: "launcher" });
     }
   }
@@ -211,6 +221,15 @@ export function createHandAllows({ turns, claims, find, log = () => {}, sleep = 
         allowed: at.state === undefined ? (grants?.autoAllowed(threadId) ?? {}) : {},
         waiting: grant === null ? {} : Object.fromEntries([...held.values()].filter((card) => card.threadId === threadId).map((card) => [card.requestId, card.command])),
       };
+    },
+    /** The chat's row as the server lists it now: a run that began or ended, or another model, may have ended its grant. */
+    noticed(thread) {
+      const mine = given.get(thread.id);
+      if (mine === undefined) return;
+      const row = JSON.stringify([thread.status, thread.activeRunId, thread.model]);
+      if (mine.row === row) return;
+      mine.row = row;
+      changed(mine.botId);
     },
     /** Takes the chat's grant back: later edits ask again, one that waits included. */
     revoke: (botId, threadId) => given.get(threadId)?.botId === botId && end(threadId),

@@ -1769,12 +1769,12 @@ are disabled in dev (Codex would also run thread-title generation).
   (destination session). T3 forwards it as is and puts the live process back in the thread's mode
   before every prompt (`ClaudeAdapterV2.ts` 8227-8229), so the next turn's write asked again: the
   choice lasted one turn (`verify:bots-offline` (h-control)). Bash allows are `addRules` and last.
-- **Fix, on our side (orchestrator decision):** the adapter keeps a grant per thread and per Claude
-  provider session (`packages/t3-adapter/src/editGrant.ts`, `thread.ts` `autoAllowEdit`), in memory
+- **Fix, on our side (orchestrator decision):** the launcher keeps a grant per thread and per Claude
+  provider session (`apps/openbots/src/control/handAllows.mjs`; its rules, `packages/t3-adapter/src/editGrant.ts`), in memory
   only. It starts when the user picks "Allow edits this session" on a `claude-bots` file-change card
   that is live, asked by the thread's current provider session (`responseCapability.providerSessionId`)
   and linked by native id to a file-change call naming its files, and only when the launcher allows
-  those files. While it holds, bot-web (`useEditGrant`) answers that session's later file-change cards
+  those files. While it holds, the launcher answers that session's later file-change cards
   with Allow once (`accept`), each once, never with `acceptForSession`. That one becomes Claude's
   suggestions or, when a card has none, T3's bare session `addRules [{ toolName }]`
   (`ClaudeAdapterV2.ts` 2418-2462): in an acceptEdits turn a sensitive in-folder write
@@ -1792,16 +1792,16 @@ are disabled in dev (Codex would also run thread-title generation).
   Codex or another instance. Deny rules still bind inside the turn (a persona edit stays denied).
 - **Lifetime:** ends when its provider session ends or another starts (a restart, a persona save,
   §15), when the thread's instance or model changes, on Stop, and on Revoke (the chat chip "Edits
-  allowed this session · Revoke"). Never persisted and never crosses threads; it lives in the tab that granted it (a reload ends it).
+  allowed this session · Revoke"). Never persisted and never crosses threads; every tab and phone shows the same one (`GET /v1/bots/:bot/edit-grant`), and it ends with the launcher or when who gave it is signed out.
 - **Shown:** the feed says "Allowed (this session) · Edited X" for each card a grant answered; the
   card button is "Allow edits this session".
-- **Multi-tab:** a card is answered once: the adapter's in-flight set per client, and a localStorage
-  claim per request (`approvalClaims.ts`, 2 min) that the grant needs and the user's own click never
-  waits for; a card a user is answering is never auto-answered.
-- **Residual:** the grant itself never sets acceptEdits. Only the user's own "Allow edits this
-  session" click does, for that one turn, as T3 always did: in that turn Claude also auto-allows edits
-  in T3's `additionalDirectories` and some sandboxed file commands (mkdir, touch, cp, mv); deny rules
-  still win. The grant's later Allow-once answers widen nothing.
+- **Multi-tab:** a card is answered once, by the launcher (`ruleClaims.mjs`): the grant needs a claim
+  the user's own click never waits for, so a card a user is answering is never auto-answered. A tab
+  that only shows a card claims nothing.
+- **Residual:** none from the click itself any more: the launcher sends Allow once for the card that
+  gives the grant too, so nothing sets acceptEdits. A page from before an update still does, for that
+  one turn, as T3 always did (edits in T3's `additionalDirectories`, mkdir, touch, cp, mv; deny rules
+  still win), until it is reloaded.
 - **Proof:** `verify:bots-offline` (h) (one card, later turns' writes in the folder allowed by the
   grant, a sensitive in-folder card in the acceptEdits turn answered and then a write outside still
   asks, a write outside asks in a later turn too, SOUL.md denied, after Revoke a write asks),

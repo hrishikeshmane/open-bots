@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { forgetKept, markSignedOut } from "./keptData";
-import { fingerprint, forgetPress, lostPress, PRESS_KEEP_MS, rememberPress } from "./pressedAnswers";
+import { fingerprint, forgetPress, lostPress, PRESS_KEEP_MS, pressWaits, rememberPress, sendRemembered } from "./pressedAnswers";
 
 const press = (requestId: string, at: number, environmentId = "env-a") => ({ environmentId, requestId, choice: "Allow once", edited: false, what: fingerprint(["approval", "Run a command?", "npm test"]), at });
 const asked = fingerprint(["approval", "Run a command?", "npm test"]);
@@ -16,6 +16,18 @@ describe("a remembered press", () => {
     expect(lostPress("env-b", "r1", asked, 2_000)).toBeNull();
     forgetPress("env-a", "r1");
     expect(lostPress("env-a", "r1", asked, 2_000)).toBeNull();
+  });
+
+  it("of a Deny that took a waiting Allow's place stays when the Allow ends", async () => {
+    let end: (value: null) => void = () => {};
+    const allow = sendRemembered(press("r1", 1_000), () => new Promise<null>((resolve) => (end = resolve)));
+    pressWaits("env-a", "r1");
+    expect(lostPress("env-a", "r1", asked, 2_000)?.waited).toBe(true);
+    void sendRemembered({ ...press("r1", 1_500), choice: "Deny" }, () => new Promise<null>(() => {}));
+    end(null);
+    await allow;
+    expect(lostPress("env-a", "r1", asked, 2_000)).toMatchObject({ choice: "Deny" });
+    expect(lostPress("env-a", "r1", asked, 2_000)?.waited).toBeUndefined();
   });
 
   it("is dropped when the request asks something else now", () => {

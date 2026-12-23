@@ -966,8 +966,8 @@ describe("an edit allowed by hand, in a group chat", () => {
       onOpen({ threadChat: async (id) => (id === "s1" ? card : { items: runs ? [{ kind: "command", status: "running", command: "make", nativeId: "c" }] : [], pending: { approvals: [] } }), respond: async (...args) => answers.push(args), pendingPreview: async () => null, runRoutineId: async () => null, routines: async () => [] });
       onItem({
         kind: "snapshot",
-        projects: [{ id: "p1", title: "Team", workspaceRoot: seat }, { id: "p2", title: "Team", workspaceRoot: beside }, { id: "p3", title: "Scout", workspaceRoot: m.folder }],
-        threads: [{ id: "s1", projectId: "p1", activeRunId: "r", pendingRuntimeRequest: null }, { id: "s2", projectId: "p1", activeRunId: "r2", pendingRuntimeRequest: null }],
+        projects: [{ id: "p1", title: "Team", workspaceRoot: seat }, { id: "p2", title: "Team", workspaceRoot: beside }, { id: "p3", title: "Scout", workspaceRoot: m.folder }, { id: "p4", title: "Inside", workspaceRoot: path.join(m.folder, "notes") }, { id: "p5", title: "Mine", workspaceRoot: "/srv/scout" }],
+        threads: [{ id: "s1", projectId: "p1", activeRunId: "r", pendingRuntimeRequest: null }, { id: "s2", projectId: "p1", activeRunId: "r2", pendingRuntimeRequest: null }, { id: "in", projectId: "p4", pendingRuntimeRequest: null }, { id: "mine", projectId: "p5", pendingRuntimeRequest: null }],
       });
       await new Promise((resolve) => signal.addEventListener("abort", resolve));
     };
@@ -976,6 +976,9 @@ describe("an edit allowed by hand, in a group chat", () => {
     await settle();
     try {
       assert.equal((await answerer.handAllows.allow("ana", "s1", "req-1")).state, "gone");
+      // A chat in a folder of no Bot's is the caller's to answer; one opened inside a Bot's folder isn't.
+      assert.equal((await answerer.handAllows.allow("scout", "mine", "req-1")).state, "direct");
+      assert.equal((await answerer.handAllows.allow("notes", "in", "req-1")).state, "gone");
       runs = true;
       assert.deepEqual(await answerer.handAllows.allow("scout", "s1", "req-1"), { state: "waiting", command: { command: "make", threadId: "s2" } });
       runs = false;

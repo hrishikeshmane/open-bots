@@ -305,7 +305,7 @@ Settings › Permissions (`permissions.mjs`, `<state>/control/permissions.json` 
 
 ### `POST /v1/rules/claims` `{ threadId, requestId, owner }`, `DELETE /v1/rules/claims`
 
-Who answers a card (`ruleClaims.mjs`): bot-web claims a card the user answers (`user`, never refused) and its edit grant's (`grant`); the launcher's rules answerer leaves a claimed card alone
+Who answers a card (`ruleClaims.mjs`): bot-web claims a card the user answers (`user`, never refused); the launcher's rules answerer and its edit grant leave a claimed card alone (`grant`: also what a page from before an update claims for its own)
 
 ### `PUT /v1/bots-provider/ask-rules` `{ rules }`
 

@@ -26,18 +26,18 @@ const { chatAtom, commands, runCommand, shellRow, toast } = vi.hoisted(() => {
     // The thread's shell row and the server's mark (t3 `visitMarkAtom`), when a test gives them: else none, and not known.
     shellRow: { summary: null as unknown, mark: null as unknown },
     commands,
-    runCommand: vi.fn(async (_command: unknown, _input: unknown) => ({ ok: true as const, value: undefined as unknown })),
+    runCommand: vi.fn(async (_command: unknown, _input: unknown) => ({ ok: true as const, value: { outcome: "sent", session: null } as unknown })),
     toast: vi.fn(),
   };
 });
 
+const { heldNotes } = vi.hoisted(() => ({ heldNotes: new Map<string, unknown>() }));
 vi.mock("../../connection/client", async () => {
   const { Atom: A } = await import("effect/reactivity");
   const none = A.make(null);
   const unknown = A.make(undefined);
   const routines = A.make({ status: "ready", routines: [], error: null });
-  const noneAllowed = {};
-  return { t3: { thread: { ...commands, chatAtom: () => chatAtom.current, summaryAtom: () => shellRow.summary ?? none, visitMarkAtom: () => shellRow.mark ?? unknown, folderAtom: () => none, editGrants: { subscribe: () => () => undefined, peek: () => null, autoAllowed: () => noneAllowed, revoke: () => false } }, routines: { listAtom: () => routines }, servers: { infoAtom: () => none } } };
+  return { t3: { thread: { ...commands, chatAtom: () => chatAtom.current, summaryAtom: () => shellRow.summary ?? none, visitMarkAtom: () => shellRow.mark ?? unknown, folderAtom: () => none, heldEdits: { subscribe: () => () => undefined, version: () => 0, note: (_env: string, _thread: string, requestId: string) => heldNotes.get(requestId) ?? null, place: () => undefined, takeBack: () => false } }, routines: { listAtom: () => routines }, servers: { infoAtom: () => none } } };
 });
 vi.mock("../../lib/commands", () => ({ runCommand }));
 vi.mock("../../lib/toast", () => ({ toast }));
@@ -378,7 +378,7 @@ describe("useChat commands", () => {
       let typed = false;
       runCommand.mockImplementationOnce(async () => {
         typed = true;
-        return { ok: true as const, value: undefined };
+        return { ok: true as const, value: { outcome: "sent", session: null } };
       });
       let sent: boolean | null = null;
       await act(async () => void (sent = await controller!.redirect("Stop that", { draftChanged: () => typed })));
@@ -394,7 +394,7 @@ describe("useChat commands", () => {
       let answered = false;
       runCommand.mockImplementationOnce(async () => {
         answered = true;
-        return { ok: true as const, value: undefined };
+        return { ok: true as const, value: { outcome: "sent", session: null } };
       });
       await act(async () => void (await controller!.redirect("Stop that", { draftChanged: () => !answered })));
       expect(declines()).toEqual([["r1", "decline"]]);
@@ -405,7 +405,7 @@ describe("useChat commands", () => {
       setChat(waitingOn([card("r1")]));
       runCommand.mockImplementationOnce(async () => {
         setChat(waitingOn([card("r9")]));
-        return { ok: true as const, value: undefined };
+        return { ok: true as const, value: { outcome: "sent", session: null } };
       });
       await act(async () => void (await controller!.redirect("Stop that")));
       expect(declines()).toEqual([["r1", "decline"]]);
@@ -417,7 +417,7 @@ describe("useChat commands", () => {
       setChat(waitingOn([card("r1")]));
       runCommand.mockImplementationOnce(async () => {
         setChat(waitingOn([], { pending: { approvals: [], questions: [{ requestId: "q9", createdAt: "", questions: [], dismissible: false, nativeId: null, runId: "run-1", live: true }] } }));
-        return { ok: true as const, value: undefined };
+        return { ok: true as const, value: { outcome: "sent", session: null } };
       });
       let sent: boolean | null = null;
       await act(async () => void (sent = await controller!.redirect("Stop that")));
@@ -444,11 +444,23 @@ describe("useChat commands", () => {
       setChat(waitingOn([card("r1"), card("r2", { requestKind: "file-change" })]));
       runCommand.mockImplementationOnce(async () => {
         localStorage.setItem("openbots.approvalClaim.env-1:r2", `${Date.now()} grant`);
-        return { ok: true as const, value: undefined };
+        return { ok: true as const, value: { outcome: "sent", session: null } };
       });
       await act(async () => void (await controller!.redirect("Skip the shell step")));
       expect(declines()).toEqual([["r1", "decline"]]);
       expect(sends()).toEqual(["queue"]);
+    });
+
+    it("leaves a card that waits under the owner's own Allow, and queues behind it", async () => {
+      setChat(waitingOn([card("r1"), card("r2", { requestKind: "file-change" })]));
+      heldNotes.set("r2", { kind: "waiting", command: null, threadId: null });
+      try {
+        await act(async () => void (await controller!.redirect("Skip the shell step")));
+        expect(declines()).toEqual([["r1", "decline"]]);
+        expect(sends()).toEqual(["queue"]);
+      } finally {
+        heldNotes.clear();
+      }
     });
 
     it("a question in the dock keeps the queue: nothing is denied", async () => {
@@ -468,7 +480,7 @@ describe("useChat commands", () => {
 
     it("a steer T3 refuses after the Deny goes to the queue (the existing fallback)", async () => {
       setChat(waitingOn([card("r1")]));
-      runCommand.mockResolvedValueOnce({ ok: true as const, value: undefined }).mockResolvedValueOnce({ ok: false, error: "The run is not ready to be steered", cause: { _tag: "OrchestrationV2DispatchCommandError" } } as never);
+      runCommand.mockResolvedValueOnce({ ok: true as const, value: { outcome: "sent", session: null } }).mockResolvedValueOnce({ ok: false, error: "The run is not ready to be steered", cause: { _tag: "OrchestrationV2DispatchCommandError" } } as never);
       let sent: boolean | null = null;
       await act(async () => void (sent = await controller!.redirect("Stop that")));
       expect(sends()).toEqual(["steer", "queue"]);
