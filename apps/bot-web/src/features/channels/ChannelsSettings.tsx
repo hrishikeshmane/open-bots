@@ -208,7 +208,9 @@ export function ChannelsSettings() {
   const [telegramSheet, setTelegramSheet] = useState<{ readonly open: boolean; readonly session: number; readonly startAt: TelegramConnectStep }>({ open: false, session: 0, startAt: 0 });
   const openTelegram = (startAt: TelegramConnectStep) => setTelegramSheet((current) => ({ open: true, session: current.session + 1, startAt }));
   const closeTelegram = () => setTelegramSheet((current) => ({ ...current, open: false }));
-  const telegramConnectSheet = <TelegramConnectSheet onClose={closeTelegram} onDone={closeTelegram} open={telegramSheet.open} phone={mode === "phone"} session={telegramSheet.session} startAt={telegramSheet.startAt} />;
+  // Keyed: the sheet stays the same one when the page under it turns from the list into the channel's
+  // own (its token was just saved), so it goes on to pairing instead of starting over.
+  const telegramConnectSheet = <TelegramConnectSheet key="telegram-connect" onClose={closeTelegram} onDone={closeTelegram} open={telegramSheet.open} phone={mode === "phone"} session={telegramSheet.session} startAt={telegramSheet.startAt} />;
   const [sheet, setSheet] = useState<{ readonly open: boolean; readonly session: number; readonly startAt: ConnectStep }>({ open: false, session: 0, startAt: 0 });
   const [disconnected, setDisconnected] = useState<{ readonly surface: ChannelSurface; readonly result: ChannelDisconnected } | null>(null);
   const [error, setError] = useState<string | null>(null);
