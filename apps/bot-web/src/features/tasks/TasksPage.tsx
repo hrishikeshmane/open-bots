@@ -367,7 +367,7 @@ function TaskList(props: {
             <h2 className={LABEL}>
               {group.title}
               {group.id === "waiting" ? (
-                <span className="font-normal text-faint tabular-nums" data-testid="tasks-waiting-count">
+                <span className="font-normal text-faint tabular-nums" data-launcher-fed="" data-testid="tasks-waiting-count">
                   {props.waitingCount}
                 </span>
               ) : null}
@@ -398,6 +398,9 @@ export function actionsOf(task: AnyTask, records: ReadonlyMap<string, BotRecord>
   out.push({ kind: "open" });
   return out;
 }
+
+/** Rows the launcher tells of, not the chat server: old for a moment in a tab shown again (styles/index.css). */
+const LEDGER_KINDS: ReadonlySet<string> = new Set(["handoff", "answer", "held"]);
 
 const STATUS: Readonly<Record<string, RosterStatus>> = { failed: "error", working: "working" };
 
@@ -447,6 +450,7 @@ function TaskRow(props: {
     <div
       aria-hidden={props.leaving ? true : undefined}
       className={cn("grid transition-[grid-template-rows,opacity] duration-(--duration-exit) ease-out motion-reduce:transition-opacity", props.leaving ? "pointer-events-none opacity-0" : "opacity-100", props.leaving === "collapse" ? "grid-rows-[0fr]" : "grid-rows-[1fr]")}
+      data-launcher-fed={task.group === "waiting" && LEDGER_KINDS.has(task.kind) ? "" : undefined}
       data-leaving={props.leaving || undefined}
       data-task-slot={props.task.key}
     >

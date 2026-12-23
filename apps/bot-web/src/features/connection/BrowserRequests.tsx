@@ -20,7 +20,7 @@ import { useEffect, useId, useState } from "react";
 import { launcherControlClient, useLauncherControl } from "../../connection/control";
 import { ownRequestId, withdrawOwnRequest } from "./ConnectBrowser";
 import { useActiveServer } from "./health";
-import { useLauncherTopic } from "../../connection/launcherEvents";
+import { useCatchingUp, useLauncherTopic } from "../../connection/launcherEvents";
 import { browserRequestsTopic } from "../../connection/launcherTopics";
 import { PHONE_DIALOG, PHONE_INPUT, PHONE_TAP } from "./ui";
 
@@ -34,7 +34,9 @@ export function BrowserRequests() {
   const computer = control !== null && !control.device && signedIn;
   const listed = useLauncherTopic(browserRequestsTopic, computer ? true : null, control);
   const own = computer ? ownRequestId() : null;
-  const requests = (listed.status === "ready" ? listed.value.requests.filter((request) => request.id !== own) : null) ?? NONE;
+  // A tab shown again asks for no code until it knows the request still waits; what was typed is kept.
+  const catchingUp = useCatchingUp() !== null;
+  const requests = (listed.status === "ready" && !catchingUp ? listed.value.requests.filter((request) => request.id !== own) : null) ?? NONE;
   // This tab is signed in now: a request it made before is moot (ConnectBrowser keeps it only while a screen shows it).
   useEffect(() => {
     if (computer) void withdrawOwnRequest();

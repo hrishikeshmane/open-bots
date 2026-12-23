@@ -27,7 +27,10 @@ vi.mock("../../lib/bots", () => ({ useBotDirectory: () => ({ records: [] }) }));
 let phone = false;
 vi.mock("../../connection/control", () => ({ useIsPhoneCredential: () => phone }));
 
-const { HandoffRow, PeerRow } = await import("./handoffChat");
+let catchingUp: "now" | "late" | null = null;
+vi.mock("../../connection/launcherEvents", () => ({ useCatchingUp: () => catchingUp }));
+
+const { HandoffAnswerRow, HandoffRow, PeerRow } = await import("./handoffChat");
 type Context = NonNullable<Parameters<typeof HandoffRow>[0]["context"]>;
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -85,6 +88,7 @@ afterEach(() => {
   root = null;
   taps.length = 0;
   phone = false;
+  catchingUp = null;
 });
 /** A row's text, each chip read as its exact mark (the bytes the other Bot gets). */
 const text = (node: Element, testId: string) => {
@@ -151,6 +155,39 @@ describe("the handoff card", () => {
     // A quiet line, not an error (design review r1).
     expect(text(onPhone, "handoff-hint")).toBe("Answer handoffs on your computer.");
     expect(onPhone.querySelector("[role=alert]")).toBeNull();
+  });
+});
+
+describe("in a tab shown again that hasn't heard from the computer yet", () => {
+  const answered = record({ state: "answer-awaiting-owner", consent: { by: "tap", at: T }, answer: { text: "Here is the draft.", truncated: false, itemId: "rb", runId: "r", usedApps: [], at: T, consent: null, delivery: null } });
+  const answerRow = { kind: "handoff-answer", key: "answer:rb", itemId: "rb", runId: "r", record: answered } as unknown as Extract<BotFeedRow, { kind: "handoff-answer" }>;
+
+  it("a card that may have been answered elsewhere is one the page doesn't draw, and its button does nothing", async () => {
+    catchingUp = "now";
+    const node = render(createElement(HandoffRow, { row: handoffRow("{}"), context: context([record()]) }));
+    expect(node.querySelector("[data-testid=handoff-card]")?.hasAttribute("data-launcher-fed")).toBe(true);
+    await act(async () => (node.querySelector("[data-action=send]") as HTMLButtonElement).click());
+    expect(taps).toEqual([]);
+    act(() => root?.unmount());
+    const answer = render(createElement(HandoffAnswerRow, { row: answerRow, context: context([answered]) }));
+    expect(answer.querySelector("[data-testid=handoff-answer-row]")?.hasAttribute("data-launcher-fed")).toBe(true);
+    await act(async () => (answer.querySelector("[data-testid=handoff-row-send-answer]") as HTMLButtonElement).click());
+    expect(taps).toEqual([]);
+    act(() => root?.unmount());
+    // One that is over stays as it is.
+    const done = render(createElement(HandoffRow, { row: handoffRow("{}"), context: context([record({ state: "declined" })]) }));
+    expect(done.querySelector("[data-testid=handoff-card]")?.hasAttribute("data-launcher-fed")).toBe(false);
+  });
+
+  it("after a second it is drawn, without its buttons, and says why", () => {
+    catchingUp = "late";
+    const node = render(createElement(HandoffRow, { row: handoffRow("{}"), context: context([record()]) }));
+    expect(actions(node)).toEqual([]);
+    expect(text(node, "handoff-hint")).toBe("Checking whether this still waits for you…");
+    act(() => root?.unmount());
+    const answer = render(createElement(HandoffAnswerRow, { row: answerRow, context: context([answered]) }));
+    expect(answer.querySelector("button")).toBeNull();
+    expect(text(answer, "handoff-answer-hint")).toBe("Checking whether this still waits for you…");
   });
 });
 

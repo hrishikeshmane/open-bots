@@ -10,6 +10,12 @@
  *   applyTopic / refreshTopic / peekTopic   a write's answer, a read now, the value outside React
  *   followTopic(topic, onResult, fallback)   a store with its own shape (handoffs, rooms) fed by the stream
  *
+ *   useCatchingUp()           `now` from the moment a tab let its stream go until it has heard again
+ *   useStreamTrouble()        why a visible tab isn't live, for the one line that says it
+ *
+ * A tab holds the stream only while it is seen and has a place (launcherPlaces.ts). Without, it opens
+ * one once a minute, takes the snapshot and closes it: one short call for everything it watches.
+ *
  * One hub per launcher (its control record) holds the watched topics and the one stream. While the
  * stream is down (a 503, the network, a silent stream) every watched topic is read with a plain GET
  * at each try, so a screen always gets an answer; an older launcher with no stream (404) gets one
@@ -18,8 +24,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ControlResult } from "@open-bots/bot-kit/control";
 import { Atom } from "effect/reactivity";
+import { useSyncExternalStore } from "react";
 
 import { launcherControlClient, readLauncherControl, useLauncherControl, type LauncherControl } from "./control";
+import { limited, wantPlace, type PlaceState } from "./launcherPlaces";
 
 /** A topic's answer on the wire: the GET's result. */
 export type TopicResult = { readonly ok: true; readonly value: unknown } | Extract<ControlResult<never>, { ok: false }>;
@@ -81,10 +89,16 @@ export function reduceEvents(state: EventsState, event: LauncherEvent): { readon
 
 /** Waits before the next try while the launcher doesn't answer: 1 s … 30 s. */
 const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000] as const;
-/** The one slow poll, only while the stream can't connect. */
+/** The one slow poll, while a launcher has no stream. */
 export const FALLBACK_POLL_MS = 60_000;
+/** How often a tab that holds no stream looks. */
+export const POLL_MS = 60_000;
 /** The launcher beats every 20 s: this long without a byte, the stream is gone. */
 const SILENCE_MS = 50_000;
+/** A stream asked for this long ago that hasn't opened: something keeps the browser's connections (tabs from before this one let go). */
+const STUCK_MS = 8_000;
+/** A tab without a place says so after this long: a place often frees in a moment. */
+const SAY_AFTER_MS = 3_000;
 /** A topic nobody reads any more is dropped from the stream this much later (a route change re-reads it). */
 const LINGER_MS = 2_000;
 /** Topics added within this long open one stream together (a page mounting its parts). */
@@ -105,9 +119,23 @@ interface Hub {
   readonly dispatch: (event: LauncherEvent) => void;
   readonly read: (topic: string) => Promise<void>;
   readonly status: () => StreamStatus;
+  readonly catchingUp: () => CatchingUp;
+  readonly trouble: () => StreamTrouble | null;
+  /** Hears `catchingUp` and `trouble` change. */
+  readonly onStanding: (listener: () => void) => () => void;
   /** The record this launcher is reached with now (a new key): an open stream moves to it. */
   readonly retarget: (control: LauncherControl) => void;
 }
+
+/** `tabs`: every place is taken by other tabs. `stuck`: this tab has one, and nothing gets through. */
+export type StreamTrouble = "tabs" | "stuck";
+
+/**
+ * Whether what the launcher told this tab may be old. `now`: it let its stream go, and hasn't heard since.
+ * `late`: it is seen, and still hasn't after a second. null: current.
+ */
+export type CatchingUp = "now" | "late" | null;
+const LATE_MS = 1_000;
 
 const hubs = new Map<string, Hub>();
 
@@ -143,6 +171,36 @@ function makeHub(initial: LauncherControl): Hub {
   let failures = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let linger: ReturnType<typeof setTimeout> | null = null;
+  let place: PlaceState = "asking";
+  /** Asked for with the first topic, given back with the last. */
+  let givePlaceBack: (() => void) | null = null;
+  let catchingUp: CatchingUp = null;
+  let lateTimer: ReturnType<typeof setTimeout> | null = null;
+  let trouble: StreamTrouble | null = null;
+  let troubleTimer: ReturnType<typeof setTimeout> | null = null;
+  const standing = new Set<() => void>();
+  const tell = () => {
+    for (const listener of standing) listener();
+  };
+  const setCatchingUp = (next: CatchingUp) => {
+    if (lateTimer !== null) clearTimeout(lateTimer);
+    lateTimer = null;
+    if (catchingUp === next) return;
+    catchingUp = next;
+    tell();
+  };
+  const setTrouble = (next: StreamTrouble | null, afterMs = 0) => {
+    if (troubleTimer !== null) clearTimeout(troubleTimer);
+    troubleTimer = null;
+    if (next === trouble) return;
+    if (afterMs > 0) {
+      troubleTimer = setTimeout(() => setTrouble(next), afterMs);
+      return;
+    }
+    trouble = next;
+    tell();
+  };
+  const seen = () => typeof document === "undefined" || document.visibilityState !== "hidden";
 
   /** Every update a topic took; a read applies only if none came while it was out (it would be older). */
   const versions = new Map<string, number>();
@@ -152,14 +210,24 @@ function makeHub(initial: LauncherControl): Hub {
     state = next.state;
     for (const [topic, entry] of state.topics) if (before.get(topic) !== entry) versions.set(topic, (versions.get(topic) ?? 0) + 1);
     for (const [topic, set] of listeners) if (before.get(topic) !== state.topics.get(topic)) for (const listener of set) listener();
+    if (event.type === "snapshot" && seen()) setCatchingUp(null);
     if (next.resync) reconnect();
   };
 
-  const read = async (topic: string) => {
+  /** Whether the launcher answered. */
+  const readNow = async (topic: string): Promise<boolean> => {
     const started = versions.get(topic) ?? 0;
     const result = await launcherControlClient(current())?.read(topic);
-    if (result === undefined || (versions.get(topic) ?? 0) !== started) return;
-    dispatch({ type: "local", topic, result: result.ok ? { ok: true, value: result.value } : result });
+    if (result === undefined) return false;
+    if ((versions.get(topic) ?? 0) === started) dispatch({ type: "local", topic, result: result.ok ? { ok: true, value: result.value } : result });
+    return result.ok || result.status !== 0;
+  };
+  const read = async (topic: string) => void (await readNow(topic));
+  /** Each topic by its own GET; all answered while the tab is seen, it is as current as a snapshot makes it. */
+  const readAll = () => {
+    void Promise.all([...wanted.keys()].map(readNow)).then((answered) => {
+      if (catchingUp !== null && seen() && answered.every(Boolean)) setCatchingUp(null);
+    });
   };
 
   const later = (ms: number, run: () => void) => {
@@ -171,16 +239,18 @@ function makeHub(initial: LauncherControl): Hub {
   };
 
   const pollAll = () => {
-    for (const topic of wanted.keys()) void read(topic);
+    readAll();
     later(FALLBACK_POLL_MS, pollAll);
   };
 
-  async function run(mine: AbortController, topics: ReadonlyArray<string>) {
+  /** `once`: the snapshot only, then the connection is let go (a tab with no place). */
+  async function run(mine: AbortController, topics: ReadonlyArray<string>, once: boolean) {
     let silence: ReturnType<typeof setTimeout> | null = null;
     const heard = () => {
       if (silence !== null) clearTimeout(silence);
       silence = setTimeout(() => mine.abort(), SILENCE_MS);
     };
+    if (!once && limited(control)) setTrouble("stuck", STUCK_MS);
     try {
       const opened = await launcherControlClient(current())!.stream(topics, { signal: mine.signal });
       if (!opened.ok) {
@@ -194,6 +264,7 @@ function makeHub(initial: LauncherControl): Hub {
         throw new Error(opened.error);
       }
       heard();
+      if (!once) setTrouble(null);
       failures = 0;
       const reader = opened.value.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
@@ -207,6 +278,11 @@ function makeHub(initial: LauncherControl): Hub {
           const event = parseBlock(buffer.slice(0, at));
           buffer = buffer.slice(at + 2);
           if (event !== null && abort === mine) dispatch(event);
+          if (once && event !== null) {
+            if (abort === mine) abort = null;
+            mine.abort();
+            return later(POLL_MS, reconnect);
+          }
         }
       }
     } catch {
@@ -217,11 +293,13 @@ function makeHub(initial: LauncherControl): Hub {
     if (abort !== mine) return;
     abort = null;
     streaming = "";
+    // It answered, if only with a no: nothing keeps this tab from the launcher.
+    if (!once) setTrouble(null);
     dispatch({ type: "lost" });
     // Meanwhile each topic is read on its own: its value, or the GET's own failure (unreachable, a refused token).
-    for (const topic of wanted.keys()) void read(topic);
+    readAll();
     // A hidden tab waits to be seen again (`wake`), so a phone in a pocket doesn't keep dialling.
-    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (!seen()) return place === "away" ? later(POLL_MS, reconnect) : undefined;
     const delay = RETRY_MS[Math.min(failures, RETRY_MS.length - 1)]!;
     failures += 1;
     later(delay, reconnect);
@@ -232,16 +310,45 @@ function makeHub(initial: LauncherControl): Hub {
     timer = null;
     abort?.abort();
     abort = null;
-    const topics = [...wanted.keys()].sort();
+    const topics = place === "asking" || place === "stored" ? [] : [...wanted.keys()].sort();
     streaming = topics.join("\n");
     if (topics.length === 0) return;
     const mine = new AbortController();
     abort = mine;
-    void run(mine, topics);
+    void run(mine, topics, place !== "held");
   }
 
+  const onPlace = (next: PlaceState) => {
+    const before = place;
+    place = next;
+    setTrouble(next === "none" ? "tabs" : null, next === "none" ? SAY_AFTER_MS : 0);
+    if (next === "away" || next === "stored") {
+      setCatchingUp("now");
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      const open = abort;
+      abort = null;
+      streaming = "";
+      open?.abort();
+      if (next === "stored") return;
+      if (state.status === "fallback") return later(FALLBACK_POLL_MS, pollAll);
+      // Opened in the background: it has nothing to show yet. Else its first look is somewhere within the
+      // next minute, so tabs hidden together don't all ask at once.
+      const nothingYet = [...wanted.keys()].some((topic) => !state.topics.has(topic));
+      return later(nothingYet ? 0 : POLL_MS * (0.25 + Math.random() * 0.75), reconnect);
+    }
+    if (catchingUp !== null) lateTimer ??= setTimeout(() => setCatchingUp("late"), LATE_MS);
+    if (state.status === "fallback") {
+      if (before === "away" || before === "stored") pollAll();
+      return;
+    }
+    // Its first place comes while the page still mounts its parts: one stream for them all.
+    if (before === "asking") return follow(true);
+    reconnect();
+  };
+
   /** The stream follows the watched set: added topics soon (a page's mounts in one stream), dropped ones after a linger. */
-  const follow = (added: boolean) => {
+  function follow(added: boolean) {
     if (linger !== null) clearTimeout(linger);
     linger = null;
     const sync = () => {
@@ -251,33 +358,22 @@ function makeHub(initial: LauncherControl): Hub {
         return;
       }
       reconnect();
+      if (wanted.size > 0) return;
+      givePlaceBack?.();
+      givePlaceBack = null;
+      place = "asking";
+      setTrouble(null);
+      setCatchingUp(null);
     };
     linger = setTimeout(sync, added ? GATHER_MS : LINGER_MS);
-  };
+  }
 
   if (typeof window !== "undefined") {
     const wake = () => {
-      if (document.visibilityState !== "hidden" && abort === null && wanted.size > 0 && state.status !== "fallback") reconnect();
+      if (seen() && place !== "away" && place !== "stored" && abort === null && wanted.size > 0 && state.status !== "fallback") reconnect();
     };
     window.addEventListener("online", wake);
     document.addEventListener("visibilitychange", wake);
-    // A page kept in the back/forward cache (a full Chrome keeps the last few) keeps its fetches
-    // open: its stream would hold one of the six connections the browser allows to the launcher
-    // until it is evicted, and a few of them leave a newer page's requests queued with nothing
-    // drawn. It closes as the page is put away and opens again if the page is shown. (A pagehide
-    // that keeps nothing, an unload, needs nothing: Chrome ends that page's fetches itself.)
-    window.addEventListener("pagehide", (event) => {
-      if (!(event as PageTransitionEvent).persisted) return;
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
-      const open = abort;
-      abort = null;
-      streaming = "";
-      open?.abort();
-    });
-    window.addEventListener("pageshow", (event) => {
-      if ((event as PageTransitionEvent).persisted) wake();
-    });
   }
 
   return {
@@ -286,6 +382,7 @@ function makeHub(initial: LauncherControl): Hub {
       let set = listeners.get(topic);
       if (set === undefined) listeners.set(topic, (set = new Set()));
       set.add(listener);
+      givePlaceBack ??= wantPlace(control, onPlace);
       follow(true);
       return () => {
         set.delete(listener);
@@ -300,6 +397,12 @@ function makeHub(initial: LauncherControl): Hub {
     dispatch,
     read,
     status: () => state.status,
+    catchingUp: () => catchingUp,
+    trouble: () => trouble,
+    onStanding: (listener) => {
+      standing.add(listener);
+      return () => standing.delete(listener);
+    },
     retarget(next) {
       // A caller holding an older record than the one saved now changes nothing (current() wins).
       const saved = readLauncherControl(next.environmentId);
@@ -380,6 +483,23 @@ export function useLauncherTopic<Arg, A>(family: TopicFamily<Arg, A>, arg: Arg |
   const active = useLauncherControl();
   return useAtomValue(family.atom(control === undefined ? active : control, arg));
 }
+
+const ofHub = <A,>(control: LauncherControl | null, read: (hub: Hub) => A, none: A): A => {
+  const hub = control === null ? undefined : hubs.get(keyOf(control));
+  return hub === undefined ? none : read(hub);
+};
+function useStanding<A>(read: (hub: Hub) => A, none: A): A {
+  const control = useLauncherControl();
+  return useSyncExternalStore(
+    (listener) => (control === null ? () => {} : hubFor(control).onStanding(listener)),
+    () => ofHub(control, read, none),
+    () => none,
+  );
+}
+/** Both, for one launcher (tests read them outside React). */
+export const standingOf = (control: LauncherControl): { readonly catchingUp: CatchingUp; readonly trouble: StreamTrouble | null } => ({ catchingUp: hubFor(control).catchingUp(), trouble: hubFor(control).trouble() });
+export const useCatchingUp = (): CatchingUp => useStanding((hub) => hub.catchingUp(), null);
+export const useStreamTrouble = (): StreamTrouble | null => useStanding((hub) => hub.trouble(), null);
 
 /** The resource now, outside React (null: no launcher token). */
 export function peekTopic<Arg, A>(family: TopicFamily<Arg, A>, arg: Arg, control: LauncherControl | null = readLauncherControl()): Resource<A> {
