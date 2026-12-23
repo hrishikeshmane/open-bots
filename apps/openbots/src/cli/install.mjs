@@ -17,7 +17,7 @@ import { wordOf } from "../statusWords.mjs";
 import { runUninstall, uninstallPlan } from "../uninstall.mjs";
 import { fetchRelease, nothingToUpdateWords, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionLauncher, versionSpec } from "../update.mjs";
 import { wslInfo, wslRefusal } from "../wsl.mjs";
-import { askYes, chooseFirstStartPorts, locked, managedService, ownEnvironmentId, readPid, refuseConflictingPorts, remoteCli, runningNow, sleep, supervisorAlive, t3Cli } from "./context.mjs";
+import { askYes, chooseFirstStartPorts, locked, managedService, ownEnvironmentId, readPid, refuseConflictingPorts, remoteCli, runningNow, sleep, supervisorAlive, t3Cli, t3Connection } from "./context.mjs";
 import { serviceCli, startUnlocked, stopUnlocked } from "./lifecycle.mjs";
 import { setupPairing, verifyPairTargets } from "./pairing.mjs";
 
@@ -100,6 +100,7 @@ export async function runInstall(cli, command) {
         },
         verifyTargets: (...args) => verifyPairTargets(cli, ...args),
         t3Cli: (...args) => t3Cli(cli, ...args),
+        serverConnection: () => t3Connection(cli),
         pairing: (...args) => setupPairing(cli, ...args),
         wsl: wslInfo(),
         service: {

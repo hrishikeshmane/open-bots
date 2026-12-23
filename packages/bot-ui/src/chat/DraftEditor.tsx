@@ -6,6 +6,7 @@
  * editable (bot-kit `draftEditable`); where it goes never changes here. What it remembers is kept
  * per card across remounts (lib/cardMemory), like a destination's confirm.
  */
+import { visibleText } from "@open-bots/bot-kit/bots";
 import { editedFields, wordDiff, type DraftEditable, type EditableField } from "@open-bots/bot-kit/chat";
 import { RotateCcwIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
@@ -53,7 +54,7 @@ export function useDraftEdit(editable: DraftEditable | null | undefined, memoryK
 
 /** The owner's words against the Bot's: added tinted, removed struck. */
 export function DiffText(props: { readonly before: string; readonly after: string; readonly className?: string | undefined; readonly testId?: string | undefined }) {
-  const parts = useMemo(() => wordDiff(props.before, props.after), [props.before, props.after]);
+  const parts = useMemo(() => wordDiff(visibleText(props.before, { prose: true }), visibleText(props.after, { prose: true })), [props.before, props.after]);
   return (
     <span className={cn("whitespace-pre-wrap", props.className)} data-testid={props.testId} dir="auto">
       {parts.map((part, index) =>
@@ -150,5 +151,5 @@ export function EditedLine(props: { readonly onReset: () => void; readonly disab
 
 /** The arguments as they will go: the Bot's, with the owner's text in place (View full request, once edited). */
 export function editedInputText(editable: DraftEditable, changed: Readonly<Record<string, string>>): string {
-  return JSON.stringify({ ...editable.input, ...changed }, null, 2);
+  return visibleText(JSON.stringify({ ...editable.input, ...changed }, null, 2), { prose: true });
 }

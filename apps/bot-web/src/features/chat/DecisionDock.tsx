@@ -389,7 +389,7 @@ export function DecisionDock(props: {
                 app={look.app}
                 batchKey={batch.key}
                 icon={look.icon}
-                items={batchItemViews(batch, { drafts: props.drafts, botFolder })}
+                items={batchItemViews(batch, { drafts: props.drafts, botFolder, leadsTo: (requestId) => ruleOffers.get(requestId)?.leadsTo ?? null })}
                 memoryScope={memoryScope}
                 onAllowAll={(included) => void batches.answer(batch, included)}
                 onDenyAll={() => void batches.answer(batch, null)}

@@ -25,12 +25,14 @@
  */
 import {
   approvalDetail,
+  fileLines,
   isPermissionRequest,
   linkApprovalTool,
   mcpApprovalQuestion,
   safePermissionForm,
   sessionAllowRefusal,
   webCallOf,
+  webCallText,
   type ApprovalToolLink,
 } from "@open-bots/t3-adapter/policy";
 import type {
@@ -42,10 +44,11 @@ import type {
   ThreadChatView,
 } from "@open-bots/t3-adapter/types";
 
+import { visibleText } from "../bots/hidden.ts";
 import { introAttemptOf, isIntroMessage } from "../bots/intro.ts";
 import { EDIT_GRANT_INSTANCE_ID } from "@open-bots/t3-adapter/editGrant";
 import { runStopCause, stoppedChip } from "./stops.ts";
-import { approvalActions, approvalKindLabel, approvalOutcomeLabel, approvalReason, approvalRequestView, fullAccessAsk, webCallTitle } from "./approvals.ts";
+import { approvalActions, approvalKindLabel, argumentLines, approvalOutcomeLabel, approvalReason, approvalRequestView, fullAccessAsk, webCallTitle } from "./approvals.ts";
 import { classifyConnectorTool, connectorActionLabel, connectorTool, isConnectorItem, type ConnectorCatalog, type ConnectorClass } from "./connectors.ts";
 import { destinationShortLabel, safeText } from "./destination.ts";
 import { computerCallWhileOff, computerNavigateGates, isComputerConfirmApproval } from "./computer.ts";
@@ -501,7 +504,7 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
             needsFullInput: draftNeedsFullInput(tool.input),
             ended,
             // A live card's text can be edited in place (never one that ended, or a handoff's: see below).
-            editable: ended === null ? draftEditable(connector, tool.input, { email: draft.kind === "email" }) : null,
+            editable: ended === null ? draftEditable(connector, tool.input, { email: draft.kind === "email" || draft.subject !== null }) : null,
           });
           return;
         }
@@ -510,10 +513,15 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
       // The shared policy says what is asked (never T3's "Ran command" placeholder) …
       // A Codex patch asks before T3 has its item (it makes one on item/completed): the files from the rollout.
       const patchFiles = approval.requestKind === "file-change" && approval.nativeId !== null ? codexCalls?.get(approval.nativeId) : undefined;
-      const shown = approvalDetail(approval, link) ?? (patchFiles?.kind === "file-change" && patchFiles.paths.length > 0 ? { text: patchFiles.paths.join("\n"), isCommand: false } : null);
+      const shown = approvalDetail(approval, link) ?? (patchFiles?.kind === "file-change" && patchFiles.paths.length > 0 ? { text: fileLines(patchFiles.paths), isCommand: false } : null);
       // … and the card is never empty: a connector card names its action in the title.
       // Nothing concrete (T3's "Ran command"): the card still names what is known (the tool, or what the run was for).
+      const webText = web === null ? null : webCallText(approval, items, approvalItem);
       const detail =
+        // A web call's own address or words: the prompt beside it is cut when long.
+        webText ??
+        // One field of a delete or a payment says too little, and it is the Bot's to choose: all of them.
+        (connector && input !== null && (toolClass === "destructive" || toolClass === "financial") ? argumentLines(input) : null) ??
         shown?.text ??
         (connector && tool?.kind !== "command"
           ? null
@@ -590,9 +598,9 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
         detail,
         detailIsCommand: shown?.isCommand === true,
         // A connector's card names its action and its main field; its prompt stays in View full request.
-        reason: isConnector || connector !== null || viaQuestion ? null : approvalReason(approval.prompt, shown?.text ?? null, toolName),
+        reason: isConnector || connector !== null || viaQuestion ? null : approvalReason(approval.prompt, webText ?? shown?.text ?? null, toolName),
         // Not on a connector's card: OpenBots writes those ask rules itself, so "remove the rule" would mislead.
-        fullAccess: isConnector || connector !== null || viaQuestion ? null : fullAccessAsk(approval, shown?.text ?? null),
+        fullAccess: isConnector || connector !== null || viaQuestion ? null : fullAccessAsk(approval, webText ?? shown?.text ?? null),
         meta: connector ? (input && typeof input.channel === "string" ? `To ${input.channel}` : null) : null,
         app: connector?.app ?? null,
         toolName,
@@ -618,7 +626,7 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
         // The gate's refusal (codex-bots) says why only Deny is offered; it wins over the other notes.
         note: viaQuestion && !viaQuestion.allow ? UNSAFE_FORM_NOTE : (gateRefusal ?? handoffNote ?? readOnlyShell ?? (approval.requestKind === "file-change" || tool?.kind === "file_change" ? FILE_CONTENT_NOTE : null)),
         request: patchFiles?.kind === "file-change" && patchFiles.paths.length > 0 && link === null
-          ? { ...approvalRequestView(approval, link), inputLabel: "Files", input: patchFiles.paths.join("\n") }
+          ? { ...approvalRequestView(approval, link), inputLabel: "Files", input: visibleText(fileLines(patchFiles.paths)) }
           : connector
             ? { ...approvalRequestView(approval, link), why: `${capitalize(toolClass === null ? "its actions ask" : CLASS_ASKS[toolClass])} first.` }
             : approvalRequestView(approval, link),

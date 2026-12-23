@@ -31,7 +31,9 @@ import { readControlToken } from "../../apps/openbots/src/control/token.mjs";
 import { createLimitsService } from "../../apps/openbots/src/limits/service.mjs";
 import { createClaims } from "../../apps/openbots/src/control/ruleClaims.mjs";
 import { createRulesAnswerer } from "../../apps/openbots/src/control/rulesAnswerer.mjs";
-import { t3Connector } from "../../apps/openbots/src/limits/t3.mjs";
+import { guardedWatch, t3Connector } from "../../apps/openbots/src/limits/t3.mjs";
+import { processGroup } from "../../apps/openbots/src/listener.mjs";
+import { checkedConnection, createServerGuard } from "../../apps/openbots/src/serverGuard.mjs";
 import { APP_DIR, assertIsolated, resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { t3Version } from "../../apps/openbots/src/runtime.mjs";
 
@@ -112,7 +114,18 @@ function scriptSession() {
     invalidate() {
       cached = null;
     },
+    /** Checked as the launcher's own are: only the shared dev stack's server gets the bearer. */
+    connection: () => checkedConnection(createServerGuard({ port: Number(new URL(readEndpoints(paths).t3).port), pids: sharedServerPids })),
   };
+}
+
+/** The shared dev stack's processes: its supervisor's group, the server among them. */
+function sharedServerPids() {
+  try {
+    return processGroup(JSON.parse(fs.readFileSync(path.join(layout.runDir, "state.json"), "utf8")).supervisorPid);
+  } catch {
+    return [];
+  }
 }
 
 const log = (message) => process.stdout.write(`[control-sidecar] ${message}\n`);
@@ -132,7 +145,8 @@ if (values["rules-answerer"]) {
   if (!t3Url) die("no T3 endpoint recorded; run `npm run t3 -- start` once first");
   const only = new Set(values["rules-only"].split(",").map((id) => id.trim()).filter(Boolean));
   ruleClaims = createClaims();
-  rulesAnswerer = createRulesAnswerer({ paths, t3Url, session: scriptSession(), claims: ruleClaims, log, only });
+  const session = scriptSession();
+  rulesAnswerer = createRulesAnswerer({ paths, t3Url, session, watch: guardedWatch(session), claims: ruleClaims, log, only });
 }
 
 let server;

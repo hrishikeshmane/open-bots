@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
-import { EDIT_GRANT_PROTECTED, editGrantCheck } from "../src/control/editGrant.mjs";
+import { EDIT_GRANT_PROTECTED, editGrantCheck, linkedPlace } from "../src/control/editGrant.mjs";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-edit-grant-")));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -80,5 +80,38 @@ describe("editGrantCheck (RC3-08: what a Claude session's edit grant may allow)"
     }
     // One relative name refuses the whole edit.
     assert.equal(check([path.join(typedFolder, "ok.md"), "notes.md"]).allowed, false);
+  });
+});
+
+describe("linkedPlace (what an edit card says when a link leads its path elsewhere)", () => {
+  const place = (file) => linkedPlace(file, typedFolder, { home: linkHome });
+  const link = (target, name) => fs.symlinkSync(target, path.join(realFolder, name));
+  const elsewhere = path.join(root, "elsewhere");
+
+  it("says where the file really is: through a linked folder, a linked file, a chain, a link to nothing yet", () => {
+    link(elsewhere, "out");
+    link(path.join(elsewhere, "not-there-yet.md"), "plan.md");
+    link("out", "again");
+    try {
+      assert.equal(place(path.join(typedFolder, "out", "x.md")), path.join(elsewhere, "x.md"));
+      assert.equal(place(path.join(realFolder, "out", "new", "x.md")), path.join(elsewhere, "new", "x.md"));
+      assert.equal(place("out/x.md"), path.join(elsewhere, "x.md"), "a relative path is the folder's");
+      assert.equal(place(path.join(typedFolder, "plan.md")), path.join(elsewhere, "not-there-yet.md"));
+      assert.equal(place(path.join(typedFolder, "again", "x.md")), path.join(elsewhere, "x.md"));
+    } finally {
+      for (const name of ["out", "plan.md", "again"]) fs.unlinkSync(path.join(realFolder, name));
+    }
+  });
+
+  it("says nothing of a path that reads as it is, the folder's own or the home's link included", () => {
+    for (const file of [path.join(typedFolder, "notes", "a.md"), path.join(realFolder, "notes", "a.md"), "notes/a.md", path.join(elsewhere, "x.md"), path.join(linkHome, "taxes.txt"), "~/x.md", "", null]) assert.equal(place(file), null, String(file));
+  });
+
+  it("a path longer than any file's is refused, and looked at no further", () => {
+    const long = path.join(typedFolder, "a/".repeat(30_000), "x.md");
+    const from = performance.now();
+    assert.equal(place(long), null);
+    assert.equal(check([long]).reason, "a file name is longer than any path");
+    assert.ok(performance.now() - from < 1_000);
   });
 });

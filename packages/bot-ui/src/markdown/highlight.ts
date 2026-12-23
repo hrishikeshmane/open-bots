@@ -1,7 +1,7 @@
 // Adapted from T3 Code apps/web/src/lib/syntaxHighlighting.ts and
 // lib/incrementalHighlighting.ts (see ../../SYNC.md). Changes: @pierre/diffs and
-// ../lib/readableSyntaxTheme are imported lazily so the highlighter stays out of
-// the main bundle (renderTokenLines is kept from that import), `DIFF_THEME_NAMES`
+// ../lib/readableSyntaxTheme (and our dark one, ./readableDarkTheme) are imported lazily so the
+// highlighter stays out of the main bundle (renderTokenLines is kept from that import), `DIFF_THEME_NAMES`
 // and `resolveDiffThemeName` are inlined from lib/diffRendering.ts, resolved
 // highlighters are kept for a remount's first frame, and the highlighted-HTML
 // cache and fence-language helpers come from components/ChatMarkdown.tsx.
@@ -15,11 +15,12 @@ import type {
   TokensResult,
 } from "@pierre/diffs";
 
-// The light name is READABLE_LIGHT_THEME_NAME from ../lib/readableSyntaxTheme,
-// written out so this module does not load @pierre/diffs eagerly.
+// READABLE_LIGHT_THEME_NAME from ../lib/readableSyntaxTheme and READABLE_DARK_THEME_NAME from
+// ./readableDarkTheme (T3 draws dark code in pierre-dark; ours sits on a lighter surface), written
+// out so this module does not load @pierre/diffs eagerly.
 const DIFF_THEME_NAMES = {
   light: "t3-light",
-  dark: "pierre-dark",
+  dark: "open-bots-dark",
 } as const;
 
 export type DiffThemeName = (typeof DIFF_THEME_NAMES)[keyof typeof DIFF_THEME_NAMES];
@@ -50,7 +51,7 @@ export function getSyntaxHighlighterPromise(language: string): Promise<DiffsHigh
   const cached = highlighterPromiseCache.get(language);
   if (cached) return cached;
 
-  const promise = Promise.all([import("@pierre/diffs"), import("../lib/readableSyntaxTheme")])
+  const promise = Promise.all([import("@pierre/diffs"), import("../lib/readableSyntaxTheme"), import("./readableDarkTheme")])
     .then(([diffs]) => {
       renderTokenLines = diffs.renderTokenLines;
       return diffs.getSharedHighlighter({

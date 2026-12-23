@@ -289,6 +289,24 @@ export function revealText(text: string): string {
     .join("");
 }
 
+const spelled = (char: string) => `⟦U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟧`;
+/** A joiner between two letters that aren't Latin, Greek or Cyrillic (Persian, Hindi…): spelling, not hiding. */
+const SPELLING_JOINER = /(?<=(?![\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}])[\p{L}\p{M}])([\u200c\u200d])(?=(?![\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}])[\p{L}\p{M}])/u;
+
+/**
+ * What a card shows of the call it asks about: hidden and reordering characters spelled out, so it
+ * never reads as another call. A command or a path also spells out a carriage return and every
+ * space that isn't the plain one (a shell takes "a\u00a0b" as one word); `prose` (a message, a page)
+ * keeps those, and the joiners some scripts are written with.
+ */
+export function visibleText(text: string, { prose = false }: { readonly prose?: boolean } = {}): string {
+  if (!prose) return revealText(text).replace(/\r|(?! )\p{Zs}/gu, spelled);
+  return text
+    .split(SPELLING_JOINER)
+    .map((part, index) => (index % 2 === 1 ? part : revealText(part)))
+    .join("");
+}
+
 /** Bytes as text when they are printable ASCII (a smuggled instruction), else null. */
 function asciiOfBytes(bytes: ReadonlyArray<number>): string | null {
   return bytes.every((byte) => (byte >= 0x20 && byte < 0x7f) || byte === 0x0a) ? String.fromCharCode(...bytes) : null;

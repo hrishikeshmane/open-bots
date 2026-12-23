@@ -11,13 +11,15 @@ import * as http from "node:http";
 /**
  * `fetch(url, { method, headers, body, signal })` over a new connection (`agent: false`): a
  * `Response`. Redirects are never followed (a 3xx comes back as it is). Plain http only.
+ * `createConnection`: makes that connection (serverGuard.mjs `checkedConnection`); Node ignores it
+ * beside an `agent`, so then there is none.
  */
-export function freshFetch(url, { method = "GET", headers = {}, body, signal } = {}) {
+export function freshFetch(url, { method = "GET", headers = {}, body, signal, createConnection } = {}) {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
     if (target.protocol !== "http:") throw new TypeError(`freshFetch is for http, not ${target.protocol}`);
     const request = http.request(
-      { host: target.hostname, port: target.port || 80, path: `${target.pathname}${target.search}`, method, headers, agent: false, ...(signal ? { signal } : {}) },
+      { host: target.hostname, port: target.port || 80, path: `${target.pathname}${target.search}`, method, headers, ...(createConnection ? { createConnection } : { agent: false }), ...(signal ? { signal } : {}) },
       (response) => {
         const chunks = [];
         response.on("data", (chunk) => chunks.push(chunk));

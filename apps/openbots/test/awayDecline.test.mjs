@@ -20,6 +20,7 @@ import { readRuleAudit } from "../src/control/rules.mjs";
 import { writeChannelsJson } from "../src/channels/config.mjs";
 import { writeLimitsConfig } from "../src/limits/store.mjs";
 import { resolveLayout } from "../src/paths.mjs";
+import { until } from "./until.mjs";
 
 const away = await import("../../../packages/bot-kit/src/routines/away.ts");
 const { routineRunOutcomes } = await import("../../../packages/bot-kit/src/routines/runs.ts");
@@ -119,8 +120,11 @@ function fakeT3({ owner = false, threadId = "thread-1", refuse = false, failResp
   return { chat, responds, delivers, lookups };
 }
 
-/** The answerer over the fake, the shell naming the card (again with `again`), the waits short. */
-async function run(m, t3, { claims = createClaims(), waits = { routine: async () => 60, channel: async () => 60 }, settleMs = 400, threadId = "thread-1", retryMs = 50 } = {}) {
+/**
+ * The answerer over the fake, the shell naming the card (again with `again`), the waits short. It runs
+ * until `done` (what the test expects to happen), or for `settleMs` when nothing should.
+ */
+async function run(m, t3, { claims = createClaims(), waits = { routine: async () => 60, channel: async () => 60 }, settleMs = 400, done = null, threadId = "thread-1", retryMs = 50 } = {}) {
   const watch = async (_options, { signal, onOpen, onItem }) => {
     onOpen(t3.lookups);
     const snapshot = { kind: "snapshot", projects: [{ id: "project-1", title: "Scout", workspaceRoot: m.folder }], threads: [{ id: threadId, projectId: "project-1", pendingRuntimeRequest: { id: "req-c", kind: "command_execution_approval" } }] };
@@ -129,11 +133,14 @@ async function run(m, t3, { claims = createClaims(), waits = { routine: async ()
   };
   const answerer = createRulesAnswerer({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t", invalidate: () => {} }, claims, watch, away: { waits, graceMs: 0, retryMs } });
   answerer.start();
-  await new Promise((resolve) => setTimeout(resolve, settleMs));
+  if (done === null) await new Promise((resolve) => setTimeout(resolve, settleMs));
+  else await until("what the run is for", done);
   answerer.stop();
   return answerer.status();
 }
 
+/** The card was declined and its note accounted for: the last thing the decliner writes. */
+const noted = (m) => () => awayAudit(m).some((entry) => entry.event === "away-note");
 const awayAudit = (m) => (readRuleAudit(m.paths, "scout").entries ?? []).filter((entry) => entry.event.startsWith("away-"));
 
 describe("declined while you were away: routine runs", () => {
@@ -143,7 +150,7 @@ describe("declined while you were away: routine runs", () => {
     // Not before its deadline.
     await run(m, t3, { waits: { routine: async () => 60_000 }, settleMs: 100 });
     assert.deepEqual(t3.responds, []);
-    const status = await run(m, t3);
+    const status = await run(m, t3, { done: noted(m) });
     assert.deepEqual(t3.responds, [["thread-1", "req-c", "decline"]]);
     assert.equal(t3.delivers.length, 1);
     assert.deepEqual(
@@ -178,7 +185,7 @@ describe("declined while you were away: routine runs", () => {
   it("puts the note in the decline itself where the provider takes words with it (T3's feedback, Claude): no second message", async () => {
     const m = machine();
     const t3 = fakeT3({ feedback: true });
-    const status = await run(m, t3);
+    const status = await run(m, t3, { done: noted(m) });
     assert.deepEqual(t3.responds, [["thread-1", "req-c", "decline", away.AWAY_REDIRECT_TEXT]]);
     assert.deepEqual(t3.delivers, [], "no separate note message");
     assert.deepEqual(status.away, { declined: 1, notes: 1, undelivered: 0 });
@@ -195,7 +202,7 @@ describe("declined while you were away: routine runs", () => {
   it("records a note T3 refused as REDIRECT_NOT_DELIVERED, tries it once, and the report says so", async () => {
     const m = machine();
     const t3 = fakeT3({ refuse: true });
-    const status = await run(m, t3);
+    const status = await run(m, t3, { done: noted(m) });
     assert.deepEqual(t3.responds, [["thread-1", "req-c", "decline"]]);
     assert.equal(t3.delivers.length, 1);
     assert.deepEqual(status.away, { declined: 1, notes: 0, undelivered: 1 });
@@ -245,7 +252,7 @@ describe("declined while you were away: channel chats", () => {
     const t3 = fakeT3({ owner: true, threadId: "chat-slack" });
     t3.chat.items[0] = { ...t3.chat.items[0], creationSource: "server" };
     let asked = null;
-    await run(m, t3, { threadId: "chat-slack", waits: { routine: async () => 60_000, channel: async (surface) => ((asked = surface), 60) } });
+    await run(m, t3, { threadId: "chat-slack", done: noted(m), waits: { routine: async () => 60_000, channel: async (surface) => ((asked = surface), 60) } });
     assert.equal(asked, "slack");
     assert.deepEqual(t3.responds, [["chat-slack", "req-c", "decline"]]);
     assert.equal(t3.delivers.length, 1);
@@ -308,23 +315,29 @@ describe("declined while you were away: review round 2", () => {
   it("records the decline only after it went through; a failed decline is tried again, never reported", async () => {
     const m = machine();
     const t3 = fakeT3({ failResponds: 1 });
-    const status = await run(m, t3);
+    const status = await run(m, t3, { done: noted(m) });
     assert.deepEqual(t3.responds, [["thread-1", "req-c", "decline"], ["thread-1", "req-c", "decline"]], "tried again after the failure");
     assert.deepEqual(awayAudit(m).map((entry) => entry.event), ["away-declined", "away-note"], "one decline recorded, after it went through");
     assert.equal(status.away.declined, 1);
     const never = fakeT3({ failResponds: 99 });
     const n = machine();
-    const failed = await run(n, never);
+    const failed = await run(n, never, {
+      done: async () => {
+        if (never.responds.length < 3) return false;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return true;
+      },
+    });
     assert.deepEqual(awayAudit(n), [], "a decline that never went through is never in the ledger");
     assert.equal(failed.away.declined, 0);
-    assert.ok(never.responds.length <= 3, "a few tries, not a storm");
+    assert.equal(never.responds.length, 3, "a few tries, not a storm");
   });
 
   it("declines a card whose run already ended, but starts no new run with the note", async () => {
     const m = machine();
     const t3 = fakeT3();
     Object.assign(t3.chat.runs[0], { status: "completed", completedAt: new Date().toISOString() });
-    await run(m, t3);
+    await run(m, t3, { done: noted(m) });
     assert.deepEqual(t3.responds, [["thread-1", "req-c", "decline"]]);
     assert.deepEqual(t3.delivers, [], "no note into an ended run (it would start a new one)");
     const note = awayAudit(m).find((entry) => entry.event === "away-note");

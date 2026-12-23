@@ -10,10 +10,10 @@
  * `acceptAlways` is never offered (Claude treats it as a deny) and `cancel` is left to Stop.
  * "Allow this session" is T3's own wording: the grant ends with the provider session.
  */
-import { isPlaceholderText, type ApprovalToolLink } from "@open-bots/t3-adapter/policy";
+import { fileLines, isPlaceholderText, type ApprovalToolLink } from "@open-bots/t3-adapter/policy";
 import type { ApprovalDecision, ChatApprovalOption, ChatPendingApproval } from "@open-bots/t3-adapter/types";
 
-import { stripHiddenChars } from "../bots/hidden.ts";
+import { stripHiddenChars, visibleText } from "../bots/hidden.ts";
 import { maskCredentials } from "../secrets/index.ts";
 
 export interface ApprovalAction {
@@ -180,16 +180,16 @@ export function approvalRequestView(approval: Pick<ChatPendingApproval, "request
     input = tool.command.trim() || null;
   } else if (tool?.kind === "file_change") {
     inputLabel = "Files";
-    input = tool.paths.join("\n") || null;
+    input = fileLines(tool.paths) || null;
   }
   const prompt = approval.prompt?.trim() || null;
   return {
     tool: toolName,
     kind: approval.requestKind,
     // A prompt that only repeats the tool's name or the command adds nothing.
-    prompt: prompt !== null && prompt !== toolName && prompt !== input ? prompt : null,
+    prompt: prompt !== null && prompt !== toolName && prompt !== input ? visibleText(prompt, { prose: true }) : null,
     inputLabel: input === null ? null : inputLabel,
-    input,
+    input: input === null ? null : visibleText(input, { prose: tool?.kind === "tool" }),
     inputTruncated,
   };
 }
@@ -208,7 +208,8 @@ export function approvalReason(prompt: string | null | undefined, detail: string
   if (typeof prompt !== "string" || isPlaceholderText(prompt)) return null;
   const text = stripHiddenChars(prompt).replace(/\s+/g, " ").trim();
   if (text === "" || text === toolName) return null;
-  const target = detail?.replace(/\s+/g, " ").trim() ?? "";
+  // Read as the prompt is above: a target with a hidden character or a line break in it is still the same target.
+  const target = stripHiddenChars(detail ?? "").replace(/(?:⟦U\+[0-9A-F]{4,6}⟧|\s)+/g, " ").trim();
   // T3's own summary, `<Tool>: <what>` (cut at 400 with "..."): the tool's name and the target again.
   const summary = /^[\w.-]+: ([\s\S]*?)(?:\.\.\.)?$/.exec(text)?.[1] ?? null;
   if (summary !== null && (summary.startsWith("{") || summary.startsWith("[") || (target !== "" && target.startsWith(summary)))) return null;
@@ -240,24 +241,36 @@ export function fullAccessAsk(approval: Pick<ChatPendingApproval, "fullAccessOve
  * An approval's target as its card shows it (research 29 #11: whole, never cut; it scrolls):
  * credentials masked (bot-kit `secrets` `maskCredentials`, `[hidden: …]`; paths stay, so a read of
  * `~/.ssh` says so), so a token in a command doesn't sit on screen; `hidden` says how many, so the
- * card can say View full request has the exact text.
+ * card can say View full request has the exact text. What doesn't show is spelled out (`visibleText`;
+ * `prose`: an app's text rather than a command or a path).
  */
-export function shownApprovalTarget(detail: string): { readonly text: string; readonly hidden: number } {
+export function shownApprovalTarget(detail: string, options: { readonly prose?: boolean } = {}): { readonly text: string; readonly hidden: number } {
   const { text, masked } = maskCredentials(detail);
-  return { text, hidden: masked };
+  return { text: visibleText(text, options), hidden: masked };
+}
+
+/** A call's arguments, one to a line, whole: "ids: n1, n2". Null when it has none. */
+export function argumentLines(input: Readonly<Record<string, unknown>>): string | null {
+  const words = (value: unknown): string =>
+    typeof value === "string" ? value : Array.isArray(value) && value.every((entry) => typeof entry === "string" || typeof entry === "number") ? value.join(", ") : JSON.stringify(value);
+  const lines = Object.entries(input)
+    .filter(([, value]) => value !== undefined && value !== null && value !== "")
+    .map(([key, value]) => `${key}: ${words(value)}`);
+  return lines.length > 0 ? lines.join("\n") : null;
 }
 
 /**
  * An approval's target with the paths inside the Bot's folder relative to it ("MEMORY.md", not
  * "/home/me/.openbots/projects/scout/MEMORY.md"), line by line; a path anywhere else stays whole,
- * so it stands out. Only for showing: the full request, and a rule's scope, keep the exact path.
+ * so it stands out, and so does one that climbs (`..`): it may leave the folder again. Only for
+ * showing: the full request, and a rule's scope, keep the exact path.
  */
 export function folderRelativeTarget(detail: string, folder: string | null): string {
   const root = folder?.replace(/\/+$/, "") ?? "";
   if (root === "") return detail;
   return detail
     .split("\n")
-    .map((line) => (line.startsWith(`${root}/`) && line.length > root.length + 1 ? line.slice(root.length + 1) : line))
+    .map((line) => (line.startsWith(`${root}/`) && line.length > root.length + 1 && !line.split("/").includes("..") ? line.slice(root.length + 1) : line))
     .join("\n");
 }
 

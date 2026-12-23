@@ -103,6 +103,29 @@ describe("theme.css contrast (WCAG AA, 4.5:1)", () => {
     expect(LIGHT.get("user-accent-fg")).toBe("var(--primary-fg)");
   });
 
+  it("puts white on the destructive fill, resting and at the hover's 90%, in every palette", () => {
+    const white: [number, number, number] = [1, 1, 1];
+    for (const [, tokens] of PALETTES) {
+      const fill = color(tokens, "destructive-fill");
+      expect(contrast(white, fill)).toBeGreaterThanOrEqual(4.5);
+      // Worst under a hover: the fill at 90% over white.
+      expect(contrast(white, fill.map((channel) => channel * 0.9 + 0.1) as [number, number, number])).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(css).toContain('[class~="text-white"][class~="bg-destructive"] {\n  --destructive: var(--destructive-fill);');
+    expect(css).toContain("--text-color-destructive: var(--destructive-foreground);");
+  });
+
+  it("puts the muted tier on a key's cap on the palette's lit row, in every palette", () => {
+    for (const [, tokens] of PALETTES) {
+      const row = color(tokens, "row-active");
+      const cap = tokens.get("keycap-lit") ?? "";
+      const percent = Number(/^color-mix\(in srgb, var\(--text\) ([\d.]+)%, transparent\)$/.exec(cap)?.[1] ?? Number.NaN) / 100;
+      const text = color(tokens, "text");
+      const drawn = Number.isNaN(percent) ? color(tokens, "keycap-lit") : (row.map((channel, index) => channel * (1 - percent) + text[index]! * percent) as [number, number, number]);
+      expect(contrast(color(tokens, "muted-text"), drawn)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("puts the day line's ink on its quiet band, and the muted tier on the rest of the day, in every palette", () => {
     // --day is `color-mix(in srgb, var(--warning) N%, var(--group))`: mixed here as the browser does.
     const mix = (tokens: Map<string, string>) => {

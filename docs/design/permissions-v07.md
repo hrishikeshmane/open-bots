@@ -28,11 +28,51 @@ reason to answer:
 1. A card arrives. A saved rule that matches answers first, as before.
 2. Otherwise `rulesLevel.mjs` names the card's action class from what the launcher reads itself.
    An edit is in or out of the folder after links are followed (ruleMatch `qualifyEdit`). A command
-   is classed by the host's sandbox posture and the paths it names. A web card is classed by the
+   is classed by the host's sandbox posture and by its words read the way bash and zsh read them
+   (`shellWords.mjs`): quotes, variables, braces, substitutions, here-documents, loops and links
+   included. A delete the words name asks: a deleting program wherever it stands, a program's own
+   way to delete (`git checkout` of a file, `zip -m`, `tar --remove-files`, `find -delete`), and
+   the known words for it in code on the line (`python3 -c`, `ruby -e`). So does a place outside
+   the folder, and so does a command that can't be read, or not within the reading's budget
+   (`readingBudget.mjs`: steps and time, since the launcher answers nothing else meanwhile). What a
+   program or script does by itself is not read (`make clean`, a script file, an editor's own delete, code that
+   builds a name or replaces a file, `: > x`, `cp /dev/null x`): the sandbox is what holds that. A
+   web card is classed by the
    tool Claude recorded. A connector call takes the class connectors-mcp gave the tool.
 3. If the Bot's level runs that class, the launcher records the use and answers Allow once. The
    checks that guard rules apply too. Claude's own record must equal T3's copy. Handoff runs and
    room seats are never answered. A card the owner is answering is never taken.
+4. In one Bot folder, edits and commands answered this way take turns (`folderTurns.mjs`). Claude
+   Code's edit tools write outside the sandbox and follow links, and a command in another chat of
+   the Bot could put a link in the path between the check and the write. An edit waits until no
+   command runs there, is checked again and then answered. A command waits until that edit is
+   written. An edit that waited five minutes is the owner's card. The session's edit grant is refused
+   while a command runs.
+
+### Not held: an edit a person allows while a command runs
+
+A person's Allow goes from the page, the phone or the terminal straight to the server. The launcher
+is not asked, so the edit takes no turn in the folder. Commands that run in another chat of the Bot
+while the card waits can then change where the path leads. Measured with Claude Code 2.1.352, the
+test itself changing the folder in the place of those commands:
+
+| the folder on the path | what the card says | where the file goes |
+| --- | --- | --- |
+| plain when Claude asks, a link when allowed | nothing | nowhere: Claude Code refuses, the path no longer leads where it did |
+| a link all along | the real place | the real place, as allowed |
+| a link when Claude asks, plain when the card is drawn, a link when allowed | **nothing** | **through the link** |
+| back and forth every 30 ms, allowed after a second | nothing on 22 of 40 cards | outside for 12 of 40, 9 of them with nothing on the card |
+
+What holds then:
+
+- The card names the place as it is when the card is drawn. It is not looked at again.
+- Claude Code refuses when the path leads somewhere else than when it asked. It doesn't know what
+  the card said.
+- Claude's own deny rules still hold behind a link: `.ssh`, the launcher's folders and the Bot's
+  `.claude` were refused.
+- Nothing else holds. The person's other files (`.bashrc`, `.config`, `.local/bin`) and another
+  Bot's `MEMORY.md` were written, because the edit tools run outside the sandbox.
+- A Deny writes nothing, whatever the path does.
 
 Levels live in `<state>/control/permissions.json` (0600, denied to Bots). The API is
 `GET /v1/permissions` and `PUT /v1/permissions` with `{ defaultLevel }` or `{ bot, level|null }`

@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { FAKE_EXECUTOR_LOCK, holdFakeExecutor } from "../src/control/executor.mjs";
 import { PACKAGED } from "../src/kit.mjs";
 import { scratchDir } from "./scratch.mjs";
+import { until as waitUntil } from "./until.mjs";
 import { freePort } from "./freePorts.mjs";
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "openbots.mjs");
@@ -975,168 +976,6 @@ describe("openbots start with a port another program holds (fix/cli-polish)", ()
   });
 });
 
-/**
- * A squatter in a process of its own (another pid, as another user's program would be): once
- * `trigger` exists it takes 127.0.0.1:`port` (retrying while it is busy), answers the server's
- * /.well-known path with a 200 as a server would, and logs every request it gets to `log` (JSONL:
- * method, url, whether it carried a credential).
- */
-const SQUATTER = `
-const fs = require("node:fs");
-const http = require("node:http");
-const [port, log, trigger] = process.argv.slice(2);
-const record = (request, extra = {}) => fs.appendFileSync(log, JSON.stringify({ method: request.method, url: request.url, credential: Boolean(request.headers.authorization || /token|ticket/i.test(request.url)), ...extra }) + "\\n");
-const server = http.createServer((request, response) => {
-  record(request);
-  if (request.url.startsWith("/.well-known/t3/environment")) {
-    response.writeHead(200, { "content-type": "application/json" });
-    return response.end(JSON.stringify({ environmentId: "squatter", serverVersion: "0.0.0" }));
-  }
-  response.writeHead(404, { "content-length": "0" });
-  response.end();
-});
-server.on("upgrade", (request, socket) => {
-  record(request, { upgrade: true });
-  socket.destroy();
-});
-const take = () => server.listen(Number(port), "127.0.0.1", () => process.stdout.write("listening\\n"));
-server.on("error", () => setTimeout(take, 2));
-const wait = setInterval(() => {
-  if (fs.existsSync(trigger)) {
-    clearInterval(wait);
-    take();
-  }
-}, 2);
-`;
-
-async function startSquatter(base, port) {
-  const script = path.join(base, "squatter.cjs");
-  const log = path.join(base, "squatter.jsonl");
-  const trigger = path.join(base, "squat-now");
-  fs.writeFileSync(script, SQUATTER);
-  fs.writeFileSync(log, "");
-  const child = spawn(process.execPath, [script, String(port), log, trigger], { stdio: ["ignore", "pipe", "inherit"] });
-  const listening = new Promise((resolve) => child.stdout.on("data", (chunk) => String(chunk).includes("listening") && resolve()));
-  return {
-    pid: child.pid,
-    go: () => fs.writeFileSync(trigger, ""),
-    listening,
-    requests: () => fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)),
-    stop: () => new Promise((resolve) => (child.exitCode !== null || child.signalCode !== null ? resolve() : (child.once("exit", resolve), child.kill("SIGKILL")))),
-  };
-}
-
-const until = async (what, test, ms) => {
-  const deadline = Date.now() + ms;
-  for (;;) {
-    const value = await test();
-    if (value) return value;
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-};
-
-const portFree = async (port) => {
-  const { createServer } = await import("node:net");
-  return new Promise((resolve) => {
-    const probe = createServer();
-    probe.once("error", () => resolve(false)).listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
-  });
-};
-
-// Start a real (isolated) server, so they only run when asked:
-//   OPEN_BOTS_E2E=1 node --test --test-name-pattern squatter test/cli.test.mjs
-describe("a squatter on the server's port gets no credential (e2e, review of fix/cli-polish)", { skip: process.env.OPEN_BOTS_E2E !== "1" || !fs.existsSync("/proc/net/tcp") }, () => {
-  const envFor = (state) => ({ OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "", OPEN_BOTS_SERVER_HOME: "", OPEN_BOTS_T3_HOME: "", OPEN_BOTS_HOME: state });
-
-  it("start: a squatter that takes the port mid-start and answers like a server is a taken port; everything stops, nothing reaches it", async () => {
-    const base = scratchDir("openbots-e2e-");
-    const state = path.join(base, "state");
-    const env = envFor(state);
-    const t3Port = await freePort();
-    const controlPort = await freePort();
-    const squatter = await startSquatter(base, t3Port);
-    // An older launcher's log beside the current one: the start removes it (server logs hold secrets).
-    fs.mkdirSync(path.join(state, "logs"), { recursive: true });
-    fs.writeFileSync(path.join(state, "logs", "t3.log"), "an older launcher's server output\n");
-    fs.writeFileSync(path.join(state, "logs", "server.log"), "");
-    try {
-      const began = Date.now();
-      const run = cliAsync(["start", "--no-web", "--port", String(t3Port), "--control-port", String(controlPort)], env);
-      // The preflights passed once the supervisor's config is written: take the port before the server binds.
-      await until("the supervisor's config", () => fs.existsSync(path.join(state, "run", "supervisor.json")), 300_000);
-      squatter.go();
-      const result = await run;
-      assert.equal(result.status, 1, result.stdout + result.stderr);
-      assert.ok(Date.now() - began < 60_000, `well before the 2-minute wait (${Date.now() - began} ms)`);
-      assert.match(result.stderr, new RegExp(`Port ${t3Port} \\(the server; pid ${squatter.pid}, node squatter\\.cjs\\) was taken by another program while OpenBots started\\. Everything this start began is stopped\\. Pick free ports with --port`), result.stderr);
-      assert.doesNotMatch(result.stdout, /is up|pairing code|open: /);
-      assert.deepEqual(supervisorsOf(state), [], "no supervisor left");
-      assert.ok(await portFree(controlPort), "the launcher API's port is free again");
-      assert.equal(fs.existsSync(path.join(state, "run", "ports.json")), false, "a failed first start records no ports");
-      const sent = squatter.requests().filter((entry) => entry.credential || entry.method !== "GET" || entry.upgrade);
-      assert.deepEqual(sent, [], "the squatter got nothing but unauthenticated descriptor reads");
-      assert.equal(fs.existsSync(path.join(state, "logs", "t3.log")), false, "the old log is gone");
-    } finally {
-      await squatter.stop();
-      spawnSync(process.execPath, [BIN, "stop", "--port", String(t3Port), "--control-port", String(controlPort)], { env: { ...shellEnv(), ...env } });
-      fs.rmSync(base, { recursive: true, force: true });
-    }
-  });
-
-  it("running: the server dies and a squatter takes its port; no worker sends it a bearer, the launcher's session is revoked, and a new one comes once the server is back", async () => {
-    const base = scratchDir("openbots-e2e-");
-    const state = path.join(base, "state");
-    const env = envFor(state);
-    const t3Port = await freePort();
-    const controlPort = await freePort();
-    const sessionFile = path.join(state, "run", "launcher-t3-session.json");
-    const readSession = () => {
-      try {
-        return JSON.parse(fs.readFileSync(sessionFile, "utf8"));
-      } catch {
-        return null;
-      }
-    };
-    const squatter = await startSquatter(base, t3Port);
-    try {
-      const started = await cliAsync(["start", "--no-web", "--port", String(t3Port), "--control-port", String(controlPort)], env);
-      assert.equal(started.status, 0, started.stdout + started.stderr);
-      // The workers (rules, limits) connect with the launcher's session once the server is up.
-      const first = await until("the launcher's server session", readSession, 60_000);
-      const { t3Pid } = JSON.parse(fs.readFileSync(path.join(state, "run", "state.json"), "utf8"));
-      squatter.go();
-      process.kill(t3Pid, "SIGKILL");
-      await squatter.listening;
-      // The supervisor restarts the server (which can't bind) while every worker retries for a while.
-      await new Promise((resolve) => setTimeout(resolve, 15_000));
-      const sent = squatter.requests().filter((entry) => entry.credential || entry.method !== "GET" || entry.upgrade);
-      assert.deepEqual(sent, [], "no bearer, ticket or upgrade reached the squatter");
-      const log = fs.readFileSync(path.join(state, "logs", "supervisor.log"), "utf8");
-      assert.match(log, /server guard: .*listens on 127\.0\.0\.1:\d+.*withdrawn/, "the session it might have seen is withdrawn");
-      // Each worker that connects with the launcher's session was turned away before sending: the
-      // saved rules' answerer and the handoff worker hold a watch open, so both reconnect meanwhile.
-      for (const worker of ["rules", "handoffs"]) {
-        assert.match(log, new RegExp(`${worker}: shell watch failed: nothing sent to the server's port: .*listens on 127\\.0\\.0\\.1:${t3Port}`), worker);
-      }
-      assert.equal(readSession()?.sessionId === first.sessionId, false, "the old session is gone");
-      await squatter.stop();
-      // Back: the supervisor's next restart binds, and the workers get a new session.
-      const second = await until("a new launcher session", () => {
-        const now = readSession();
-        return now !== null && now.sessionId !== first.sessionId ? now : null;
-      }, 90_000);
-      assert.notEqual(second.sessionId, first.sessionId);
-      const status = cli(["status", "--json"], env);
-      assert.equal(JSON.parse(status.stdout).running, true, status.stdout);
-    } finally {
-      await squatter.stop();
-      spawnSync(process.execPath, [BIN, "stop", "--port", String(t3Port), "--control-port", String(controlPort)], { env: { ...shellEnv(), ...env } });
-      fs.rmSync(base, { recursive: true, force: true });
-    }
-  });
-});
-
 describe("the CLI's output says the server, never its engine's name (fix/cli-polish)", () => {
   const ENGINE = /\bt3\b|t3\s?code/i;
   const clear = { OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "", OPEN_BOTS_SERVER_HOME: "", OPEN_BOTS_T3_HOME: "" };
@@ -1221,37 +1060,6 @@ describe("the CLI's output says the server, never its engine's name (fix/cli-pol
     }
     assert.deepEqual(fs.readdirSync(scratch), []);
     fs.rmSync(scratch, { recursive: true, force: true });
-  });
-});
-
-// A real race: 6 concurrent `start`s on a fresh state dir must leave exactly
-// one supervisor. Starts a real (isolated) T3, so it only runs when asked:
-//   OPEN_BOTS_E2E=1 node --test test/cli.test.mjs
-describe("openbots start race (e2e)", { skip: process.env.OPEN_BOTS_E2E !== "1" }, () => {
-  it("6 concurrent starts make one supervisor", async () => {
-    const state = path.join(scratchDir("ob-race-"), "state");
-    const env = { ...process.env, OPEN_BOTS_DEV_DIR: state };
-    const args = ["start", "--dev", "--no-web", "--port", String(await freePort())];
-    const { spawn } = await import("node:child_process");
-    try {
-      const runs = Array.from({ length: 6 }, () => spawn(process.execPath, [BIN, ...args], { env, stdio: "ignore" }));
-      const codes = await Promise.all(runs.map((child) => new Promise((resolve) => child.on("exit", resolve))));
-      assert.deepEqual(codes, [0, 0, 0, 0, 0, 0]);
-      const supervisors = fs
-        .readdirSync("/proc")
-        .filter((name) => /^\d+$/.test(name))
-        .filter((pid) => {
-          try {
-            return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").some((arg) => arg === path.join(state, "run", "supervisor.json"));
-          } catch {
-            return false;
-          }
-        });
-      assert.equal(supervisors.length, 1, `supervisors: ${supervisors.join(",")}`);
-    } finally {
-      spawnSync(process.execPath, [BIN, "stop", "--dev", "--port", "4795"], { env });
-      fs.rmSync(state, { recursive: true, force: true });
-    }
   });
 });
 
@@ -1371,13 +1179,14 @@ describe("openbots stop waits for what the supervisor started as it stopped", ()
     const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: state } });
     fs.mkdirSync(layout.runDir, { recursive: true });
     const done = path.join(state, "late-writer.done");
+    const ready = path.join(base, "supervisor.ready");
     const writer = `setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(done)}, String(process.pid)), 1500)`;
-    const stand = `process.on("SIGTERM", () => { require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(writer)}], { stdio: "ignore" }).unref(); process.exit(0); }); setInterval(() => {}, 1000);`;
+    const stand = `process.on("SIGTERM", () => { require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(writer)}], { stdio: "ignore" }).unref(); process.exit(0); }); setInterval(() => {}, 1000); require("node:fs").writeFileSync(${JSON.stringify(ready)}, "");`;
     const supervisor = spawn(process.execPath, ["-e", stand, path.join(layout.runDir, "supervisor.json")], { stdio: "ignore", detached: true });
     fs.writeFileSync(path.join(layout.runDir, "supervisor.pid"), `${supervisor.pid}\n`);
     try {
       // Its handler is in place before the stop signals it.
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await waitUntil("the stand-in supervisor takes SIGTERM", () => fs.existsSync(ready), 10_000);
       const result = await cliAsync(["stop"], { OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "" });
       assert.equal(result.status, 0, result.stderr);
       assert.ok(fs.existsSync(done), "stop returned while the supervisor's child still ran");

@@ -73,7 +73,7 @@ jobs:
       - name: Build the web app
         run: node scripts/ws.mjs build @open-bots/bot-web
       # computer-e2e drives a Bot's browser with the native Claude Code (it says "no native Claude
-      # here" and skips without one), and four scripts run Codex Bots on the native Codex the pinned
+      # here" and skips without one), and five scripts run Codex Bots on the native Codex the pinned
       # server installs: the same checked installs the safety jobs use, no sign-in, no model call
       # (their stubs answer). Codex is named, not put on PATH: every other script is a computer
       # without one, as before.
@@ -290,6 +290,11 @@ jobs:
           echo "home $HOME; temp $TMPDIR; $(sw_vers -productName) $(sw_vers -productVersion) $(uname -m); $(zsh --version); $(git --version)"
       - name: Setup (submodule, overlay install, launcher)
         run: npm run setup
+      # Who is at the other end of a connection is read from netstat here, not from /proc as on Linux:
+      # real processes hold the port, and the wrong one must be sent nothing.
+      - name: No credential to another program's port
+        if: matrix.suite == 'mcp-pins'
+        run: node --import ./apps/openbots/test/standInPath.mjs --test apps/openbots/test/listener.test.mjs apps/openbots/test/serverGuard.test.mjs apps/openbots/test/checkedConnection.test.mjs apps/openbots/test/connectionPeer.test.mjs
       # On PATH as a person has it: the server's PATH is where the launcher finds it (bots-offline's (p)).
       - name: Claude Code, checked
         run: |

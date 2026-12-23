@@ -75,7 +75,7 @@ export function t3Cli(t3, args, { timeoutMs = 60_000 } = {}) {
  * that stopped waiting (`{ type: "channel-closed" }`: answered elsewhere or stale; the host posts one line where it pinged).
  * The worker never holds a platform token: the channels host posts.
  */
-export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, logFile, runDir, note = () => {}, spawnWorker = defaultSpawn, cli = t3Cli, limitEvents = onLimitEvent, ruleEvents = onRuleEvent, handoffEvents = onHandoffEvent, guard = PASS_GUARD, guardRetryMs = 2_000, now = () => Date.now(), channelSink = null }) {
+export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, logFile, runDir, note = () => {}, spawnWorker = defaultSpawn, cli = t3Cli, revoker = null, limitEvents = onLimitEvent, ruleEvents = onRuleEvent, handoffEvents = onHandoffEvent, guard = PASS_GUARD, guardRetryMs = 2_000, now = () => Date.now(), channelSink = null }) {
   let child = null;
   const unsubscribe = limitEvents((event) => {
     if ((event?.type !== "paused" && event?.type !== "model-paused") || child === null) return;
@@ -149,6 +149,8 @@ export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, lo
   };
 
   async function revoke(id) {
+    // The supervisor's revoker (limits/sessionRevoker.mjs) tries until it is revoked, and says so itself.
+    if (revoker !== null) return void (await revoker.add(id));
     try {
       await cli(t3, ["auth", "session", "revoke", id]);
     } catch (error) {
@@ -221,7 +223,7 @@ export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, lo
         retryIn = guardRetryMs;
         return;
       }
-      if (child === worker) worker.send({ type: "token", token: issued.token, expiresAt: issued.expiresAt });
+      if (child === worker) worker.send({ type: "token", token: issued.token, expiresAt: issued.expiresAt, serverPids: guard.pids?.() ?? [] });
     } catch (error) {
       note(`could not mint the notifier's server session: ${error.message}`);
       setState("unavailable", "could not get a server session for the notifier; see the supervisor log");
@@ -309,6 +311,13 @@ export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, lo
   }
 
   const api = {
+    /** This install's server ended: whoever takes its port next may have seen the worker's session, so it goes; the worker asks for a new one as it reconnects. */
+    serverEnded() {
+      if (session === null) return;
+      const id = session.sessionId;
+      session = null;
+      void revoke(id);
+    },
     /**
      * After a config or subscription change (and at start): run the worker iff push is on (ntfy
      * enabled with a topic, or any browser subscribed to Web Push), and let it re-read the config.
