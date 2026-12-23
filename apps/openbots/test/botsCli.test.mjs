@@ -41,7 +41,8 @@ class Died extends Error {
 
 const HASH = targetHash({ requestId: "req-aaaa-111111", target: { kind: "command", text: "git push origin main" } });
 
-function harness(values, positionals, { respond = null, cards = null, confirm = async () => true } = {}) {
+function harness(values, positionals, { respond = null, cards = null, confirm = async () => true, leadsTo = null } = {}) {
+  const run = {};
   const calls = { api: [], sent: [], said: [], ran: [], recorded: [] };
   const cli = createBotsCli({
     confirm,
@@ -56,6 +57,12 @@ function harness(values, positionals, { respond = null, cards = null, confirm = 
     statusKit: async () => statusKit,
     forgetAnswer: (answer) => calls.recorded.splice(calls.recorded.indexOf(answer), 1),
     markAnswerSent: (answer) => calls.recorded.push({ ...answer, sent: true }),
+    sleep: async () => {},
+    apiTry: async (...args) => {
+      if (!args[1].endsWith("/rules/check")) return run.apiTry(...args);
+      if (leadsTo instanceof Error) throw leadsTo;
+      return { offered: false, ...(leadsTo === null ? {} : { leadsTo }) };
+    },
     api: async (method, route) => {
       calls.api.push(`${method} ${route}`);
       return route.startsWith("/v1/connectors/") ? { entries: [], total: 0, chain: { status: "verified" } } : cards === null ? digest : { ...digest, bots: [{ slug: "ana", name: "Ana", routines: [], waiting: { cards } }] };
@@ -66,7 +73,7 @@ function harness(values, positionals, { respond = null, cards = null, confirm = 
         runNow: async (id) => calls.ran.push(id),
       }),
   });
-  return { cli, calls };
+  return Object.assign(run, { cli, calls });
 }
 
 describe("openbots answer", () => {
@@ -179,6 +186,76 @@ describe("openbots answer", () => {
     const changed = harness({ decision: "allow", "user-approved": true, expect: "0123456789abcdef" }, ["answer", "req-aaaa-111111"]);
     await assert.rejects(changed.cli.answer(), (error) => error.word === "REFUSED" && /preview it again/.test(error.message));
     assert.deepEqual(changed.calls.sent, []);
+  });
+
+  describe("an edit", () => {
+    const file = "/bots/ana/notes/a.md";
+    const card = { chat: "Ana", chatId: "t-ana", requestId: "req-edit-111111", kind: "approval", label: "Wants to edit files", since: null, target: { kind: "files", text: file, cut: false, exact: true } };
+    /** `states`: what the launcher answers, one ask after the other. */
+    const edit = ({ states = [], leadsTo = null, expect = targetHash({ ...card, leadsTo }), values = {} } = {}) => {
+      const run = harness({ decision: "allow", "user-approved": true, expect, ...values }, ["answer", "req-edit-111111"], { cards: [card], leadsTo });
+      run.calls.asked = [];
+      run.apiTry = async (_method, route, body) => {
+        run.calls.asked.push([route, body.requestId, body.place, run.calls.recorded.length > 0]);
+        const next = states.shift();
+        if (next instanceof Error) throw next;
+        return next;
+      };
+      return run;
+    };
+
+    it("is allowed through the launcher, never by a send of its own, and waits while a command runs, naming it", async () => {
+      const wait = { state: "waiting", command: { command: "npm run dev\u001b[2J", threadId: "t-2" } };
+      const run = edit({ states: [wait, wait, { state: "sent" }] });
+      await run.cli.answer();
+      assert.deepEqual(run.calls.asked, Array.from({ length: 3 }, () => ["/v1/bots/ana/allow-edit", "req-edit-111111", null, true]), "noted as the terminal's before each ask");
+      assert.deepEqual(run.calls.sent, []);
+      const waits = run.calls.said.filter((line) => /still running/.test(line));
+      assert.equal(waits.length, 1, "said once");
+      assert.match(waits[0], /^Ana is still running `npm run dev`: .*stop Ana in the app/);
+      assert.match(run.calls.said.at(-1), /^allowed once: Ana's card/);
+      assert.equal(run.calls.recorded.at(-1).sent, true);
+    });
+
+    it("says where it goes through a link, and the hash is for that place", async () => {
+      const preview = edit({ leadsTo: "/home/x/.bashrc", values: { preview: true } });
+      await preview.cli.answer();
+      assert.deepEqual(preview.calls.said.slice(1, 3), [`  edit: ${file}`, "  through a link, to: /home/x/.bashrc"]);
+      const moved = edit({ leadsTo: "/home/x/.bashrc", expect: targetHash(card) });
+      await assert.rejects(moved.cli.answer(), (error) => error.word === "REFUSED" && /preview it again/.test(error.message));
+      const run = edit({ leadsTo: "/home/x/.bashrc", states: [{ state: "sent" }] });
+      await run.cli.answer();
+      assert.equal(run.calls.asked[0][2], "/home/x/.bashrc");
+      assert.deepEqual([moved.calls.asked, preview.calls.asked], [[], []]);
+      const unknown = edit({ leadsTo: new Error("busy"), expect: targetHash(card), states: [{ state: "sent" }] });
+      await unknown.cli.answer();
+      assert.equal(unknown.calls.asked[0][2], null, "not known: the launcher is told no link was shown");
+    });
+
+    it("that can't be allowed sends nothing, says why and takes its note back", async () => {
+      const old = Object.assign(new Error("not found"), { word: "NOT_FOUND" });
+      for (const [state, word, why] of [
+        [{ state: "changed", place: "/etc/x" }, "REFUSED", /through a link, to \/etc\/x.*preview it again/],
+        [{ state: "gone" }, "NO_SUCH_CARD", /isn't waiting any more/],
+        [{ state: "failed", reason: "no" }, "REFUSED", /refused it \(no\)/],
+        [{ state: "unavailable" }, "UNAVAILABLE", /isn't connected/],
+        [{}, "UNAVAILABLE", /isn't connected/],
+        [old, "NOT_FOUND", /openbots restart/],
+      ]) {
+        const run = edit({ states: [state] });
+        await assert.rejects(run.cli.answer(), (error) => error.word === word && why.test(error.message), JSON.stringify(state));
+        assert.deepEqual([run.calls.sent, run.calls.recorded], [[], []]);
+      }
+    });
+
+    it("of a Codex Bot, and a decline, are sent as before", async () => {
+      const codex = edit({ states: [{ state: "direct" }] });
+      await codex.cli.answer();
+      assert.deepEqual(codex.calls.sent.map((call) => call.slice(0, 3)), [["t-ana", "req-edit-111111", "accept"]]);
+      const declined = edit({ values: { decision: "decline" } });
+      await declined.cli.answer();
+      assert.deepEqual([declined.calls.sent.map((call) => call[2]), declined.calls.asked], [["decline"], []]);
+    });
   });
 
   it("takes the terminal record back when the send fails (the card still waits)", async () => {

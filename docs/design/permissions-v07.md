@@ -50,11 +50,35 @@ reason to answer:
    while a command runs. A helper and a subagent are looked at in their own chats: a helper still
    at work doesn't hold its own edit up, and a subagent's command holds an edit like any other.
 
-### Not held: an edit a person allows while a command runs
+### An edit a person allows while a command runs
 
-A person's Allow goes from the page, the phone or the terminal straight to the server. The launcher
-is not asked, so the edit takes no turn in the folder. Commands that run in another chat of the Bot
-while the card waits can then change where the path leads. Measured with Claude Code 2.1.352, the
+The launcher can send that Allow itself, in the folder's turn (`handAllows.mjs`,
+`POST /v1/bots/:bot/allow-edit`). `openbots answer` does. **The app and the phone don't yet**: their
+Allow goes straight to the server, as an older page's always will.
+
+- The caller says where its card said the file goes (`place`). The launcher waits until no command
+  runs in the folder, reads the card and the path again, and sends Allow once only if both still hold.
+- A command has no limit here but its own: Claude Code ends one after two minutes, or after ten when
+  the Bot asks for more, and lets none run on in the background. The answer names the command and the
+  chat to stop for it to end. Several long commands in a row can hold an edit longer.
+- One request waits ten seconds at most and the caller asks again. A caller that leaves or is signed
+  out takes its Allow with it, and the card stays.
+- When it can't be sent (not connected, the file moved, the server refused), nothing is, and the
+  caller says why. There is no second way.
+- "Always allow" takes the turn when the page says `place`; without it the card is answered at once.
+- A group chat's edit takes the turn in that chat's own folder.
+
+"Allow edits this session" can be kept by the launcher as well: Allow once for the card, and a grant
+in its memory. It is for one chat, one Claude session, edits only, each file checked inside the Bot's
+folder in its turn. Claude's own grant writes the turn's later edits with no turn taken. The
+launcher's ends with the session, on a Stop, when the chat's model or provider changes, when it is
+taken back, when the browser or phone that gave it is signed out, and when the launcher ends. A group
+chat has none.
+
+Not held: a command a person allows by hand in the same moment as the edit (it is seen once a chat
+shows it), and an Allow in the server's own web page.
+
+What the turn is for, an Allow sent straight to the server while commands run. Measured with Claude Code 2.1.352, the
 test itself changing the folder in the place of those commands:
 
 | the folder on the path | what the card says | where the file goes |
@@ -64,7 +88,7 @@ test itself changing the folder in the place of those commands:
 | a link when Claude asks, plain when the card is drawn, a link when allowed | **nothing** | **through the link** |
 | back and forth every 30 ms, allowed after a second | nothing on 22 of 40 cards | outside for 12 of 40, 9 of them with nothing on the card |
 
-What holds then:
+What holds without the turn:
 
 - The card names the place as it is when the card is drawn. It is not looked at again.
 - Claude Code refuses when the path leads somewhere else than when it asked. It doesn't know what

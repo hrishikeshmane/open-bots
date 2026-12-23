@@ -13,6 +13,7 @@ import { controlPaths } from "../src/control/config.mjs";
 import { createClaims } from "../src/control/ruleClaims.mjs";
 import { readRuleAudit, readRules } from "../src/control/rules.mjs";
 import { createRulesAnswerer } from "../src/control/rulesAnswerer.mjs";
+import { rulesRoutes } from "../src/control/rulesApi.mjs";
 import { forgetBrowserSites, startControlServer } from "../src/control/server.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
 import { canonicalPath, resolveLayout } from "../src/paths.mjs";
@@ -110,6 +111,7 @@ describe("saved rules control API", () => {
     answerer = createRulesAnswerer({ paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t" }, claims, watch, computerTokenInfo: async (botId, value) => (botId === "scout" ? (tokenInfos.get(value) ?? null) : null) });
     answerer.start();
     answerer.setChat = (next) => (current = next);
+    answerer.chatNow = () => current;
     token = ensureControlToken(paths.controlDir);
     server = await startControlServer({ port: 0, paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, ensureOnStart: false, rulesAnswerer: answerer, ruleClaims: claims });
     port = server.address().port;
@@ -209,6 +211,70 @@ describe("saved rules control API", () => {
     } finally {
       folderTurns.noteEdit = note;
     }
+  });
+
+  /** A command allowed just now, that no chat shows yet; it goes once the last test's edit shows as written. */
+  const commandRuns = async () => {
+    const shown = chat("req-h");
+    const over = { ...shown, items: shown.items.map((item) => ({ ...item, status: "completed" })) };
+    const now = answerer.chatNow();
+    answerer.setChat(over);
+    let command;
+    const end = await new Promise((began) => (command = answerer.folderTurns.command({ folder, threadId: "thread-1", requestId: "req-c" }, () => new Promise((resolve) => began(resolve)))));
+    answerer.setChat(now);
+    return { command, end };
+  };
+
+  it("allows an edit in the folder's turn: at once, not while a command runs, never as another Bot's or to a place the card didn't say", async () => {
+    const allow = async (body, bot = "scout") => (await request(port, { method: "POST", url: `/v1/bots/${bot}/allow-edit`, token, body: { threadId: "thread-1", place: null, ...body } }));
+    const before = answers.length;
+    answerer.setChat(chat("req-h"));
+    for (const bad of [{ requestId: "req-h", place: undefined }, { requestId: "req-h", place: "" }, { requestId: "req-h", session: "yes" }, { requestId: "req-h", waitMs: -1 }, { requestId: "x y" }]) assert.equal((await allow(bad)).status, 400, JSON.stringify(bad));
+    assert.deepEqual((await allow({ requestId: "req-h" }, "other")).json, { state: "gone", reason: "not a chat of this Bot" });
+    assert.deepEqual((await allow({ requestId: "req-h", place: "/somewhere/else.md" })).json, { state: "changed", place: null });
+    assert.equal((await allow({ requestId: "req-none" })).json.state, "gone");
+    const { command, end } = await commandRuns();
+    assert.deepEqual((await allow({ requestId: "req-h" })).json, { state: "waiting", command: { command: null, threadId: null } });
+    assert.equal(answers.length, before, "nothing sent by any of these");
+    end(false);
+    await command;
+    assert.deepEqual((await allow({ requestId: "req-h" })).json, { state: "sent", session: false });
+    assert.deepEqual(answers.slice(before), [["thread-1", "req-h", "accept"]]);
+    const grant = { url: "/v1/bots/scout/edit-grant?thread=thread-1", token };
+    assert.deepEqual((await request(port, grant)).json, { granted: null, allowed: {}, waiting: {} });
+    assert.equal((await request(port, { ...grant, url: "/v1/bots/scout/edit-grant" })).status, 400);
+    assert.deepEqual((await request(port, { ...grant, method: "DELETE" })).json, { ended: false });
+    answerer.setChat(chat("req-1"));
+  });
+
+  it("an Allow is its caller's: it waits ten seconds at most, ends when they leave or are signed out, and a phone's is its own", async () => {
+    let given;
+    const [, , allowEdit] = rulesRoutes({ paths, claims, readJson: async () => ({ threadId: "thread-1", requestId: "req-1", place: null, waitMs: 60_000 }), answerer: { handAllows: { allow: async (...args) => (given = args.at(-1)) } } }).find(([method, route]) => method === "POST" && route.at(-1) === "allow-edit");
+    const socket = { destroyed: false };
+    const alive = () => true;
+    await allowEdit({ socket }, { bot: "scout" }, { deviceId: "phone-1", alive });
+    assert.deepEqual([given.waitMs, given.by, given.alive, given.left()], [10_000, "phone-1", alive, false]);
+    socket.destroyed = true;
+    assert.equal(given.left(), true);
+    await allowEdit({ socket }, { bot: "scout" }, { deviceId: null, alive });
+    assert.equal(given.by, "computer");
+  });
+
+  it("Always allow takes the turn for a page that says where the card's file goes; an older page's is answered at once, as before", async () => {
+    const file = path.join(folder, "notes", "a.md");
+    const always = async (body) => (await request(port, { method: "POST", url: "/v1/bots/scout/rules", token, body: { threadId: "thread-1", requestId: "req-1", exact: file, ...body } })).json;
+    answerer.setChat(chat("req-1"));
+    const before = answers.length;
+    const { command, end } = await commandRuns();
+    const waits = await always({ place: null });
+    assert.deepEqual([waits.answered, waits.allowed, answers.length - before], [false, { state: "waiting", command: { command: null, threadId: null } }, 0]);
+    const old = await always({});
+    assert.deepEqual([old.answered, "allowed" in old, answers.length - before], [true, false, 1]);
+    end(false);
+    await command;
+    assert.deepEqual((await always({ place: null })).allowed, { state: "sent", session: false });
+    assert.equal(answers.length - before, 2);
+    await request(port, { method: "DELETE", url: `/v1/bots/scout/rules/${old.rule.id}`, token });
   });
 
   it("Allow next time: a card whose session ended gives its rule and answers nothing; an open card can't use it", async () => {
