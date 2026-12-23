@@ -18,6 +18,8 @@ vi.mock("../../lib/connectors", () => ({
 vi.mock("../../lib/connectors/icons", () => ({ useAppIconSrc: () => null }));
 vi.mock("../../lib/bots", () => ({ useBotRecord: () => ({ directory: { status: "ready", environmentId: "env" }, record: { spec: bot.spec, state: { providerInstanceId: "fake" } } }) }));
 vi.mock("../../connection/hooks", () => ({ useServerInfo: () => ({ providers: [{ instanceId: "fake", driver: "claudeAgent" }] }) }));
+const CONTROL = { environmentId: "env", url: "http://127.0.0.1:4779", token: "tok", device: false };
+vi.mock("../../connection/control", () => ({ useLauncherControl: () => CONTROL }));
 vi.mock("../../connection/runtimeConfig", () => ({ runtimeConfig: () => ({ allowAnyBotProvider: true }) }));
 vi.mock("../details/fold", () => ({ useDetailsAttention: () => undefined }));
 vi.mock("@tanstack/react-router", async (importOriginal) => {

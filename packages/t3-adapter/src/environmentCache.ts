@@ -8,6 +8,7 @@
  * Nothing here fails: a load that cannot read or decode finds nothing (and a corrupt record is
  * dropped), a save that cannot write is skipped. The runtime then resynchronizes from zero.
  */
+import { EnvironmentSupervisor } from "@t3tools/client-runtime/connection";
 import {
   ORCHESTRATION_CACHE_SCHEMA_VERSION,
   Persistence,
@@ -21,6 +22,8 @@ import { ServerConfig, type EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { CACHE_LIMITS, type CacheDatabase, type CacheKind, type CacheLimits } from "./cacheDatabase.ts";
 
@@ -43,9 +46,25 @@ function quietly<A, E, B>(operation: string, effect: Effect.Effect<A, E>, fallba
 }
 
 /**
+ * Done once the server can answer instead of the cache: a socket to it is open. Never while the
+ * computer is away. The client runtime loads the cache inside that server's own scope, before it asks
+ * the server anything, so nothing newer can be there for a late load to cover; outside it, at once.
+ */
+const serverReachable: Effect.Effect<void> = Effect.serviceOption(EnvironmentSupervisor.EnvironmentSupervisor).pipe(
+  Effect.flatMap(
+    Option.match({
+      onNone: () => Effect.void,
+      onSome: ({ session, openingSession }) =>
+        (openingSession === undefined ? SubscriptionRef.changes(session) : Stream.merge(SubscriptionRef.changes(session), SubscriptionRef.changes(openingSession))).pipe(Stream.filter(Option.isSome), Stream.take(1), Stream.runDrain),
+    }),
+  ),
+);
+
+/**
  * `mayKeep(environmentId)`: may this browser read and write what it keeps of that server now (the
  * host's rule: false once signed out, or too long without a connection the server accepted)? While
- * it says no, a load finds nothing and deletes what is there, and a save writes nothing.
+ * it says no, a load finds nothing and deletes what is there, and a save writes nothing. A load is
+ * asked again once it has its answer: signed out, or cleared, while it waited, it finds nothing.
  */
 export function makeEnvironmentCache(
   database: CacheDatabase,
@@ -66,7 +85,7 @@ export function makeEnvironmentCache(
   };
 
   const loadDecoded = <A, E, B>(environmentId: EnvironmentId, kind: CacheKind, key: string, decode: (raw: string) => Effect.Effect<A, E>, select: (value: A) => Option.Option<B>) =>
-    database.load(environmentId, kind, key).pipe(
+    database.load(environmentId, kind, key, serverReachable).pipe(
       Effect.flatMap(
         Option.match({
           onNone: () => Effect.succeedNone,
@@ -84,13 +103,20 @@ export function makeEnvironmentCache(
       ),
     );
 
-  const clearNow = (environmentId: EnvironmentId) => {
-    threadWriteOrder.clearEnvironment(environmentId);
-    clearedAt.set(environmentId, ++ticket);
-    return quietly("clear", database.clearEnvironment(environmentId), undefined);
-  };
+  // Lazy: a load prepares it before it knows whether it will clear.
+  const clearNow = (environmentId: EnvironmentId) =>
+    Effect.suspend(() => {
+      threadWriteOrder.clearEnvironment(environmentId);
+      clearedAt.set(environmentId, ++ticket);
+      return quietly("clear", database.clearEnvironment(environmentId), undefined);
+    });
   const reading = <A, E, R>(environmentId: EnvironmentId, load: Effect.Effect<Option.Option<A>, E, R>): Effect.Effect<Option.Option<A>, E, R> =>
-    Effect.suspend(() => (mayKeep(environmentId) ? load : clearNow(environmentId).pipe(Effect.as(Option.none<A>()))));
+    Effect.suspend(() => {
+      const none = clearNow(environmentId).pipe(Effect.as(Option.none<A>()));
+      if (!mayKeep(environmentId)) return none;
+      const current = beginSave(environmentId);
+      return load.pipe(Effect.filterOrElse((found) => Option.isNone(found) || (current() && mayKeep(environmentId)), () => none));
+    });
   const writing = <E, R>(environmentId: EnvironmentId, save: Effect.Effect<void, E, R>): Effect.Effect<void, E, R> => Effect.suspend(() => (mayKeep(environmentId) ? save : Effect.void));
 
   const store = Persistence.EnvironmentCacheStore.of({

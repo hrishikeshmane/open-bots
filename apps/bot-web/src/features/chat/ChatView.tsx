@@ -377,7 +377,7 @@ export function ChatView(props: {
         setEditing({ requestId: row.approval.requestId, toolName: row.toolName, label: `Changes to the ${row.draft.kind === "message" ? "post" : row.draft.kind === "email" ? "email" : "draft"}${to}` });
         composer.current?.focus();
       },
-      onRetryRun: (runId: string | null) => {
+      onRetryRun: async (runId: string | null) => {
         // A routine's run is tried again as the routine (its own prompt, once); never by sending
         // the person's newest message, which a routine's run never answered.
         const again = retryContextRef.current.chat === null ? ({ kind: "message" } as const) : tryAgainOf(retryContextRef.current.chat, runId);
@@ -385,14 +385,13 @@ export function ChatView(props: {
           const { chat: current, environmentId: env, slug, models } = retryContextRef.current;
           const run = current?.runs.find((candidate) => candidate.id === runId);
           const model: ModelRef | null = run?.instanceId && run.model ? ({ instanceId: run.instanceId, model: run.model } as ModelRef) : null;
-          void runRoutineNowChecked({ environmentId: env, id: again.routineId, model, slug, models }).then((result) => {
-            if (!result.ok) toast({ type: "error", title: result.error });
-          });
+          const result = await runRoutineNowChecked({ environmentId: env, id: again.routineId, model, slug, models });
+          if (!result.ok) toast({ type: "error", title: result.error });
           return;
         }
         const last = userTextsRef.current.at(-1);
         const ids = tryAgainIdsRef.current;
-        if (last) void sendRef.current(last, ids === null ? {} : { ids });
+        if (last) await sendRef.current(last, ids === null ? {} : { ids });
       },
     }),
     [],
