@@ -58,7 +58,7 @@ function uploadBytes(url: string, file: Blob, mimeType: string, onProgress?: (pr
 }
 
 export function makeAttachments(rt: T3Runtime) {
-  const { atomRuntime, catalog } = rt.core;
+  const { atomRuntime, catalog, gate } = rt.core;
   const commands = createAttachmentEnvironmentAtoms(atomRuntime);
 
   const upload: T3Command<AttachmentUploadInput, ChatFileAttachmentRef> = {
@@ -81,8 +81,10 @@ export function makeAttachments(rt: T3Runtime) {
         // T3's cycle takes the transfer as an Effect (#37743): its interruption aborts the bytes, as the caller's abort does.
         transport: (url) =>
           Effect.tryPromise({
-            try: (signal) => {
-              const transfer = uploadBytes(url, file, mimeType, input.onProgress);
+            try: async (signal) => {
+              const address = await gate.before(url);
+              signal.throwIfAborted();
+              const transfer = uploadBytes(address, file, mimeType, input.onProgress);
               signal.addEventListener("abort", transfer.abort, { once: true });
               input.onAbortable?.(transfer.abort);
               return transfer.done;

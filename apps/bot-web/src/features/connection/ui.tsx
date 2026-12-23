@@ -20,6 +20,9 @@ export const PASTE_A_LINK = "Paste a link instead";
  */
 export const CONNECT_THIS_BROWSER = "Connect this browser";
 
+/** Why a pairing code alone isn't sent from a browser on the computer itself (connection/serverPort.ts). */
+export const CODE_NEEDS_LINK = "A pairing code alone can't connect a browser on this computer. Use one of these instead:";
+
 /** Small buttons (`size="xs"`) grow to a 44px tap target on phones. */
 export const PHONE_TAP = "touch:h-11 touch:min-w-11 max-md:px-4 max-md:text-15";
 

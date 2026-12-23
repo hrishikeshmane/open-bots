@@ -18,7 +18,7 @@ import { CONTROL_LINK_PARAMS } from "@open-bots/t3-adapter";
 import { useSyncExternalStore } from "react";
 
 import { dropDirectorySnapshot } from "../lib/bots/directorySnapshot";
-import { readActiveEnvironmentPreference, subscribeActiveEnvironment } from "./hooks";
+import { readActiveEnvironmentPreference, subscribeActiveEnvironment } from "./activeEnvironment";
 import { forgetKept } from "./keptData";
 import { remoteConfig, runtimeConfigReady } from "./runtimeConfig";
 
@@ -107,6 +107,11 @@ export function migrateLegacyLauncherControl(savedEnvironmentIds: ReadonlyArray<
   } catch {
     // drop it
   }
+}
+
+/** Every saved server's launcher this app may reach, for a question any of them may answer (serverPort.ts). */
+export function allLauncherControls(): ReadonlyArray<LauncherControl> {
+  return Object.entries(readEntries()).map(([environmentId, entry]) => ({ environmentId, url: entry.url, token: entry.token, device: entry.device === true }));
 }
 
 /**

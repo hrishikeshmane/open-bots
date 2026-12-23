@@ -30,7 +30,7 @@ const CHECKED_PLATFORMS = new Set(["linux", "darwin"]);
 /**
  * `check()` → `{ ok, exposed, reason }`: ok when every socket taking 127.0.0.1:`port` is held by
  * one of `pids()` (the server process). `exposed`: something else listens there, or it can't be
- * told on Linux or macOS, so a credential handed out before may have reached it; nothing listening
+ * told on Linux or macOS (`told: false`), so a credential handed out before may have reached it; nothing listening
  * at all (the server between restarts) is not ok and not exposed. On a platform with no listener
  * check at all it passes, as the CLI's own checks do.
  */
@@ -46,7 +46,7 @@ export function createServerGuard({ port, pids, platform = process.platform, che
     check() {
       const listener = check(port, { pids: pids(), platform, ...(procRoot === undefined ? {} : { procRoot }) });
       if (!listener.supported) {
-        return CHECKED_PLATFORMS.has(platform) ? { ok: false, exposed: true, reason: `can't tell who holds 127.0.0.1:${port} (${listener.reason})` } : { ok: true, exposed: false, reason: null };
+        return CHECKED_PLATFORMS.has(platform) ? { ok: false, exposed: true, told: false, reason: `can't tell who holds 127.0.0.1:${port} (${listener.reason})` } : { ok: true, exposed: false, reason: null };
       }
       if (listener.ok) return { ok: true, exposed: false, reason: null };
       return { ok: false, exposed: listener.listening === true, reason: listener.reason };

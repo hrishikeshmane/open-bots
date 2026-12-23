@@ -16,6 +16,7 @@ import { computerRunsHere } from "./computer/box.mjs";
 import { createComputerHost } from "./computer/host.mjs";
 import { testAllowFromEnv } from "./computer/proxy.mjs";
 import { createProviderSync } from "./control/providerPickup.mjs";
+import { serverAnswer } from "./control/browserProof.mjs";
 import { startControlServer } from "./control/server.mjs";
 import { cleanEnv } from "./env.mjs";
 import { freeBytes } from "./diskSpace.mjs";
@@ -540,6 +541,8 @@ if (config.control) {
       routerStatus: () => remoteManager.routerStatus(),
       onRemoteOff: () => void remoteManager.tick(),
       defaultClickOrigin: webOrigin,
+      // A page asks this before it sends the server anything (control/browserProof.mjs).
+      serverPort: { port: serverGuard.port, look: () => serverAnswer(serverGuard) },
       t3StartedAt: () => (child === null ? null : t3StartedAtIso),
       stopping: () => stoppingFor,
       onError: (error) => note(`control API error: ${error?.message ?? error}`),

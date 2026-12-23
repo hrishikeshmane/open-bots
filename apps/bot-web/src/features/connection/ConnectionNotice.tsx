@@ -7,8 +7,9 @@ import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { t3 } from "../../connection/client";
+import { useServerPort } from "../../connection/serverPort";
 import { runCommand } from "../../lib/commands";
-import { appSavedHere, reachCause, reachCopy, useAppReach, useOutageHealth, useServerRestarting, useServerStopping, useSteadyReason } from "../../lib/reach";
+import { appSavedHere, launcherUnheard, reachCause, reachCopy, reachPorts, useAppReach, useOutageHealth, useServerRestarting, useServerStopping, useSteadyReason } from "../../lib/reach";
 import { ConnectBrowser } from "./ConnectBrowser";
 import { onMac, startFromDesktop } from "./desktopStart";
 import { useSignedOutShown } from "./signedOut";
@@ -46,13 +47,18 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
   // Stopped on purpose, on this computer: it isn't running, though its page still answers a moment.
   const stopped = useServerStopping(health.state === "server-down") && loopback;
   const quiet = health.state === "connected" || health.state === "connecting" || health.state === "syncing" || (health.state === "none" && !props.showNone);
+  const port = useServerPort(environment?.httpBaseUrl);
   const now = quiet
     ? null
-    : health.state === "server-down" && restarting && (appReachable !== false || loopback)
-      ? "restarting"
-      : health.state === "server-down" && (appReachable === false || stopped)
-        ? "computer-unreachable"
-        : health.state;
+    : health.state === "server-down" && port === "taken"
+      ? "port-taken"
+      : health.state === "server-down" && restarting && (appReachable !== false || loopback)
+        ? "restarting"
+        : health.state === "server-down" && (appReachable === false || stopped)
+          ? "computer-unreachable"
+          : health.state === "server-down" && launcherUnheard({ appReachable, port })
+            ? "launcher-silent"
+            : health.state;
   // One reason at a time, held long enough to read; "unreachable" waits for the probe that can tell
   // it from "OpenBots isn't running" (calm-ui §6).
   const reason = useSteadyReason(now, !(now === "server-down" && appReachable === null));
@@ -62,6 +68,11 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
     if (reason === "restarting") {
       const copy = reachCopy("restarting", { local: loopback, waiting: null });
       return { state: "restarting", icon: <RotateCwIcon />, title: copy.title, body: copy.body, line: copy.body, action: null };
+    }
+    if (reason === "port-taken" || reason === "launcher-silent") {
+      const copy = reachCopy(reason, { local: loopback, waiting: null, cli, ports: reachPorts(environment) });
+      const text = <CodeText text={copy.body} />;
+      return { state: reason, icon: <PlugZapIcon />, title: copy.title, body: text, line: text, action: copy.command ? <CommandLine className="w-full max-w-md" command={copy.command} /> : null };
     }
     if (reason === "computer-unreachable") {
       const copy = reachCopy("computer-unreachable", { local: loopback, waiting: null, saved: appSavedHere(), cli, startable: startFromDesktop !== null, mac: onMac });

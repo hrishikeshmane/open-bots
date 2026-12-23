@@ -331,7 +331,8 @@ export async function connectionPeer(port, localPort, { pids, uid = process.getu
     if (inodes.every((inode) => held.has(`socket:[${inode}]`))) return { peer: "ours", reason: null };
     const holders = processesHolding(inodes, { procRoot });
     // Ours by its user and held by nobody: the process that accepted it is ending, as our server does at a
-    // restart. (Another user's processes can't be read, so theirs is told by the uid.)
+    // restart. (Another user's processes can't be read, so theirs is told by the uid. A program of this user's
+    // that hides its files from it reads the same: refused either way, with nothing sent.)
     if (holders.length === 0 && ends.every((fields) => Number(fields[7]) === uid)) return { peer: "gone", reason: "the process at the other end is ending" };
     return { peer: "other", reason: `another process (${holders.length > 0 ? pidList(holders) : "pid unknown"}) accepted the connection to 127.0.0.1:${port}` };
   }

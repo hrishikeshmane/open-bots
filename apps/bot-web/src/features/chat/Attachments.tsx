@@ -12,15 +12,101 @@ import { ExpandedImageDialog } from "@open-bots/bot-ui/media/ExpandedImageDialog
 import type { ChatAttachmentView, ChatHtmlRender, EnvironmentId } from "@open-bots/t3-adapter";
 import { htmlRenderFileName, type HtmlRenderTheme } from "@open-bots/t3-adapter/shared/htmlRender";
 import { FileIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { t3 } from "../../connection/client";
+import { toast } from "../../lib/toast";
 
 function formatSize(bytes: number | null): string | null {
   if (bytes === null) return null;
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** What happens to a file the server can't be asked for now (nothing was sent). */
+const NOT_NOW = "OpenBots isn't answering, so this can't be opened right now.";
+/** How soon a file on screen is asked for again while the server is away. */
+const ASK_AGAIN_MS = 5_000;
+/** A file this close to the screen loads (a browser's own lazy loading would load it by itself, later, whoever has the port then). */
+const NEAR = "1000px";
+
+/**
+ * What `load` makes of a signed address, once `node` is near the screen: null until then, and tried
+ * again while the server is away. The address is only ever used by `load`, right after the server
+ * was asked about (`t3.beforeSend`, `t3.fetchFile`): an element that had it as its own `src` or
+ * `href` would send it again by itself, a tab in the background or a tap later.
+ */
+function useServerFile<A>(url: string | null, load: (url: string, signal: AbortSignal) => Promise<A>, done?: (value: A) => void): { readonly near: (node: Element | null) => void; readonly value: A | null } {
+  const [node, setNode] = useState<Element | null>(null);
+  const [value, setValue] = useState<A | null>(null);
+  const latest = useRef({ url, load, done });
+  useEffect(() => {
+    latest.current = { url, load, done };
+  });
+  const ready = url !== null;
+  useEffect(() => {
+    if (!ready || node === null) return;
+    const abort = new AbortController();
+    let timer = 0;
+    let got: A | null = null;
+    // The address is renewed while it is on screen; what was loaded stays.
+    const attempt = () =>
+      latest.current.load(latest.current.url!, abort.signal).then(
+        (next) => {
+          got = next;
+          if (abort.signal.aborted) latest.current.done?.(next);
+          else setValue(() => next);
+        },
+        () => {
+          if (!abort.signal.aborted) timer = window.setTimeout(attempt, ASK_AGAIN_MS);
+        },
+      );
+    const observer =
+      typeof IntersectionObserver === "undefined"
+        ? null
+        : new IntersectionObserver(
+            (seen) => {
+              if (!seen.some((entry) => entry.isIntersecting)) return;
+              observer?.disconnect();
+              void attempt();
+            },
+            { rootMargin: NEAR },
+          );
+    if (observer === null) void attempt();
+    else observer.observe(node);
+    return () => {
+      abort.abort();
+      observer?.disconnect();
+      window.clearTimeout(timer);
+      if (got !== null) latest.current.done?.(got);
+      setValue(null);
+    };
+  }, [ready, node]);
+  return { near: setNode, value };
+}
+
+/** A picture's bytes as an address of this page's own. */
+const loadPicture = async (url: string, signal: AbortSignal): Promise<string> => {
+  const response = await t3.fetchFile(url, { signal });
+  if (!response.ok) throw new Error(`the server answered ${response.status}`);
+  return URL.createObjectURL(await response.blob());
+};
+const letGo = (url: string) => URL.revokeObjectURL(url);
+
+/** Opens a server's file in a new tab: the tab at once (the tap allows it), its address once the server was asked about. */
+function openServerFile(url: string): void {
+  const tab = window.open("", "_blank");
+  if (tab) tab.opener = null;
+  t3.beforeSend(url).then(
+    (address) => {
+      if (tab && !tab.closed) tab.location.replace(address);
+    },
+    () => {
+      tab?.close();
+      toast({ type: "error", title: NOT_NOW });
+    },
+  );
 }
 
 function AttachmentImage(props: {
@@ -35,11 +121,14 @@ function AttachmentImage(props: {
   );
   const url = useAtomValue(t3.thread.attachmentUrlAtom(props.environmentId, ref));
   const { onUrl } = props;
-  const ready = url.status === "ready" ? url.url : null;
+  const { near, value: ready } = useServerFile(url.status === "ready" ? url.url : null, loadPicture, letGo);
   useEffect(() => {
     if (ready !== null) onUrl(props.attachment.id, ready);
   }, [onUrl, props.attachment.id, ready]);
-  return ready !== null ? (
+  return (
+    // One element from the first paint on: what is near the screen is told by it.
+    <span className="block" ref={near}>
+    {ready !== null ? (
     <button
       aria-label={`Open ${props.attachment.name}`}
       className="block cursor-zoom-in rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
@@ -51,10 +140,12 @@ function AttachmentImage(props: {
       type="button"
     >
       {/* Decoded off the main thread (T3 #19923); its own layer, so a repaint nearby cannot warp it (#26308). */}
-      <img alt={props.attachment.name} className="size-24 transform-gpu rounded-xl border border-border-soft object-cover max-md:size-20" decoding="async" draggable={false} loading="lazy" src={ready} />
+      <img alt={props.attachment.name} className="size-24 transform-gpu rounded-xl border border-border-soft object-cover max-md:size-20" decoding="async" draggable={false} src={ready} />
     </button>
   ) : (
     <span aria-label={props.attachment.name} className="block size-24 rounded-xl bg-control max-md:size-20" role="img" />
+    )}
+    </span>
   );
 }
 
@@ -66,16 +157,19 @@ function AttachmentFile(props: { readonly environmentId: EnvironmentId; readonly
   const url = useAtomValue(t3.thread.attachmentUrlAtom(props.environmentId, ref));
   const size = formatSize(props.attachment.sizeBytes);
   return (
-    <a
+    // A button, not a link: a link's own address would go to the server's port without asking who has it.
+    <button
       className="inline-flex max-w-64 items-center gap-2 rounded-xl surface-edge bg-surface px-2.5 py-1.5 text-12.5 text-foreground hover:bg-row-hover"
-      href={url.status === "ready" ? url.url : undefined}
-      rel="noopener noreferrer"
-      target="_blank"
+      disabled={url.status !== "ready"}
+      onClick={() => {
+        if (url.status === "ready") openServerFile(url.url);
+      }}
+      type="button"
     >
       <FileIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
       <FileName name={props.attachment.name} />
       {size ? <span className="shrink-0 text-faint">{size}</span> : null}
-    </a>
+    </button>
   );
 }
 
@@ -155,9 +249,10 @@ export function HtmlArtifact(props: { readonly environmentId: EnvironmentId; rea
     [props.html.attachmentId, props.html.title],
   );
   const url = useAtomValue(t3.thread.attachmentUrlAtom(props.environmentId, ref));
+  const { near, value: src } = useServerFile(url.status === "ready" ? url.url : null, t3.beforeSend);
   const reference = props.html.reference as { height?: unknown; heights?: unknown };
   return (
-    <div className="overflow-hidden rounded-[14px] border border-border bg-canvas" data-testid="html-artifact">
+    <div className="overflow-hidden rounded-[14px] border border-border bg-canvas" data-testid="html-artifact" ref={near}>
       <HtmlRenderFrame
         failed={url.status === "failed"}
         htmlRender={{
@@ -166,8 +261,8 @@ export function HtmlArtifact(props: { readonly environmentId: EnvironmentId; rea
           height: typeof reference.height === "number" ? reference.height : 480,
           ...(Array.isArray(reference.heights) ? { heights: reference.heights as Array<[number, number]> } : {}),
         }}
-        onOpen={url.status === "ready" ? () => window.open(url.url, "_blank", "noopener,noreferrer") : undefined}
-        src={url.status === "ready" ? url.url : null}
+        onOpen={url.status === "ready" ? () => openServerFile(url.url) : undefined}
+        src={src}
         theme={theme}
       />
     </div>

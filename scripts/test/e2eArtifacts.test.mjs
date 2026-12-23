@@ -17,10 +17,10 @@ test("a pairing link keeps its address and loses its code and ticket", () => {
 });
 
 test("the typed pairing code `openbots pair` prints is masked, and one left is found", () => {
-  const printed = "pairing code (one-time, valid 5 minutes): Kd8sP2xQ9vLm\nor type its pairing code: Kd8sP2xQ9vLm on the app's Connect page (one-time, valid 5 minutes)";
+  const printed = "pairing code (one-time, valid 5 minutes): Kd8sP2xQ9vLm\nfor another device only (its Connect page, through remote access), the pairing code: Kd8sP2xQ9vLm (one-time, valid 5 minutes)";
   const out = scrub(printed);
   assert.ok(!out.includes("Kd8sP2xQ9vLm"));
-  assert.equal(out, "pairing code (one-time, valid 5 minutes): …\nor type its pairing code: … on the app's Connect page (one-time, valid 5 minutes)");
+  assert.equal(out, "pairing code (one-time, valid 5 minutes): …\nfor another device only (its Connect page, through remote access), the pairing code: … (one-time, valid 5 minutes)");
   assert.deepEqual(leftovers(out), []);
   assert.ok(leftovers(printed).includes("pairing link"));
 });

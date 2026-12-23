@@ -12,13 +12,15 @@ import { t3 } from "../../connection/client";
 import { redeemLinkControl, setLauncherControl } from "../../connection/control";
 import { setActiveEnvironment } from "../../connection/hooks";
 import { runtimeConfigReady } from "../../connection/runtimeConfig";
+import { needsKey, whilePairing } from "../../connection/serverPort";
 import { runCommand } from "../../lib/commands";
+import { ConnectBrowser } from "./ConnectBrowser";
 import { ConnectionNotice } from "./ConnectionNotice";
 import { afterPairing } from "./firstRun";
 import { refreshLauncher } from "./launcher";
 import { parsePairingInput } from "./pairingInput";
 import { ServerList } from "./ServerList";
-import { CommandLine, launcherCli, PHONE_INPUT, PHONE_TAP } from "./ui";
+import { CODE_NEEDS_LINK, CommandLine, launcherCli, PHONE_INPUT, PHONE_TAP } from "./ui";
 
 /** The launcher and the Vite dev server publish a suggested server URL here. */
 function useSuggestedServerUrl(): string {
@@ -36,7 +38,7 @@ function useSuggestedServerUrl(): string {
  * bearer flow of T3's hosted app: the one-time pairing code is exchanged for
  * a bearer token (POST /oauth/token) and WebSockets use short-lived tickets.
  * One field takes the whole pairing link (it also carries the launcher's
- * control API) or a bare code next to the server URL.
+ * control API) or, from another device, a bare code next to the server URL.
  */
 export function ConnectPage() {
   const navigate = useNavigate();
@@ -48,11 +50,16 @@ export function ConnectPage() {
   const { pairCommand } = launcherCli();
   const parsed = parsePairingInput(secret, host ?? suggested);
   const shownHost = parsed.kind === "link" ? parsed.host : (host ?? suggested);
-  const refusal = parsed.kind === "link" ? pairingRefusal({ pairingUrl: parsed.pairingUrl }) : pairingRefusal({ host: shownHost });
+  const reserved = parsed.kind === "link" ? pairingRefusal({ pairingUrl: parsed.pairingUrl }) : pairingRefusal({ host: shownHost });
+  // A browser on this computer asks the launcher before it sends the server anything, and a code
+  // brings it no key to ask with: refused here, before it is sent (connection/serverPort.ts).
+  const linkNeeded = reserved === null && (parsed.kind === "code" || (parsed.kind === "link" && parsed.control === null)) && needsKey(parsed.host);
+  const refusal = reserved ?? (linkNeeded ? CODE_NEEDS_LINK : null);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (parsed.kind === "empty") return;
+    if (refusal !== null) return;
     if (parsed.kind === "invalid") {
       setError(parsed.error);
       return;
@@ -71,7 +78,7 @@ export function ConnectPage() {
       control = redeemed.control;
     }
     const input = parsed.kind === "link" ? { pairingUrl: parsed.pairingUrl } : { host: parsed.host, pairingCode: parsed.code };
-    const result = await runCommand(t3.servers.pair, input);
+    const result = await whilePairing(control, () => runCommand(t3.servers.pair, input));
     setPending(false);
     if (!result.ok) {
       setError(humanizePairingError(result.error, { pairCommand, kind: parsed.kind === "link" ? "link" : "code" }));
@@ -115,7 +122,7 @@ export function ConnectPage() {
                 value={secret}
               />
               <p className="text-xs text-muted-foreground">
-                Each works once: a code for 15 minutes, a link for a minute. Make one on the computer your Bots live on:
+                Open or paste the link this prints on the computer your Bots live on. It works once, within a minute:
               </p>
               <CommandLine className="max-w-md" command={pairCommand} />
             </div>
@@ -148,6 +155,7 @@ export function ConnectPage() {
                 {refusal ?? error}
               </p>
             ) : null}
+            {linkNeeded ? <ConnectBrowser className="mx-auto" command={pairCommand} /> : null}
             <div className="flex items-center justify-end gap-3">
               <span className="text-xs text-faint max-md:hidden">
                 <Kbd>Enter</Kbd> to connect

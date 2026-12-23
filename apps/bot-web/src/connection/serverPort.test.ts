@@ -1,0 +1,139 @@
+// @vitest-environment jsdom
+/**
+ * This page sends the server on this computer nothing without the launcher's proved yes
+ * (serverPort.ts). bot-kit's question is stubbed: serverProof is run against the real launcher in
+ * apps/openbots/test/browserProof.test.mjs.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+const OWN = `obb_brw_${"a".repeat(16)}.${"s".repeat(43)}`;
+const state = vi.hoisted(() => ({
+  controls: {} as Record<string, { url: string; token: string; device: boolean }>,
+  answers: {} as Record<string, string>,
+  asked: [] as Array<{ launcherUrl: string; token: string; origin: string; serverPort: number }>,
+  upgraded: [] as Array<string>,
+}));
+vi.mock("@open-bots/bot-kit/control", () => ({
+  isOwnBrowserToken: (token: string) => token.startsWith("obb_"),
+  askServerPort: async (question: { launcherUrl: string; token: string; origin: string; serverPort: number }) => {
+    state.asked.push(question);
+    return state.answers[question.token] ?? "yes";
+  },
+}));
+vi.mock("./control", () => ({
+  allLauncherControls: () => Object.entries(state.controls).map(([environmentId, control]) => ({ environmentId, ...control })),
+  readLauncherControl: (environmentId: string) => (state.controls[environmentId] ? { environmentId, ...state.controls[environmentId] } : null),
+  upgradeLauncherToken: async (control: { environmentId: string; token: string }) => {
+    state.upgraded.push(control.token);
+    state.controls[control.environmentId]!.token = OWN;
+  },
+}));
+
+const { askAgain, askServer, lacksKey, needsKey, onEnded, ServerNotProved, whilePairing } = await import("./serverPort");
+const SERVER = "http://127.0.0.1:4773/api/x";
+const saved = (token = OWN, device = false) => ({ url: "http://127.0.0.1:4779", token, device });
+const refusal = async (url = SERVER) => {
+  try {
+    await askServer(url);
+    return "sent";
+  } catch (error) {
+    return error instanceof ServerNotProved ? error.answer : String(error);
+  }
+};
+
+beforeEach(() => void Object.assign(state, { controls: { env: saved() }, answers: {}, asked: [], upgraded: [] }));
+afterEach(() => vi.restoreAllMocks());
+
+describe("before anything goes to the server on this computer", () => {
+  it("asks its launcher about that server's port, and only a yes lets it go", async () => {
+    expect(await refusal()).toBe("sent");
+    expect(state.asked).toEqual([{ launcherUrl: expect.stringContaining("127.0.0.1:4779"), token: OWN, origin: window.location.origin, serverPort: 4773 }]);
+    for (const answer of ["no", "taken", "ended", "unproved", "silent", "busy"]) {
+      state.answers = { [OWN]: answer };
+      expect(await refusal()).toBe(answer);
+    }
+  });
+
+  it("says when nobody answered, which is not a no", async () => {
+    for (const [answer, unanswered] of [["silent", true], ["busy", true], ["no", false], ["taken", false], ["unproved", false]] as const) {
+      state.answers = { [OWN]: answer };
+      await expect(askServer(SERVER)).rejects.toMatchObject({ unanswered });
+    }
+  });
+
+  it("a browser with no launcher key sends nothing", async () => {
+    state.controls = {};
+    expect(await refusal()).toBe("no-key");
+    expect(state.asked).toEqual([]);
+  });
+
+  it("every spelling of this computer is asked about; another computer (a phone's road) never is", async () => {
+    state.answers = { [OWN]: "taken" };
+    for (const url of ["http://localhost:4773/x", "http://[::1]:4773/x", "ws://127.0.0.1:4773/ws"]) expect(await refusal(url), url).toBe("taken");
+    state.asked = [];
+    expect(await refusal("https://box.tail1234.ts.net/api/x")).toBe("sent");
+    expect(state.asked).toEqual([]);
+  });
+
+  it("a phone's key, on a computer's page, asks nothing", async () => {
+    state.controls = { env: saved("obd_x", true) };
+    expect(await refusal()).toBe("no-key");
+    expect(state.asked).toEqual([]);
+  });
+
+  it("the old shared key is swapped for this browser's own before it asks", async () => {
+    state.controls = { env: saved("old-shared") };
+    expect(await refusal()).toBe("sent");
+    expect(state.upgraded).toEqual(["old-shared"]);
+    expect(state.asked[0]?.token).toBe(OWN);
+  });
+
+  it("a launcher that proves this browser was signed out has its kept chats dropped", async () => {
+    const ended: Array<string> = [];
+    const off = onEnded((id) => ended.push(id));
+    state.answers = { [OWN]: "ended" };
+    await refusal();
+    state.answers = { [OWN]: "unproved" };
+    await refusal();
+    off();
+    expect(ended).toEqual(["env"]);
+  });
+
+  it("while a link pairs, the key it brought is what asks", async () => {
+    state.controls = {};
+    const key = { url: "http://127.0.0.1:4779", token: `obb_brw_${"b".repeat(16)}.${"t".repeat(43)}` };
+    expect(await whilePairing(key, () => refusal())).toBe("sent");
+    expect(state.asked[0]?.token).toBe(key.token);
+    expect(await refusal()).toBe("no-key");
+  });
+});
+
+describe("asking again while the server is down", () => {
+  it("only a yes is worth a try", async () => {
+    expect(await askAgain(SERVER)).toBe(true);
+    for (const answer of ["no", "taken", "unproved", "silent", "busy"]) {
+      state.answers = { [OWN]: answer };
+      expect(await askAgain(SERVER), answer).toBe(false);
+    }
+  });
+});
+
+describe("a browser on this computer with no key", () => {
+  it("reads as signed out; one that has it, or reaches another computer, doesn't", () => {
+    const server = { environmentId: "env", httpBaseUrl: "http://127.0.0.1:4773" };
+    expect(lacksKey(server)).toBe(false);
+    state.controls = {};
+    expect(lacksKey(server)).toBe(true);
+    expect(lacksKey({ environmentId: "env", httpBaseUrl: "https://box.tail1234.ts.net" })).toBe(false);
+  });
+
+  it("can't pair with a code alone; a link's key, a key it has, or another computer's server is fine", () => {
+    expect(needsKey("http://127.0.0.1:4773")).toBe(false);
+    state.controls = {};
+    expect(needsKey("http://127.0.0.1:4773")).toBe(true);
+    expect(needsKey("http://localhost:4773")).toBe(true);
+    expect(needsKey("http://127.0.0.1:4773", { url: "http://127.0.0.1:4779", token: OWN })).toBe(false);
+    expect(needsKey("https://box.tail1234.ts.net")).toBe(false);
+    expect(needsKey("not an address")).toBe(false);
+  });
+});

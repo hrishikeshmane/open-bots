@@ -73,7 +73,7 @@ describe("the server guard: no credential to a port this install's server doesn'
       assert.equal(linuxVerdict.exposed, true);
       assert.match(linuxVerdict.reason, /can't tell who holds 127\.0\.0\.1:4773/);
       const unreadable = () => ({ supported: false, reason: "netstat can't be read here" });
-      assert.deepEqual(createServerGuard({ port: 4773, pids: () => [1], platform: "darwin", check: unreadable }).check(), { ok: false, exposed: true, reason: "can't tell who holds 127.0.0.1:4773 (netstat can't be read here)" });
+      assert.deepEqual(createServerGuard({ port: 4773, pids: () => [1], platform: "darwin", check: unreadable }).check(), { ok: false, exposed: true, told: false, reason: "can't tell who holds 127.0.0.1:4773 (netstat can't be read here)" });
       assert.equal(createServerGuard({ port: 4773, pids: () => [1], platform: "freebsd", check: unreadable }).check().ok, true);
     } finally {
       fs.rmSync(empty, { recursive: true, force: true });

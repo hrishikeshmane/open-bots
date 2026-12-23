@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { t3 } from "../../connection/client";
 import { controlFromLink, redeemLinkControl, setLauncherControl } from "../../connection/control";
 import { setActiveEnvironment } from "../../connection/hooks";
+import { needsKey, whilePairing } from "../../connection/serverPort";
 import { runCommand } from "../../lib/commands";
 import { withdrawOwnRequest } from "./ConnectBrowser";
 import { afterPairing } from "./firstRun";
@@ -73,10 +74,15 @@ export function PairRoute() {
       control.current = redeemed.control;
     }
     const pairingUrl = stripControlToken(link);
-    let result = await runCommand(t3.servers.pair, { pairingUrl });
+    if (needsKey(new URL(link).searchParams.get("host") ?? link, control.current)) {
+      setPhase(failed("This link connects only your chats, and a browser on this computer needs its Bots too. Run the command below for a full link.", false));
+      return;
+    }
+    const pair = () => whilePairing(control.current, () => runCommand(t3.servers.pair, { pairingUrl }));
+    let result = await pair();
     if (!result.ok && !codeRejected(result.error)) {
       await sleep(RETRY_MS);
-      result = await runCommand(t3.servers.pair, { pairingUrl });
+      result = await pair();
     }
     if (!result.ok) {
       setPhase(failed(humanizePairingError(result.error, { pairCommand: BELOW, kind: "link" }), !codeRejected(result.error)));

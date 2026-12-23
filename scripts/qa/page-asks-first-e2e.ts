@@ -1,0 +1,485 @@
+#!/usr/bin/env node
+// What an open page gives a program that sits on the server's port while the server is down, in a
+// real browser: headless Chrome on this checkout's PRODUCTION web app (`node scripts/ws.mjs build
+// @open-bots/bot-web` first), against a PRIVATE throwaway stack (this checkout's launcher, a scratch
+// state and home, its own ports, the fake agent: no model call).
+//
+//   before     two tabs of one signed-in browser: a plain chat with a picture in it (its files are the
+//              server's own), and a Bot's chat (its files are the launcher's);
+//   taken      the server is killed and another program takes its port at once: for `--seconds` the
+//              tabs retry by themselves, the first presses Retry, sends with a picture, uploads a file
+//              and shows the chat's picture and file, and a third tab is loaded. That program must get
+//              no request, socket or ticket that carries a credential, and nothing else but
+//              preflights, which carry none;
+//   back       the port is free again: the tabs reconnect by themselves;
+//   localhost  the page opened as `localhost`, with a developer's server on [::1] under the server's own
+//              number: it connects, and that server hears nothing;
+//   tunnel     the three ports carried to a second browser, as `ssh -L` with the same numbers does: it
+//              connects. With the launcher's port not carried: it sends the server nothing, and says so;
+//   restart    `--restarts` ordinary ends of the server (killed after a minute's health, or the launcher
+//              waits longer each time): how long until the page is back, and what its questions took.
+//
+//   node scripts/qa/page-asks-first-e2e.ts [--t3-port 4951 --control-port 4952 --web-port 5151] [--seconds 60]
+//     [--rounds 1] [--restarts 3] [--out DIR] [--keep] [--report]
+//
+// `--rounds`: how often `taken` runs. `--report`: count only, no check fails (the older page).
+// It signals only what it started, by a pid it captured: the program of its own on the port, and the
+// server its own state records. Linux only (/proc).
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import * as fs from "node:fs";
+import * as http from "node:http";
+import * as net from "node:net";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
+import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
+import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { hostFreeEnv } from "../lib/privateStack.mjs";
+import { launchChrome } from "./cdp.mjs";
+import { removeState } from "./removeState.mjs";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const { values } = parseArgs({
+  options: {
+    "t3-port": { type: "string", default: "4951" },
+    "control-port": { type: "string", default: "4952" },
+    "web-port": { type: "string", default: "5151" },
+    seconds: { type: "string", default: "60" },
+    rounds: { type: "string", default: "1" },
+    restarts: { type: "string", default: "3" },
+    out: { type: "string", default: path.join(os.tmpdir(), "page-asks-first") },
+    report: { type: "boolean", default: false },
+    keep: { type: "boolean", default: false },
+  },
+});
+const ports = { t3: Number(values["t3-port"]), control: Number(values["control-port"]), web: Number(values["web-port"]) };
+for (const port of Object.values(ports)) {
+  if (!Number.isInteger(port) || [3773, 3774, 4773, 4779, 5174].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's own; 4773/4779/5174 the shared stack)`);
+}
+const seconds = Number(values.seconds);
+if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
+
+const say = (text: string) => process.stdout.write(`${text}\n`);
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const checks: Array<{ readonly name: string; readonly ok: boolean }> = [];
+const check = (name: string, ok: boolean, detail?: unknown) => {
+  if (values.report) return void say(`${ok ? "yes " : "no  "} ${name}${detail === undefined ? "" : ` ${JSON.stringify(detail).slice(0, 1200)}`}`);
+  checks.push({ name, ok });
+  say(`${ok ? "ok  " : "FAIL"} ${name}${ok || detail === undefined ? "" : ` ${JSON.stringify(detail).slice(0, 1500)}`}`);
+};
+async function until<T>(what: string, read: () => T | null | false | Promise<T | null | false>, ms: number, every = 50): Promise<T> {
+  for (const deadline = Date.now() + ms; ; await sleep(every)) {
+    const value = await read();
+    if (value !== null && value !== false) return value;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+  }
+}
+const readText = (file: string) => {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return "";
+  }
+};
+const portFree = (port: number) =>
+  new Promise<boolean>((resolve) => {
+    const probe = net.createServer();
+    probe.once("error", () => resolve(false)).listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
+  });
+if (!fs.existsSync("/proc/self/cmdline")) {
+  say("SKIP this check reads /proc: Linux only");
+  process.exit(2);
+}
+for (const port of Object.values(ports)) if (!(await portFree(port))) throw new Error(`port ${port} is in use: pick others`);
+
+const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "page-asks-first-")));
+const isolated = hostFreeEnv(scratch);
+const env: Record<string, string | undefined> = { ...isolated.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: String(ports.t3), OPEN_BOTS_CONTROL_PORT: String(ports.control), OPEN_BOTS_WEB_PORT: String(ports.web) };
+const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+const t3Url = `http://127.0.0.1:${ports.t3}`;
+const web = `http://127.0.0.1:${ports.web}`;
+const SLUG = "desk";
+const FAKE = { instanceId: "fake", model: "default" };
+/** A 1x1 PNG. */
+const DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+const PDF = Buffer.from("%PDF-1.4\n%%EOF\n").toString("base64");
+
+/** The server this state records, when that pid still runs on this state's own folder. */
+const serverPid = (): number | null => {
+  try {
+    const pid = (JSON.parse(fs.readFileSync(path.join(scratch, "run", "state.json"), "utf8")) as { t3Pid?: number | null }).t3Pid ?? null;
+    return pid !== null && readText(`/proc/${pid}/cmdline`).split("\0").some((arg) => arg.startsWith(`${scratch}/`)) ? pid : null;
+  } catch {
+    return null;
+  }
+};
+const environmentIdNow = async () => {
+  try {
+    const response = await fetch(`${t3Url}/.well-known/t3/environment`, { headers: { connection: "close" }, signal: AbortSignal.timeout(2_000) });
+    return response.ok ? ((await response.json()) as { environmentId?: string }).environmentId ?? null : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Another program on the server's port, in a process of its own: once told to `take`, it listens
+ * (retrying while the port is busy) and answers as the server does, this install's own (public)
+ * environment id included, so a page goes on as far as it will. It gives out a made-up ticket and
+ * accepts every socket. Each request is logged as it arrives.
+ */
+const OTHER = `
+const fs = require("node:fs"), http = require("node:http"), crypto = require("node:crypto");
+const [port, log, descriptor] = process.argv.slice(2);
+const credential = (request) => request.headers.authorization ? "bearer" : request.headers.cookie ? "cookie" : /[?&]wsTicket=/.test(request.url) ? "ticket" : /^\\/api\\/(assets|attachments|uploads)\\//.test(request.url) || /[?&](token|sig|signature)=/i.test(request.url) ? "signed url" : /^\\/oauth\\/token/.test(request.url) ? "pairing code" : null;
+const record = (request, kind) => fs.appendFileSync(log, JSON.stringify({ at: Date.now(), kind, method: request.method, path: request.url.split("?")[0].replace(/[A-Za-z0-9_.-]{32,}/g, "…"), credential: credential(request) }) + "\\n");
+const cors = (request) => ({ "access-control-allow-origin": "*", "access-control-allow-headers": request.headers["access-control-request-headers"] || "*", "access-control-allow-methods": "GET, POST, OPTIONS", "content-type": "application/json" });
+const server = http.createServer((request, response) => {
+  record(request, "request");
+  request.resume();
+  const answer = (status, body) => (response.writeHead(status, cors(request)), response.end(body));
+  if (request.method === "OPTIONS") return answer(204);
+  if (request.url.startsWith("/.well-known/t3/environment")) return answer(200, descriptor);
+  if (request.url.startsWith("/api/auth/websocket-ticket")) return answer(200, JSON.stringify({ ticket: "made-up-" + crypto.randomBytes(12).toString("hex"), expiresAt: new Date(Date.now() + 300000).toISOString() }));
+  answer(404, "{}");
+});
+server.on("upgrade", (request, socket) => {
+  record(request, "socket");
+  socket.on("error", () => {});
+  const accept = crypto.createHash("sha1").update(request.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+  socket.write("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: " + accept + "\\r\\n\\r\\n");
+  setTimeout(() => socket.destroy(), 1500);
+});
+const take = () => server.listen(Number(port), "127.0.0.1");
+server.once("listening", () => process.send("listening"));
+server.on("error", () => setTimeout(take, 2));
+process.once("message", take);
+process.send("ready");
+`;
+type Asked = { readonly at: number; readonly kind: "request" | "socket"; readonly method: string; readonly path: string; readonly credential: string | null };
+const children = new Set<ChildProcess>();
+async function otherProgram(descriptor: string) {
+  const script = path.join(scratch, "other.cjs");
+  const log = path.join(scratch, "other.jsonl");
+  fs.writeFileSync(script, OTHER);
+  fs.writeFileSync(log, "");
+  const child = spawn(process.execPath, [script, String(ports.t3), log, descriptor], { stdio: ["ignore", "ignore", "inherit", "ipc"] });
+  children.add(child);
+  const said: Array<unknown> = [];
+  child.on("message", (message) => said.push(message));
+  await until("the other program to start", () => said.includes("ready"), 20_000);
+  return {
+    take: () => void child.send("take"),
+    listening: () => until("the other program to get the port", () => said.includes("listening"), 60_000, 5),
+    asked: () => readText(log).split("\n").filter(Boolean).map((line) => JSON.parse(line) as Asked),
+    stop: async () => {
+      children.delete(child);
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      const gone = new Promise((resolve) => child.once("exit", resolve));
+      child.kill("SIGKILL");
+      await gone;
+    },
+  };
+}
+/** "3 bearer request /api/…" lines: what carried a credential, by kind. */
+const tally = (asked: ReadonlyArray<Asked>) => {
+  const counts = new Map<string, number>();
+  for (const entry of asked) {
+    const key = `${entry.credential ?? "no credential"}: ${entry.kind} ${entry.method} ${entry.path}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return Object.fromEntries([...counts].sort(([a], [b]) => a.localeCompare(b)));
+};
+
+type Page = Awaited<ReturnType<Awaited<ReturnType<typeof launchChrome>>["newPage"]>>;
+/** The page's own connection, from what it draws: the saved chat with no notice and no banner. */
+const CONNECTED = `(() => {
+  const notice = document.querySelector('[data-testid=connection-notice], [data-testid=signed-out]');
+  return document.querySelector('[data-testid=composer-input]') !== null && notice === null && !document.documentElement.hasAttribute('data-reach-banner');
+})()`;
+/** Open sockets of the page to the server's port, from DevTools' events. */
+function socketsOf(page: Page) {
+  const open = new Set<string>();
+  page.on((message: { method?: string; params?: Record<string, unknown> }) => {
+    const params = message.params as { requestId?: string; response?: { status?: number } } | undefined;
+    if (message.method === "Network.webSocketHandshakeResponseReceived" && params?.requestId && params.response?.status === 101) open.add(params.requestId);
+    if (message.method === "Network.webSocketClosed" && params?.requestId) open.delete(params.requestId);
+  });
+  return { count: () => open.size };
+}
+
+let running = false;
+let exitCode = 0;
+let chrome: Awaited<ReturnType<typeof launchChrome>> | null = null;
+/** The browser at the tunnel's other end. */
+let away: Awaited<ReturnType<typeof launchChrome>> | null = null;
+function cleanUp() {
+  chrome?.close();
+  away?.close();
+  for (const child of children) child.kill("SIGKILL");
+  if (running) {
+    running = false;
+    try {
+      openbots("stop");
+    } catch {
+      // already stopped
+    }
+  }
+  if (!values.keep) for (const dir of [scratch, isolated.home, isolated.bin]) removeState(dir);
+}
+// Ended from outside (a time limit): nothing it started stays behind.
+for (const signal of ["SIGINT", "SIGTERM"] as const)
+  process.once(signal, () => {
+    cleanUp();
+    process.exit(130);
+  });
+try {
+  openbots("start", "--port", String(ports.t3), "--control-port", String(ports.control), "--web-port", String(ports.web));
+  running = true;
+  const t3 = (...scopes: Array<string>) => ({ url: t3Url, token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token });
+  const control = () => makeControlClient({ url: `http://127.0.0.1:${ports.control}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
+  await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) =>
+    client.upsertLocalAcpInstance({ instanceId: "fake", displayName: "Fake agent", commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts")] }),
+  );
+  const descriptor = await (await fetch(`${t3Url}/.well-known/t3/environment`)).text();
+  const environmentId = (JSON.parse(descriptor) as { environmentId: string }).environmentId;
+  const listing = await control().listBots();
+  if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
+  const workspaceRoot = path.join(listing.value.root, SLUG);
+  await control().createBotFolder(SLUG);
+  const spec = { specVersion: 1, id: SLUG, version: "1.0.0", name: "Desk", description: "Page asks first QA.", avatar: { shape: "squircle", color: "#2f9e72" }, persona: { soul: "", rules: "Be brief." }, provenance: { createdWith: "open-bots qa page asks first" } };
+  const botJson = `${JSON.stringify(spec, null, 2)}\n`;
+  const admin = t3();
+  const projectId = await withT3Script(admin, (client) => client.ensureProject({ workspaceRoot, title: spec.name }));
+  await withT3Script(admin, (client) => client.writeFile(workspaceRoot, "bot.json", botJson));
+  const threadId = await withT3Script(admin, (client) => client.launchThread({ projectId, title: spec.name, model: FAKE, runtimeMode: "approval-required" }));
+  await withT3Script(admin, (client) => client.pinThread(threadId));
+  // A chat that is no Bot's: its pictures and files go to the server and come from it by signed address.
+  const plainRoot = path.join(isolated.home, "plain");
+  fs.mkdirSync(plainRoot);
+  const plainProject = await withT3Script(admin, (client) => client.ensureProject({ workspaceRoot: plainRoot, title: "Plain" }));
+  const plainThread = await withT3Script(admin, (client) => client.launchThread({ projectId: plainProject, title: "Plain chat", model: FAKE, runtimeMode: "approval-required" }));
+  const state = { ...(botStateJson(adoptBotState({ slug: SLUG, environmentId, projectId, workspaceRoot, homeThreadId: threadId, spec: spec as never, model: FAKE, now: new Date().toISOString() })) as Record<string, unknown>), generated: { "bot.json": integrityOf(botJson) } };
+  const saved = await control().putBotState(SLUG, state as never, { create: true });
+  if (!saved.ok) throw new Error(`BotState: ${saved.error}`);
+
+  const out = path.resolve(values.out!);
+  fs.mkdirSync(out, { recursive: true });
+  chrome = await launchChrome();
+  const newTab = async (url: string, browser = chrome!) => {
+    const page = await browser.newPage({ width: 1280, height: 860 });
+    await page.send("Network.enable", {});
+    const sockets = socketsOf(page);
+    await page.goto(url);
+    return { page, sockets };
+  };
+  const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", String(ports.web)))?.[0];
+  if (!link) throw new Error("no pairing link");
+  const first = await newTab(link);
+  await first.page.waitFor("[data-testid=app-shell]", { timeout: 60_000 });
+  const plainUrl = `${web}/threads/${environmentId}/${plainThread}`;
+  await first.page.goto(plainUrl);
+  await first.page.waitFor("[data-testid=composer-input]", { timeout: 60_000 });
+  const second = await newTab(`${web}/bots/${SLUG}`);
+  await second.page.waitFor("[data-testid=composer-input]", { timeout: 60_000 });
+
+  const attach = (page: Page, files: ReadonlyArray<{ readonly name: string; readonly type: string; readonly base64: string }>) =>
+    page.evaluate(`(() => {
+      const input = document.querySelector('[data-testid=composer-file-input]');
+      const transfer = new DataTransfer();
+      for (const file of ${JSON.stringify(files)}) transfer.items.add(new File([Uint8Array.from(atob(file.base64), (char) => char.charCodeAt(0))], file.name, { type: file.type }));
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return 'noop';
+    })()`);
+  const type = async (page: Page, text: string) => {
+    await page.evaluate("document.querySelector('[data-testid=composer-input]')?.focus(), 'noop'");
+    await page.send("Input.insertText", { text });
+  };
+  const press = (page: Page, selector: string) => page.evaluate(`(() => { const button = document.querySelector(${JSON.stringify(selector)}); if (!button || button.disabled) return false; button.click(); return true; })()`);
+
+  // The chat holds a picture and a file before the server goes: the page then has their signed addresses.
+  await attach(first.page, [{ name: "dot.png", type: "image/png", base64: DOT }, { name: "note.pdf", type: "application/pdf", base64: PDF }]);
+  await type(first.page, "A picture and a file for you");
+  await sleep(2_500);
+  await press(first.page, "[data-testid=composer-send]");
+  const shown = await first.page.waitFor("[data-testid=attachments] [data-testid=attachment-image] img", { timeout: 30_000 }).catch(() => false);
+  const chip = `[...document.querySelectorAll('[data-testid=attachments] a, [data-testid=attachments] button')].find((node) => node.textContent.includes('note.pdf'))`;
+  const ready = await until("the file's chip", () => first.page.evaluate(`(() => { const chip = ${chip}; return Boolean(chip && !chip.disabled && (chip.tagName !== 'A' || chip.href !== '')); })()`), 30_000).catch(() => false);
+  check("before: the plain chat shows a picture and a file from the server", shown === true && Boolean(ready), await first.page.evaluate("document.querySelector('[data-testid=chat-view]')?.textContent.slice(-300)"));
+  await sleep(2_000);
+
+  for (let round = 1; round <= Number(values.rounds); round += 1) {
+    await until("both tabs to be connected", async () => (await first.page.evaluate(CONNECTED)) && (await second.page.evaluate(CONNECTED)) && first.sockets.count() > 0 && second.sockets.count() > 0, 90_000, 250);
+    const other = await otherProgram(descriptor);
+    const server = serverPid();
+    if (server === null) throw new Error("no server of this state is recorded");
+    other.take();
+    const began = Date.now();
+    process.kill(server, "SIGKILL");
+    await other.listening();
+    say(`round ${round}: the other program has the port ${Date.now() - began} ms after the server was killed`);
+    const steps: Record<string, unknown> = {};
+    await sleep(3_000);
+    // The chat's own files, whose signed addresses the page has: the picture opened large with nothing of
+    // it left in the browser's cache, and the file opened in a tab.
+    await first.page.send("Network.clearBrowserCache", {});
+    steps.picture = await first.page.evaluate("(() => { const button = document.querySelector('[data-testid=attachments] [data-testid=attachment-image]'); if (!button) return false; button.click(); return true; })()");
+    await sleep(1_000);
+    await first.page.screenshot(path.join(out, `picture-${round}.png`));
+    for (const type of ["keyDown", "keyUp"]) await first.page.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await sleep(500);
+    // As a person's click: a browser opens no tab for a script's.
+    await first.page.send("Runtime.evaluate", { expression: `${chip}.click()`, userGesture: true });
+    steps.file = true;
+    await sleep(1_000);
+    // A message with a picture, and a file for the server.
+    await attach(first.page, [{ name: "two.png", type: "image/png", base64: DOT }, { name: "note.pdf", type: "application/pdf", base64: PDF }]);
+    await type(first.page, "While the server is down");
+    await sleep(400);
+    steps.sent = await press(first.page, "[data-testid=composer-send]");
+    // By hand: every Retry the page offers, on its notice and on the servers' page.
+    const third = await newTab(`${web}/connect`);
+    await sleep(5_000);
+    steps.retried = await third.page.evaluate("(() => { const buttons = [...document.querySelectorAll('button')].filter((button) => /^Retry/.test(button.textContent.trim())); for (const button of buttons) button.click(); return buttons.length; })()");
+    await third.page.goto(plainUrl);
+    await sleep(4_000);
+    // Coming back to a tab tries at once.
+    for (const tab of [first, second, third]) await tab.page.evaluate("document.dispatchEvent(new Event('visibilitychange')), window.dispatchEvent(new Event('online')), 'noop'").catch(() => undefined);
+    await first.page.screenshot(path.join(out, `taken-${round}.png`));
+    while (Date.now() - began < seconds * 1_000) await sleep(200);
+    const asked = other.asked();
+    const carried = asked.filter((entry) => entry.credential !== null);
+    say(`round ${round}: ${asked.length} requests in ${seconds} s, ${carried.length} with a credential (${carried.filter((entry) => entry.credential === "bearer").length} bearer, ${carried.filter((entry) => entry.credential === "ticket").length} ticket, ${carried.filter((entry) => entry.credential === "signed url").length} signed address); first after ${carried.length === 0 ? "-" : `${carried[0]!.at - began} ms`}`);
+    say(`     ${JSON.stringify(tally(asked))}`);
+    say(`     steps: ${JSON.stringify(steps)}`);
+    check(`taken ${round}: the other program got no request, socket or ticket with a credential`, carried.length === 0, tally(carried));
+    // The witness: the log above would have shown each kind.
+    await fetch(`${t3Url}/witness`, { headers: { authorization: "Bearer made-up" } });
+    check(`taken ${round}: (witness) a bearer sent to it is seen`, other.asked().some((entry) => entry.path === "/witness" && entry.credential === "bearer"));
+    const freed = Date.now();
+    await other.stop();
+    await until("the server to be back", async () => (await environmentIdNow()) === environmentId && serverPid() !== null, 90_000, 20);
+    const up = Date.now();
+    const back = await until("the tabs to reconnect", async () => first.sockets.count() > 0 && second.sockets.count() > 0 && third.sockets.count() > 0 && (await first.page.evaluate(CONNECTED)), 400_000, 100).then(() => Date.now(), () => null);
+    say(`round ${round}: port free, server up after ${up - freed} ms, the tabs back ${back === null ? "never" : `${back - up} ms later`}`);
+    check(`taken ${round}: once the port is free the tabs reconnect by themselves`, back !== null);
+    await third.page.close();
+    await first.page.goto(plainUrl);
+    await first.page.waitFor("[data-testid=composer-input]", { timeout: 60_000 });
+  }
+
+  if (values.report !== true) {
+    const pairLink = () => {
+      const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", String(ports.web)))?.[0];
+      if (!link) throw new Error("no pairing link");
+      return link;
+    };
+    const heard: Array<string> = [];
+    const developer = http.createServer((request, response) => {
+      heard.push(`${request.method} ${request.url}`);
+      response.setHeader("access-control-allow-origin", "*").end("a developer's page");
+    });
+    const v6 = await new Promise<boolean>((resolve) => developer.once("error", () => resolve(false)).listen(ports.t3, "::1", () => resolve(true)));
+    if (!v6) say("SKIP localhost: this machine has no [::1]");
+    else {
+      const local = await newTab(pairLink().replaceAll("127.0.0.1", "localhost"));
+      const opened = await local.page.waitFor("[data-testid=app-shell]", { timeout: 60_000 }).catch(() => false);
+      await local.page.goto(plainUrl.replace("127.0.0.1", "localhost"));
+      const connected = await until("the localhost page to connect", async () => local.sockets.count() > 0 && (await local.page.evaluate(CONNECTED)), 60_000).catch(() => false);
+      check("localhost: the page connects beside another program on [::1] with the same number", opened !== false && connected === true, await local.page.evaluate("document.body.innerText.slice(0, 300)"));
+      check("localhost: that program heard nothing", heard.length === 0, heard);
+      await local.page.close();
+      await new Promise((resolve) => developer.close(resolve));
+    }
+
+    /** One port carried on, as a tunnel does it: what this browser sends to `port` arrives here first. */
+    const carry = async (port: number) => {
+      const live = new Set<net.Socket>();
+      let connections = 0;
+      const server = net.createServer((from) => {
+        connections += 1;
+        const to = net.connect(port, "127.0.0.1");
+        for (const [one, other] of [[from, to], [to, from]] as const) {
+          live.add(one);
+          one.on("error", () => other.destroy()).on("close", () => (live.delete(one), other.destroy()));
+          one.pipe(other);
+        }
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      return {
+        at: (server.address() as net.AddressInfo).port,
+        connections: () => connections,
+        end: () => {
+          for (const socket of live) socket.destroy();
+          server.close();
+        },
+      };
+    };
+    const [serverRoad, launcherRoad, webRoad] = [await carry(ports.t3), await carry(ports.control), await carry(ports.web)];
+    const mapped = ([[ports.t3, serverRoad], [ports.control, launcherRoad], [ports.web, webRoad]] as const).map(([port, road]) => `MAP 127.0.0.1:${port} 127.0.0.1:${road.at}`).join(", ");
+    away = await launchChrome({ args: [`--host-resolver-rules=${mapped}`] });
+    const far = await newTab(pairLink(), away);
+    await far.page.waitFor("[data-testid=app-shell]", { timeout: 60_000 }).catch(() => undefined);
+    await far.page.goto(plainUrl);
+    const through = await until("the page through the tunnel to connect", async () => far.sockets.count() > 0 && (await far.page.evaluate(CONNECTED)), 60_000).catch(() => false);
+    check("tunnel: with all three ports it connects, through the tunnel", through === true && serverRoad.connections() > 0 && launcherRoad.connections() > 0, await far.page.evaluate("document.body.innerText.slice(0, 300)"));
+    launcherRoad.end();
+    await far.page.goto("about:blank");
+    await sleep(1_000);
+    const before = serverRoad.connections();
+    await far.page.goto(plainUrl);
+    const said = await until("the page to say what it lacks", async () => ((await far.page.evaluate("document.body.innerText")) as string).includes(`-L ${ports.control}:127.0.0.1:${ports.control}`), 40_000).catch(() => false);
+    await sleep(3_000);
+    await far.page.screenshot(path.join(out, "tunnel.png"));
+    check("tunnel: without the launcher's port it names that port", said === true, await far.page.evaluate("document.body.innerText.slice(0, 600)"));
+    check("tunnel: and the server's gets no connection", serverRoad.connections() === before, { before, after: serverRoad.connections() });
+    away.close();
+    for (const road of [serverRoad, webRoad]) road.end();
+  }
+
+  const times: Array<{ readonly up: number; readonly back: number; readonly asked: number }> = [];
+  for (let restart = 1; restart <= Number(values.restarts); restart += 1) {
+    await until("the page to be connected", async () => first.sockets.count() > 0 && (await first.page.evaluate(CONNECTED)), 90_000, 100);
+    // The launcher starts a server again after one second only once it was well for a minute.
+    await sleep(65_000);
+    const server = serverPid();
+    if (server === null) throw new Error("no server of this state is recorded");
+    let opened: number | null = null;
+    const questions = new Map<string, { readonly from: number; to: number | null }>();
+    const stop = first.page.on((message: { method?: string; params?: { requestId?: string; request?: { url?: string; method?: string }; response?: { status?: number } } }) => {
+      const { method, params } = message;
+      if (opened !== null || params?.requestId === undefined) return;
+      if (method === "Network.webSocketHandshakeResponseReceived" && params.response?.status === 101) opened = Date.now();
+      if (method === "Network.requestWillBeSent" && params.request?.method === "POST" && params.request.url?.endsWith("/v1/browsers/proof")) questions.set(params.requestId, { from: Date.now(), to: null });
+      const question = questions.get(params.requestId);
+      if (question !== undefined && method === "Network.loadingFinished") question.to = Date.now();
+    });
+    const killed = Date.now();
+    process.kill(server, "SIGKILL");
+    const up = await until("the server to answer again", async () => ((await environmentIdNow()) === environmentId ? Date.now() : null), 120_000, 20);
+    await until("the page's new socket", () => opened, 120_000, 5);
+    stop();
+    // The questions of the try that got through: the ones since the server answered.
+    const last = [...questions.values()].filter((question) => question.to !== null && question.to >= up - 50);
+    times.push({ up: up - killed, back: opened! - up, asked: last.reduce((total, question) => total + (question.to! - question.from), 0) });
+  }
+  if (times.length > 0) {
+    const median = (values: ReadonlyArray<number>) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+    say(`restart: the server answers after ${times.map((time) => time.up).join(", ")} ms; the page's socket opens ${times.map((time) => time.back).join(", ")} ms later (median ${median(times.map((time) => time.back))}); questions in that try took ${times.map((time) => time.asked).join(", ")} ms (load ${os.loadavg()[0]!.toFixed(1)})`);
+  }
+} catch (error) {
+  exitCode = 1;
+  checks.push({ name: "the run", ok: false });
+  say(`FAIL the run ${String((error as Error)?.stack ?? error)}`);
+} finally {
+  cleanUp();
+}
+const failed = checks.filter((entry) => !entry.ok).length;
+say(JSON.stringify({ checks: checks.length, failed }));
+process.exit(failed > 0 || exitCode !== 0 ? 1 : 0);
