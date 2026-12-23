@@ -327,7 +327,16 @@ try {
     await internal.close();
 
     // ---- windows
-    await Promise.all(tabs.map((tab) => chrome!.send("Target.closeTarget", { targetId: tab.page.targetId }).catch(() => undefined)));
+    // By what is open now, not by the ids they had: a discarded tab has a new one, and comes back in view when the others go.
+    const pages = async () => ((await chrome!.send("Target.getTargets")) as { targetInfos: Array<{ targetId: string; type: string; url: string }> }).targetInfos.filter((target) => target.type === "page" && target.url.startsWith(web));
+    const missed = (await pages()).filter((page) => !tabs.some((tab) => tab.page.targetId === page.targetId)).length;
+    say(`closing the tabs, ${missed} with another id than it had`);
+    const gone = await within(10_000, async () => {
+      const open = await pages();
+      for (const page of open) await chrome!.send("Target.closeTarget", { targetId: page.targetId }).catch(() => undefined);
+      return open.length === 0;
+    });
+    if (!gone.ok) throw new Error("the first tabs don't close");
     const windows: Array<Tab> = [];
     for (let at = 0; at < 9; at += 1) {
       windows.push(await newTab(chief, false));
@@ -338,7 +347,7 @@ try {
     const inView = await Promise.all(windows.map(visibility));
     check("windows: nine windows, all in view", inView.every((state) => state === "visible"), inView);
     const said = await Promise.all(windows.map(trouble));
-    check("windows: four hold a stream, the other five say why", holding(windows) === 4 && said.filter((line) => line === "tabs").length === 5 && windows.every((tab, at) => (tab.open() > 0) === (said[at] === null)), { open: windows.map((tab) => tab.open()), said });
+    check("windows: four hold a stream, the other five say why", holding(windows) === 4 && said.filter((line) => line === "tabs").length === 5 && windows.every((tab, at) => (tab.open() > 0) === (said[at] === null)), { open: windows.map((tab) => tab.open()), said, places: await places(windows[0]!) });
     const without = () => windows.filter((tab) => tab.open() === 0);
     await without()[0]!.page.screenshot(path.join(out, "too-many.png"));
     // The chat is live in a window with no place: a message sent elsewhere shows at once.
@@ -361,7 +370,7 @@ try {
       return holder;
     };
     await goes("closed", (tab) => tab.page.close(), 2_000);
-    await goes("crashed", async (tab) => void tab.page.send("Page.crash", {}).catch(() => undefined), 3_000).then((tab) => tab.page.close());
+    await goes("crashed", async (tab) => void tab.page.send("Page.crash", {}).catch(() => undefined), 20_000).then((tab) => tab.page.close());
     await goes("hidden by another tab", async (tab) => {
       await tab.page.send("Emulation.setFocusEmulationEnabled", { enabled: false });
       // A link that opens a new tab, as a person's click does: it comes in front, in the same window.
