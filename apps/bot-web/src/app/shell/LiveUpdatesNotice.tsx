@@ -3,6 +3,7 @@ import { HourglassIcon } from "lucide-react";
 import { useLayoutEffect } from "react";
 
 import { useCatchingUp, useStreamTrouble, type StreamTrouble } from "../../connection/launcherEvents";
+import { useReachCause } from "../../lib/reach";
 
 /** What a person reads while this tab isn't live, and what makes it live again. */
 export const LIVE_WORDS: Readonly<Record<StreamTrouble, string>> = Object.freeze({
@@ -16,7 +17,9 @@ export const LIVE_WORDS: Readonly<Record<StreamTrouble, string>> = Object.freeze
  */
 export function LiveUpdatesNotice(props: { readonly phone?: boolean }) {
   const trouble = useStreamTrouble();
-  if (trouble === null) return null;
+  // One reason at a time: a page that reaches less than that says so itself (pwa/ReachBanner).
+  const elsewhere = useReachCause() !== null;
+  if (trouble === null || elsewhere) return null;
   return (
     <div
       className={cn("flex min-w-0 items-center text-muted-foreground", props.phone ? "min-h-11 gap-2.5 px-2 py-1.5 text-sm" : "gap-2 border-b border-border-soft px-4 py-2 text-xs")}

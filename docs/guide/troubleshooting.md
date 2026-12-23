@@ -291,7 +291,8 @@ OpenBots' server stopped and another program took its port. The page sends nothi
 `openbots status` names the program: stop it, and OpenBots comes back by itself.
 
 **The app says "This page can't reach all of OpenBots".**
-The page loads, but the port it checks the server through doesn't answer. Through your own SSH
+The page loads, but the port it checks the server through doesn't answer. OpenBots tabs that were open
+before the last update can be in its way: close or reload them, and the page goes on by itself. Through your own SSH
 tunnel, forward all three ports with the same numbers (`openbots connect` does): the page names the
 one that is missing. On the computer itself, run `openbots stop`, then `openbots start`.
 

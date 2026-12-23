@@ -55,100 +55,41 @@ export interface ServerPortReply {
   readonly since: ProofSince | null;
 }
 
-interface Prepared {
-  readonly launcher: URL;
-  readonly id: string;
-  readonly nonce: string;
-  readonly since: ProofSince | undefined;
-  /** What `body` (the launcher's answer, or whatever else came) proves. */
-  readonly read: (body: unknown) => Promise<ServerPortReply>;
-}
 const not = (answer: ServerPortAnswer): ServerPortReply => ({ answer, since: null });
 
-/** One question, whichever road it goes; null when `token` is no key of this browser's own. */
-function prepare(question: ServerPortQuestion): Prepared | null {
-  const [, id, secret] = OWN_KEY.exec(question.token) ?? [];
-  if (id === undefined || secret === undefined) return null;
-  const launcher = new URL(question.launcherUrl);
-  const nonce = base64url(crypto.getRandomValues(new Uint8Array(32)));
-  const read = async (body: unknown): Promise<ServerPortReply> => {
-    const { proof: given, mark } = (typeof body === "object" && body !== null ? body : {}) as { readonly proof?: unknown; readonly mark?: unknown };
-    const proof = typeof given === "string" ? fromBase64url(given) : null;
-    if (proof === null) return not("unproved");
-    const key = await proofKey(secret);
-    for (const answer of PROOF_ANSWERS) {
-      const signed = [LABEL, question.origin, id, Number(launcher.port || 80), question.serverPort, nonce, answer].join("\n");
-      // `verify` compares in constant time.
-      if (await crypto.subtle.verify("HMAC", key, proof, bytes(signed))) return { answer, since: typeof mark === "string" ? { nonce, mark } : null };
-    }
-    return not("unproved");
-  };
-  return { launcher, id, nonce, since: question.since, read };
-}
-
-/** Asks once, by POST. Never throws. `signal`: nobody waits for the answer any more. */
+/** Asks once. Never throws. */
 export async function askServerPort(
   question: ServerPortQuestion,
   // A plain fetch on purpose, as redeemPairingTicket.
   // @effect-diagnostics-next-line globalFetch:off
   fetchImpl: typeof globalThis.fetch = (url, init) => globalThis.fetch(url, init),
-  signal?: AbortSignal,
 ): Promise<ServerPortReply> {
-  const asked = prepare(question);
-  if (asked === null) return not("unproved");
-  const { id, nonce, since } = asked;
+  const [, id, secret] = OWN_KEY.exec(question.token) ?? [];
+  if (id === undefined || secret === undefined) return not("unproved");
+  const launcher = new URL(question.launcherUrl);
+  const nonce = base64url(crypto.getRandomValues(new Uint8Array(32)));
   let body: unknown;
   try {
-    const response = await fetchImpl(`${asked.launcher.origin}/v1/browsers/proof`, {
+    const response = await fetchImpl(`${launcher.origin}/v1/browsers/proof`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id, nonce, ...(since ? { since } : {}) }),
+      body: JSON.stringify({ id, nonce, ...(question.since ? { since: question.since } : {}) }),
       redirect: "error",
-      signal: AbortSignal.any([AbortSignal.timeout(PROOF_TIMEOUT_MS), ...(signal ? [signal] : [])]),
+      signal: AbortSignal.timeout(PROOF_TIMEOUT_MS),
     });
     if (response.status === 429) return not("busy");
     body = await response.json().catch(() => null);
   } catch {
     return not("silent");
   }
-  return asked.read(body);
-}
-
-/**
- * The same question by a WebSocket, which needs none of the six connections a browser opens to one
- * address. The question is in its address and the launcher's one message is the answer: nothing is
- * sent on it. A refusal reads as `silent` (a page isn't told why a handshake failed). Never throws.
- */
-export async function askServerPortBySocket(question: ServerPortQuestion, signal: AbortSignal): Promise<ServerPortReply> {
-  const asked = prepare(question);
-  if (asked === null) return not("unproved");
-  const { launcher, id, nonce, since } = asked;
-  const address = new URL("/v1/browsers/proof", launcher.origin);
-  address.protocol = launcher.protocol === "https:" ? "wss:" : "ws:";
-  for (const [name, value] of Object.entries({ id, nonce, ...(since ? { sinceNonce: since.nonce, sinceMark: since.mark } : {}) })) address.searchParams.set(name, value);
-  const given = AbortSignal.any([AbortSignal.timeout(PROOF_TIMEOUT_MS), signal]);
-  const message = await new Promise<unknown>((resolve) => {
-    if (given.aborted) return resolve(null);
-    let socket: WebSocket;
-    try {
-      socket = new WebSocket(address);
-    } catch {
-      return resolve(null);
-    }
-    const end = (value: unknown) => {
-      resolve(value);
-      socket.close();
-    };
-    socket.addEventListener("message", (event) => end(event.data));
-    socket.addEventListener("close", () => resolve(null));
-    given.addEventListener("abort", () => end(null), { once: true });
-  });
-  if (typeof message !== "string") return not("silent");
-  let body: unknown = null;
-  try {
-    body = JSON.parse(message);
-  } catch {
-    // not the launcher's
+  const { proof: given, mark } = (typeof body === "object" && body !== null ? body : {}) as { readonly proof?: unknown; readonly mark?: unknown };
+  const proof = typeof given === "string" ? fromBase64url(given) : null;
+  if (proof === null) return not("unproved");
+  const key = await proofKey(secret);
+  for (const answer of PROOF_ANSWERS) {
+    const signed = [LABEL, question.origin, id, Number(launcher.port || 80), question.serverPort, nonce, answer].join("\n");
+    // `verify` compares in constant time.
+    if (await crypto.subtle.verify("HMAC", key, proof, bytes(signed))) return { answer, since: typeof mark === "string" ? { nonce, mark } : null };
   }
-  return asked.read(body);
+  return not("unproved");
 }
