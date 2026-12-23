@@ -2,7 +2,9 @@
 // and settings/providerStatus.ts (PROVIDER_STATUS_STYLES) @ 9e09926d97. See ../../SYNC.md.
 // The row's markup and classes are upstream's: the provider icon, the name, the status dot and the
 // "headline · detail" line. The instance editor, the enable switch, version advisories and accent
-// colours are dropped; `action` sits where the switch was, and `children` open under the row.
+// colours are dropped; `action` sits where the switch was, and `children` open under the row. The
+// line is the whole muted tier, not upstream's 80% of it: that is 3.61:1 on our light group, and the
+// line is the only place the state is written.
 import { ChevronRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -68,7 +70,7 @@ export function ProviderRow(props: {
             <span className="flex min-w-0 items-center gap-2">
               <span className="truncate text-sm font-medium text-foreground">{props.displayName}</span>
             </span>
-            <span className="mt-0.5 flex items-start gap-1.5 text-xs leading-normal text-muted-foreground/80">
+            <span className="mt-0.5 flex items-start gap-1.5 text-xs leading-normal text-muted-foreground">
               {statusDotNode ? <span className="flex h-[1.45em] shrink-0 items-center">{statusDotNode}</span> : null}
               <span aria-live="polite" className="line-clamp-2 [overflow-wrap:anywhere]" data-slot="provider-headline">
                 {props.headline}

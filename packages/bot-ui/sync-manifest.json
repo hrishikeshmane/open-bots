@@ -332,7 +332,7 @@
       "local": "src/components/ProviderRow.tsx",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "the list row only (mode \"list\": the provider icon, name, status dot and \"headline \u00b7 detail\" line, classes as upstream); the instance editor, switch, version advisories, accent colours and settings writes dropped; an action and an expandable body take the switch's place; on a phone the open button's ::after takes the row's padding, so the whole row opens it"
+      "note": "the list row only (mode \"list\": the provider icon, name, status dot and \"headline \u00b7 detail\" line, classes as upstream); the instance editor, switch, version advisories, accent colours and settings writes dropped; an action and an expandable body take the switch's place; on a phone the open button's ::after takes the row's padding, so the whole row opens it; the line is the whole muted tier, not 80% of it (3.61:1 on our light group)"
     },
     {
       "upstream": "components/settings/providerStatus.ts",
@@ -715,7 +715,7 @@
       "local": "src/markdown/highlight.ts",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "with lib/incrementalHighlighting.ts; lazy @pierre/diffs and readableSyntaxTheme imports (renderTokenLines kept from it), DIFF_THEME_NAMES and resolveDiffThemeName inlined, loaded-highlighter map for a remount's first frame, highlight cache from ChatMarkdown.tsx; upstream's file-name aliases (luau, xsl, xslt, assembly) left out: a chat code block names its language by its fence"
+      "note": "with lib/incrementalHighlighting.ts; lazy @pierre/diffs and readableSyntaxTheme imports (renderTokenLines kept from it), DIFF_THEME_NAMES and resolveDiffThemeName inlined, loaded-highlighter map for a remount's first frame, highlight cache from ChatMarkdown.tsx; upstream's file-name aliases (luau, xsl, xslt, assembly) left out: a chat code block names its language by its fence; dark code is open-bots-dark (./readableDarkTheme.ts), pierre-dark lifted to 4.5:1 on our lighter dark surfaces"
     },
     {
       "upstream": "lib/incrementalHighlighting.ts",
