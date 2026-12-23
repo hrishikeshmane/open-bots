@@ -89,9 +89,10 @@ export function devCatchUpAfterMs({ dev, env = process.env } = {}) {
 }
 
 /** The Bots the launcher knows with a saved state: id, project and home thread. */
-export function botsFromListing(paths) {
-  return Bots.listBots(paths)
-    .bots.filter((bot) => bot.state && typeof bot.state.projectId === "string")
+export async function botsFromListing(paths) {
+  const { bots } = await Bots.listBotsInTurns(paths);
+  return bots
+    .filter((bot) => bot.state && typeof bot.state.projectId === "string")
     .map((bot) => ({ botId: bot.botId, projectId: bot.state.projectId, homeThreadId: bot.state.homeThreadId ?? null, identity: Bots.botIdentityOf(bot.state) }));
 }
 

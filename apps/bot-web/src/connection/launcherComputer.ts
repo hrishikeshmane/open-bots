@@ -17,6 +17,7 @@ import { useCallback } from "react";
 
 import { useLauncherControl } from "./control";
 import { applyTopic, refreshTopic, useLauncherTopic, type Resource } from "./launcherEvents";
+import type { PlaceState } from "./launcherPlaces";
 import { computerTopic } from "./launcherTopics";
 
 /** What the loop needs of the control client. */
@@ -45,11 +46,16 @@ export interface LauncherStreamOptions {
   readonly sleep?: (ms: number) => Promise<void>;
   /** How long to wait after each frame before asking for the next (ms; the panel's screen: 500, at most 2 a second). Read per frame. */
   readonly frameInterval?: () => number;
+  /** Asks for a place to hold a connection open (launcherPlaces.ts); unset: it has one. */
+  readonly place?: (onState: (state: PlaceState) => void) => () => void;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 /** After a refusal (off, not running, signed out): try again this much later. */
 export const FRAME_RETRY_MS = { refused: 2_000, unauthorized: 10_000, unreachableMax: 10_000 } as const;
+
+/** Without a place: the frame there is now, this often, on a connection held no longer than `wait`. */
+export const LOOK_MS = { every: 2_000, wait: 2_000 } as const;
 
 /** The next wait after `failures` unreachable answers in a row: 1 s, 2 s, 4 s … up to 10 s. */
 export function unreachableDelay(failures: number): number {
@@ -111,15 +117,22 @@ export function connectLauncherStream(client: ComputerControl, botId: string, ha
     const control: ComputerStreamControl = { canOperate: options.canOperate, controller: next, generation, dialog: null };
     handlers.onControl?.(control);
   };
+  let place: PlaceState = options.place === undefined ? "held" : "asking";
+  const watching = () => visibility.visible() && (place === "held" || place === "none");
   const unsubscribe = visibility.subscribe(() => {
     if (!visibility.visible()) inFlight?.abort();
     wake?.();
   });
-  const untilVisible = () =>
+  const givePlaceBack = options.place?.((next) => {
+    place = next;
+    inFlight?.abort();
+    wake?.();
+  });
+  const untilWatching = () =>
     new Promise<void>((resolve) => {
-      if (stopped || visibility.visible()) return resolve();
+      if (stopped || watching()) return resolve();
       wake = () => {
-        if (stopped || visibility.visible()) {
+        if (stopped || watching()) {
           wake = null;
           resolve();
         }
@@ -130,16 +143,20 @@ export function connectLauncherStream(client: ComputerControl, botId: string, ha
     let after = -1;
     let failures = 0;
     while (!stopped) {
-      if (!visibility.visible()) {
-        setConnected(false);
-        await untilVisible();
+      if (!watching()) {
+        if (!visibility.visible()) setConnected(false);
+        await untilWatching();
         continue;
       }
-      inFlight = new AbortController();
+      const mine = new AbortController();
+      inFlight = mine;
+      const look = place === "none";
+      const tooLong = look ? setTimeout(() => mine.abort(), LOOK_MS.wait) : null;
       // A poll that left before the latest input answer says who held control then, not now (a Give
       // back answered "agent" while a poll that left earlier still carried "you", H16): answeredInputs.
       const answersBefore = answeredInputs(botId);
-      const result = await client.computer.frame(botId, after, { signal: inFlight.signal });
+      const result = await client.computer.frame(botId, look ? -1 : after, { signal: mine.signal });
+      if (tooLong !== null) clearTimeout(tooLong);
       inFlight = null;
       if (stopped) break;
       if (result.ok) {
@@ -154,8 +171,13 @@ export function connectLauncherStream(client: ComputerControl, botId: string, ha
           handlers.onViewport(viewport);
         }
         handlers.onFrame(frame.jpeg.buffer.slice(frame.jpeg.byteOffset, frame.jpeg.byteOffset + frame.jpeg.byteLength) as ArrayBuffer);
-        const wait = options.frameInterval?.() ?? 0;
+        const wait = look ? LOOK_MS.every : (options.frameInterval?.() ?? 0);
         if (wait > 0) await sleep(wait);
+        continue;
+      }
+      // Let go on purpose: its place came or went, or nothing new was painted while it looked.
+      if (mine.signal.aborted && visibility.visible()) {
+        if (look && place === "none") await sleep(LOOK_MS.every);
         continue;
       }
       setConnected(false);
@@ -204,6 +226,7 @@ export function connectLauncherStream(client: ComputerControl, botId: string, ha
       inFlight?.abort();
       wake?.();
       unsubscribe();
+      givePlaceBack?.();
       queue.length = 0;
     },
   };

@@ -31,7 +31,7 @@ export function TasksNav() {
             render={<Link aria-current={active ? "page" : undefined} aria-label={label} className={cn(RAIL_ITEM, "relative text-muted-foreground", railItemTone(active))} data-testid="tasks-nav" data-waiting={waitingCount} role="treeitem" to="/tasks" />}
           >
             <ListChecksIcon className="size-5" />
-            {waitingCount > 0 ? <span aria-hidden="true" className="absolute end-2.5 top-2.5 size-2 rounded-full bg-warning" /> : null}
+            {waitingCount > 0 ? <span aria-hidden="true" className="absolute end-2.5 top-2.5 size-2 rounded-full bg-warning" data-launcher-fed="" /> : null}
           </TooltipTrigger>
           <TooltipPopup side="right" sideOffset={6}>
             Tasks · ⌥T
@@ -58,7 +58,7 @@ export function TasksNav() {
       <ListChecksIcon aria-hidden="true" className="size-[18px] text-muted-foreground" />
       <span className="truncate">Tasks</span>
       {waitingCount > 0 ? (
-        <span className="text-xs font-medium text-warning-foreground tabular-nums dark:text-warning" data-testid="tasks-nav-count">
+        <span className="text-xs font-medium text-warning-foreground tabular-nums dark:text-warning" data-launcher-fed="" data-testid="tasks-nav-count">
           {waitingCount > 99 ? "99+" : waitingCount}
         </span>
       ) : (

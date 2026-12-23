@@ -16,6 +16,7 @@ import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
 import { useIsPhoneCredential } from "../../connection/control";
+import { useCatchingUp } from "../../connection/launcherEvents";
 import { deliveredMessages, runOrigin, type OriginChat } from "@open-bots/bot-kit/handoffs";
 import { ledgerAttribution, tapHandoff, useAwaitedHandoff, type BotHandoffs, type HandoffTap } from "../../lib/handoffs";
 import { useHandoffBots } from "./handoffBots";
@@ -68,17 +69,22 @@ const clock = (iso: string | null | undefined) => formatClock(iso ?? null, undef
 
 const TAP_OF: Readonly<Record<HandoffCardAction, HandoffTap>> = { send: "send", always: "always", decline: "decline", stop: "stop", "send-answer": "answer", "keep-answer": "keep" };
 
+/** In the buttons' place, while a tab shown again hasn't heard from the computer yet. */
+const CHECKING = "Checking whether this still waits for you…";
+
 function useTap(context: HandoffChatContext | null) {
   const [busy, setBusy] = useState<HandoffCardAction | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const catchingUp = useCatchingUp();
   const run = async (record: HandoffRecord, action: HandoffCardAction) => {
-    if (context === null || busy !== null) return;
+    // It may have been answered in another tab: no key press while this one catches up (styles/index.css hides it).
+    if (context === null || busy !== null || catchingUp !== null) return;
     setBusy(action);
     setError(null);
     setError(await tapHandoff(record, TAP_OF[action], context.slug));
     setBusy(null);
   };
-  return { busy, error, run };
+  return { busy, error, run, late: catchingUp === "late" };
 }
 
 /** The card's view of a ledger record. */
@@ -137,15 +143,16 @@ export function HandoffRow(props: { readonly row: Extract<BotFeedRow, { kind: "h
     // reply's own block, through the same hygiene; nothing of it was sent.
     const view = record.task === "" && parsed.ok ? { ...card.view, task: peerText(parsed.block.task).text } : card.view;
     // Phase 1: every tap is the computer's.
-    const allowed = phone ? [] : actions;
+    const allowed = phone || tap.late ? [] : actions;
     const other = record.source.botId === context.slug ? record.target.botId : record.source.botId;
     return (
       <HandoffCard
         actions={allowed}
         busy={tap.busy}
+        launcherFed={!view.compact}
         count={props.position && props.position.count > 1 ? dockPositionLabel(props.position) : null}
         error={tap.error}
-        hint={phone && actions.length > 0 ? "Answer handoffs on your computer." : null}
+        hint={actions.length === 0 ? null : phone ? "Answer handoffs on your computer." : tap.late ? CHECKING : null}
         pausedLink={
           context.handoffs.settings?.paused === true && (record.state === "queued" || record.state === "answer-queued") ? (
             <Link className="font-medium text-foreground underline-offset-2 hover:underline" data-testid="handoff-turn-on" hash="handoffs" to="/settings">
@@ -225,14 +232,15 @@ export function HandoffAnswerRow(props: { readonly row: Extract<BotFeedRow, { ki
           : record.state === "kept"
             ? `Kept here: nothing went back to ${from}.`
             : record.reason ?? "";
-  const actions: ReadonlyArray<HandoffCardAction> = record.state === "answer-awaiting-owner" && !phone ? ["send-answer", "keep-answer"] : [];
+  const actions: ReadonlyArray<HandoffCardAction> = record.state === "answer-awaiting-owner" && !phone && !tap.late ? ["send-answer", "keep-answer"] : [];
   return (
     <HandoffAnswerLine
       actions={actions}
       busy={tap.busy}
       error={tap.error}
       fromName={from}
-      hint={record.state === "answer-awaiting-owner" && phone ? "Answer handoffs on your computer." : null}
+      launcherFed={record.state === "answer-awaiting-owner" || record.state === "answer-queued"}
+      hint={record.state !== "answer-awaiting-owner" ? null : phone ? "Answer handoffs on your computer." : tap.late ? CHECKING : null}
       onAction={(action) => void tap.run(record, action)}
       text={text}
     />

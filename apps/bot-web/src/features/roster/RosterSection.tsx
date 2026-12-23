@@ -37,6 +37,7 @@ import { useNowMinute } from "@open-bots/bot-ui/hooks/useNowMinute";
 import { createSidebarListMotion } from "@open-bots/bot-ui/lib/Sidebar.motion";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
+import { LiveUpdatesNotice } from "../../app/shell/LiveUpdatesNotice";
 import { ServerLinksBanner } from "../../app/shell/ServerLinksBanner";
 import { SidebarSectionHeading } from "../../app/shell/SidebarSectionHeading";
 import { useShell } from "../../app/shell/ShellContext";
@@ -377,6 +378,7 @@ export function PhoneHome({ roster, ready }: { readonly roster: Roster; readonly
       <HandoffsPausedNote phone />
       <div className="px-3 pt-3 empty:hidden">
         <ServerLinksBanner phone />
+        <LiveUpdatesNotice phone />
         <RosterReadiness phone />
       </div>
       {/* The pins grid from two pins on: a lone pin is the list's first row (a single 112px tile
@@ -424,6 +426,7 @@ function PhoneEmpty() {
   return (
     <div className="grid gap-4 px-1 pt-4" data-testid="roster-empty">
       <ServerLinksBanner phone />
+      <LiveUpdatesNotice phone />
       <RosterReadiness phone />
       {openBot.due ? (
         <EmptyState data-empty="openbot" line={<span className="inline-flex items-center gap-2 text-muted-foreground"><Spinner className="size-4" /> Setting up OpenBot…</span>} />
@@ -558,6 +561,7 @@ export const PhoneRow = memo(function PhoneRow(props: PhoneRowProps) {
             !row.statusLine && "opacity-0",
           )}
           data-one-line=""
+          data-launcher-fed={row.handoffWaiting ? "" : undefined}
           data-testid="roster-status-line"
           dir="auto"
         >

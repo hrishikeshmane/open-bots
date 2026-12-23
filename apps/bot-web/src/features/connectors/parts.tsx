@@ -20,6 +20,7 @@ export { PHONE_TAP } from "../connection/ui";
 export const SWITCH_HIT = "relative pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5";
 /** A text link in a small line: a 44px tall target on phones. */
 export const LINK_TAP = "touch:inline-flex touch:min-h-11 touch:items-center";
+import { useLauncherControl } from "../../connection/control";
 import { setUnsandboxedConnectors, type Loadable } from "../../lib/connectors";
 import { useAppIconSrc } from "../../lib/connectors/icons";
 
@@ -168,17 +169,27 @@ export function Section(props: {
  * Both are drawn in the one wrapper, so a page that draws the same thing for both (Connect apps)
  * is not thrown away when apps become ready, with what a person typed there. And once the children
  * have been shown they stay, also when apps stop or start again, for the same reason (a Bot's
- * unsaved choices). Another computer, or no token for this one, starts over: a key typed for one
- * computer is never left on screen for another.
+ * unsaved choices). Another computer is another page, whatever is known of it already: a key typed
+ * for one computer is never left on screen for another.
  */
-export function ExecutorGate(props: { readonly executor: Loadable<ExecutorStatus>; readonly notConfigured: (status: ExecutorStatus) => ReactNode; readonly children: (status: ExecutorStatus) => ReactNode }) {
+export function ExecutorGate(props: GateProps) {
+  const control = useLauncherControl();
+  return <Gate key={control === null ? "" : `${control.environmentId} ${control.url}`} {...props} />;
+}
+
+interface GateProps {
+  readonly executor: Loadable<ExecutorStatus>;
+  readonly notConfigured: (status: ExecutorStatus) => ReactNode;
+  readonly children: (status: ExecutorStatus) => ReactNode;
+}
+
+function Gate(props: GateProps) {
   const { executor } = props;
   const [opened, setOpened] = useState(false);
   const known = "value" in executor ? executor.value : null;
   // Not set up, or the launcher is getting apps ready now.
   const ready = known !== null && known.configured && !(known.turnOn?.state === "starting" && !known.reachable);
   if (ready && !opened) setOpened(true);
-  if (known === null && opened) setOpened(false);
   if (executor.status === "no-control") {
     return (
       <Notice testId="connectors-needs-control" title="Open OpenBots from your computer">

@@ -22,7 +22,7 @@ export const SETTINGS_FILE = "settings.json";
 export const CLAUDE_STATE_FILE = ".claude.json";
 export const STATE_FILE = "bots-settings.state.json";
 export const OPTIONS_FILE = "bots-options.json";
-const MAX_SETTINGS_BYTES = 4 * 1024 * 1024;
+export const MAX_SETTINGS_BYTES = 4 * 1024 * 1024;
 /**
  * The largest settings file Claude reads: one byte more and it ignores the whole file, and with it
  * the sandbox, every deny and the tool guard ("File exceeds maxBytes limit": 2,097,152 bytes read,

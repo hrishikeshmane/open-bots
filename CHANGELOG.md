@@ -35,6 +35,10 @@ version with rough edges.
   same command again to carry on.", and the same command carries on. Once setup has started
   OpenBots, the Ctrl-C stops only setup, and it says so: OpenBots keeps running, the same command
   finishes setting it up, and `openbots stop` stops it. Two setups started at once both finish.
+- **OpenBots answers while it writes your Bots' safety settings.** With hundreds of Bot folders the
+  app and `openbots pair` got no answer for seconds after a start, and after each Bot you made or
+  deleted. When OpenBots is up but busy, or still starting, `pair`, `restart` and `status` now say
+  that and wait, instead of telling you to start it.
 - **From a clone, every next step names a command that works.** `npm run setup` ends with
   `openbots setup`, setup ends with `openbots open`, and `npm run install-cli` names your own
   shell's startup file (`~/.zshrc` for zsh, a Mac's own shell).
@@ -400,6 +404,11 @@ version with rough edges.
   Connect apps' status. A Bot that has used its saved rules thousands of times no longer slows it.
 - A page you come back to with Back or Forward no longer keeps its old connections open, so going
   back and forth can't stall the next page.
+- **Many OpenBots tabs in one browser work.** From the seventh tab on, Settings and the Bots' lists
+  used to wait for ever, because each open tab kept a connection and a browser has six. A tab you
+  don't see now lets go of its own and catches up when you come back; the count in its title can be a
+  minute old. With more than four in view at once, one says that its updates come late, and why. Tabs
+  left open from before this update still hold theirs: reload or close them.
 - Opening a Bot's panel no longer freezes OpenBots for a moment. An open tab no longer slowly
   gathers memory, and several tabs in one browser no longer hang on "Connecting to OpenBots…".
 - With a chat open, OpenBots uses about a third of the processor time it did.

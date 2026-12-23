@@ -52,12 +52,35 @@ const fileMode = (file) => {
  * reason }], failed: [{ botId, error }] }`. `kit` is bot-kit `bots/refresh.ts` (`planAgentsRefresh`).
  * Never throws for one Bot.
  */
-export function refreshAgentsFiles(paths, { kit, now = () => new Date().toISOString() }) {
+export function refreshAgentsFiles(paths, options) {
+  const steps = refreshSteps(paths, options);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/**
+ * The same pass for the launcher, whose one thread answers everything: given back after every few
+ * Bots. Each Bot is read, planned, read again and written in one turn, as in one go.
+ */
+export async function refreshAgentsFilesInTurns(paths, { perTurn = 6, ...options }) {
+  const steps = refreshSteps(paths, options);
+  let step = steps.next();
+  for (let count = 1; !step.done; count += 1) {
+    if (count % perTurn === 0) await new Promise((resolve) => setImmediate(resolve));
+    step = steps.next();
+  }
+  return step.value;
+}
+
+/** The pass: it pauses (yields) before each Bot. */
+function* refreshSteps(paths, { kit, now = () => new Date().toISOString() }) {
   const root = path.resolve(paths.projectsDir);
   const refreshed = [];
   const kept = [];
   const failed = [];
   for (const folder of botFolderPaths(paths)) {
+    yield;
     const botId = path.basename(folder);
     try {
       let stored;
