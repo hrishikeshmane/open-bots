@@ -957,13 +957,14 @@ describe("a Claude session an older page allowed for the session", () => {
   it("is looked for when the server's list is read and after a turn, not in a chat that was deleted or once it stopped", async () => {
     const m = machine();
     const asked = [];
+    const at = new Date().toISOString();
     let list = () => {};
     const row = (id, over = {}) => ({ id, projectId: "project-1", providerInstanceId: "claude-bots", activeRunId: null, pendingRuntimeRequest: null, latestRunCompletedAt: null, ...over });
     const card = (id) => ({ kind: "thread", thread: row(id, { activeRunId: "r", pendingRuntimeRequest: { id: `q-${id}`, kind: "command" } }) });
     const over = (id) => ({ kind: "thread", thread: row(id) });
     const watch = async (_options, { signal, onOpen, onItem }) => {
       onOpen({ threadChat: async () => ({ items: [], pending: { approvals: [], questions: [] } }), endSessionAllows: async (id) => (asked.push(id), "asks"), respond: async () => {}, pendingPreview: async () => null, runRoutineId: async () => null, routines: async () => [] });
-      onItem({ kind: "snapshot", projects: [{ id: "project-1", title: "Scout", workspaceRoot: m.folder }], threads: [row("just-ended", { latestRunCompletedAt: new Date().toISOString() }), row("never-ran")] });
+      onItem({ kind: "snapshot", projects: [{ id: "project-1", title: "Scout", workspaceRoot: m.folder }], threads: [row("just-ended", { latestRunCompletedAt: at }), row("never-ran"), row("long-quiet", { latestRunCompletedAt: "2026-10-16T12:00:00Z" })] });
       list = onItem;
       await new Promise((resolve) => signal.addEventListener("abort", resolve));
     };
@@ -972,13 +973,18 @@ describe("a Claude session an older page allowed for the session", () => {
     await settle();
     assert.deepEqual(asked, ["just-ended"]);
     // Afterwards a change that is no turn has none looked at; a turn has, its card listed or not.
-    list({ kind: "thread", thread: row("never-ran", { title: "Renamed" }) });
+    list({ kind: "thread", thread: row("just-ended", { latestRunCompletedAt: at, title: "Renamed" }) });
+    await settle();
+    assert.deepEqual(asked, ["just-ended"]);
     list({ kind: "thread", thread: row("just-ended", { activeRunId: "r" }) });
     list(over("just-ended"));
     list(card("carded"));
     list(over("carded"));
     list(card("deleted"));
     list({ kind: "thread-removed", threadId: "deleted" });
+    list(over("deleted"));
+    // A new chat, listed before its first turn.
+    list(over("new"));
     await settle();
     assert.deepEqual(asked, ["just-ended", "just-ended", "carded"]);
     list(card("stopped"));

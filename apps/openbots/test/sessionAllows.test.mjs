@@ -159,7 +159,8 @@ describe("a session an older page allowed to go on without asking", () => {
     await see(row({ id: "old", latestRunCompletedAt: "2026-10-16T03:00:00Z" }), { first: true });
     await see(row({ id: "new", latestRunCompletedAt: null }), { first: true });
     assert.deepEqual(asked, ["c1"]);
-    // Nor is a change of one of those that is no turn.
+    // Nor is a chat made since, before its first turn, or a change of one of those that is no turn.
+    await see(row({ id: "made", latestRunCompletedAt: null }));
     await see(row({ id: "old", latestRunCompletedAt: "2026-10-16T03:00:00Z", title: "Renamed" }));
     assert.deepEqual(asked, ["c1"]);
   });
