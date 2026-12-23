@@ -423,3 +423,31 @@ describe("Tasks: a run that failed on the sign-in", () => {
     expect(navigated[1]).toEqual(navigated[0]);
   });
 });
+
+describe("Tasks: a row the launcher tells of", () => {
+  it("only ever opens its chat: no key of its own and no click sends anything", async () => {
+    const actions = await import("./actions");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (const kind of ["handoff", "answer", "held"]) {
+        const row = { ...base, key: `${kind}:1`, kind, requestId: null, detail: null, other: "inbox" };
+        tasks.value = { ...tasks.value, waiting: [row], waitingCount: 1 };
+        draw();
+        const node = host.querySelector<HTMLElement>(`[data-task-key="${kind}:1"]`)!;
+        expect(node.closest("[data-launcher-fed]")).not.toBeNull();
+        expect(node.querySelector("button")).toBeNull();
+        act(() => node.focus());
+        vi.setSystemTime(Date.now() + 1_000);
+        navigated.length = 0;
+        for (const key of ["y", "s", "a", "b", " "]) act(() => void node.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
+        expect(navigated).toEqual([]);
+        act(() => void node.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+        act(() => node.click());
+        expect(navigated).toEqual([{ href: "/" }, { href: "/" }]);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    for (const send of [actions.allowOnce, actions.answerOption, actions.stopWork]) expect(send).not.toHaveBeenCalled();
+  });
+});

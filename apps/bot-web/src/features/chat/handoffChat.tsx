@@ -77,7 +77,7 @@ function useTap(context: HandoffChatContext | null) {
   const [error, setError] = useState<string | null>(null);
   const catchingUp = useCatchingUp();
   const run = async (record: HandoffRecord, action: HandoffCardAction) => {
-    // It may have been answered in another tab: no key press while this one catches up (styles/index.css hides it).
+    // It may have been answered in another tab: no press while this one catches up. styles/index.css keeps a pointer off the card; a key, and the open "⋯" menu, only this stops.
     if (context === null || busy !== null || catchingUp !== null) return;
     setBusy(action);
     setError(null);

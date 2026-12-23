@@ -7,7 +7,8 @@
 //   tabs      nine tabs of one window: only the one in view holds a stream, Settings answers in it, and going
 //             quickly from tab to tab opens and closes none;
 //   shown     a handoff's card in a hidden tab, answered elsewhere: when the tab is shown again no frame draws its
-//             buttons. One that still waits has them back in a moment: there, in view, on top, drawn in the
+//             buttons. While the launcher's answer is held back it stays, and no key, click or tap on it sends
+//             anything. One that was in view is in every frame. One that still waits has them back in a moment: there, in view, on top, drawn in the
 //             tab's own picture, and a real click on Send goes through. What the page says of the card's opacity
 //             is not asked: after a switch of tabs Chrome can say 0 for a card that is drawn and works;
 //   discarded a tab the browser throws out to save memory gives its place up;
@@ -44,7 +45,9 @@ const { values } = parseArgs({
     "only-cost": { type: "boolean", default: false },
     out: { type: "string", default: path.join(os.tmpdir(), "tabs-let-go") },
     keep: { type: "boolean", default: false },
-    /** Breaks something, to see its check fail: the card shown again (missing, covered, outside, dead, undrawn or late), a hidden tab that keeps its stream (keeps), or another window's process ended (other). */
+    /** How often the card that was in view is hidden and shown again. */
+    seen: { type: "string", default: "2" },
+    /** Breaks something, to see its check fail: the card shown again (missing, covered, outside, dead, undrawn or late), one that blinks when its tab comes back (blank), one a pointer reaches too early (reachable), a hidden tab that keeps its stream (keeps), or another window's process ended (other). */
     break: { type: "string", default: "" },
   },
 });
@@ -182,6 +185,8 @@ interface Spot {
   /** The button's own colour. */
   readonly fill: string;
 }
+const addStyle = (tab: Tab, css: string) => tab.page.evaluate(`document.head.appendChild(Object.assign(document.createElement("style"), { textContent: ${JSON.stringify(css)} })), "noop"`);
+
 /** Whether a frame of a tab's picture has the button at its spot: its colour at both ends of it, and not just beside it. Read in another tab. */
 const isDrawn = (reader: Tab, frame: { readonly data: string; readonly width: number }, spot: Spot) =>
   reader.page.evaluate(`(async () => {
@@ -198,6 +203,7 @@ const isDrawn = (reader: Tab, frame: { readonly data: string; readonly width: nu
   })()`) as Promise<boolean>;
 
 /** \`--break\`: what stops a person from answering the card shown again, put on the page while it is hidden. */
+const CARD_BREAKS: ReadonlySet<string> = new Set(["missing", "covered", "outside", "dead", "undrawn", "late"]);
 const stage = (how: string) => {
   const css: Record<string, string> = {
     missing: "[data-testid=handoff-card] [data-action=send] { display: none !important; }",
@@ -208,7 +214,7 @@ const stage = (how: string) => {
   };
   const style = `const style = document.head.appendChild(Object.assign(document.createElement("style"), { textContent: ${JSON.stringify(css[how] ?? "")} }));`;
   if (how === "dead") return "addEventListener('click', (event) => event.stopImmediatePropagation(), true), 'noop'";
-  if (css[how] === undefined) throw new Error(`--break ${how}: missing, covered, outside, dead, undrawn, late, keeps or other`);
+  if (css[how] === undefined) throw new Error(`--break ${how}: missing, covered, outside, dead, undrawn or late`);
   return `(() => { ${style} ${how === "late" ? "document.addEventListener('visibilitychange', () => setTimeout(() => style.remove(), 1500));" : ""} return "noop"; })()`;
 };
 
@@ -334,6 +340,64 @@ try {
     const card = "[...document.querySelectorAll('[data-testid=handoff-card] [data-action=send]')]";
     // The page fits the window: only what is in the window is in the tab's picture.
     await a.page.send("Emulation.setDeviceMetricsOverride", { width: 760, height: 430, deviceScaleFactor: 1, mobile: false });
+    /**
+     * A handoff in view, answered in another place while its tab was hidden; the tab is shown again and the launcher's
+     * answer is held back. The card is still there, and nothing done to it is sent: Enter and Space on its Send, which
+     * has the focus, a click and a tap. Then the answer comes, and the card goes.
+     */
+    const presses = async (tab: Tab, away: Tab) => {
+      const id = await askHandoff();
+      await within(30_000, async () => (await tab.page.evaluate(`${card}.length`)) === 1);
+      await sleep(2_000);
+      const at = (await tab.page.evaluate(`(() => {
+        const button = ${card}[0];
+        button.focus();
+        window.__presses = [];
+        for (const type of ["keydown", "pointerdown", "click"]) addEventListener(type, (event) => window.__presses.push({ what: event.type === "keydown" ? event.key : event.pointerType === "" ? "key click" : event.type + " " + event.pointerType, now: document.documentElement.dataset.catchingUp === "now", onSend: event.target.closest?.("[data-action=send]") != null, onCard: event.target.closest?.("[data-testid=handoff-card]") != null }), true);
+        const box = button.getBoundingClientRect();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      })()`)) as { readonly x: number; readonly y: number };
+      if (values.break === "reachable") await addStyle(tab, "[data-launcher-fed] { pointer-events: auto !important; }");
+      await front(away);
+      await sleep(6_000);
+      const answered = await control.handoffs.decline(id);
+      if (!answered.ok) throw new Error(`decline: ${answered.error}`);
+      const held: Array<string> = [];
+      const stop = tab.page.on((message: { method?: string; params?: { requestId: string } }) => void (message.method === "Fetch.requestPaused" && held.push(message.params!.requestId)));
+      await tab.page.send("Fetch.enable", { patterns: [{ urlPattern: `http://127.0.0.1:${ports.control}/v1/stream*`, requestStage: "Request" }] });
+      const from = tab.calls.length;
+      await front(tab);
+      await within(2_000, async () => (await visibility(tab)) === "visible");
+      // All at once: after a second the card has no buttons, and a press proves nothing.
+      const key = (type: string, name: string, code: string, text: string) => tab.page.send("Input.dispatchKeyEvent", { type, key: name, code, windowsVirtualKeyCode: text.charCodeAt(0), ...(type === "keyDown" ? { text } : {}) });
+      const mouse = (type: string) => tab.page.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1 });
+      await Promise.all([
+        key("keyDown", "Enter", "Enter", "\r"),
+        key("keyUp", "Enter", "Enter", "\r"),
+        key("keyDown", " ", "Space", " "),
+        key("keyUp", " ", "Space", " "),
+        tab.page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] }),
+        tab.page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }),
+        mouse("mousePressed"),
+        mouse("mouseReleased"),
+      ]);
+      const there = (await tab.page.evaluate(`${card}.length === 1 && document.documentElement.dataset.catchingUp === "now"`)) as boolean;
+      await sleep(300);
+      const made = (await tab.page.evaluate("window.__presses")) as Array<{ readonly what: string; readonly now: boolean; readonly onSend: boolean; readonly onCard: boolean }>;
+      const sent = () => tab.calls.slice(from).filter((call) => /^(POST|PUT|DELETE) \/v1\/handoffs/.test(call.what)).map((call) => call.what);
+      const keys = made.filter((press) => ["Enter", " ", "key click"].includes(press.what));
+      const pointers = made.filter((press) => press.what.startsWith("pointerdown") || (press.what.startsWith("click") && press.what !== "key click"));
+      check("shown: answered elsewhere, it stays until the launcher has said so (what this checks: its answer is held back)", held.length > 0 && there, { held: held.length, there });
+      check("shown: Enter and Space on its Send meanwhile reach the button and send nothing", ["Enter", " "].every((name) => keys.some((press) => press.what === name)) && keys.filter((press) => press.what === "key click").length === 2 && keys.every((press) => press.now && press.onSend) && sent().length === 0, { keys, sent: sent() });
+      check("shown: a click and a tap on it meanwhile don't reach it, and send nothing", ["mouse", "touch"].every((kind) => pointers.some((press) => press.what === `pointerdown ${kind}`)) && pointers.every((press) => press.now && !press.onCard) && sent().length === 0, { pointers, sent: sent() });
+      stop();
+      const more = tab.page.on((message: { method?: string; params?: { requestId: string } }) => void (message.method === "Fetch.requestPaused" && tab.page.send("Fetch.continueRequest", { requestId: message.params!.requestId }).catch(() => undefined)));
+      for (const requestId of held) await tab.page.send("Fetch.continueRequest", { requestId }).catch(() => undefined);
+      const gone = await within(3_000, async () => (await tab.page.evaluate(`${card}.length`)) === 0);
+      more();
+      await tab.page.send("Fetch.disable", {});
+      check("shown: with the launcher's answer it goes, and nothing was sent", gone.ok && sent().length === 0, { ms: gone.ms, sent: sent() });
+    };
     // Each frame drawn since the tab was shown: is there a Send button in view, with nothing over it.
     const WATCH = `(() => {
       window.__frames = [];
@@ -350,6 +414,30 @@ try {
       });
       return "noop";
     })()`;
+    type Film = ReadonlyArray<{ readonly at: number; readonly width: number; readonly data: string }>;
+    /** The first tab comes in front: its picture as the browser composes it, frame by frame. */
+    const filmed = async (): Promise<Film> => {
+      const film: Array<{ readonly at: number; readonly width: number; readonly data: string }> = [];
+      const stop = a.page.on((message: { method?: string; params?: { data: string; sessionId: number; metadata: { timestamp: number; deviceWidth: number } } }) => {
+        if (message.method !== "Page.screencastFrame") return;
+        const { data, sessionId, metadata } = message.params!;
+        film.push({ at: metadata.timestamp * 1_000, width: metadata.deviceWidth, data });
+        void a.page.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined);
+      });
+      await a.page.send("Page.startScreencast", { format: "png" });
+      await front(a);
+      await sleep(2_800);
+      await a.page.send("Page.stopScreencast", {});
+      stop();
+      return film;
+    };
+    const spotOf = async () => (await a.page.evaluate(`(() => { const button = ${card}[0]; if (!button) return null; const box = button.getBoundingClientRect(); return { x: box.x, y: box.y, width: box.width, height: box.height, fill: getComputedStyle(button).backgroundColor }; })()`)) as Spot | null;
+    /** Its frames since the tab was shown, and whether each has the button. */
+    const readFilm = async (film: Film, spot: Spot | null) => {
+      const shownAt = (await a.page.evaluate("window.__shownAt")) as number;
+      const after = film.filter((frame) => frame.at >= shownAt);
+      return { after, shownAt, drawn: spot === null ? [] : await Promise.all(after.map((frame) => isDrawn(b, frame, spot))) };
+    };
     const elsewhere = await askHandoff();
     await front(a);
     const came = await within(30_000, async () => (await a.page.evaluate(`${card}.length`)) === 1);
@@ -364,36 +452,36 @@ try {
     await sleep(2_800);
     const old = (await a.page.evaluate("window.__frames")) as Array<{ ms: number; offered: boolean }>;
     check("shown: answered elsewhere while the tab was hidden, no frame offers it again", old.length > 5 && old.every((frame) => !frame.offered), { frames: old.length, offered: old.filter((frame) => frame.offered).length });
+    await presses(a, b);
     const waits = await askHandoff();
     await within(30_000, async () => (await a.page.evaluate(`${card}.length`)) === 1);
     await front(b);
     await sleep(6_000);
     await a.page.evaluate("window.__frames = [], 'noop'");
-    if (values.break && !["keeps", "other"].includes(values.break)) await a.page.evaluate(stage(values.break));
-    // The tab's picture as the browser composes it, frame by frame.
-    const film: Array<{ readonly at: number; readonly width: number; readonly data: string }> = [];
-    const stopFilm = a.page.on((message: { method?: string; params?: { data: string; sessionId: number; metadata: { timestamp: number; deviceWidth: number } } }) => {
-      if (message.method !== "Page.screencastFrame") return;
-      const { data, sessionId, metadata } = message.params!;
-      film.push({ at: metadata.timestamp * 1_000, width: metadata.deviceWidth, data });
-      void a.page.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined);
-    });
-    await a.page.send("Page.startScreencast", { format: "png" });
-    await front(a);
-    await sleep(2_800);
-    await a.page.send("Page.stopScreencast", {});
-    stopFilm();
+    if (CARD_BREAKS.has(values.break!)) await a.page.evaluate(stage(values.break));
+    const film = await filmed();
     const still = (await a.page.evaluate("window.__frames")) as Array<{ ms: number; offered: boolean }>;
     const since = still.find((frame) => frame.offered)?.ms ?? null;
-    const shownAt = (await a.page.evaluate("window.__shownAt")) as number;
-    const spot = (await a.page.evaluate(`(() => { const button = ${card}[0]; if (!button) return null; const box = button.getBoundingClientRect(); return { x: box.x, y: box.y, width: box.width, height: box.height, fill: getComputedStyle(button).backgroundColor }; })()`)) as Spot | null;
-    const after = film.filter((frame) => frame.at >= shownAt);
-    const drawn = spot === null ? [] : await Promise.all(after.map((frame) => isDrawn(b, frame, spot)));
+    const spot = await spotOf();
+    const { after, drawn, shownAt } = await readFilm(film, spot);
     const first = drawn.indexOf(true);
     const picture = { frames: after.length, drawnAfter: first === -1 ? null : Math.round(after[first]!.at - shownAt), atTheEnd: drawn.at(-1) ?? false };
     if (after.length > 0) fs.writeFileSync(path.join(out, "shown-again.png"), Buffer.from(after.at(-1)!.data, "base64"));
     check("shown: one that still waits is offered again within half a second, and stays", since !== null && since <= 500 && still.filter((frame) => frame.ms > since).every((frame) => frame.offered), { ms: since });
     check("shown: it is drawn, in the tab's own picture, within half a second, and stays", picture.drawnAfter !== null && picture.drawnAfter <= 500 && drawn.slice(first).every(Boolean), picture);
+    // One the person had in view: it must not leave the picture for a single frame when they come back. What the
+    // browser shows first is the tab's old picture, with the card in it.
+    if (!CARD_BREAKS.has(values.break!)) {
+      if (values.break === "blank") await addStyle(a, ":root[data-catching-up=now] [data-launcher-fed] { opacity: 0 !important; transition: none !important; }");
+      const seen: Array<string> = [];
+      for (let round = 0; round < Number(values.seen); round += 1) {
+        await front(b);
+        await sleep(6_000);
+        const { after: frames, drawn: has, shownAt: from } = await readFilm(await filmed(), spot);
+        seen.push(frames.map((frame, at) => `${Math.round(frame.at - from)}${has[at] ? "" : " BLANK"}`).join(", "));
+      }
+      check("shown: one that was in view before is in every frame of the tab's picture", spot !== null && seen.length > 0 && seen.every((frames) => frames !== "" && !frames.includes("BLANK")), { rounds: seen.length, blank: seen.filter((frames) => frames.includes("BLANK")).length, framesMs: seen });
+    }
     if (spot !== null) {
       const at = { x: spot.x + spot.width / 2, y: spot.y + spot.height / 2, button: "left", clickCount: 1 };
       for (const type of ["mousePressed", "mouseReleased"]) await a.page.send("Input.dispatchMouseEvent", { type, ...at });

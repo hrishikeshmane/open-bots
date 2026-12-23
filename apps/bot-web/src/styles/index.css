@@ -28,12 +28,12 @@
 }
 
 /* A tab shown again hasn't heard from the launcher for a frame or two (connection/launcherEvents
-   `useCatchingUp`): what may have been answered or finished elsewhere meanwhile isn't drawn, and
-   can't be pressed. It keeps its room, so nothing moves. After a second it is drawn, without its buttons. */
+   `useCatchingUp`): what may have been answered or finished elsewhere meanwhile stays as it was, and
+   can't be pressed. Never hidden: the browser first shows the tab's old picture, so hiding it here is
+   a blank flash. A key still reaches a focused button, and features/chat/handoffChat.tsx refuses it.
+   After a second a card has no buttons. */
 :root[data-catching-up="now"] [data-launcher-fed] {
-  opacity: 0 !important;
   pointer-events: none !important;
-  transition: none !important;
 }
 
 /* The decisions dock under reduced motion (review r1 SHOULD 7): its card and "Also waiting" line

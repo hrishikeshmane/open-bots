@@ -1230,8 +1230,13 @@ closes nothing. A handoff answered elsewhere while its tab was hidden: every fra
 is shown is read, and none may offer its buttons. One that still waits must have them back: there, in
 view, with nothing on top, drawn in the tab's own picture within half a second, and a real click on Send
 must go through. The page's own word for the card's opacity is not asked: after a switch of tabs Chrome
-can say 0 for a card that is drawn and works. `--break missing|covered|outside|dead|undrawn|late` breaks
-that card, `keeps` leaves a hidden tab its stream and `other` ends another window's process, to see the checks fail. A discarded tab gives its place up. Then nine windows, all in view:
+can say 0 for a card that is drawn and works. One that was in view
+before its tab was hidden for 6 s must be in every frame of the picture when it comes back (`--seen N`
+rounds of it, 2 by default). One answered elsewhere, with the launcher's answer held back: it stays,
+Enter and Space on its focused Send, a click and a tap send nothing, and it goes with the answer.
+`--break` stages a fault to see its check fail: `missing|covered|outside|dead|undrawn|late` for that
+card, `blank` hides it while its tab catches up, `reachable` lets a pointer reach it then, `keeps`
+leaves a hidden tab its stream and `other` ends another window's process. A discarded tab gives its place up. Then nine windows, all in view:
 four hold a stream, five say why, the chat of one without a place is live, and another gets its place
 when one is closed, crashes, is hidden or is put away for Back. The crash is the end of that window's
 process, which Chrome's trace names; a check says that this window, and no other, crashed. `--cost 60` counts what nine
