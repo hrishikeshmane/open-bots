@@ -82,23 +82,55 @@ describe("a draft card shows all of what goes, or asks for the full request to b
     expect(card(GMAIL, { ...mail, to: '"Sam <Ops>" <sam@example.com>, ana@example.com' }).draft.destination.recipients).toMatchObject([{ address: "sam@example.com", name: "Sam <Ops>" }, { address: "ana@example.com", name: null }]);
   });
 
-  it("reads an address at once however long it is", () => {
-    const long = 100_000;
-    for (const to of ["a".repeat(long), `a${" ".repeat(long)}b`, `a${"\t".repeat(long)}<b`, `"${" ".repeat(long)}`, `${"a".repeat(long)}@${"a.".repeat(long)}`, `x <${"a".repeat(long)}`]) {
+  /**
+   * How many times longer eight times the text takes: about 8 for work in step with the length, about 64
+   * for work in step with its square. The least of three goes each, so a busy computer slows neither side
+   * alone; a limit in milliseconds failed on one though nothing was wrong.
+   */
+  const growth = (work: (long: number) => () => void, long: number) => {
+    const least = (run: () => void) => Math.min(...[1, 2, 3].map(() => {
       const from = performance.now();
-      displayRecipient(to);
-      card(GMAIL, { ...mail, to, cc: to });
-      expect(performance.now() - from, to.slice(0, 5)).toBeLessThan(1_500);
-    }
+      run();
+      return performance.now() - from;
+    }));
+    const [short, tall] = [work(long / 8), work(long)];
+    short();
+    // Below a millisecond the clock, not the work, is what differs.
+    return least(tall) / Math.max(least(short), 1);
+  };
+  const IN_STEP = 24;
+
+  it.each<[string, (long: number) => string]>([
+    ["one word", (long) => "a".repeat(long)],
+    ["spaces", (long) => `a${" ".repeat(long)}b`],
+    ["tabs before a <", (long) => `a${"\t".repeat(long)}<b`],
+    ["an open quote", (long) => `"${" ".repeat(long)}`],
+    ["a host of dots", (long) => `${"a".repeat(long)}@${"a.".repeat(long)}`],
+    ["an open <", (long) => `x <${"a".repeat(long)}`],
+  ])("reads an address in step with its length: %s", (_name, text) => {
+    expect(growth((long) => {
+      const to = text(long);
+      return () => {
+        displayRecipient(to);
+        card(GMAIL, { ...mail, to, cc: to });
+      };
+    }, 16_000)).toBeLessThan(IN_STEP);
   });
 
-  it("answers at once whatever the arguments hold", () => {
-    const long = 200_000;
-    for (const value of [`a${"\n".repeat(long)}`, `a${" \n".repeat(long)}`, " ".repeat(long), `${"a ".repeat(long)}\n`, `${"<".repeat(long)}a`, `${",".repeat(long)}a b`, Array.from({ length: long }, () => ""), { ["aB".repeat(long)]: "x" }]) {
-      const from = performance.now();
-      card(SLACK, { ...post, extra: value });
-      expect(performance.now() - from).toBeLessThan(1_500);
-    }
+  it.each<[string, (long: number) => unknown]>([
+    ["line ends", (long) => `a${"\n".repeat(long)}`],
+    ["spaces and line ends", (long) => `a${" \n".repeat(long)}`],
+    ["spaces", (long) => " ".repeat(long)],
+    ["short words", (long) => `${"a ".repeat(long)}\n`],
+    ["open <", (long) => `${"<".repeat(long)}a`],
+    ["commas", (long) => `${",".repeat(long)}a b`],
+    ["a list of nothings", (long) => Array.from({ length: long }, () => "")],
+    ["a long name", (long) => ({ ["aB".repeat(long)]: "x" })],
+  ])("answers in step with what the arguments hold: %s", (_name, value) => {
+    expect(growth((long) => {
+      const extra = value(long);
+      return () => void card(SLACK, { ...post, extra });
+    }, 64_000)).toBeLessThan(IN_STEP);
   });
 
   it.each([

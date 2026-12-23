@@ -252,11 +252,12 @@ real run (`OPEN_BOTS_QA_TELEGRAM_BOT_TOKEN`, a throwaway @BotFather bot; exit 2 
 
 Both run on a private stack with a long seeded chat (about 300 turns, kept in a `--state` folder you
 give between runs; without one, seeded into a scratch state that is removed) against the production build. `node scripts/qa/feed-window-e2e.ts [--t3-port … --control-port …
---web-port …] [--only open,paging,window,widths,memory,stream,phone,reduced,room,reopen]`: open with no flash at the
+--web-port …] [--only open,paging,window,widths,memory,stream,phone,reduced,room,reopen]` (and `held`,
+by name only: "A page that waits for Chrome" below): open with no flash at the
 top, an older page landing with no jump by wheel, touch, PageUp, Home, scrollbar drag and a phone's
 pull, the window moving without a jump, a fast flick with no blank frame, the three chat widths
 (the row you read stays put, filled rows sit their margin apart, a shot of each in `--out`), stick
-to the bottom and the pill while a reply streams, five round trips with flat DOM and heap, the
+to the bottom and the pill while a reply streams, five round trips by the wheel with flat DOM and heap, the
 phone's keyboard, reduced motion, and a group chat of 800 lines (its log written once into the
 private state): open, window steps, a selection, the arrow keys, a Reply's quote jump with its
 ring, and a send at the bottom with the working row; and a chat you read, reloaded at once while
@@ -266,6 +267,33 @@ no "New" line and no "Jump to latest". `node scripts/qa/feed-reach-e2e.ts [ports
 deep links and quote jumps to emptied rows, search and the find bar across far matches, Ctrl+F and
 Meta+F, the keyboard, a selection across messages, hover toolbars, DOM order, kept row state,
 emptied heights, joined corners.
+
+### A page that waits for Chrome
+
+A page of a 600-message chat can stop for good while a script writes the feed's `scrollTop` in every
+frame, a screen at a time. It is asleep, not busy: a trace and native stacks (Chrome 151, headless) show
+the main thread inside the write, in Chrome's `LayerTreeHost::WaitForCommitCompletion`, while the
+compositor's next frame never becomes ready because some of its tiles are never drawn. A reload does
+not free the page; closing the tab does, and the chat opened again draws and scrolls (83 of 83 frozen
+pages, closed from outside the page). What in the page brings it on is not known. At a pixel ratio of 1
+it did not come without `will-change: transform` on the feed's content (0 of 12 runs over 121,929
+frames, against 12 of 12 over 12,433 with it), but at 2 it came without it too (6 of 6
+with garbage collection forced, 2 of 6 without), so taking the property away is no fix.
+
+Real input was not seen to bring it on: 0 of 180 runs of about three minutes (the same Chrome, garbage
+collection forced four times a second), by wheel, keys and finger, and through every moment in which
+OpenBots writes `scrollTop` itself: a reply growing at the end, the same with the wheel going up and
+back, "Jump to latest", sending, a long message typed, an older page landing. The loop froze 6 pages of
+6 there. Not tried: a computer with a real GPU, a window with a head.
+
+The `memory` phase used to scroll with such a loop, and about one run in three on the runners ended in
+"no frame for 10 s" and then `stream` in "no answer within 60000 ms". It now scrolls with real wheel
+input, as a person does. The loop is the `held` phase, for `--only held` and never in the suite: a FAIL
+there means the fault is still in the browser. So the suite no longer catches a page that stops under a
+script's own fast scrolling, nor a leak that only shows at a screen in every single frame; the `window`
+phase still writes `scrollTop` itself, a step every few frames, to check each step to the pixel.
+A page that gives no answer is told apart in the log: asleep (it waits for the browser), busy (with the
+function), its frames stopped, or a loop still going.
 
 ## The "New" line (`unread-line-e2e.ts`)
 
@@ -1351,7 +1379,7 @@ means read from the code and not yet shown by a run.
 | `sharing-e2e.ts` | "a: export says the knowledge file is included, and carries it" | once in four runs; 3 of 3 alone, both before and after the changes that run had | Not known. |
 | `settings-modal-e2e.ts` | "1440: every row in sections.ts is on its page" (`notifications#check-ins` missing, the page still saying "Checking…" under Push) | once in a whole-suite run on a GitHub runner (shard 2, the script 326 s); 1 of 1 here on the old script with the launcher's answers held 8 s for that row (CDP `Fetch`) | Fixed in the script. The Quiet hours group (its Morning brief and Check-ins rows) is drawn only once the launcher answered the push settings and the brief (`PushSettings.tsx`, `ProactiveSettings.tsx`), and the launcher's stream sends its first snapshot once every topic the page watches has answered. The script gave each row 6 s from the page load. It now waits up to 30 s for the page's own loading rows (`push-loading`, `brief-loading`) to go, then 6 s for the row, and its detail says which (`loaded`). Same hold after: 1 of 1 passes; with the `push-loading` id taken out, the old failure again. A person sees "Checking…" under Push until the answer comes, never for good; a search result's row was lit only if it was drawn within 2 s then (`reveal.ts`; now whenever it is drawn, `settings-links-e2e.ts`). |
 | `feed-window-e2e.ts` | "open (first load)" (both its checks: the chat opened at the top of the loaded rows, gap 65,076 px) | 4 of 4 runs (on `main` and two branches of it) at load 37 to 104; 0 of 6 at load 3 to 12 on a later tree and 0 of 6 on a later `main`; with the page's CPU slowed 8 times, 4 of 4 on the old script | Fixed in the script. The seeded chat's turns all came after the server's first read mark, so until a page marks it read it opens at its "New" line (designed). The script relied on the page the pairing link lands on (it shows this chat) marking it read within a fixed 1.5 s; on a slow page it had not, and the first load opened at the line. It now waits until the server's read mark reaches the chat's newest message, as its own check ("open setup: the chat is read on the server before it opens"; 35 to 58 ms at low load, 2 to 4 s with the CPU slowed 8 times). After: 3 of 3 with the CPU slowed 8 times, 6 of 6 at load 3 to 13. |
-| `feed-window-e2e.ts` | "memory: ran to the end" and then "stream: ran to the end" (both "no answer within 60000 ms") | once on a runner with two lanes; 0 of 40 with one lane | Not traced: that log fits two causes. Frames that stopped (`requestAnimationFrame` made silent) and a main thread held for minutes, each forced, both print exactly these two lines. No way to it for a person was found: 100 trips end to end through a 600-message chat, longest task 62 ms, longest wait between frames 117 ms. The script now says which it was: "the main thread is busy" with the function and line, "frames stopped", or "the loop goes on"; and a wait for a frame ends by itself, so `stream` no longer meets `memory`'s loop. |
+| `feed-window-e2e.ts` | "memory: ran to the end" and then "stream: ran to the end" ("no frame for 10 s", "no answer within 60000 ms") | on runners with two lanes: 11 of 24 on `main` 0ddd41d30 | Traced: the page waits inside Chrome for good ("A page that waits for Chrome" above). The script's own loop, a `scrollTop` write in every frame, brought it on; it scrolls with real wheel input now. |
 | `sign-in-state-e2e.ts` | "the computer's browser is never asked about a code no screen shows" | 2 of 5 runs at load 8 to 100 | Fixed in the script. It held the launcher's answer 2.5 s while it made the link; when the link took longer, the code was on screen and the computer rightly asked. That page now never gets the answer, and each pairing must be the case it stands for. |
 | `settled-chats-e2e.ts` | "(d) the newest side chat opens by its URL with its message" (a title, no message) | once at load 29 to 103; every run with the page's CPU slowed 20 times | Fixed in the script: it read at the title, drawn while the page still says "Loading the conversation". It waits for the title and a message. After: 3 of 3 slowed 20 times. |
 | `upload-restart-e2e.ts` | "the composer holds the words and both files" (no words) | once at load 29 to 103; every run with the server's answers held 6 s | Fixed in the script: it wrote as soon as the message box was there, still shut ("Loading…"). It waits until the box is open; so do chat-feel, settings-modal and frame-budget. |
