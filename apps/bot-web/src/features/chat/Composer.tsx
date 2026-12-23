@@ -1016,7 +1016,7 @@ export const Composer = memo(forwardRef<
       </span>
     );
     return (
-      <div className="flex flex-col gap-2" data-dragging={dragging || undefined} ref={rootRef}>
+      <div className="flex flex-col gap-2" data-composer-box="" data-dragging={dragging || undefined} ref={rootRef}>
         {props.above}
         <div className={DOCK_FRAME}>
           {props.dock}
@@ -1071,7 +1071,7 @@ export const Composer = memo(forwardRef<
 
   // A raw chat: T3's two-row box on the same surface, its model and mode controls in the second row.
   return (
-    <div className="flex flex-col gap-2" data-dragging={dragging || undefined} ref={rootRef}>
+    <div className="flex flex-col gap-2" data-composer-box="" data-dragging={dragging || undefined} ref={rootRef}>
       {props.above}
       <div className={DOCK_FRAME}>
       {props.dock}

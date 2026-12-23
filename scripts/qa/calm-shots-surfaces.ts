@@ -108,6 +108,17 @@ export function calmSurfaces({ homes, sideChat, roomSlug, idle, web, t3, control
     { name: "chat", path: homes[INBOX] ? `/bots/${INBOX}` : null, ready: () => CHAT_READY },
     { name: "chat-approval", path: homes[RESEARCH] ? `/bots/${RESEARCH}` : null, ready: () => ["[data-testid=approval-card]", "[data-testid=decision-dock]", ...CHAT_READY] },
     { name: "chat-question", path: homes[EXPENSE] ? `/bots/${EXPENSE}` : null, ready: () => ["[data-testid=question-card]", "[data-testid=decision-dock]", ...CHAT_READY] },
+    {
+      // The same chat read up from its newest row: the jump pill between the header and the docked card.
+      // An open at the "New" line shows it too, but only at the first shape to open the chat.
+      name: "chat-question-up",
+      path: homes[EXPENSE] ? `/bots/${EXPENSE}` : null,
+      ready: () => ["[data-testid=question-card]", "[data-testid=decision-dock]", ...CHAT_READY],
+      prepare: async (page, _width, notes) => {
+        await page.evaluate("(document.querySelector('[data-testid=chat-feed]')?.scrollTo({ top: 0, behavior: 'instant' }), 'noop')");
+        return opened(page, notes, ["[data-testid=jump-to-latest]"], "the jump pill");
+      },
+    },
     { name: "handoff", path: homes[CHIEF] ? `/bots/${CHIEF}` : null, ready: () => ["[data-testid=handoff-card]", "[data-testid=decision-dock]", ...CHAT_READY] },
     {
       name: "composer-focus",

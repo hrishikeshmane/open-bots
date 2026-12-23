@@ -181,8 +181,47 @@ describe("Feed: the jump pill over a tall composer", () => {
       expect(bottom).toContain("calc(100% - var(--jump-room))");
       expect(bottom).toMatch(/bottom: min\(/u);
       expect(pill!.className).toContain("[--jump-room:3.25rem]");
+      // A finger past a phone's width: the 44px pill starts where the header's name stops taking taps.
+      expect(pill!.className).toContain("finger:[--jump-room:3.75rem]");
       await unmount();
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("steps aside while a docked card leaves it no room, and comes back when the card is gone or the view grows", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const resized: Array<ResizeObserverCallback> = [];
+    vi.stubGlobal("ResizeObserver", class extends Observer {
+      constructor(callback: ResizeObserverCallback) {
+        super();
+        resized.push(callback);
+      }
+    });
+    const card = document.createElement("div");
+    card.setAttribute("data-composer-box", "");
+    let reached = false;
+    document.elementsFromPoint = () => (reached ? [card] : []);
+    try {
+      const { feed, render, scrollTo, unmount } = await mount(true);
+      await scrollTo(100);
+      await act(async () => void vi.advanceTimersByTime(500));
+      const aside = () => feed.parentElement!.querySelector("[data-testid=jump-to-latest]")!.closest("[data-aside]") !== null;
+      expect(aside()).toBe(false);
+      // No scroll in any of these: the composer's height, then the view's, is all that changes.
+      reached = true;
+      await render(360, 0);
+      expect(aside()).toBe(true);
+      reached = false;
+      await render(100, 0);
+      expect(aside()).toBe(false);
+      reached = true;
+      await act(async () => resized.forEach((callback) => callback([{ target: feed } as unknown as ResizeObserverEntry], {} as ResizeObserver)));
+      expect(aside()).toBe(true);
+      await unmount();
+    } finally {
+      delete (document as { elementsFromPoint?: unknown }).elementsFromPoint;
+      vi.unstubAllGlobals();
       vi.useRealTimers();
     }
   });

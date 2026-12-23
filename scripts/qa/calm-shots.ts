@@ -15,7 +15,7 @@
 //   (`/approve …`); Expense Manager asks a question (`/script question-other`); Chief of Staff's handoff to Inbox Triage waits for the owner; Expense Manager
 //   ran a routine by hand; a little memory; a room of three with a few messages; Connect apps on the
 //   fake Executor (Gmail and Calendar signed in, Slack not).
-// Shots, each at 1440x900 and 390x844, dark and light (and search): home, chat, chat-approval, chat-question, handoff,
+// Shots, each at 1440x900 and 390x844, dark and light (and search): home, chat, chat-approval, chat-question, chat-question-up, handoff,
 // composer-focus, connect-apps, bot-panel, bot-edit, bot-settings, settings, channels, room, new-bot, the rest of the app,
 // and four states set up per shot: answered-elsewhere, upload-retry, then once nothing waits,
 // tasks-offline and new-room-full. A shot whose marker
