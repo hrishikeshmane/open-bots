@@ -1,0 +1,38 @@
+# Throwaway: how long an open page takes to be back after an ordinary restart of the server, on the
+# page before and the page after, one after the other on the same runner. Never merged.
+name: measure
+on:
+  push:
+    branches: [takeover/asks-first-measure]
+permissions:
+  contents: read
+jobs:
+  pair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        order: ["before after", "after before", "before after ", "after before "]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with: { submodules: false, fetch-depth: 1, persist-credentials: false, path: after }
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with: { submodules: false, fetch-depth: 1, persist-credentials: false, path: before, ref: f1130b37d03aa1a03fdebc7fc59da9f9829c0152 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26.14.0 }
+      - run: npm install -g corepack@0.36.0 && corepack enable
+      - name: Both, set up and built
+        run: |
+          for side in before after; do (cd "$side" && npm run setup && node scripts/ws.mjs build @open-bots/bot-web); done
+          cp after/scripts/qa/page-asks-first-e2e.ts before/scripts/qa/
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Measured
+        env:
+          OPEN_BOTS_CHROME: /usr/bin/google-chrome
+          ORDER: ${{ matrix.order }}
+        run: |
+          for side in $ORDER; do
+            echo "== $side"
+            (cd "$side" && node scripts/qa/page-asks-first-e2e.ts --report --seconds 60 --rounds 1 --restarts 5 --out "$RUNNER_TEMP/$side" 2>&1 | grep -vE '[A-Za-z0-9_-]{40,}')
+          done
