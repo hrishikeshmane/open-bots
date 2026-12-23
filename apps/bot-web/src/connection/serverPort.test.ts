@@ -10,14 +10,17 @@ const OWN = `obb_brw_${"a".repeat(16)}.${"s".repeat(43)}`;
 const state = vi.hoisted(() => ({
   controls: {} as Record<string, { url: string; token: string; device: boolean }>,
   answers: {} as Record<string, string>,
-  asked: [] as Array<{ launcherUrl: string; token: string; origin: string; serverPort: number }>,
+  byHost: {} as Record<string, string>,
+  asked: [] as Array<{ launcherUrl: string; token: string; origin: string; serverPort: number; since?: unknown }>,
   upgraded: [] as Array<string>,
 }));
 vi.mock("@open-bots/bot-kit/control", () => ({
   isOwnBrowserToken: (token: string) => token.startsWith("obb_"),
-  askServerPort: async (question: { launcherUrl: string; token: string; origin: string; serverPort: number }) => {
+  askServerPort: async (question: { launcherUrl: string; token: string; origin: string; serverPort: number; since?: unknown }) => {
     state.asked.push(question);
-    return state.answers[question.token] ?? "yes";
+    const here = state.byHost[new URL(question.launcherUrl).host];
+    if (here === "never") return new Promise(() => undefined);
+    return { answer: here ?? state.answers[question.token] ?? (question.since ? "still" : "yes"), since: { nonce: "n", mark: `mark ${state.asked.length}` } };
   },
 }));
 vi.mock("./control", () => ({
@@ -41,17 +44,32 @@ const refusal = async (url = SERVER) => {
   }
 };
 
-beforeEach(() => void Object.assign(state, { controls: { env: saved() }, answers: {}, asked: [], upgraded: [] }));
+beforeEach(() => void Object.assign(state, { controls: { env: saved() }, answers: {}, byHost: {}, asked: [], upgraded: [] }));
 afterEach(() => vi.restoreAllMocks());
 
 describe("before anything goes to the server on this computer", () => {
   it("asks its launcher about that server's port, and only a yes lets it go", async () => {
     expect(await refusal()).toBe("sent");
-    expect(state.asked).toEqual([{ launcherUrl: expect.stringContaining("127.0.0.1:4779"), token: OWN, origin: window.location.origin, serverPort: 4773 }]);
+    expect(state.asked).toEqual([{ launcherUrl: "http://localhost:4779", token: OWN, origin: window.location.origin, serverPort: 4773 }]);
     for (const answer of ["no", "taken", "ended", "unproved", "silent", "busy"]) {
       state.answers = { [OWN]: answer };
       expect(await refusal()).toBe(answer);
     }
+  });
+
+  it("a second question carries the first one's mark, to the same launcher, and only its still is one", async () => {
+    const first = await askServer(SERVER);
+    expect(first.still).toBe(false);
+    const second = await askServer(SERVER, first);
+    expect(second.still).toBe(true);
+    expect(state.asked.map((question) => question.since)).toEqual([undefined, { nonce: "n", mark: "mark 1" }]);
+    state.answers = { [OWN]: "yes" };
+    expect((await askServer(SERVER, second)).still).toBe(false);
+    // This browser's key changed meanwhile: another launcher's mark is not shown to it.
+    state.controls = { env: saved(`obb_brw_${"c".repeat(16)}.${"u".repeat(43)}`) };
+    state.asked = [];
+    await askServer(SERVER, second);
+    expect(state.asked[0]?.since).toBeUndefined();
   });
 
   it("says when nobody answered, which is not a no", async () => {
@@ -105,6 +123,37 @@ describe("before anything goes to the server on this computer", () => {
     expect(await whilePairing(key, () => refusal())).toBe("sent");
     expect(state.asked[0]?.token).toBe(key.token);
     expect(await refusal()).toBe("no-key");
+  });
+});
+
+describe("which way the question goes", () => {
+  const ways = () => state.asked.map((question) => new URL(question.launcherUrl).host);
+  it("as localhost, whose connections no open tab holds; 127.0.0.1 too when that gives no proof", async () => {
+    await refusal();
+    expect(ways()).toEqual(["localhost:4779"]);
+    for (const answer of ["unproved", "silent", "busy"]) {
+      state.asked = [];
+      state.byHost = { "localhost:4779": answer };
+      expect(await refusal(), answer).toBe("sent");
+      expect(ways()).toEqual(["localhost:4779", "127.0.0.1:4779"]);
+    }
+    // Neither: what 127.0.0.1 said is the answer.
+    state.byHost = { "localhost:4779": "unproved", "127.0.0.1:4779": "silent" };
+    expect(await refusal()).toBe("silent");
+  });
+
+  it("a program that keeps the question waiting on localhost holds it up a moment, no more", async () => {
+    vi.useFakeTimers();
+    try {
+      state.byHost = { "localhost:4779": "never" };
+      const asked = refusal();
+      await vi.advanceTimersByTimeAsync(249);
+      expect(ways()).toEqual(["localhost:4779"]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await asked).toBe("sent");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

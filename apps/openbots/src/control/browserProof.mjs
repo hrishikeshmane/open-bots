@@ -15,19 +15,27 @@
 // Anyone else learns nothing: an id this launcher doesn't know, or one asked about from another
 // Origin, gets the same shape in the same time, proved with a key made from the launcher's own token
 // that nobody else has. So the answers are no list of ids, and say nothing about the server.
+// A page also asks a second time once its connection is open: is that still the same server process
+// that held the port when it asked first? Each answer comes with a `mark` for that, an HMAC only the
+// launcher can make or read, good with its own nonce alone. The page hands the first one back (`since`),
+// and the answer is then `still` when the server it stands for has run all the while.
 import * as crypto from "node:crypto";
 
 export const PROOF_PATH = "/v1/browsers/proof";
 export const PROOF_NONCE = /^[A-Za-z0-9_-]{43}$/;
-/** Questions about one id a minute, whether or not a browser has it (a page asks about four times a connection, and once a failed try). */
+/** Questions about one id a minute, whether or not a browser has it. */
 export const PROOFS_PER_MINUTE = 600;
+/** Questions about all ids together: ten browsers each at their own limit. Past it everyone is told `rate_limited`, which is no yes. */
+export const ALL_PROOFS_PER_MINUTE = 6_000;
 /**
- * What a proof can say: our server holds its port; nobody does (it is down or starting); another
- * program does; or this browser was signed out (whatever the port).
+ * What a proof can say: our server holds its port (`still`: and it is the process that did when the
+ * page asked first); nobody does (it is down or starting); another program does; or this browser was
+ * signed out (whatever the port).
  */
-export const ANSWERS = Object.freeze(["yes", "no", "taken", "ended"]);
+export const ANSWERS = Object.freeze(["yes", "still", "no", "taken", "ended"]);
 const LABEL = "openbots-browser-proof/v1";
 const DECOY = "openbots-browser-proof-decoy/v1";
+const MARK = "openbots-browser-proof-mark/v1";
 
 /** The HMAC key from `hash`, the SHA-256 (32 bytes) of a browser's secret. */
 export const proofKey = (hash) => Buffer.from(crypto.hkdfSync("sha256", hash, Buffer.alloc(0), LABEL, 32));
@@ -36,22 +44,63 @@ export const proofKey = (hash) => Buffer.from(crypto.hkdfSync("sha256", hash, Bu
 export const proofOf = (key, { origin, id, launcherPort, serverPort, nonce, answer }) =>
   crypto.createHmac("sha256", key).update([LABEL, origin, id, launcherPort, serverPort, nonce, answer].join("\n")).digest("base64url");
 
+/** `since`, as a page sends it: the first question's nonce and the mark that came with its answer. */
+export const isSince = (since) => since === undefined || (typeof since?.nonce === "string" && PROOF_NONCE.test(since.nonce) && typeof since.mark === "string" && PROOF_NONCE.test(since.mark));
+
 /**
- * The proof that answers browser `id`, asking from `origin`. `known(id, origin)`: `{ hash, ended }`
- * for a browser that may ask from there (browsers.mjs `secretOf`), or null; `look()`: `yes`, `no` or
- * `taken`, looked at now. A known id does the same work as an unknown one.
+ * `{ proof, mark }` for browser `id`, asking from `origin`. `known(id, origin)`: `{ hash, ended }` for a
+ * browser that may ask from there (browsers.mjs `secretOf`), or null; `seen`: `yes`, `no` or `taken`,
+ * looked at after the question came; `run`: names the server process that runs now, or null. A known
+ * id does the same work as an unknown one.
  */
-export function answerProof({ id, origin, nonce, launcherPort, serverPort, token, known, look }) {
+export function answerProof({ id, origin, nonce, since, launcherPort, serverPort, token, known, seen, run }) {
   const decoy = crypto.createHmac("sha256", token).update(`${DECOY}\n${id}\n${origin}`).digest();
+  const markOf = (one) => crypto.createHmac("sha256", token).update([MARK, id, origin, one, run ?? ""].join("\n")).digest();
   const browser = known(id, origin);
-  const seen = look();
-  const answer = browser?.ended === true ? "ended" : seen;
-  return proofOf(proofKey(browser?.hash ?? decoy), { origin, id, launcherPort, serverPort, nonce, answer });
+  const same = crypto.timingSafeEqual(markOf(since?.nonce ?? nonce), since === undefined ? Buffer.alloc(32) : Buffer.from(since.mark, "base64url"));
+  const answer = browser?.ended === true ? "ended" : seen === "yes" && same && run !== null ? "still" : seen;
+  return { proof: proofOf(proofKey(browser?.hash ?? decoy), { origin, id, launcherPort, serverPort, nonce, answer }), mark: markOf(nonce).toString("base64url") };
 }
 
 /** What a look at the server's port (serverGuard.mjs) is as an answer. */
 export function serverAnswer(guard) {
-  const verdict = guard.check();
+  const verdict = guard.check({ names: false });
   if (verdict.ok) return "yes";
   return verdict.exposed && verdict.told !== false ? "taken" : "no";
+}
+
+/** Looking takes a fifth of the launcher's one thread at most, once this many milliseconds of it were spent at a stretch. */
+const LOOK_SHARE = 0.2;
+const LOOK_BURST_MS = 200;
+/**
+ * `look`, for many who ask: whoever asks is answered by a look that began after they did, and those
+ * who wait meanwhile share one. One look takes some 10 ms, and a few hundred on a computer with
+ * thousands of connections: however many ask, the launcher's other work goes on.
+ */
+export function sharedLook(look, { now = () => performance.now(), later = (run, ms) => setTimeout(run, ms) } = {}) {
+  let next = null;
+  /** Milliseconds of looking not yet made up for, as of `at`. */
+  let spent = 0;
+  let at = now();
+  const owed = () => {
+    const time = now();
+    spent = Math.max(0, spent - (time - at) * LOOK_SHARE);
+    at = time;
+    return spent;
+  };
+  return () =>
+    (next ??= new Promise((resolve, reject) => {
+      later(() => {
+        next = null;
+        const from = now();
+        try {
+          resolve(look());
+        } catch (error) {
+          reject(error);
+        } finally {
+          owed();
+          spent += now() - from;
+        }
+      }, Math.max(0, (owed() - LOOK_BURST_MS) / LOOK_SHARE));
+    }));
 }

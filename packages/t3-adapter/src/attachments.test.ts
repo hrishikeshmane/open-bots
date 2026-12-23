@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 /** An upload's bytes go only where the gate says (askFirst.ts). T3's cycle around them is stubbed to its transfer. */
 import * as Effect from "effect/Effect";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";

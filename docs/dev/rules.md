@@ -315,8 +315,18 @@ or a no: nothing is sent.
   address, an upload, a picture, a file or a page opened by its signed address. A new road uses
   `t3.beforeSend(url)` or `t3.fetchFile(url)`. Never put a signed address in `src` or `href`: the
   browser sends that when it likes, unasked (a lazy picture scrolled into view, a link).
-- **The page uses 127.0.0.1 for both ports**, however it was opened (`onIpv4`): OpenBots listens
-  there only, and `localhost` may reach another program on [::1] with the same number.
+- **An open socket stands for the server only on the launcher's word.** Once it is open the page asks
+  again with the first answer's mark, and only `still` (the same server process as at the first
+  question) spares later requests the question. Never put a time in its place: how soon the launcher
+  starts the next server, or how late a slow computer asks, must not matter.
+- **Requests and keys go to 127.0.0.1**, however the page was opened (`onIpv4`): OpenBots listens
+  there only, and `localhost` may reach another program on [::1] with the same number. The question
+  alone goes to the launcher as `localhost` first, and to 127.0.0.1 when no proof comes that way. It
+  carries nothing secret, and every open tab already holds one of the six connections a browser opens
+  to one address: asked on 127.0.0.1, the seventh tab never got an answer.
+- **What counts as this computer** (`onThisComputer`): every spelling of loopback and, on a page opened
+  on this computer, any plain http name. Only https and another computer's number go unasked, so a
+  spelling nobody thought of is asked about.
 - **A browser on this computer without a launcher key sends nothing** and reads as signed out: it
   can't ask. So a pairing code alone connects only another device.
 - A page anywhere else (a phone, through remote access) never asks: the launcher's gate checks that
@@ -328,6 +338,9 @@ or a no: nothing is sent.
   after the yes and before the page's bytes go out. A browser gives a page no way to check the
   connection it sends on, as the launcher does. The same moment exists when the server ends under an
   open connection, until the page hears that it closed.
+- **What the browser loads again by itself.** A file open in its own tab, or a page an agent made shown
+  in a chat, has its signed address in the browser. A reload, Back, or a tab the browser had put to
+  sleep sends that address again, unasked. It opens that one file, until it expires.
 - **A page open since before the update** runs the old code until it is reloaded.
 - **The launcher's own port.** The page still sends its launcher key there on a retry without a
   proof, so a program that takes that port while OpenBots is stopped gets it.
