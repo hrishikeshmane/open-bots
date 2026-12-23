@@ -20,17 +20,21 @@ for (const how of ["crash", "kill"]) {
     pages.push(page);
   }
   const state = async () => (await Promise.all(pages.map((p, i) => (went.has(i + 1) ? "crashed" : Promise.race([p.evaluate("window.got").catch((e) => "err"), sleep(1500).then(() => "no answer")]))))).join(",");
-  const renderers = (await c.send("SystemInfo.getProcessInfo")).processInfo.filter((p) => p.type === "renderer").map((p) => p.id);
-  console.log(how, "before", await state(), "renderers", renderers.length);
+  const cpu = async () => new Map((await c.send("SystemInfo.getProcessInfo")).processInfo.filter((p) => p.type === "renderer").map((p) => [p.id, p.cpuTime]));
+  const before = await cpu();
+  await pages[0].evaluate("(() => { const end = performance.now() + 600; while (performance.now() < end); return 1; })()");
+  const [pid, spent] = [...await cpu()].map(([id, time]) => [id, time - (before.get(id) ?? time)]).sort((a, b) => b[1] - a[1])[0];
+  console.log(how, "before", await state(), "its process spent", spent.toFixed(2), "s");
   const from = Date.now();
   if (how === "crash") void pages[0].send("Page.crash", {}).catch(() => {});
-  else {
-    // The renderer of the first window: the one whose memory says so is unknown, so the first that isn't the blank page's.
-    for (const pid of renderers.slice(1, 2)) process.kill(pid, "SIGKILL");
+  else process.kill(pid, "SIGKILL");
+  for (const at of [100, 500, 2000, 6000, 20000, 40000]) {
+    await sleep(at - Math.min(at, Date.now() - from));
+    let proc = "gone";
+    try { proc = execFileSync("ps", ["-o", "stat=,wchan=", "-p", String(pid)], { encoding: "utf8" }).trim(); } catch {}
+    console.log(how, `${Date.now() - from} ms`, await state(), "crashed", [...went].join(" ") || "none", "process", proc);
+    if (at >= 2000 && went.size > 0) break;
   }
-  for (const at of [100, 500, 2000, 6000]) { await sleep(at - Math.min(at, Date.now() - from)); console.log(how, `${Date.now() - from} ms`, await state(), "crashed", [...went].join(" ") || "none"); }
-  const alive = pages.find((_, i) => !went.has(i + 1));
-  console.log(how, "locks", alive ? JSON.stringify(await alive.evaluate("navigator.locks.query().then((q) => ({ held: q.held.map((l) => l.name + ':' + l.clientId.slice(0, 4)), pending: q.pending.length }))")) : "no window left");
   c.close();
   await sleep(1000);
 }
