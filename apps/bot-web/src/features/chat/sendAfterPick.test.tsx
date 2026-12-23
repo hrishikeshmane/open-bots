@@ -11,23 +11,24 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const world = vi.hoisted(() => ({
-  commands: { markVisited: { label: "mark-visited" }, send: { label: "send" }, createChat: { label: "create-chat" }, resumeQueue: { label: "resume-queue" } },
+  commands: { markVisited: { label: "mark-visited" }, send: { label: "send" }, createChat: { label: "create-chat" }, resumeQueue: { label: "resume-queue" }, respondToApproval: { label: "respond-to-approval" } },
   chatAtom: { current: null as unknown },
   runCommand: vi.fn(async (_command: unknown, _input: unknown): Promise<unknown> => ({ ok: true, value: { threadId: "side" } })),
   toast: vi.fn(),
   /** The launcher, for the one test that writes to it. */
   control: null as unknown,
   folder: vi.fn(async (_slug: string): Promise<string | null> => null),
+  /** Edits the owner allowed that wait for a command to end, by request. */
+  heldNotes: new Map<string, unknown>(),
 }));
 vi.mock("../../connection/client", async () => {
   const { Atom: A } = await import("effect/reactivity");
   const none = A.make(null);
   const unknown = A.make(undefined);
   const routines = A.make({ status: "ready", routines: [], error: null });
-  const noneAllowed = {};
   return {
     t3: {
-      thread: { ...world.commands, chatAtom: () => world.chatAtom.current, summaryAtom: () => none, visitMarkAtom: () => unknown, folderAtom: () => none, editGrants: { subscribe: () => () => undefined, peek: () => null, autoAllowed: () => noneAllowed, revoke: () => false } },
+      thread: { ...world.commands, chatAtom: () => world.chatAtom.current, summaryAtom: () => none, visitMarkAtom: () => unknown, folderAtom: () => none, heldEdits: { subscribe: () => () => undefined, version: () => 0, note: (_env: string, _thread: string, requestId: string) => world.heldNotes.get(requestId) ?? null, place: () => undefined, takeBack: () => false } },
       routines: { listAtom: () => routines },
       servers: { infoAtom: () => none, firstConnection: { label: "first-connection" } },
       bots: { createChat: world.commands.createChat },
@@ -109,6 +110,7 @@ afterEach(async () => {
   await unmount();
   forgetPicks();
   world.control = null;
+  world.heldNotes.clear();
 });
 
 describe("a message sent while the Bot's model is being saved", () => {
@@ -205,6 +207,27 @@ describe("a message sent while the Bot's model is being saved", () => {
     await settle();
     expect(resumed()).toBe(1);
     expect(sends()).toHaveLength(1);
+  });
+
+  it("a redirect while an edit you allowed waits: that card is left alone, the other denied, and the message queues once the pick is saved", async () => {
+    const card = (requestId: string, requestKind: string) => ({ requestId, requestKind, createdAt: "2026-10-15T00:00:01.000Z", prompt: null, appName: null, options: null, nativeId: null, providerTurnId: null, runId: "run-1", live: true, providerSessionId: "session-1" });
+    await open("fake", {
+      runs: [{ id: "run-1", status: "running" }] as never,
+      activity: { working: true, workStartedAt: null, runStatus: "running", activeRunId: "run-1", interruptibleRunId: "run-1", lastError: null } as never,
+      pending: { approvals: [card("r1", "command"), card("r2", "file-change")] as never, questions: [] },
+    });
+    world.heldNotes.set("r2", { kind: "waiting", command: null, threadId: null });
+    world.runCommand.mockImplementation(async (command) => ({ ok: true, value: command === world.commands.respondToApproval ? { outcome: "sent", session: null } : { threadId: "side" } }));
+    pick();
+    await act(async () => void controller.redirect("Skip the shell step"));
+    await settle();
+    const answers = () => world.runCommand.mock.calls.filter(([command]) => command === world.commands.respondToApproval).map(([, input]) => [(input as { requestId: string }).requestId, (input as { decision: string }).decision]);
+    expect(answers()).toEqual([["r1", "decline"]]);
+    expect(sends()).toEqual([]);
+    await act(async () => end());
+    await settle();
+    expect(answers()).toEqual([["r1", "decline"]]);
+    expect(sends()).toEqual([expect.objectContaining({ text: "Skip the shell step", dispatchMode: "queue" })]);
   });
 
   it("the desktop's quick ask waits too", async () => {
