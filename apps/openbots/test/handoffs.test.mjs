@@ -613,6 +613,27 @@ describe("the worker", () => {
     }
   });
 
+  it("says a restart cut the receiver's run, by the note the server leaves in it: nobody stopped it", async () => {
+    for (const [note, state, reason] of [["run:signal:server-recovery", "done", /^OpenBots restarted before Inbox Concierge finished; nothing goes back\.$/], ["run:signal:other", "stopped", /^(?!.*restarted)/]]) {
+      const m = machine();
+      const t3 = fakeT3();
+      t3.ownerRun("thread-b", { reply: "ready" });
+      const worker = await workerOn(m, t3);
+      try {
+        t3.ownerRun("thread-a", { text: "Plan the offsite, then hand the email to Inbox Concierge", reply: block(TASK) });
+        await worker.tick();
+        await worker.tapSend(records(m)[0].id);
+        await worker.tick();
+        t3.finish("thread-b", records(m)[0].delivery.runId, { status: "cancelled", items: [{ kind: "notice", id: note }] });
+        await worker.tick();
+        assert.equal(records(m)[0].state, state);
+        assert.match(records(m)[0].reason ?? "", reason);
+      } finally {
+        worker.stop();
+      }
+    }
+  });
+
   it("records a handoff run that failed on a model the provider doesn't offer as that (fix-codex-modelnotfound follow-up 4)", async () => {
     const m = machine();
     const t3 = fakeT3();

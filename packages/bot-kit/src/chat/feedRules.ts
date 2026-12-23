@@ -109,16 +109,6 @@ export function cardRefusal(kind: "proposal" | "app-request", origin: RunOrigin)
 }
 
 /**
- * The note T3 leaves in a run a shutdown or a restart cut (ProviderRuntimeRecoveryService: a
- * `system_notice` with the run's `server-recovery` signal id, "Cancelled because the server shut
- * down before the provider work completed."). It survives a reload (it is in the thread's record),
- * so the cut reply's mark does too (qa-fresh Q-05).
- */
-export function isServerCutNotice(item: Pick<ChatItem, "id" | "kind">): boolean {
-  return item.kind === "notice" && item.id.endsWith(":signal:server-recovery");
-}
-
-/**
  * How soon after a steer a reply that was still being written must end for the steer to have cut
  * it (the fake agent: ~0.1 s). Longer, and the reply ran to its own end with the steer waiting.
  */

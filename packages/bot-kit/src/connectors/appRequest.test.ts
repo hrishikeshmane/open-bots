@@ -118,7 +118,7 @@ describe("failedCallNeedsCard / failedCallTitle", () => {
   });
   it("none when the app works, was taken away, or can never be given here", () => {
     expect(failedCallNeedsCard({ kind: "granted", label: "Gmail", line: "", app: gmail, classes: ["read"] })).toBe(false);
-    expect(failedCallNeedsCard({ kind: "grant", label: "Gmail", line: "", app: gmail, missing: ["read"], notes: [], signedIn: true })).toBe(false);
+    expect(failedCallNeedsCard({ kind: "grant", label: "Gmail", line: "", app: gmail, missing: ["read"], classes: [], notes: [], signedIn: true })).toBe(false);
     expect(failedCallNeedsCard({ kind: "unavailable", label: "Gmail", line: "", addInExecutor: false })).toBe(false);
     expect(failedCallNeedsCard({ kind: "unsupported", label: "Gmail", line: "" })).toBe(false);
   });

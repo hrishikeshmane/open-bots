@@ -58,17 +58,27 @@ const app = (slug: string, extra: Partial<CatalogApp> = {}): CatalogApp =>
 const ENTRIES = [entry("gmail", "Gmail", "email")];
 const ADDED = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"].map((slug) => app(slug));
 
-const world = { status: ON as ExecutorStatus, entries: ENTRIES, apps: ADDED as ReadonlyArray<CatalogApp>, device: false, server: "one" };
+const world = { status: ON as ExecutorStatus, entries: ENTRIES, apps: ADDED as ReadonlyArray<CatalogApp>, device: false, server: "one", granted: [] as ReadonlyArray<{ readonly slug: string; readonly classes: ReadonlyArray<string> }>, mayAct: true };
 const executor = route(() => world.status);
 const available = route(() => ({ version: 1, configured: true, mode: "managed", entries: world.entries, custom: ["mcp"], at: "" }));
 const catalog = route(() => ({ version: 1, configured: true, mode: "managed", apps: world.status.reachable ? world.apps : [], at: "" }));
+/** A Bot's grant being written (`hold`: written at once, answered when the test says, as over a slow link). */
+const granting = route(() => (world.granted.length === 0 ? { removed: true } : { snapshot: "s1", tools: { read: 7, ask: 0 } }));
 const client = {
+  applyGrants: async (_slug: string, allowlist: { readonly apps: typeof world.granted }) => {
+    world.granted = allowlist.apps;
+    return granting.ask();
+  },
+  removeConnectors: async () => {
+    world.granted = [];
+    return granting.ask();
+  },
   executor: executor.ask,
   availableApps: available.ask,
   executorCatalog: catalog.ask,
   signInKeys: async () => ({ ok: true, value: { keys: [] } }),
-  connectorsOverview: async () => ({ ok: true, value: { policy: { sandboxed: true, nonReadAllowed: true }, bots: [] } }),
-  connectors: async () => ({ ok: true, value: { allowlist: null } }),
+  connectorsOverview: async () => ({ ok: true, value: { policy: { sandboxed: world.mayAct, nonReadAllowed: world.mayAct, warning: "Without the sandbox…", confirm: "yes" }, bots: [{ botId: "scout", paused: world.mayAct ? null : "sandbox" }] } }),
+  connectors: async () => ({ ok: true, value: { allowlist: world.granted.length === 0 ? null : { version: 1, apps: world.granted } } }),
   signIn: async () => ({ ok: true, value: { kind: "fields", connection: "con_1", method: "apiKey", fields: [{ name: "token", label: "API key", secret: true, required: true, hint: null }], expiresAt: null } }),
   turnOnExecutor: async () => ({ ok: false, status: 0, error: "not in this test" }),
   // This launcher has no stream: the store reads with plain GETs.
@@ -158,8 +168,8 @@ const valueOf = (testId: string) => ($(testId) as HTMLInputElement | null)?.valu
 let server = 0;
 beforeEach(() => {
   server += 1;
-  Object.assign(world, { status: ON, entries: ENTRIES, apps: ADDED, device: false, server: `server-${server}` });
-  for (const each of [executor, available, catalog]) each.held = false;
+  Object.assign(world, { status: ON, entries: ENTRIES, apps: ADDED, device: false, server: `server-${server}`, granted: [], mayAct: true });
+  for (const each of [executor, available, catalog, granting]) each.held = false;
 });
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -372,6 +382,95 @@ describe("a Bot's Apps page", () => {
       expect($("grant-editor")!.textContent).toMatch(/alpha/iu);
       expect($("save-grants")).not.toBeNull();
     }
+  });
+
+  describe("while a save is under way, its grant already here", () => {
+    const card = (slug: string) => document.querySelector<HTMLElement>(`[data-testid=grant-card][data-app=${slug}]`);
+    const press = async (element: Element | null) => {
+      await act(async () => (element as HTMLElement).click());
+      await settle();
+    };
+    /** The launcher's stream: what was written shows before the write is answered. */
+    const hear = async () => {
+      await act(async () => refreshConnectors("bot:scout"));
+      await act(async () => refreshConnectors("overview"));
+      await settle();
+    };
+    const add = async (slug: string) => {
+      await click("add-app");
+      await press(document.querySelector(`[data-testid=add-app-item][data-app=${slug}]`));
+    };
+    const disabled = (element: Element | null) => (element as HTMLButtonElement).disabled || element!.hasAttribute("data-disabled");
+    beforeEach(async () => {
+      world.granted = [{ slug: "alpha", classes: ["read"] }];
+      world.apps = ADDED.map((entry) => ({ ...entry, classes: { ...entry.classes, write: 1, outbound: 1 } }));
+      await render(BotAppsPage);
+      await hear();
+      await add("bravo");
+      await click("save-grants");
+      expect($("grant-saved")?.textContent).toContain("Saved: 7 read tools");
+    });
+
+    it("a removal takes the earlier Saved away, and says its own once it is done", async () => {
+      granting.held = true;
+      await press(card("bravo")!.querySelector("[data-testid=remove-app]"));
+      await hear();
+      expect(card("bravo")).toBeNull();
+      expect($("grant-saved")).toBeNull();
+      expect(disabled($("revoke-all"))).toBe(true);
+      expect(disabled(card("alpha")!.querySelector("[data-testid=remove-app]"))).toBe(true);
+      await granting.answer();
+      await settle();
+      expect($("grant-saved")).not.toBeNull();
+      expect(disabled($("revoke-all"))).toBe(false);
+      expect(disabled(card("alpha")!.querySelector("[data-testid=remove-app]"))).toBe(false);
+    });
+
+    it("so does removing all of them", async () => {
+      granting.held = true;
+      await click("revoke-all");
+      await click("confirm-revoke-all");
+      expect($("grant-saved")).toBeNull();
+      expect($("grant-revoked")).toBeNull();
+      await granting.answer();
+      await settle();
+      expect($("grant-revoked")).not.toBeNull();
+    });
+
+    it("a choice made meanwhile stays, unsaved, and Saved isn't said of it", async () => {
+      await add("charlie");
+      granting.held = true;
+      await click("save-grants");
+      await hear();
+      await add("delta");
+      await granting.answer();
+      await settle();
+      expect(card("delta")).not.toBeNull();
+      expect($("grant-saved")).toBeNull();
+      expect($("grant-dirty")).not.toBeNull();
+      expect(disabled($("save-grants"))).toBe(false);
+    });
+
+    it("allowing apps to act is taken back elsewhere: it says so by itself, keeps the unsaved choice, and offers the ways out", async () => {
+      await press(card("alpha")!.querySelector("[data-testid=grant-write]"));
+      expect(disabled($("save-grants"))).toBe(false);
+      world.mayAct = false;
+      await hear();
+      expect($("sandbox-notice")?.textContent).toContain("Apps are paused");
+      expect($("allow-unsandboxed")).not.toBeNull();
+      expect(card("alpha")!.querySelector("[data-testid=grant-write]")!.getAttribute("aria-checked")).toBe("true");
+      expect(disabled($("save-grants"))).toBe(true);
+      await click("make-read-only");
+      expect(card("alpha")!.querySelector("[data-testid=grant-write]")!.getAttribute("aria-checked")).toBe("false");
+    });
+
+    it("the app being removed takes no changes", async () => {
+      granting.held = true;
+      await press(card("bravo")!.querySelector("[data-testid=remove-app]"));
+      expect(disabled(card("bravo")!.querySelector("[data-testid=grant-write]"))).toBe(true);
+      expect(disabled(card("alpha")!.querySelector("[data-testid=grant-write]"))).toBe(false);
+      await granting.answer();
+    });
   });
 
   it("says no apps are connected until apps have been set up", async () => {

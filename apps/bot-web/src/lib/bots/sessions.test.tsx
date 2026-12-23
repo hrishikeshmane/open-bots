@@ -80,6 +80,16 @@ describe("restartBotSessions", () => {
     expect(JSON.parse(window.localStorage.getItem("openbots.sessionRestarts.v1") ?? "[]")).toHaveLength(1);
   });
 
+  it("homeOnly: asks for its chat alone, and leaves the others' kept restarts be", async () => {
+    setThreads([row("home"), row("side", "p1", true)]);
+    outcomes.set("side", "busy");
+    await restartBotSessions({ environmentId: env, projectId: "p1", slug: "rc-main", homeThreadId: "home" });
+    runCommand.mockClear();
+    expect(await restartBotSessions({ environmentId: env, projectId: "p1", slug: "rc-main", homeThreadId: "home", homeOnly: true })).toEqual({ applied: 1, waiting: 0, background: 0, failed: 0 });
+    expect(runCommand.mock.calls.map(([, input]) => input.threadId)).toEqual(["home"]);
+    expect(pendingSessionRestarts().map((entry) => entry.threadId)).toEqual(["side"]);
+  });
+
   it("says when a thread waits on background work the agent left running", async () => {
     setThreads([row("home")]);
     outcomes.set("home", "background");

@@ -75,13 +75,13 @@ function PanelPill(props: RoomHeaderProps & { readonly phone?: boolean }) {
   );
 }
 
-/** Share: copies the group chat's link (the DM's pill, a round icon while the panel is open). */
+/** Share: copies the group chat's link, said in one toast however often it is pressed (the DM's pill, a round icon while the panel is open). */
 function ShareButton(props: { readonly name: string }) {
   const shell = useShell();
   const copy = () => {
     void navigator.clipboard.writeText(window.location.href).then(
-      () => toast({ title: "Link copied" }),
-      () => toast({ type: "error", title: "Couldn't copy the link" }),
+      () => toast({ id: "share-link", title: "Link copied" }),
+      () => toast({ id: "share-link", type: "error", title: "Couldn't copy the link" }),
     );
   };
   return (

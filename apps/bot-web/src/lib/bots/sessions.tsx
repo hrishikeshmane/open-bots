@@ -131,16 +131,18 @@ async function restartThread(environmentId: EnvironmentId, threadId: string): Pr
 /**
  * Restarts every thread of a Bot (its project's threads in T3's shell, and the home thread even
  * before the shell lists it) so their next turns read the files just saved; busy ones are kept
- * for SessionRestarter. Never throws.
+ * for SessionRestarter. `homeOnly`: just its chat (a message is about to go there; the save that
+ * asked for the restart has the others). Never throws.
  */
 export async function restartBotSessions(input: {
   readonly environmentId: EnvironmentId;
   readonly projectId: string;
   readonly slug: string;
   readonly homeThreadId: string | null;
+  readonly homeOnly?: boolean;
 }): Promise<SessionRestartReport> {
-  let threadIds: Array<string>;
-  try {
+  let threadIds: Array<string> = [];
+  if (input.homeOnly !== true) try {
     const shell = appAtomRegistry.get(t3.shell.atom(input.environmentId));
     threadIds = shell.threads.filter((thread) => thread.projectId === input.projectId).map((thread) => thread.id as string);
   } catch {

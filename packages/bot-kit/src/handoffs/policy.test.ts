@@ -152,6 +152,12 @@ describe("the target's run ends", () => {
     expect(finish({}, { ...working, state: "queued" }).state).toBe("queued");
   });
 
+  it("says OpenBots restarted when a restart cut it: nobody stopped it", () => {
+    for (const status of ["cancelled", "interrupted", "failed"]) expect(finish({ status, restarted: true })).toMatchObject({ state: "done", reason: "OpenBots restarted before Inbox Concierge finished; nothing goes back.", answer: null });
+    // An answer that made it out first is still its answer.
+    expect(finish({ restarted: true })).toMatchObject({ state: "answer-awaiting-owner" });
+  });
+
   it("says a run on an unavailable model failed for that (fix-codex-modelnotfound follow-up 4)", () => {
     expect(finish({ status: "failed", error: "The model `gpt-6.1-sol` does not exist or you do not have access to it." })).toMatchObject({ state: "done", reason: "Inbox Concierge failed: model not available; nothing goes back." });
     expect(finish({ status: "failed", error: "Disk full" })).toMatchObject({ state: "done", reason: "Inbox Concierge stopped with an error; nothing goes back." });

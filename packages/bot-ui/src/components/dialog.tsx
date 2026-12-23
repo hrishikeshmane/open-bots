@@ -49,10 +49,22 @@ function renderRetainedPopup(props: ComponentProps<"div">, state: { open: boolea
   );
 }
 
+/** A double-click's second press: over a dialog, it belongs to the press that opened it and never closes it. */
+const isSecondPress = (event: Event) => event instanceof MouseEvent && event.detail > 1;
+
 function Dialog<Payload>(props: DialogPrimitive.Root.Props<Payload>) {
   return (
     <ControlledOpenContext value={props.open}>
-      <DialogPrimitive.Root {...props} />
+      <DialogPrimitive.Root
+        {...props}
+        onOpenChange={(open, details) => {
+          if (!open && details.reason === "outside-press" && isSecondPress(details.event)) {
+            details.cancel();
+            return;
+          }
+          props.onOpenChange?.(open, details);
+        }}
+      />
     </ControlledOpenContext>
   );
 }
@@ -269,6 +281,7 @@ export {
   CLOSE_BUTTON_CLASS,
   ControlledOpenContext,
   renderRetainedPopup,
+  isSecondPress,
   Dialog,
   DialogTrigger,
   DialogPortal,

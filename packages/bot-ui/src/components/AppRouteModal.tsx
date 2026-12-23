@@ -14,7 +14,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
-import { DialogBackdrop } from "./dialog";
+import { DialogBackdrop, isSecondPress } from "./dialog";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./tooltip";
 
 /** A text field (an input that takes text, a textarea, an editable region). */
@@ -195,7 +195,8 @@ export function AppRouteModal({
             if (event.target !== event.currentTarget) backdropPressRef.current = false;
           }}
           onClick={(event) => {
-            if (backdropPressRef.current && event.target === event.currentTarget) setOpen(false);
+            // A double-click on what opened it: its second press lands here.
+            if (backdropPressRef.current && event.target === event.currentTarget && !isSecondPress(event.nativeEvent)) setOpen(false);
             backdropPressRef.current = false;
           }}
         >

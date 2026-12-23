@@ -45,6 +45,7 @@ fail](#checks-that-sometimes-fail).
 | `computer-e2e.ts` | `--only computer` | Computer use phases 1 and 2 (stub model) | the suite | 2 min (load 8-9, suite) |
 | `connect-claude-e2e.ts` | `--only connect-claude` | Connect Claude offline: no CLI to Connected | the suite | 76 s (load 7-9, suite) |
 | `connect-e2e.mjs` | `--only connect` | `openbots connect` to a namespaced "remote" computer | CI (every PR) and the suite | 36 s (load 10-12, suite) |
+| `continue-restart-e2e.ts` | `--only continue-restart` | Continue on an app's card is never cut off by the restart the app needs, nor answered without the app: from a second tab, with the chat busy at Save, and when that restart fails | the suite | 75 s (load 18) |
 | `connect-from-chat-e2e.ts` | `--only connect-from-chat` | Connect an app from the chat | the suite | 2 min (load 11-9, suite) |
 | `connectors-e2e.ts` | `--only connectors` | Connectors with the fake backend and mock API | the suite | 17 s (load 12-10, suite) |
 | `connectors-editor-e2e.ts` | `--only connectors-editor` | The grant editor | the suite | 51 s (load 10-10, suite) |

@@ -35,7 +35,7 @@ export function ToolSwitches(props: {
   const on = rows.filter((row) => row.on).length;
   return (
     <Collapsible>
-      <CollapsibleTrigger className="group/tools inline-flex items-center gap-1 px-1 text-xs text-muted-foreground hover:text-foreground" data-testid="tool-switches-toggle">
+      <CollapsibleTrigger className="group/tools inline-flex items-center gap-1 px-1 text-xs touch:min-h-11 text-muted-foreground hover:text-foreground" data-testid="tool-switches-toggle">
         <ChevronRightIcon className="size-3.5 transition-transform group-data-[panel-open]/tools:rotate-90 motion-reduce:transition-none" /> Tools: {on} of {rows.length} on
       </CollapsibleTrigger>
       <CollapsiblePanel>
