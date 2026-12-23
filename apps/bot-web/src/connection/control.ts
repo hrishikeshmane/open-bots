@@ -20,6 +20,7 @@ import { useSyncExternalStore } from "react";
 import { dropDirectorySnapshot } from "../lib/bots/directorySnapshot";
 import { readActiveEnvironmentPreference, subscribeActiveEnvironment } from "./activeEnvironment";
 import { forgetKept } from "./keptData";
+import { launcherFetch } from "./launcherGate";
 import { remoteConfig, runtimeConfigReady } from "./runtimeConfig";
 
 /** `{ [environmentId]: { url, token } }`. */
@@ -259,7 +260,7 @@ export function useLauncherControl(environmentId?: string | null): LauncherContr
 
 /** A typed client for the active server's launcher (or `control`), or null when this browser has no token for it. */
 export function launcherControlClient(control: LauncherControl | null = readLauncherControl()): ControlClient | null {
-  return control === null ? null : makeControlClient(control);
+  return control === null ? null : makeControlClient({ ...control, fetch: launcherFetch(control) });
 }
 
 /**

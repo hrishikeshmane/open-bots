@@ -267,6 +267,61 @@ describe("a page asks who holds the server's port, and gets an answer only its o
   });
 });
 
+describe("a page asks the same about the launcher itself, before it sends its key there", () => {
+  const about = (token, options = {}) => askFully(token, { serverPort: "launcher", ...options });
+  it("yes from its own launcher, whatever the server's port holds, with no look and no key in the question", async () => {
+    const before = looks;
+    const seen = [];
+    for (const answer of ["taken", "no", "yes"]) {
+      holds = answer;
+      assert.equal((await about(mine.token, { seen })).answer, "yes");
+    }
+    assert.equal(looks, before);
+    const sent = JSON.stringify(seen);
+    assert.ok(!sent.includes(mine.token.split(".")[1]) && !/authorization/i.test(sent), sent);
+    assert.deepEqual(JSON.parse(seen[0].init.body).about, "launcher");
+  });
+
+  it("still only from the same launcher process", async () => {
+    const first = await about(mine.token);
+    assert.equal((await about(mine.token, { since: first.since })).answer, "still");
+    // The next launcher of this install, with the same keys.
+    const next = await startControlServer({ port: 0, paths, launcherVersion: "test", t3Version: "test", dev: true, ensureOnStart: false, browsers });
+    try {
+      const at = { launcherPort: next.address().port };
+      const fresh = await about(mine.token, at);
+      assert.equal(fresh.answer, "yes");
+      assert.equal((await about(mine.token, { ...at, since: first.since })).answer, "yes");
+    } finally {
+      next.close();
+      next.closeAllConnections();
+    }
+  });
+
+  it("no proof or mark about the one is good for the other", async () => {
+    holds = "yes";
+    const [server, launcher] = [await askFully(mine.token), await about(mine.token)];
+    assert.equal((await about(mine.token, { since: server.since })).answer, "yes");
+    assert.equal((await askFully(mine.token, { since: launcher.since })).answer, "yes");
+    const swapped = (url, init) => fetch(url, { ...init, headers: { ...init.headers, origin: WEB }, body: JSON.stringify({ ...JSON.parse(init.body), about: undefined }) });
+    assert.equal((await about(mine.token, { answer: swapped })).answer, "unproved");
+  });
+
+  it("another program there can't say yes; a signed-out browser is told so; a made-up subject is refused", async () => {
+    const json = (body) => () => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+    assert.equal((await about(mine.token, { answer: json({ proof: "A".repeat(43), mark: "A".repeat(43) }) })).answer, "unproved");
+    assert.equal((await about(`obb_brw_${"3".repeat(16)}.${"s".repeat(43)}`)).answer, "unproved");
+    assert.equal((await raw({ id: mine.id, nonce: NONCE, about: "server" })).status, 400);
+  });
+
+  it("is counted apart, so a page that asks about the server too often still reaches its launcher", async () => {
+    const issued = browsers.issue({ agent: "Chrome/140 Linux", origin: WEB });
+    for (let asked = 0; asked < PROOFS_PER_MINUTE; asked += 1) await raw({ id: issued.browser.id, nonce: NONCE });
+    assert.equal(await ask(issued.token), "busy");
+    assert.equal((await about(issued.token)).answer, "yes");
+  });
+});
+
 describe("ids made up one after the other", () => {
   it("count together: past the cap everyone is told to wait, a known browser too, and never a yes", async () => {
     const dir = path.join(root, "all-ids");

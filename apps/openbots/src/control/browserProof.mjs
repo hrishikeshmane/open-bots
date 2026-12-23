@@ -22,9 +22,15 @@
 // that held the port when it asked first? Each answer comes with a `mark` for that, an HMAC only the
 // launcher can make or read, good with its own nonce alone. The page hands the first one back (`since`),
 // and the answer is then `still` when the server it stands for has run all the while.
+//
+// It asks the same way about the launcher itself (`about: "launcher"`) before it sends this browser's
+// launcher key to the launcher's port: while OpenBots is stopped another program can be there. The
+// answer is `yes`, `still` (the same launcher process) or `ended`. ABOUT_LAUNCHER is signed where the
+// server's port is, and is part of the mark, so neither proof nor mark is ever good for the other.
 import * as crypto from "node:crypto";
 
 export const PROOF_PATH = "/v1/browsers/proof";
+export const ABOUT_LAUNCHER = "launcher";
 export const PROOF_NONCE = /^[A-Za-z0-9_-]{43}$/;
 /** Questions about one id a minute, whether or not a browser has it. */
 export const PROOFS_PER_MINUTE = 600;
@@ -58,7 +64,7 @@ export const isSince = (since) => since === undefined || (typeof since?.nonce ==
  */
 export function answerProof({ id, origin, nonce, since, launcherPort, serverPort, token, known, seen, run }) {
   const decoy = crypto.createHmac("sha256", token).update(`${DECOY}\n${id}\n${origin}`).digest();
-  const markOf = (one) => crypto.createHmac("sha256", token).update([MARK, id, origin, one, run ?? ""].join("\n")).digest();
+  const markOf = (one) => crypto.createHmac("sha256", token).update([MARK, id, origin, one, serverPort, run ?? ""].join("\n")).digest();
   const browser = known(id, origin);
   const same = crypto.timingSafeEqual(markOf(since?.nonce ?? nonce), since === undefined ? Buffer.alloc(32) : Buffer.from(since.mark, "base64url"));
   const answer = browser?.ended === true ? "ended" : seen === "yes" && same && run !== null ? "still" : seen;

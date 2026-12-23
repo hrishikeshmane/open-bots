@@ -86,6 +86,10 @@ local request, JSON, from an allowed Origin; a phone's gets 403 `local_only`, on
   the launcher's own over the id, the Origin and the nonce, so nobody but the launcher can read it.
   Sent back later as `since: {nonce, mark}`, it turns a `yes` into `still` when that same process has
   run all along.
+- **`about: "launcher"`** asks about the launcher itself, before the page sends it this browser's key:
+  `yes`, `still` (the same launcher process) or `ended`. The word is signed where the server's port is,
+  and is part of the mark, so no answer about the one is good for the other. It starts no look at the
+  port and has its own 600 a minute.
 - **Nothing else is told**, to anyone: no pid and no program's name. An id nobody has, or one asked
   about from another Origin, gets a proof made with a key of the launcher's own, in the same shape and
   time. The one thing it can learn: the same nonce asked about twice gets another `mark` once the

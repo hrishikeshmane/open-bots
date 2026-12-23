@@ -10,11 +10,14 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 vi.mock("./activeEnvironment", () => ({ readActiveEnvironmentPreference: () => "env", subscribeActiveEnvironment: () => () => {} }));
 vi.mock("./keptData", () => ({ forgetKept: () => {} }));
 vi.mock("./runtimeConfig", () => ({ remoteConfig: () => null, runtimeConfigReady: Promise.resolve() }));
+// The launcher proves itself first (launcherGate.ts, tested on its own).
+vi.mock("@open-bots/bot-kit/control", async (actual) => ({ ...(await actual<typeof import("@open-bots/bot-kit/control")>()), askServerPort: async () => ({ answer: "yes", since: null }) }));
 vi.mock("../lib/bots/directorySnapshot", () => ({ dropDirectorySnapshot: () => {} }));
 
 const store = new Map<string, string>();
 Object.assign(globalThis, {
   window: {
+    location: { origin: "http://127.0.0.1:5174", hostname: "127.0.0.1" },
     localStorage: { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => void store.set(key, value), removeItem: (key: string) => void store.delete(key) },
     addEventListener: () => {},
     removeEventListener: () => {},

@@ -35,15 +35,11 @@ vi.mock("../../connection/client", () => ({
   },
 }));
 vi.mock("../../lib/commands", () => ({ runCommand: mocks.runCommand }));
-vi.mock("@open-bots/bot-kit/control", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  makeControlClient: () => ({ listBots: async () => ({ ok: true, value: mocks.listing.current }), removeBotFolder: mocks.removeBotFolder }),
-}));
 vi.mock("../../connection/control", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   readLauncherControl: () => mocks.control.current,
   useLauncherControl: () => mocks.control.current,
-  launcherControlClient: () => ({ listBots: async () => ({ ok: true, value: mocks.listing.current }) }),
+  launcherControlClient: () => ({ listBots: async () => ({ ok: true, value: mocks.listing.current }), removeBotFolder: mocks.removeBotFolder }),
   isPhoneCredential: () => false,
 }));
 vi.mock("../../lib/toast", () => ({ toast: mocks.toast }));

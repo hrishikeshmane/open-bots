@@ -13,7 +13,7 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import { botFolderProjectKey, dropVanished, joinBotRecords, reuseRecords, splitUnfinishedDeletes, type BotRecord } from "@open-bots/bot-kit/bots";
-import { makeControlClient, type BotsListing, type ControlClient } from "@open-bots/bot-kit/control";
+import { type BotsListing, type ControlClient } from "@open-bots/bot-kit/control";
 import type { BotState } from "@open-bots/bot-kit/domain";
 import type { EnvironmentId, ProjectSummary, ShellView } from "@open-bots/t3-adapter";
 import { Atom } from "effect/reactivity";
@@ -654,7 +654,7 @@ function rereadAfterTokenChange(client: ControlClient, environmentId: string): v
 }
 
 function acquireDriver(control: LauncherControl): () => void {
-  const client = makeControlClient(control);
+  const client = launcherControlClient(control)!;
   const environmentId = control.environmentId as EnvironmentId;
   const before = readWith.get(environmentId);
   readWith.set(environmentId, control.token);
@@ -850,7 +850,7 @@ export function useBotDirectory(): BotDirectory {
     if (environmentId !== null && core.directory.root !== null) rememberRoots(environmentId, core.directory.roots);
   }, [environmentId, core.directory.root, core.directory.roots]);
   useEffect(() => {
-    if (environmentId !== null && control !== null && !control.device && core.finishDeletes !== "") finishCutDeletes(environmentId, makeControlClient(control), core.finishDeletes.split("\n"));
+    if (environmentId !== null && control !== null && !control.device && core.finishDeletes !== "") finishCutDeletes(environmentId, launcherControlClient(control)!, core.finishDeletes.split("\n"));
   }, [core.finishDeletes, control, environmentId]);
 
   if (environmentId === null) return NO_SERVER.directory;
