@@ -38,11 +38,11 @@ const file = (name: string, mimeType: string) => ({ id: name, name, type: mimeTy
 let root: Root;
 let host: HTMLElement;
 let revoked: Array<string>;
+let made = 0;
 beforeEach(() => {
   vi.useFakeTimers();
   Object.assign(state, { allowed: false, fetched: [], asked: [], toasts: [] });
   revoked = [];
-  let made = 0;
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => `blob:mine-${(made += 1)}`, revokeObjectURL: (url: string) => void revoked.push(url) }));
   vi.stubGlobal("IntersectionObserver", undefined);
   window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
@@ -71,9 +71,25 @@ describe("a chat's files from the server", () => {
     expect(addresses()).toEqual(["blob:mine-1"]);
     await later(60_000);
     expect(state.fetched).toEqual([SIGNED]);
-    expect(revoked).toEqual([]);
+    // Scrolled away and back: the same picture at once, asked of nobody.
     await draw(null);
-    expect(revoked).toEqual(["blob:mine-1"]);
+    state.allowed = false;
+    await draw(createElement(AttachmentStrip, { environmentId: ENV, attachments: [file("dot.png", "image/png")] }));
+    expect(addresses()).toEqual(["blob:mine-1"]);
+    expect(state.fetched).toEqual([SIGNED]);
+    expect(revoked).toEqual([]);
+  });
+
+  it("keeps the newest pictures, and never lets go of one on screen", async () => {
+    state.allowed = true;
+    const strip = (names: ReadonlyArray<string>) => createElement(AttachmentStrip, { environmentId: ENV, attachments: names.map((name) => file(name, "image/png")) });
+    await draw(createElement("div", null, createElement("div", { key: "stays" }, strip(["stays"]))));
+    const [stays] = addresses();
+    for (let at = 0; at < 13; at += 1) await draw(createElement("div", null, createElement("div", { key: "stays" }, strip(["stays"])), createElement("div", { key: at }, strip(Array.from({ length: 10 }, (_, n) => `more-${at}-${n}`)))));
+    // 131 were loaded, and the one from the test before: the oldest that nobody shows went.
+    expect(revoked.length).toBeGreaterThanOrEqual(11);
+    expect(revoked).not.toContain(stays);
+    expect(addresses()).toContain(stays);
   });
 
   it("a file's chip carries no address; a tap opens the tab and sends it there only after the question", async () => {

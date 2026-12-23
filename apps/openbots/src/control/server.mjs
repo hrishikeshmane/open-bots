@@ -174,7 +174,7 @@ import { activeRemote, remoteUrls } from "../remote/config.mjs";
 import { isRemoteRequest, ownerRefusal, remoteAuthority } from "../remote/requests.mjs";
 import { createDevices, deviceMayCall, isNativeClient } from "./devices.mjs";
 import { BROWSER_ID, browserMayCall, browserView, createBrowsers } from "./browsers.mjs";
-import { answerProof, PROOF_NONCE, PROOF_PATH, PROOFS_PER_MINUTE } from "./browserProof.mjs";
+import { ALL_PROOFS_PER_MINUTE, answerProof, isSince, PROOF_NONCE, PROOF_PATH, PROOFS_PER_MINUTE, sharedLook } from "./browserProof.mjs";
 import { bearerBucket, createBearerLimiter } from "./bearerLimit.mjs";
 import { createTickets, TICKET_REFUSALS } from "./tickets.mjs";
 import { createPairingRequests, REQUEST_REFUSALS } from "./pairingRequests.mjs";
@@ -445,6 +445,8 @@ export async function startControlServer({
   const browserRegistry = browsers ?? createBrowsers({ controlDir: paths.controlDir });
   const limiter = bearerLimiter ?? createBearerLimiter();
   const proofLimiter = createBearerLimiter({ limit: PROOFS_PER_MINUTE });
+  const allProofs = createBearerLimiter({ limit: ALL_PROOFS_PER_MINUTE });
+  const lookAtServer = serverPort === null ? null : sharedLook(serverPort.look);
   const bucketOf = (presented) => bearerBucket(presented, (kind, id) => (kind === "obb" ? browserRegistry.knows(id) : registry.get(id) !== null));
   /** POST /v1/devices/claim: the one call without a bearer, at most this many a minute in total. */
   const claimTimes = [];
@@ -1093,14 +1095,15 @@ export async function startControlServer({
         if (isRemote) return send(response, 403, { error: "This works only on your computer.", code: "local_only" }, cors);
         if (origin === undefined) return send(response, 403, { error: "only the OpenBots web app asks about the server's port", code: "browser_only" }, cors);
         const body = await readJson(request, 1024);
-        if (typeof body?.id !== "string" || !BROWSER_ID.test(body.id) || typeof body.nonce !== "string" || !PROOF_NONCE.test(body.nonce)) return send(response, 400, { error: "id: a browser's id; nonce: 43 base64url characters" }, cors);
+        if (typeof body?.id !== "string" || !BROWSER_ID.test(body.id) || typeof body.nonce !== "string" || !PROOF_NONCE.test(body.nonce) || !isSince(body.since)) return send(response, 400, { error: "id: a browser's id; nonce: 43 base64url characters; since: an earlier { nonce, mark }" }, cors);
         if (serverPort === null) return send(response, 503, { error: "this launcher runs no server" }, cors);
         // Counted by the id asked about, known or not: the limit is no list of ids either.
-        const wait = proofLimiter.retryAfter(body.id);
+        const wait = Math.max(allProofs.retryAfter("all"), proofLimiter.retryAfter(body.id));
         if (wait > 0) return send(response, 429, { error: "too many questions; wait a minute", code: "rate_limited" }, { ...cors, "retry-after": String(Math.ceil(wait / 1000)) });
         proofLimiter.fail(body.id);
-        const proof = answerProof({ id: body.id, origin, nonce: body.nonce, launcherPort: boundPort, serverPort: serverPort.port, token, known: browserRegistry.secretOf, look: serverPort.look });
-        return send(response, 200, { proof }, cors);
+        allProofs.fail("all");
+        const seen = await lookAtServer();
+        return send(response, 200, answerProof({ id: body.id, origin, nonce: body.nonce, since: body.since, launcherPort: boundPort, serverPort: serverPort.port, token, known: browserRegistry.secretOf, seen, run: serverPort.run() }), cors);
       }
       // A browser on this computer asks to connect (pairingRequests.mjs). No bearer, so it grants
       // nothing by itself: only the code typed on the computer approves it. A local request from an

@@ -134,7 +134,7 @@ function sharedServerPort() {
   const url = readEndpoints(paths).t3;
   if (!url) return null;
   const guard = createServerGuard({ port: Number(new URL(url).port), pids: sharedServerPids });
-  return { port: guard.port, look: () => serverAnswer(guard) };
+  return { port: guard.port, look: () => serverAnswer(guard), run: () => sharedServerPids().join(" ") || null };
 }
 
 const log = (message) => process.stdout.write(`[control-sidecar] ${message}\n`);

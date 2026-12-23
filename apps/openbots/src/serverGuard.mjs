@@ -43,8 +43,9 @@ export function createServerGuard({ port, pids, platform = process.platform, che
       if (!CHECKED_PLATFORMS.has(platform)) return { peer: "ours", reason: null };
       return peer(port, localPort, { pids: pids(), platform, ...(procRoot === undefined ? {} : { procRoot }) });
     },
-    check() {
-      const listener = check(port, { pids: pids(), platform, ...(procRoot === undefined ? {} : { procRoot }) });
+    /** `names: false`: the reason names no other process. Finding it means reading every process on the computer. */
+    check({ names = true } = {}) {
+      const listener = check(port, { pids: pids(), platform, names, ...(procRoot === undefined ? {} : { procRoot }) });
       if (!listener.supported) {
         return CHECKED_PLATFORMS.has(platform) ? { ok: false, exposed: true, told: false, reason: `can't tell who holds 127.0.0.1:${port} (${listener.reason})` } : { ok: true, exposed: false, reason: null };
       }

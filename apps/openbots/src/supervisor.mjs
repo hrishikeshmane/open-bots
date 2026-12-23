@@ -5,6 +5,7 @@
 //
 // Usage (internal): node supervisor.mjs <run-dir>/supervisor.json
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -120,6 +121,8 @@ function writeState(extra = {}) {
   writeWhole(statePath, `${JSON.stringify(state, null, 2)}\n`);
 }
 
+/** Names the current T3 child and no other, in this launcher or the next (control/browserProof.mjs); null while there is none. */
+let serverRun = null;
 /** When the current T3 child was started (ISO), for the control API's health. */
 let t3StartedAtIso = null;
 
@@ -146,6 +149,7 @@ function launch() {
     env: serverEnv,
     stdio: ["ignore", log, log],
   });
+  serverRun = randomUUID();
   fs.closeSync(log);
   writeState();
   // /v1/health says when the server started (and nothing while it is down).
@@ -154,6 +158,7 @@ function launch() {
   child.on("exit", (code, signal) => {
     note(`server exited (code ${code}, signal ${signal})`);
     child = null;
+    serverRun = null;
     markChanged(["v1", "health"]);
     if (stopping) return;
     if (Date.now() - startedAt > HEALTHY_AFTER_MS) backoffMs = MIN_BACKOFF_MS;
@@ -542,7 +547,7 @@ if (config.control) {
       onRemoteOff: () => void remoteManager.tick(),
       defaultClickOrigin: webOrigin,
       // A page asks this before it sends the server anything (control/browserProof.mjs).
-      serverPort: { port: serverGuard.port, look: () => serverAnswer(serverGuard) },
+      serverPort: { port: serverGuard.port, look: () => serverAnswer(serverGuard), run: () => serverRun },
       t3StartedAt: () => (child === null ? null : t3StartedAtIso),
       stopping: () => stoppingFor,
       onError: (error) => note(`control API error: ${error?.message ?? error}`),

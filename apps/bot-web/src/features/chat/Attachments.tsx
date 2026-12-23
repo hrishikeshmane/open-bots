@@ -37,26 +37,23 @@ const NEAR = "1000px";
  * was asked about (`t3.beforeSend`, `t3.fetchFile`): an element that had it as its own `src` or
  * `href` would send it again by itself, a tab in the background or a tap later.
  */
-function useServerFile<A>(url: string | null, load: (url: string, signal: AbortSignal) => Promise<A>, done?: (value: A) => void): { readonly near: (node: Element | null) => void; readonly value: A | null } {
+function useServerFile<A>(url: string | null, load: (url: string, signal: AbortSignal) => Promise<A>): { readonly near: (node: Element | null) => void; readonly value: A | null } {
   const [node, setNode] = useState<Element | null>(null);
   const [value, setValue] = useState<A | null>(null);
-  const latest = useRef({ url, load, done });
+  const latest = useRef({ url, load });
   useEffect(() => {
-    latest.current = { url, load, done };
+    latest.current = { url, load };
   });
   const ready = url !== null;
   useEffect(() => {
     if (!ready || node === null) return;
     const abort = new AbortController();
     let timer = 0;
-    let got: A | null = null;
     // The address is renewed while it is on screen; what was loaded stays.
     const attempt = () =>
       latest.current.load(latest.current.url!, abort.signal).then(
         (next) => {
-          got = next;
-          if (abort.signal.aborted) latest.current.done?.(next);
-          else setValue(() => next);
+          if (!abort.signal.aborted) setValue(() => next);
         },
         () => {
           if (!abort.signal.aborted) timer = window.setTimeout(attempt, ASK_AGAIN_MS);
@@ -79,20 +76,37 @@ function useServerFile<A>(url: string | null, load: (url: string, signal: AbortS
       abort.abort();
       observer?.disconnect();
       window.clearTimeout(timer);
-      if (got !== null) latest.current.done?.(got);
       setValue(null);
     };
   }, [ready, node]);
   return { near: setNode, value };
 }
 
-/** A picture's bytes as an address of this page's own. */
-const loadPicture = async (url: string, signal: AbortSignal): Promise<string> => {
+/**
+ * The pictures a chat has shown, by attachment, each as an address of this page's own: a row that
+ * scrolls out and back in shows its picture at once, as one with the server's own address did from the
+ * browser's memory. Past either bound the oldest that no row shows goes.
+ */
+const PICTURES_KEPT = 120;
+const PICTURE_BYTES_KEPT = 64 * 1024 * 1024;
+const pictures = new Map<string, { readonly url: string; readonly bytes: number; shown: number }>();
+
+async function loadPicture(key: string, url: string, signal: AbortSignal): Promise<string> {
   const response = await t3.fetchFile(url, { signal });
   if (!response.ok) throw new Error(`the server answered ${response.status}`);
-  return URL.createObjectURL(await response.blob());
-};
-const letGo = (url: string) => URL.revokeObjectURL(url);
+  const blob = await response.blob();
+  // Two rows may load it together: one copy stays.
+  if (!pictures.has(key)) pictures.set(key, { url: URL.createObjectURL(blob), bytes: blob.size, shown: 0 });
+  let bytes = [...pictures.values()].reduce((total, picture) => total + picture.bytes, 0);
+  for (const [old, picture] of pictures) {
+    if (pictures.size <= PICTURES_KEPT && bytes <= PICTURE_BYTES_KEPT) break;
+    if (picture.shown > 0 || old === key) continue;
+    pictures.delete(old);
+    bytes -= picture.bytes;
+    URL.revokeObjectURL(picture.url);
+  }
+  return pictures.get(key)!.url;
+}
 
 /** Opens a server's file in a new tab: the tab at once (the tap allows it), its address once the server was asked about. */
 function openServerFile(url: string): void {
@@ -121,7 +135,17 @@ function AttachmentImage(props: {
   );
   const url = useAtomValue(t3.thread.attachmentUrlAtom(props.environmentId, ref));
   const { onUrl } = props;
-  const { near, value: ready } = useServerFile(url.status === "ready" ? url.url : null, loadPicture, letGo);
+  const key = `${props.environmentId} ${props.attachment.id}`;
+  const kept = pictures.get(key)?.url ?? null;
+  const load = useCallback((from: string, signal: AbortSignal) => loadPicture(key, from, signal), [key]);
+  const { near, value: loaded } = useServerFile(kept === null && url.status === "ready" ? url.url : null, load);
+  const ready = kept ?? loaded;
+  useEffect(() => {
+    const picture = ready === null ? undefined : pictures.get(key);
+    if (picture === undefined) return;
+    picture.shown += 1;
+    return () => void (picture.shown -= 1);
+  }, [key, ready]);
   useEffect(() => {
     if (ready !== null) onUrl(props.attachment.id, ready);
   }, [onUrl, props.attachment.id, ready]);

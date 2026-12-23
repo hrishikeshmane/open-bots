@@ -5,9 +5,10 @@
  * (apps/openbots/src/control/browserProof.mjs has the whole scheme). A program on the launcher's
  * port learns nothing from the question and can't answer yes.
  */
-export const PROOF_ANSWERS = ["yes", "no", "taken", "ended"] as const;
+export const PROOF_ANSWERS = ["yes", "still", "no", "taken", "ended"] as const;
 /**
- * `yes`: our server holds its port. `no`: nobody does (it is down, or starting). `taken`: another
+ * `yes`: our server holds its port. `still`: and it is the process that held it when `since` was
+ * answered. `no`: nobody does (it is down, or starting). `taken`: another
  * program does. `ended`: this browser was signed out. `unproved`: something answered without a proof
  * (another program on the launcher's port). `silent`: nothing answered. `busy`: it was asked too often
  * this minute, so it didn't look (also what anything else there could say: it is never a yes).
@@ -40,6 +41,18 @@ export interface ServerPortQuestion {
   /** The page's origin, which the browser puts on the request itself. */
   readonly origin: string;
   readonly serverPort: number;
+  /** An earlier answer's (ServerPortReply): is it still that server? */
+  readonly since?: ProofSince | undefined;
+}
+
+/** What an answer is asked about later with: its nonce, and the launcher's mark for the server that ran then. */
+export interface ProofSince {
+  readonly nonce: string;
+  readonly mark: string;
+}
+export interface ServerPortReply {
+  readonly answer: ServerPortAnswer;
+  readonly since: ProofSince | null;
 }
 
 /** Asks once. Never throws. */
@@ -48,32 +61,35 @@ export async function askServerPort(
   // A plain fetch on purpose, as redeemPairingTicket.
   // @effect-diagnostics-next-line globalFetch:off
   fetchImpl: typeof globalThis.fetch = (url, init) => globalThis.fetch(url, init),
-): Promise<ServerPortAnswer> {
+): Promise<ServerPortReply> {
+  const not = (answer: ServerPortAnswer): ServerPortReply => ({ answer, since: null });
   const [, id, secret] = OWN_KEY.exec(question.token) ?? [];
-  if (id === undefined || secret === undefined) return "unproved";
+  if (id === undefined || secret === undefined) return not("unproved");
   const launcher = new URL(question.launcherUrl);
   const nonce = base64url(crypto.getRandomValues(new Uint8Array(32)));
   let proof: Uint8Array<ArrayBuffer> | null;
+  let mark: unknown;
   try {
     const response = await fetchImpl(`${launcher.origin}/v1/browsers/proof`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id, nonce }),
+      body: JSON.stringify({ id, nonce, ...(question.since ? { since: question.since } : {}) }),
       redirect: "error",
       signal: AbortSignal.timeout(PROOF_TIMEOUT_MS),
     });
-    if (response.status === 429) return "busy";
-    const body = (await response.json().catch(() => null)) as { proof?: unknown } | null;
+    if (response.status === 429) return not("busy");
+    const body = (await response.json().catch(() => null)) as { proof?: unknown; mark?: unknown } | null;
+    mark = body?.mark;
     proof = typeof body?.proof === "string" ? fromBase64url(body.proof) : null;
   } catch {
-    return "silent";
+    return not("silent");
   }
-  if (proof === null) return "unproved";
+  if (proof === null) return not("unproved");
   const key = await proofKey(secret);
   for (const answer of PROOF_ANSWERS) {
     const signed = [LABEL, question.origin, id, Number(launcher.port || 80), question.serverPort, nonce, answer].join("\n");
     // `verify` compares in constant time.
-    if (await crypto.subtle.verify("HMAC", key, proof, bytes(signed))) return answer;
+    if (await crypto.subtle.verify("HMAC", key, proof, bytes(signed))) return { answer, since: typeof mark === "string" ? { nonce, mark } : null };
   }
-  return "unproved";
+  return not("unproved");
 }

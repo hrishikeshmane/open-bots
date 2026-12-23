@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { makeServerGate, onIpv4, onThisComputer } from "./askFirst.ts";
+import { makeServerGate, onIpv4, onThisComputer, type Asked } from "./askFirst.ts";
 
 /** A browser's WebSocket as far as the gate uses one, opened and closed by the test. */
 class FakeSocket extends EventTarget {
@@ -33,15 +33,17 @@ const settle = async () => {
   for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
 };
 
-function setup(answer: () => Promise<void>) {
+function setup(answer: (since?: Asked) => Promise<Asked>) {
   const asked: Array<string> = [];
+  const since: Array<Asked | undefined> = [];
   const sent: Array<string> = [];
   const sockets: Array<FakeSocket> = [];
   const state = { answer };
   const gate = makeServerGate({
-    askFirst: (url) => {
+    askFirst: (url, before) => {
       asked.push(url);
-      return state.answer();
+      since.push(before);
+      return state.answer(before);
     },
     fetch: (async (input: string | Request) => {
       sent.push(typeof input === "string" ? input : input.url);
@@ -53,9 +55,12 @@ function setup(answer: () => Promise<void>) {
       return socket as unknown as WebSocket;
     },
   });
-  return { gate, asked, sent, sockets, state };
+  return { gate, asked, since, sent, sockets, state };
 }
-const yes = async () => {};
+/** The same server all along: `still` for whoever asks with an earlier yes. */
+const yes = async (since?: Asked): Promise<Asked> => ({ still: since !== undefined, answer: "run 1" });
+/** A server, but not the one that ran at the first question. */
+const another = async (): Promise<Asked> => ({ still: false, answer: "run 2" });
 const no = async () => Promise.reject(new Error("another program has its port"));
 const silent = async () => Promise.reject(Object.assign(new Error("nobody answered"), { unanswered: true }));
 
@@ -142,10 +147,11 @@ describe("an open socket stands for the server", () => {
     return socket;
   };
 
-  it("after a second yes right after it opened: no question for each request, until it closes", async () => {
+  it("once the server of the first yes still ran after it opened: no question for each request, until it closes", async () => {
     const kit = setup(yes);
     const socket = await open(kit);
     expect(kit.asked).toHaveLength(2);
+    expect(kit.since).toEqual([undefined, { still: false, answer: "run 1" }]);
     await kit.gate.fetch(`${SERVER}/api/x`);
     await kit.gate.before(`${SERVER}/api/assets/a`);
     expect(kit.asked).toHaveLength(2);
@@ -181,19 +187,31 @@ describe("an open socket stands for the server", () => {
     await expect(kit.gate.fetch(`${SERVER}/api/x`)).rejects.toThrow("another program");
   });
 
-  it("a second yes that came late says nothing about who accepted it: requests stay asked about", async () => {
+  it("a yes of another server's closes it: the first one ended, so what accepted it may be anything", async () => {
     const kit = setup(yes);
-    let late: () => void = () => {};
     kit.gate.socket(SOCKET);
     await settle();
-    kit.state.answer = () => new Promise<void>((resolve) => (late = resolve));
+    kit.state.answer = another;
     kit.sockets[0]!.open();
-    await vi.advanceTimersByTimeAsync(1_500);
-    late();
+    await settle();
+    expect(kit.sockets[0]!.readyState).toBe(3);
+  });
+
+  it("however late the second answer comes: requests are asked about until then, and no more after it", async () => {
+    const kit = setup(yes);
+    kit.gate.socket(SOCKET);
+    await settle();
+    let late: (asked: Asked) => void = () => {};
+    const slow = () => new Promise<Asked>((resolve) => (late = resolve));
+    kit.state.answer = slow;
+    kit.sockets[0]!.open();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(kit.sockets[0]!.readyState).toBe(1);
+    late({ still: true, answer: "run 1" });
     await settle();
     kit.state.answer = no;
-    await expect(kit.gate.fetch(`${SERVER}/api/x`)).rejects.toThrow("another program");
-    expect(kit.sockets[0]!.readyState).toBe(1);
+    await kit.gate.fetch(`${SERVER}/api/x`);
+    expect(kit.sent).toEqual([`${SERVER}/api/x`]);
   });
 
   it("nobody answering keeps it open and asks again", async () => {
@@ -212,12 +230,24 @@ describe("an open socket stands for the server", () => {
 
 describe("a computer's own addresses", () => {
   it("knows this computer however it is spelled, and nothing else", () => {
-    for (const host of ["127.0.0.1", "127.0.0.2", "localhost", "a.localhost", "[::1]", "0.0.0.0", "[::]"]) expect(onThisComputer(`http://${host}:4773/x`), host).toBe(true);
-    for (const host of ["box.tail1234.ts.net", "192.168.1.4", "127.0.0.1.example.com", "localhost.example.com", "10.0.0.1"]) expect(onThisComputer(`https://${host}/x`), host).toBe(false);
+    for (const host of ["127.0.0.1", "127.0.0.2", "127.1", "2130706433", "localhost", "localhost.", "a.localhost", "a.localhost.", "[::1]", "[::ffff:127.0.0.1]", "[::127.0.0.1]", "0.0.0.0", "0", "[::]", "[::ffff:0.0.0.0]"])
+      for (const scheme of ["http", "https", "ws", "wss"]) expect(onThisComputer(`${scheme}://${host}:4773/x`, undefined), `${scheme} ${host}`).toBe(true);
+    for (const host of ["box.tail1234.ts.net", "192.168.1.4", "127.0.0.1.example.com", "localhost.example.com", "10.0.0.1", "[::ffff:10.0.0.1]", "[fd00::1]"]) expect(onThisComputer(`https://${host}/x`, "localhost"), host).toBe(false);
+  });
+
+  it("on a page of this computer a plain http name is asked about too; https and another computer's number are elsewhere", () => {
+    for (const page of ["127.0.0.1", "localhost", "[::1]"]) {
+      for (const url of ["http://my-laptop:4773", "ws://my-laptop.local:4773/ws", "http://something-new.test:4773"]) expect(onThisComputer(url, page), url).toBe(true);
+      for (const url of ["https://my-laptop.ts.net", "wss://my-laptop.ts.net/ws", "http://192.168.1.4:4773", "http://[fd00::1]:4773"]) expect(onThisComputer(url, page), url).toBe(false);
+    }
+    // A phone's page, and code with no page at all, ask only about what is plainly this computer.
+    for (const page of ["box.tail1234.ts.net", undefined]) expect(onThisComputer("http://my-laptop:4773", page), String(page)).toBe(false);
   });
 
   it("goes to 127.0.0.1, the one address OpenBots listens on, whatever else has the same port on [::1]", async () => {
     expect(onIpv4("http://localhost:4773/a?b=1")).toBe("http://127.0.0.1:4773/a?b=1");
+    expect(onIpv4("http://localhost.:4773/a")).toBe("http://127.0.0.1:4773/a");
+    expect(onIpv4("http://[::ffff:127.0.0.1]:4773/a")).toBe("http://127.0.0.1:4773/a");
     expect(onIpv4("ws://[::1]:4773/ws")).toBe("ws://127.0.0.1:4773/ws");
     expect(onIpv4("https://box.tail1234.ts.net/x")).toBe("https://box.tail1234.ts.net/x");
     const { gate, asked, sent, sockets } = setup(yes);

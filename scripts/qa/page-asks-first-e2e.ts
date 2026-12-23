@@ -16,6 +16,8 @@
 //              number: it connects, and that server hears nothing;
 //   tunnel     the three ports carried to a second browser, as `ssh -L` with the same numbers does: it
 //              connects. With the launcher's port not carried: it sends the server nothing, and says so;
+//   many       nine tabs at once: a browser opens six connections to one address, and each tab holds one
+//              to the launcher. Every one connects;
 //   restart    `--restarts` ordinary ends of the server (killed after a minute's health, or the launcher
 //              waits longer each time): how long until the page is back, and what its questions took.
 //
@@ -425,7 +427,7 @@ try {
       };
     };
     const [serverRoad, launcherRoad, webRoad] = [await carry(ports.t3), await carry(ports.control), await carry(ports.web)];
-    const mapped = ([[ports.t3, serverRoad], [ports.control, launcherRoad], [ports.web, webRoad]] as const).map(([port, road]) => `MAP 127.0.0.1:${port} 127.0.0.1:${road.at}`).join(", ");
+    const mapped = ([[ports.t3, serverRoad], [ports.control, launcherRoad], [ports.web, webRoad]] as const).flatMap(([port, road]) => ["127.0.0.1", "localhost"].map((host) => `MAP ${host}:${port} 127.0.0.1:${road.at}`)).join(", ");
     away = await launchChrome({ args: [`--host-resolver-rules=${mapped}`] });
     const far = await newTab(pairLink(), away);
     await far.page.waitFor("[data-testid=app-shell]", { timeout: 60_000 }).catch(() => undefined);
@@ -445,6 +447,17 @@ try {
     away.close();
     for (const road of [serverRoad, webRoad]) road.end();
   }
+
+  const many = [first, second];
+  let late: string | null = null;
+  while (many.length < 9 && late === null) {
+    const tab = await newTab(`${web}/bots/${SLUG}`);
+    many.push(tab);
+    const connected = await until(`tab ${many.length} to connect`, async () => tab.sockets.count() > 0 && (await tab.page.evaluate(CONNECTED)), 30_000, 100).then(() => true, () => false);
+    if (!connected) late = `tab ${many.length}: ${String(await tab.page.evaluate("document.body.innerText.slice(0, 300)"))}`;
+  }
+  check("many: nine tabs of one browser are all connected", late === null, late);
+  for (const tab of many.slice(2)) await tab.page.close();
 
   const times: Array<{ readonly up: number; readonly back: number; readonly asked: number }> = [];
   for (let restart = 1; restart <= Number(values.restarts); restart += 1) {

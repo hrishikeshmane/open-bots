@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
 import { askServerPort } from "../../../packages/bot-kit/src/control/serverProof.ts";
-import { ANSWERS, answerProof, PROOF_PATH, PROOFS_PER_MINUTE, proofKey, proofOf, serverAnswer } from "../src/control/browserProof.mjs";
+import { ALL_PROOFS_PER_MINUTE, ANSWERS, answerProof, PROOF_PATH, PROOFS_PER_MINUTE, proofKey, proofOf, serverAnswer, sharedLook } from "../src/control/browserProof.mjs";
 import { BROWSERS_FILE, createBrowsers, ENDED_MS } from "../src/control/browsers.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { startControlServer } from "../src/control/server.mjs";
@@ -31,6 +31,7 @@ const paths = controlPaths(resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: 
 let clock = Date.now();
 let holds = "yes";
 let looks = 0;
+let run = "run 1";
 let server;
 let port;
 let browsers;
@@ -47,7 +48,7 @@ before(async () => {
   };
   mine = issue(WEB);
   other = issue(OTHER_WEB);
-  server = await startControlServer({ port: 0, paths, launcherVersion: "test", t3Version: "test", dev: true, ensureOnStart: false, browsers, serverPort: { port: SERVER_PORT, look: () => ((looks += 1), holds) } });
+  server = await startControlServer({ port: 0, paths, launcherVersion: "test", t3Version: "test", dev: true, ensureOnStart: false, browsers, serverPort: { port: SERVER_PORT, look: () => ((looks += 1), holds), run: () => run } });
   port = server.address().port;
 });
 after(() => {
@@ -68,8 +69,9 @@ const raw = (body, headers = {}, method = "POST") =>
     request.end(payload);
   });
 /** The page's own question, its Origin put on as a browser does. `seen`: what went out. */
-const ask = (token, { origin = WEB, serverPort = SERVER_PORT, launcherPort = port, answer, seen } = {}) =>
-  askServerPort({ launcherUrl: `http://127.0.0.1:${launcherPort}`, token, origin, serverPort }, async (url, init) => {
+const ask = async (token, options) => (await askFully(token, options)).answer;
+const askFully = (token, { origin = WEB, serverPort = SERVER_PORT, launcherPort = port, answer, seen, since } = {}) =>
+  askServerPort({ launcherUrl: `http://127.0.0.1:${launcherPort}`, token, origin, serverPort, since }, async (url, init) => {
     seen?.push({ url: String(url), init });
     return answer ? answer(url, init) : fetch(url, { ...init, headers: { ...init.headers, origin } });
   });
@@ -95,6 +97,39 @@ describe("a page asks who holds the server's port, and gets an answer only its o
       assert.deepEqual(Object.keys(JSON.parse(init.body)).sort(), ["id", "nonce"]);
     }
     assert.notEqual(JSON.parse(seen[0].init.body).nonce, JSON.parse(seen[1].init.body).nonce);
+  });
+
+  it("asked again with an earlier answer's mark: still only while the same server process runs", async () => {
+    holds = "yes";
+    const first = await askFully(mine.token);
+    assert.equal(first.answer, "yes");
+    const again = await askFully(mine.token, { since: first.since });
+    assert.equal(again.answer, "still");
+    // Later too, from either answer.
+    assert.equal(await ask(mine.token, { since: again.since }), "still");
+    // Another process now: a yes, and not still. Its own mark is good from then on.
+    run = "run 2";
+    const other2 = await askFully(mine.token, { since: first.since });
+    assert.equal(other2.answer, "yes");
+    assert.equal(await ask(mine.token, { since: other2.since }), "still");
+    // Nobody runs: whatever the look says, no still.
+    run = null;
+    const none = await askFully(mine.token, { since: other2.since });
+    assert.equal(none.answer, "yes");
+    assert.equal(await ask(mine.token, { since: none.since }), "yes");
+    run = "run 1";
+    for (const answer of ["no", "taken"]) {
+      holds = answer;
+      assert.equal(await ask(mine.token, { since: first.since }), answer);
+    }
+    holds = "yes";
+    // A mark is good only with its nonce, its browser and its Origin; a made-up one never is.
+    const { nonce, mark } = first.since;
+    assert.equal(await ask(mine.token, { since: { nonce: NONCE, mark } }), "yes");
+    assert.equal(await ask(mine.token, { since: { nonce, mark: crypto.randomBytes(32).toString("base64url") } }), "yes");
+    assert.equal(await ask(other.token, { origin: OTHER_WEB, since: first.since }), "yes");
+    assert.equal(await ask(browsers.issue({ agent: "Firefox/140 Linux", origin: WEB }).token, { since: first.since }), "yes");
+    for (const since of [{ nonce }, { nonce, mark: "short" }, null, "x"]) assert.equal((await raw({ id: mine.id, nonce: NONCE, since })).status, 400, JSON.stringify(since));
   });
 
   it("a program on the launcher's port can't answer yes: made up, an old proof, another browser's, another port's, or none", async () => {
@@ -131,6 +166,7 @@ describe("a page asks who holds the server's port, and gets an answer only its o
     const shape = async (id, origin) => {
       const { status, body, headers } = await raw({ id, nonce: NONCE }, { origin });
       assert.match(body.proof, /^[A-Za-z0-9_-]{43}$/);
+      assert.match(body.mark, /^[A-Za-z0-9_-]{43}$/);
       return { status, keys: Object.keys(body), length: headers["content-length"], proof: body.proof };
     };
     const known = await shape(mine.id, WEB);
@@ -141,6 +177,8 @@ describe("a page asks who holds the server's port, and gets an answer only its o
       // Asked twice with one nonce it answers the same, as a known one does.
       assert.equal((await shape(id, origin)).proof, got.proof);
     }
+    // Asked about from another Origin, the answer can't be read even with that browser's own secret.
+    assert.equal(await ask(mine.token, { origin: OTHER_WEB }), "unproved");
     // And the port is looked at for every one of them.
     const from = looks;
     await shape(unknown, WEB);
@@ -159,7 +197,7 @@ describe("a page asks who holds the server's port, and gets an answer only its o
   });
 
   it("an unknown id's proof is made with this launcher's own token, so nobody else can work it out", () => {
-    const made = (token) => answerProof({ id: mine.id, origin: WEB, nonce: NONCE, launcherPort: 1, serverPort: 2, token, known: () => null, look: () => "yes" });
+    const made = (token) => answerProof({ id: mine.id, origin: WEB, nonce: NONCE, launcherPort: 1, serverPort: 2, token, known: () => null, seen: "yes", run: "run 1" }).proof;
     assert.equal(made("one"), made("one"));
     assert.notEqual(made("one"), made("two"));
   });
@@ -226,6 +264,94 @@ describe("a page asks who holds the server's port, and gets an answer only its o
     assert.deepEqual(await statuses(known), [200, 429]);
     assert.deepEqual(await statuses(unknown), [200, 429]);
     assert.equal(await ask(browsers.issue({ agent: "Chrome/140 Linux", origin: WEB }).token), "yes");
+  });
+});
+
+describe("ids made up one after the other", () => {
+  it("count together: past the cap everyone is told to wait, a known browser too, and never a yes", async () => {
+    const dir = path.join(root, "all-ids");
+    fs.mkdirSync(path.join(dir, "opne-bots-dev"), { recursive: true });
+    const own = controlPaths(resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(dir, "opne-bots-dev") } }), { home: dir });
+    ensureControlToken(own.controlDir);
+    addAllowedOrigins(own.controlDir, [WEB]);
+    const registry = createBrowsers({ controlDir: own.controlDir });
+    const signedIn = registry.issue({ agent: "Chrome/140 Linux", origin: WEB });
+    const one = await startControlServer({ port: 0, paths: own, launcherVersion: "test", t3Version: "test", dev: true, ensureOnStart: false, browsers: registry, serverPort: { port: SERVER_PORT, look: () => "yes", run: () => "run 1" } });
+    const at = one.address().port;
+    const agent = new http.Agent({ keepAlive: true, maxSockets: 16 });
+    const post = (id) =>
+      new Promise((resolve, reject) => {
+        const payload = JSON.stringify({ id, nonce: NONCE });
+        const request = http.request({ agent, host: "127.0.0.1", port: at, method: "POST", path: PROOF_PATH, headers: { "content-type": "application/json", "content-length": payload.length, origin: WEB } }, (response) => (response.resume(), response.on("end", () => resolve(response.statusCode))));
+        request.on("error", reject);
+        request.end(payload);
+      });
+    const page = async () => (await askServerPort({ launcherUrl: `http://127.0.0.1:${at}`, token: signedIn.token, origin: WEB, serverPort: SERVER_PORT }, (url, init) => fetch(url, { ...init, headers: { ...init.headers, origin: WEB } }))).answer;
+    try {
+      assert.equal(await page(), "yes");
+      const made = Array.from({ length: ALL_PROOFS_PER_MINUTE - 1 }, (_, index) => `brw_${index.toString(16).padStart(16, "0")}`);
+      assert.deepEqual([...new Set(await Promise.all(made.map(post)))], [200]);
+      assert.equal(await post(`brw_${"f".repeat(16)}`), 429);
+      assert.equal(await page(), "busy");
+    } finally {
+      agent.destroy();
+      one.close();
+      one.closeAllConnections();
+    }
+  });
+});
+
+describe("many who ask at once", () => {
+  it("each is answered by a look that began after it asked, and those who wait share one", async () => {
+    const waiting = [];
+    let looked = 0;
+    const look = sharedLook(() => (looked += 1), { now: () => 0, later: (go) => waiting.push(go) });
+    const first = [look(), look(), look()];
+    assert.equal(looked, 0);
+    waiting.shift()();
+    assert.deepEqual(await Promise.all(first), [1, 1, 1]);
+    const late = look();
+    waiting.shift()();
+    assert.equal(await late, 2);
+    assert.equal(waiting.length, 0);
+  });
+
+  it("a look that fails fails for those who waited, not for the next", async () => {
+    let fail = true;
+    const look = sharedLook(() => {
+      if (fail) throw new Error("no /proc");
+      return "yes";
+    });
+    await assert.rejects(look(), /no \/proc/);
+    fail = false;
+    assert.equal(await look(), "yes");
+  });
+
+  it("looking takes at most a fifth of the thread, however many ask and however long one look takes", async () => {
+    for (const each of [15, 300]) {
+      let clock = 0;
+      const timers = [];
+      const look = sharedLook(() => (clock += each), { now: () => clock, later: (go, ms) => timers.push({ go, at: clock + ms }) });
+      let looked = 0;
+      while (clock < 60_000) {
+        const asked = look();
+        const { go, at } = timers.shift();
+        clock = Math.max(clock, at);
+        go();
+        await asked;
+        looked += 1;
+      }
+      assert.ok((looked * each) / clock <= 0.22, `${looked} looks of ${each} ms in ${clock} ms`);
+      assert.ok((looked * each) / clock > 0.15, `${looked} looks of ${each} ms in ${clock} ms`);
+    }
+  });
+
+  it("an ordinary page's few questions wait for nothing", async () => {
+    let clock = 0;
+    const waits = [];
+    const look = sharedLook(() => (clock += 15), { now: () => clock, later: (go, ms) => (waits.push(ms), queueMicrotask(go)) });
+    for (let asked = 0; asked < 10; asked += 1) await look();
+    assert.deepEqual(waits, Array(10).fill(0));
   });
 });
 
