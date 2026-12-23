@@ -7,10 +7,12 @@ import { after, describe, it } from "node:test";
 
 import { createComputerHost } from "../src/computer/host.mjs";
 import { ensureCodexBotsConfigAsync } from "../src/control/codexBotsConfig.mjs";
+import { botsToSweep } from "../src/control/chatSweep.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import * as Bots from "../src/control/bots.mjs";
 import { refreshAgentsFiles, refreshAgentsFilesInTurns } from "../src/control/personaRefresh.mjs";
 import { KIT_ENTRIES } from "../src/kit.mjs";
+import { connectionPeer } from "../src/listener.mjs";
 import { preloadKits, START_KITS } from "../src/kitPreload.mjs";
 import { botsWithFallback } from "../src/limits/fallbackWorker.mjs";
 import { botsFromListing } from "../src/limits/service.mjs";
@@ -43,6 +45,7 @@ describe("what reads every Bot gives the launcher's thread back", () => {
   for (const [name, work] of [
     ["the limits service's list", () => botsFromListing(paths)],
     ["the fallback worker's list", () => botsWithFallback(paths, {})],
+    ["the chat sweep's list", () => botsToSweep(paths)],
     ["the AGENTS.md refresh", () => refreshAgentsFilesInTurns(paths, { kit: {} })],
     // Folders no Bot was saved for are looked at a second time, for a create that was cut off.
     ["the list with folders that hold no Bot", () => Bots.listBotsInTurns(paths, { perTurn: 1 }), BOTS * 2 - 2],
@@ -53,6 +56,22 @@ describe("what reads every Bot gives the launcher's thread back", () => {
       assert.ok(turns >= least, `${turns} turns for ${BOTS} folders, at least ${least}`);
     });
   }
+
+  it("who holds the other end of a connection, when it isn't ours: every process is looked at", async () => {
+    // A computer of 40 processes; the last one holds the connection's far end.
+    const proc = path.join(root, "proc");
+    fs.mkdirSync(path.join(proc, "net"), { recursive: true });
+    const row = (near, far, inode) => `   0: 0100007F:${near} 0100007F:${far} 01 00000000:00000000 00:00000000 00000000 ${process.getuid()} 0 ${inode} 1 0 0 0 0`;
+    fs.writeFileSync(path.join(proc, "net", "tcp"), `header\n${row("12FD", "C350", 777)}\n`);
+    for (let pid = 1; pid <= 40; pid += 1) fs.mkdirSync(path.join(proc, String(pid), "fd"), { recursive: true });
+    fs.symlinkSync("socket:[777]", path.join(proc, "40", "fd", "3"));
+    const ask = (pids) => connectionPeer(0x12fd, 0xc350, { pids, procRoot: proc, platform: "linux" });
+    const { turns: ours } = await turnsDuring(() => ask([40]));
+    const { result, turns } = await turnsDuring(() => ask([1]));
+    assert.equal(result.peer, "other");
+    assert.match(result.reason, /pid 40/);
+    assert.ok(turns >= ours + 3, `${turns} turns for 40 processes; ${ours} when it is ours, and nobody else is looked at`);
+  });
 
   it("reads the same list and does the same refresh as in one go", async () => {
     assert.deepEqual(await Bots.listBotsInTurns(paths, { now: 1 }), Bots.listBots(paths, { now: 1 }));
@@ -67,7 +86,7 @@ describe("what reads every Bot gives the launcher's thread back", () => {
     await host.close();
   });
 
-  it("the Codex config's three passes over the folders (their files, the scan, the computers)", async () => {
+  it("the Codex config's four passes over the folders (their real paths, their files, the scan, the computers)", async () => {
     fs.mkdirSync(paths.codexBotsDir, { recursive: true });
     const ensure = () => ensureCodexBotsConfigAsync(paths, { env: { PATH: "/usr/bin:/bin" }, trial: false });
     // Once before: then no folder's file is due, and no wait for the disk is counted as a turn given back.
@@ -78,7 +97,7 @@ describe("what reads every Bot gives the launcher's thread back", () => {
     performance.now = () => (clock += 1_000);
     try {
       const { turns } = await turnsDuring(ensure);
-      assert.ok(turns >= BOTS * 3, `${turns} turns for ${BOTS} folders`);
+      assert.ok(turns >= BOTS * 4, `${turns} turns for ${BOTS} folders`);
     } finally {
       performance.now = now;
     }

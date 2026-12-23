@@ -52,9 +52,10 @@ const threadIds = (ids) => (Array.isArray(ids) ? ids.filter((id) => typeof id ==
 const isoOrNull = (value) => (typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : null);
 
 /** The Bots to sweep: a stored state with a project, and the Bot folder there. */
-export function botsToSweep(paths) {
-  return Bots.listBots(paths)
-    .bots.filter((bot) => bot.folder === true && bot.state && typeof bot.state.projectId === "string")
+export async function botsToSweep(paths) {
+  const { bots } = await Bots.listBotsInTurns(paths);
+  return bots
+    .filter((bot) => bot.folder === true && bot.state && typeof bot.state.projectId === "string")
     .map((bot) => ({
       botId: bot.botId,
       projectId: bot.state.projectId,
@@ -215,7 +216,7 @@ export function createChatSweeper({ paths, connect = null, listBots = () => bots
     if (connect === null) return { ok: false, removed: [], error: "no connection to the server" };
     const nowMs = now();
     const record = readSweepRecord(paths);
-    const bots = listBots();
+    const bots = await listBots();
     const next = { version: 1, bots: {} };
     const removed = [];
     try {
