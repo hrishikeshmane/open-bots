@@ -18,7 +18,7 @@
 // "Copy details"). Nothing here grants an app to a Bot.
 import * as crypto from "node:crypto";
 
-import { cancelledHere, executorRequest, invalidateCatalog, readFakeFixture, validateLocalOrigin, writeFakeFixture } from "./executor.mjs";
+import { cancelledHere, executorRequest, invalidateCatalog, readFakeFixture, readPrior, rememberPrior, validateLocalOrigin, writeFakeFixture } from "./executor.mjs";
 import { GOOGLE_ISSUER, keyFamily, MICROSOFT_ISSUERS, requirementView } from "./executorShape.mjs";
 import { allowedHttpOrigins, restartSidecar, updateManagedConfig } from "./executorSidecar.mjs";
 import { GuardError } from "./fsguard.mjs";
@@ -290,6 +290,8 @@ export async function completeSignIn(paths, config, body, { allowed }) {
     error.detail = { ...error.detail, ...target };
     throw error;
   }
+  // While it still waits (its page loaded twice finds it finished: the account is no longer new).
+  if (found.state?.status === "pending") rememberPrior(found.id, await readPrior(config));
   try {
     const account = await executor(config, "POST", "/v1/account-connections/oauth/complete", { body: { connection: found.id, owner: OWNER, callbackUrl: url.href } });
     invalidateCatalog();
@@ -345,6 +347,10 @@ export async function submitSignIn(paths, config, body) {
       if (checked?.status === "upstream_unavailable" || checked?.status === "check_failed") throw refuse(409, "couldn't check the key", "check_failed", checked.message ?? checked.status);
     }
   }
+  const prior = await readPrior(config);
+  // One already finished is refused below, and what is there now is no longer from before it.
+  const waiting = await executor(config, "GET", `/v1/account-connections/${encodeURIComponent(connection)}?owner=${OWNER}`);
+  if (waiting?.state?.status === "pending") rememberPrior(connection, prior);
   const account = await executor(config, "POST", "/v1/account-connections/submit", { body: { connection, owner: OWNER, method, fields, ...(label ? { label } : {}) } });
   invalidateCatalog();
   // Cancelled as it was saved: the account is gone again.

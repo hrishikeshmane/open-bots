@@ -17,6 +17,8 @@
 //   fake.state           apps, accounts, links, connections, clients, deployed (each deploy's
 //                        { app, name, files }); `fake.state.noTools = "words"`: deployed apps list
 //                        no tools, a router error saying those words (read in checks)
+//                        `revokes: false`: no service takes an account back by itself; `reuses: true`: the
+//                        same person signing in again gets the account that is there
 //   fake.seen            every request: { method, path, body }
 //   await fake.close()
 //
@@ -181,7 +183,7 @@ function iconSvg(seed) {
 /** @param {{ key?: string, port?: number, allowHttpOrigins?: ReadonlyArray<string>, entries?: ReadonlyArray<object>, preinstalled?: ReadonlyArray<string> }} [options] */
 export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = [], entries = feedEntries(), preinstalled = [] } = {}) {
   if (typeof key !== "string" || key.length < 32) throw new Error("a fake Executor needs the launcher's key (32+ characters)");
-  const state = { apps: [], accounts: [], links: [], connections: new Map(), clients: [], signIns: new Map(), codes: new Map(), revision: 1, allowHttpOrigins: [...allowHttpOrigins], feed: { github: [], linear: [], sentry: [] }, deployed: [], noTools: null };
+  const state = { apps: [], accounts: [], links: [], connections: new Map(), clients: [], signIns: new Map(), codes: new Map(), revision: 1, allowHttpOrigins: [...allowHttpOrigins], feed: { github: [], linear: [], sentry: [] }, deployed: [], noTools: null, revokes: true, reuses: false };
   const seen = [];
   const live = new Set();
   let base = "";
@@ -242,10 +244,16 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
     }
   };
 
+  /** Linked, in place of the one before when the app takes one account. */
+  const link = (app, requirement, account) => {
+    if (app.requirements.accounts[requirement].cardinality === "one") state.links = state.links.filter((each) => each.app !== app.id || each.requirement !== requirement || each.account === account);
+    if (!state.links.some((each) => each.app === app.id && each.account === account)) state.links.push({ app: app.id, account, requirement });
+  };
   const linkAccount = (connection, { label, method, fields }) => {
     const app = appById(connection.target.app);
     const requirement = app.requirements.accounts[connection.target.requirement];
-    let account = connection.account ? state.accounts.find((candidate) => candidate.id === connection.account) : null;
+    // `state.reuses`: the same person again gets the account that is there (the pinned Executor makes a new one).
+    let account = state.accounts.find((candidate) => (connection.account ? candidate.id === connection.account : state.reuses && candidate.provider === requirement.provider && candidate.label === label)) ?? null;
     if (account) {
       account.signIn = "saved";
       account.health = null;
@@ -254,7 +262,7 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
       account = { id: `acc_${crypto.randomUUID()}`, provider: requirement.provider, providerName: requirement.definition.name, method, label: label ?? (count === 0 ? "pat@example.com" : `Account ${count + 1}`), createdAt: new Date().toISOString(), fields: fields ?? null };
       state.accounts.push(account);
     }
-    if (!state.links.some((link) => link.app === app.id && link.account === account.id)) state.links.push({ app: app.id, account: account.id, requirement: connection.target.requirement });
+    link(app, connection.target.requirement, account.id);
     connection.state = { status: "completed", account: publicAccountShort(account) };
     changed();
     return publicAccountShort(account);
@@ -355,7 +363,8 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
     // ---- overview and the live feed
     if (method === "GET" && p === "/dashboard/api/overview") return ok(overview());
     // ---- accounts
-    if (method === "GET" && p === "/v1/accounts") return ok(state.accounts.map(publicAccountShort));
+    // An account Executor keeps for itself is linked, never listed (`hidden`).
+    if (method === "GET" && p === "/v1/accounts") return ok(state.accounts.filter((account) => account.hidden !== true).map(publicAccountShort));
     match = /^\/v1\/accounts\/([^/]+)$/.exec(p);
     if (match && method === "PATCH") {
       const account = state.accounts.find((candidate) => candidate.id === match[1]);
@@ -373,9 +382,15 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
     match = /^\/v1\/accounts\/([^/]+)\/revocation$/.exec(p);
     if (match && method === "GET") {
       const account = state.accounts.find((candidate) => candidate.id === match[1]);
-      return account ? ok({ revocation: /google|key/.test(account.method ?? "") || account.method === "apiKey" ? "manual" : "automatic" }) : fail(404, "AccountNotFound", "No such account.");
+      return account ? ok({ revocation: !state.revokes || /google|key/.test(account.method ?? "") || account.method === "apiKey" ? "manual" : "automatic" }) : fail(404, "AccountNotFound", "No such account.");
     }
     match = /^\/dashboard\/api\/apps\/([^/]+)\/accounts\/(user|app)\/([^/]+)\/([^/]+)$/.exec(p);
+    if (match && method === "PUT") {
+      if (!appById(match[1]) || !state.accounts.some((account) => account.id === match[4])) return fail(404, "AccountNotFound", "No such account.");
+      link(appById(match[1]), match[3], match[4]);
+      changed();
+      return ok({ requirement: match[3], account: match[4] });
+    }
     if (match && method === "DELETE") {
       state.links = state.links.filter((link) => !(link.app === match[1] && link.account === match[4]));
       changed();
@@ -487,7 +502,8 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
     if (method === "GET" && p === "/v1/oauth-client-issuers") {
       const app = state.apps.find((candidate) => Object.values(candidate.requirements.accounts ?? {}).some((req) => req.provider === url.searchParams.get("provider")));
       const requirement = app ? Object.values(app.requirements.accounts).find((req) => req.provider === url.searchParams.get("provider")) : null;
-      return ok(Object.entries(requirement?.definition.auth ?? {}).filter(([, method_]) => method_.type === "oauth2").map(([name, method_]) => ({ method: name, issuer: method_.discover })));
+      if (!requirement) return fail(404, "ProviderNotFound", "No such provider.");
+      return ok(Object.entries(requirement.definition.auth).filter(([, method_]) => method_.type === "oauth2").map(([name, method_]) => ({ method: name, issuer: method_.discover })));
     }
     // ---- QA: the event feed (append a record; it answers the app's read tools)
     match = /^\/fake-admin\/events\/(github|linear|sentry)$/.exec(p);
