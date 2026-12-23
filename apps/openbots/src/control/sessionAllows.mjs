@@ -9,8 +9,9 @@
 // with the same conversation in a new process, which asks. Until then (the rest of that turn, and
 // what is queued or still runs behind it) Claude doesn't ask.
 //
-// A chat is looked at after a card was seen open in it, and once when the server's list is read
-// (a restart, a new connection), when its session may still be alive. Asked to end, a session leaves
+// A chat is looked at after each of its turns, and once when the server's list is read (a restart, a
+// new connection), when its session may still be alive. Not only after a card was seen open in it:
+// the server lists a chat at most every 50 ms, so a card answered at once is never listed. Asked to end, a session leaves
 // the server's record before its process is gone, so its absence proves nothing: the chat stays
 // watched until a live session of it is seen that was told nothing, the next turn's. One that is
 // seen again is ended again, and one that couldn't be read or asked is tried again; each is logged.
@@ -22,7 +23,6 @@ export const LOOK_AGAIN_MS = Object.freeze([2_000, 10_000, 30_000, 60_000]);
 const ALIVE_AT_MOST_MS = 5 * 60 * 60_000;
 
 const working = (thread) => Boolean(thread.activeRunId) || (thread.backgroundTasks ?? 0) > 0;
-const cardOpen = (thread) => Boolean(thread.pendingRuntimeRequest) && thread.pendingRuntimeRequest.kind !== "user_input";
 /** Whether the chat's Claude process may be alive, as the server's list has it. */
 function mayBeAlive(thread, now) {
   if (working(thread) || thread.pendingRuntimeRequest) return true;
@@ -37,6 +37,8 @@ export function createSessionAllows({ lookups, log = () => {}, now = Date.now, s
    * was seen yet; `queued`: a look waits its turn; `later`: the planned one; `waits`: how many in a row.
    */
   const watched = new Map();
+  /** When each chat's latest turn was over, as last listed: another time is a turn nobody looked at yet. */
+  const over = new Map();
   let stopped = false;
   /** One look at a time: a restart may name many chats. */
   let looks = Promise.resolve();
@@ -95,7 +97,7 @@ export function createSessionAllows({ lookups, log = () => {}, now = Date.now, s
       if (entry.row.activeRunId) again(entry);
       return;
     }
-    // A card that opened meanwhile may have been answered so.
+    // A turn that began meanwhile may have had a card answered so.
     if (entry.row !== row) return working(entry.row) ? undefined : due(entry);
     if (entry.asked) log(`session allows: ${id}: its new Claude session asks`);
     watched.delete(id);
@@ -105,18 +107,25 @@ export function createSessionAllows({ lookups, log = () => {}, now = Date.now, s
     /** A chat's row as the server lists it now. `first`: from a whole list, not a change. */
     observe(thread, { first = false } = {}) {
       if (thread.providerInstanceId !== BOTS_INSTANCE_ID) return;
+      const ended = thread.latestRunCompletedAt ?? null;
+      const another = !first && ended !== null && over.get(thread.id) !== ended;
+      over.set(thread.id, ended);
       let entry = watched.get(thread.id);
       if (entry === undefined) {
-        if (!cardOpen(thread) && !(first && mayBeAlive(thread, now()))) return;
+        if (!another && !working(thread) && !(first && mayBeAlive(thread, now()))) return;
         watched.set(thread.id, (entry = { row: thread, asked: false, queued: false, later: null, waits: 0 }));
       }
       entry.row = thread;
       if (entry.asked ? thread.activeRunId : !working(thread)) due(entry);
     },
-    forget: (threadId) => watched.delete(threadId),
+    forget(threadId) {
+      watched.delete(threadId);
+      over.delete(threadId);
+    },
     stop() {
       stopped = true;
       watched.clear();
+      over.clear();
     },
     /** The chats still watched. */
     watching: () => [...watched.keys()],

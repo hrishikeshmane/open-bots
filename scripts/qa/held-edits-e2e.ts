@@ -179,7 +179,8 @@ try {
   }
 
   if (wants.has("deny")) {
-    const run = await command(4, "plain");
+    // Long enough to be denied and read back before it ends, on a slow computer too.
+    const run = await command(12, "plain");
     const { name, tag } = await edit();
     await run.go();
     await press(page, "[data-testid=approval-card] [data-decision=accept]");

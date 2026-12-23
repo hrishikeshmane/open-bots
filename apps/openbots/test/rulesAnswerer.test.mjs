@@ -954,7 +954,7 @@ describe("a helper's card (B2): answered as the run of the parent that started t
 });
 
 describe("a Claude session an older page allowed for the session", () => {
-  it("is looked for when the server's list is read and after a card, not in a chat that was deleted or once it stopped", async () => {
+  it("is looked for when the server's list is read and after a turn, not in a chat that was deleted or once it stopped", async () => {
     const m = machine();
     const asked = [];
     let list = () => {};
@@ -971,20 +971,21 @@ describe("a Claude session an older page allowed for the session", () => {
     answerer.start();
     await settle();
     assert.deepEqual(asked, ["just-ended"]);
-    // One that comes later is not from the list: only its card has it looked at.
-    list({ kind: "thread", thread: row("later", { latestRunCompletedAt: new Date().toISOString() }) });
+    // Afterwards a change that is no turn has none looked at; a turn has, its card listed or not.
+    list({ kind: "thread", thread: row("never-ran", { title: "Renamed" }) });
+    list({ kind: "thread", thread: row("just-ended", { activeRunId: "r" }) });
+    list(over("just-ended"));
     list(card("carded"));
     list(over("carded"));
     list(card("deleted"));
     list({ kind: "thread-removed", threadId: "deleted" });
-    list(over("deleted"));
     await settle();
-    assert.deepEqual(asked, ["just-ended", "carded"]);
+    assert.deepEqual(asked, ["just-ended", "just-ended", "carded"]);
     list(card("stopped"));
     answerer.stop();
     list(over("stopped"));
     await settle();
-    assert.deepEqual(asked, ["just-ended", "carded"]);
+    assert.deepEqual(asked, ["just-ended", "just-ended", "carded"]);
   });
 });
 

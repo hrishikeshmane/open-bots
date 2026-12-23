@@ -60,6 +60,30 @@ describe("a session an older page allowed to go on without asking", () => {
     assert.match(logs.at(-1), /its new Claude session asks/);
   });
 
+  it("is found though its card was never listed: the server lists a chat at most every 50 ms, and a card can be answered sooner", async () => {
+    answers.push("restarted");
+    await see(row({ activeRunId: "r1", latestRunCompletedAt: null }));
+    await see(row());
+    assert.deepEqual(asked, ["c1"]);
+    // Not even the turn: only when it was over says there was one.
+    answers.push("asks", "restarted");
+    await see(row({ id: "c2" }), { first: true });
+    await see(row({ id: "c2", latestRunCompletedAt: "2026-10-16T12:09:00Z" }));
+    assert.deepEqual(asked, ["c1", "c2", "c2"]);
+  });
+
+  it("a chat is read once for each turn, never for another change of it", async () => {
+    answers.push("asks", "asks");
+    await see(turn());
+    await see(row());
+    await see(row({ title: "Renamed" }));
+    await see(row({ title: "Renamed again" }));
+    assert.deepEqual([asked, watch.watching()], [["c1"], []]);
+    await see(turn());
+    await see(row({ latestRunCompletedAt: "2026-10-16T12:05:00Z" }));
+    assert.equal(asked.length, 2);
+  });
+
   it("waits for a helper and a background command", async () => {
     await see(card());
     await see(row({ backgroundTasks: 1 }));
@@ -135,8 +159,8 @@ describe("a session an older page allowed to go on without asking", () => {
     await see(row({ id: "old", latestRunCompletedAt: "2026-10-16T03:00:00Z" }), { first: true });
     await see(row({ id: "new", latestRunCompletedAt: null }), { first: true });
     assert.deepEqual(asked, ["c1"]);
-    // A change of an ordinary chat is no reason to read it.
-    await see(row({ id: "plain" }));
+    // Nor is a change of one of those that is no turn.
+    await see(row({ id: "old", latestRunCompletedAt: "2026-10-16T03:00:00Z", title: "Renamed" }));
     assert.deepEqual(asked, ["c1"]);
   });
 
@@ -151,11 +175,10 @@ describe("a session an older page allowed to go on without asking", () => {
     assert.deepEqual([asked, watch.watching()], [["c1"], []]);
   });
 
-  it("looks at a Claude Bot's chats only, and at none for a question", async () => {
+  it("looks at a Claude Bot's chats only", async () => {
     await see(card({ providerInstanceId: "codex-bots" }));
     await see(row({ providerInstanceId: "codex-bots" }), { first: true });
-    await see(card({ pendingRuntimeRequest: { id: "q1", kind: "user_input" } }));
-    await see(row());
+    await see(row({ providerInstanceId: "codex-bots" }));
     assert.deepEqual([asked, watch.watching()], [[], []]);
   });
 
@@ -171,7 +194,7 @@ describe("a session an older page allowed to go on without asking", () => {
   it("nothing is asked once it stopped, or for a deleted chat", async () => {
     await see(card());
     watch.forget("c1");
-    await see(row());
+    assert.deepEqual(watch.watching(), []);
     await see(card());
     watch.stop();
     await see(row());
