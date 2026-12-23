@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { heldGrant } from "./editGrant.ts";
 import { HELD_ASK_MS, HeldEdits, heldEditText, type AllowEditAsk } from "./heldEdits.ts";
+import { CLAUDE_SESSION_WIDE } from "./policy.ts";
 import { makeAnswerCard, redirectPlan } from "./thread.ts";
 import type { AllowEditAnswer, ApprovalDecision, HeldEdit } from "./types.ts";
 
@@ -109,8 +110,8 @@ describe("answering a card", () => {
     const direct: Array<string> = [];
     const card = makeAnswerCard({ heldEdits, codexAccepted: new Set(), ...(send === undefined ? {} : { allowEdit: send }) });
     const answer = (decision: ApprovalDecision, over: { readonly chat?: never | null; readonly folder?: string | null; readonly place?: string | null } = {}) =>
-      card("k", { threadId: "t1" as never, requestId: "r1", decision, attended: true, ...(over.place === undefined ? {} : { place: over.place }) }, async () => ({ chat: over.chat === undefined ? chatOf() : over.chat, folder: over.folder === undefined ? "/bots/scout" : over.folder }), async () => {
-        direct.push(decision);
+      card("k", { threadId: "t1" as never, requestId: "r1", decision, attended: true, ...(over.place === undefined ? {} : { place: over.place }) }, async () => ({ chat: over.chat === undefined ? chatOf() : over.chat, folder: over.folder === undefined ? "/bots/scout" : over.folder }), async (sends) => {
+        direct.push(sends);
         return { ok: true, value: undefined };
       });
     return { heldEdits, direct, answer };
@@ -143,6 +144,21 @@ describe("answering a card", () => {
       expect((await answer("accept", over)).ok).toBe(true);
       expect([direct, asks.length]).toEqual([["accept"], 0]);
     }
+  });
+
+  it("for a Claude Bot the server never hears this session, whatever road the answer takes; it says it was allowed once", async () => {
+    for (const [send, over] of [[launcher({ state: "direct" }).send, {}], [launcher(SENT).send, { folder: "/home/me/My Project" }]] as const) {
+      const { direct, answer } = setup(send);
+      expect(await answer("acceptForSession", over)).toEqual({ ok: true, value: { outcome: "sent", session: false } });
+      expect(direct).toEqual(["accept"]);
+    }
+    const command = setup(launcher(SENT).send);
+    expect(await command.answer("acceptForSession", { chat: chatOf("claude-bots", "command") })).toMatchObject({ ok: false, error: CLAUDE_SESSION_WIDE });
+    expect(command.direct).toEqual([]);
+    // Another provider's own session answer goes as it is.
+    const other = setup(launcher(SENT).send);
+    await other.answer("acceptForSession", { chat: chatOf("another") });
+    expect(other.direct).toEqual(["acceptForSession"]);
   });
 
   it("a card the page hasn't read is asked of the launcher; with no chat read at all nothing is sent", async () => {

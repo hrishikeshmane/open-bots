@@ -953,6 +953,41 @@ describe("a helper's card (B2): answered as the run of the parent that started t
   });
 });
 
+describe("a Claude session an older page allowed for the session", () => {
+  it("is looked for when the server's list is read and after a card, not in a chat that was deleted or once it stopped", async () => {
+    const m = machine();
+    const asked = [];
+    let list = () => {};
+    const row = (id, over = {}) => ({ id, projectId: "project-1", providerInstanceId: "claude-bots", activeRunId: null, pendingRuntimeRequest: null, latestRunCompletedAt: null, ...over });
+    const card = (id) => ({ kind: "thread", thread: row(id, { activeRunId: "r", pendingRuntimeRequest: { id: `q-${id}`, kind: "command" } }) });
+    const over = (id) => ({ kind: "thread", thread: row(id) });
+    const watch = async (_options, { signal, onOpen, onItem }) => {
+      onOpen({ threadChat: async () => ({ items: [], pending: { approvals: [], questions: [] } }), endSessionAllows: async (id) => (asked.push(id), "asks"), respond: async () => {}, pendingPreview: async () => null, runRoutineId: async () => null, routines: async () => [] });
+      onItem({ kind: "snapshot", projects: [{ id: "project-1", title: "Scout", workspaceRoot: m.folder }], threads: [row("just-ended", { latestRunCompletedAt: new Date().toISOString() }), row("never-ran")] });
+      list = onItem;
+      await new Promise((resolve) => signal.addEventListener("abort", resolve));
+    };
+    const answerer = createRulesAnswerer({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t", invalidate: () => {} }, claims: createClaims(), watch });
+    answerer.start();
+    await settle();
+    assert.deepEqual(asked, ["just-ended"]);
+    // One that comes later is not from the list: only its card has it looked at.
+    list({ kind: "thread", thread: row("later", { latestRunCompletedAt: new Date().toISOString() }) });
+    list(card("carded"));
+    list(over("carded"));
+    list(card("deleted"));
+    list({ kind: "thread-removed", threadId: "deleted" });
+    list(over("deleted"));
+    await settle();
+    assert.deepEqual(asked, ["just-ended", "carded"]);
+    list(card("stopped"));
+    answerer.stop();
+    list(over("stopped"));
+    await settle();
+    assert.deepEqual(asked, ["just-ended", "carded"]);
+  });
+});
+
 describe("an edit allowed by hand, in a group chat", () => {
   it("takes the turn in that chat's own folder, for the Bot whose seat it is and no other", async () => {
     const m = machine();

@@ -77,8 +77,10 @@ an update still sends its own straight to the server, until it is reloaded.
 
 "Allow edits this session" is kept by the launcher as well: Allow once for the card, and a grant
 in its memory. It is for one chat, one Claude session, edits only, each file checked inside the Bot's
-folder in its turn. Claude's own grant writes the turn's later edits with no turn taken. The
-launcher's ends with the session, on a Stop, when the chat's model or provider changes, when it is
+folder in its turn. Claude's own answer to "this session" is never used: it turned Claude's asking off
+until its process ended, whatever Revoke said, and for some calls it allowed the whole tool. So no
+other card of a Claude Bot offers the session, and a session an older page allowed that way is ended
+once its chat is quiet (`control/sessionAllows.mjs`). The launcher's grant ends with the session, on a Stop, when the chat's model or provider changes, when it is
 taken back, when the browser or phone that gave it is signed out, and when the launcher ends. A group
 chat has none.
 

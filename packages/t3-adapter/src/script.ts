@@ -50,7 +50,7 @@ import { toProviderView } from "./providers.ts";
 import { toRoutineView, toRoutineWebhook, toUpsertInput, toWebhookDelivery, toWebhookDeliverySummary, toWebhookUpsertInput } from "./routineMapping.ts";
 import { toRoutineRuns } from "./routineRuns.ts";
 import { scheduledTaskIdOfMessageId } from "./scheduledRuns.ts";
-import { SESSION_RESTART_REASON, sessionRestartPlan } from "./sessionRestart.ts";
+import { SESSION_ALLOWS_REASON, SESSION_RESTART_REASON, sessionAllowsPlan, sessionRestartPlan, type SessionRestartPlan } from "./sessionRestart.ts";
 import { seatUsageOf, usageOfThreadRecord } from "./threadUsage.ts";
 import { toShellItemView, toThreadSummary } from "./shell.ts";
 import { toThreadView, type ThreadItemView, type ThreadView } from "./threadView.ts";
@@ -258,6 +258,15 @@ function makeClient(options: ScriptOptions) {
       }).pipe(Effect.asVoid, Effect.mapError(scriptError));
 
     const listProjects = http("GET", "/api/projects").pipe(Effect.map(projectsIn));
+    /** Detaches the sessions a plan names: the provider process goes, the thread and its conversation stay. */
+    const carryOut = (threadId: string, plan: SessionRestartPlan, reason: string): Effect.Effect<SessionRestartOutcome, T3ScriptError> =>
+      plan.kind !== "detach"
+        ? Effect.succeed(plan.kind)
+        : Effect.forEach(
+            plan.sessionIds,
+            (sessionId) => dispatch({ type: "provider-session.detach", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), providerSessionId: ProviderSessionId.make(sessionId), reason }),
+            { discard: true },
+          ).pipe(Effect.as("restarted" as const));
     /** Requests this session accepted through the gate (a second accept of one is refused, as in the app). */
     const accepted = new Set<string>();
 
@@ -529,23 +538,13 @@ function makeClient(options: ScriptOptions) {
        * bot-web's `t3.bots.restartIdleSession` for scripts: detaches the thread's provider sessions
        * only when it is quiet (sessionRestart.ts), so its next turn starts a new session.
        */
-      restartIdleSession: (threadId: string) =>
+      restartIdleSession: (threadId: string) => projection(threadId).pipe(Effect.flatMap((current) => carryOut(threadId, sessionRestartPlan(current), SESSION_RESTART_REASON))),
+      /** Ends a Claude Bot's session that was told "Allow this session" (sessionRestart.ts `sessionAllowsPlan`), when the chat is quiet. */
+      endSessionAllows: (threadId: string) =>
         projection(threadId).pipe(
-          Effect.flatMap((current): Effect.Effect<SessionRestartOutcome, T3ScriptError> => {
-            const plan = sessionRestartPlan(current);
-            if (plan.kind !== "detach") return Effect.succeed(plan.kind);
-            return Effect.forEach(
-              plan.sessionIds,
-              (sessionId) =>
-                dispatch({
-                  type: "provider-session.detach",
-                  commandId: CommandId.make(newId()),
-                  threadId: ThreadId.make(threadId),
-                  providerSessionId: ProviderSessionId.make(sessionId),
-                  reason: SESSION_RESTART_REASON,
-                }),
-              { discard: true },
-            ).pipe(Effect.as("restarted" as const));
+          Effect.flatMap((current): Effect.Effect<SessionAllowsOutcome, T3ScriptError> => {
+            const plan = sessionAllowsPlan(current);
+            return plan.kind === "asks" ? Effect.succeed("asks") : carryOut(threadId, plan, SESSION_ALLOWS_REASON);
           }),
         ),
       /**
@@ -755,6 +754,9 @@ function makeClient(options: ScriptOptions) {
 
 export type ScriptClient = Effect.Success<ReturnType<typeof makeClient>>;
 
+/** What `endSessionAllows` found or did. */
+export type SessionAllowsOutcome = SessionRestartOutcome | "asks";
+
 /** Reads a long-lived `watchShell` makes while its session is open (they reject once it closed). */
 export interface ShellLookups {
   readonly pendingPreview: (threadId: string, requestId: string) => Promise<ThreadPendingPreview | null>;
@@ -790,6 +792,12 @@ export interface ShellLookups {
    * (the chat view's `feedback`); else T3 refuses it.
    */
   readonly declineWithFeedback: (threadId: string, requestId: string, feedback: string) => Promise<void>;
+  /**
+   * Ends the chat's Claude session when it was told "Allow this session" and the chat is quiet:
+   * "restarted" (asked for; only a new live session shows it happened), "busy" (it was, and works),
+   * "asks" (the live session was told nothing), "none" (no live session).
+   */
+  readonly endSessionAllows: (threadId: string) => Promise<SessionAllowsOutcome>;
 }
 
 /**
@@ -821,6 +829,7 @@ export function watchShell(
         deliver: (input) => run(client.deliver(input)).then(() => undefined),
         cancelQueuedRun: (threadId, runId) => run(client.cancelQueuedRun(threadId, runId)).then(() => undefined),
         interruptRun: (threadId, runId, reason) => run(client.interruptRun(threadId, runId, reason)).then(() => undefined),
+        endSessionAllows: (threadId) => run(client.endSessionAllows(threadId)),
         declineWithFeedback: (threadId, requestId, feedback) => run(client.declineWithFeedback(threadId, requestId, feedback)).then(() => undefined),
       });
       return client.shell.pipe(Stream.runForEach((item) => Effect.sync(() => handlers.onItem(item))));

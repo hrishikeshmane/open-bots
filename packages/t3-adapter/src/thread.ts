@@ -245,21 +245,25 @@ const BOT_NAME = /^[a-z0-9][a-z0-9-]{0,47}$/;
 export function makeAnswerCard(options: { readonly heldEdits: HeldEdits; readonly allowEdit?: AllowEdit; readonly codexApprovalCheck?: CodexApprovalCheck; readonly codexAccepted: Set<string> }) {
   const { heldEdits } = options;
   const answering = new Map<string, symbol>();
-  return async (slot: string, input: Omit<ApprovalResponseInput, "environmentId">, now: () => Promise<{ readonly chat: Pick<ThreadChatView, "items" | "pending" | "model" | "requests"> | null; readonly folder: string | null }>, direct: () => Promise<CommandResult<unknown>>): Promise<CommandResult<ApprovalAnswered>> => {
+  return async (slot: string, input: Omit<ApprovalResponseInput, "environmentId">, now: () => Promise<{ readonly chat: Pick<ThreadChatView, "items" | "pending" | "model" | "requests"> | null; readonly folder: string | null }>, direct: (decision: ApprovalDecision) => Promise<CommandResult<unknown>>): Promise<CommandResult<ApprovalAnswered>> => {
     const allows = input.decision === "accept" || input.decision === "acceptForSession";
     if (answering.has(slot) && !(!allows && heldEdits.supersede(slot))) return failure(new Error("This card is already being answered"));
     const press = Symbol(input.requestId);
     answering.set(slot, press);
     if (!allows) heldEdits.settled(slot);
+    let claude = false;
     const send = async (): Promise<CommandResult<ApprovalAnswered>> => {
-      const result = await direct();
-      return result.ok ? { ok: true, value: { outcome: "sent", session: null } } : result;
+      // For a Claude Bot the server never hears "this session": what Claude makes of it is wider than any card says (policy.ts CLAUDE_SESSION_WIDE).
+      const once = claude && input.decision === "acceptForSession";
+      const result = await direct(once ? "accept" : input.decision);
+      return result.ok ? { ok: true, value: { outcome: "sent", session: once ? false : null } } : result;
     };
     try {
       const { chat, folder } = await now();
+      claude = chat?.model.instanceId === EDIT_GRANT_INSTANCE_ID;
       const kind = chat?.pending.approvals.find((approval) => approval.requestId === input.requestId)?.requestKind;
       // A card this page hasn't read may be an edit: the launcher, which reads it, says. (With no chat read the gate below refuses.)
-      const edit = allows && chat?.model.instanceId === EDIT_GRANT_INSTANCE_ID && (kind === undefined || kind === "file-change");
+      const edit = allows && claude && (kind === undefined || kind === "file-change");
       return await answerApproval(input, chat, options.codexApprovalCheck, options.codexAccepted, folder, async () => {
         if (!edit) return send();
         // A Bot's folder is named as the Bot, and so is its seat in a group chat; the launcher checks it is that Bot's chat.
@@ -719,7 +723,7 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
           await firstConnection.run(registry, input.environmentId);
           return { chat: chatNow(registry, input.environmentId, input.threadId), folder: folderNow(registry, input.environmentId, input.threadId) };
         };
-        return answerCard(slotOf(input.environmentId, input.threadId, input.requestId), input, now, () => respondToApproval.run(registry, input));
+        return answerCard(slotOf(input.environmentId, input.threadId, input.requestId), input, now, (decision) => respondToApproval.run(registry, { ...input, decision }));
       },
     },
     /** The person's Allows of a Claude Bot's edits that didn't go through at once (heldEdits.ts): what each card says, where its file goes now, and the way back. */

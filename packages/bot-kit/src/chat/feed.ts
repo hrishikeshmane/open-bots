@@ -532,7 +532,7 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
       const attended = ownerAttended(origin);
       const handoffFrom = origin === "handoff" && runId !== null ? (handoffSenderOf(runId) ?? null) : origin === "room" ? (options.handoffs?.roomName ?? null) : null;
       const handoffNote = handoffCardNote(origin, handoffFrom, options.channel && options.channel.unconfirmed !== true ? options.channel.surface : null);
-      const sessionAllowed = attended && !viaQuestion && !isConnector && sessionAllowRefusal({ requestKind: approval.requestKind, link, prompt: approval.prompt }) === null;
+      const sessionAllowed = attended && !viaQuestion && !isConnector && sessionAllowRefusal({ instanceId: chat.model.instanceId, requestKind: approval.requestKind, link, prompt: approval.prompt }) === null;
       // codex-bots: only what the gate cleared may be allowed; until it answers, Deny only.
       const gate = options.approvalGate ?? null;
       const gateRefusal = gate === null ? null : gate.verdicts.has(approval.requestId) ? (gate.verdicts.get(approval.requestId) ?? null) : CODEX_GATE_CHECKING;

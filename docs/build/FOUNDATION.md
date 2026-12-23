@@ -1765,23 +1765,34 @@ are disabled in dev (Codex would also run thread-title generation).
   outside the Bot folder.
 
 #### 11k. "Allow edits this session" lasts the Claude session (2026-10-16, real-Claude QA RC3-08)
-- **Measured:** for a file edit Claude 2.1.296 offers one session suggestion, `setMode acceptEdits`
-  (destination session). T3 forwards it as is and puts the live process back in the thread's mode
-  before every prompt (`ClaudeAdapterV2.ts` 8227-8229), so the next turn's write asked again: the
-  choice lasted one turn (`verify:bots-offline` (h-control)). Bash allows are `addRules` and last.
+- **Measured (Claude Code 2.1.352, server 0.1.15):** for a file edit Claude offers one session
+  suggestion, `setMode acceptEdits`. T3 forwards it as is, and puts a live process back in the
+  chat's mode only from plan mode (`ClaudeAdapterV2.ts` `existing.permissionMode === "plan"`), so
+  Claude stays in acceptEdits until its process ends: later edits in the folder were saved with no
+  card, and so were `mkdir`, `touch`, `cp` and `rm` there, after Revoke, a reload and in every tab.
+  (An older T3 reset the mode before every prompt, and this section said it still did: Revoke did
+  nothing from then on.) A `mkdir` or `touch` card suggests the same, with the folder it writes in.
+  A call Claude suggests nothing for (`$(…)`, a loop, a heredoc, `cd x && …`, `find -delete`, a
+  sensitive file while in acceptEdits) becomes a rule for the whole tool: `Bash` let later commands
+  run with no card as long as they stayed in the folder and off new hosts (a write outside failed in
+  the sandbox, a new host and the reads outside that were tried asked), and `Write` let files outside
+  the folder be saved, another Bot's folder included.
+- **So a Claude Bot's `acceptForSession` is never sent, for any card** (`policy.ts`
+  `CLAUDE_SESSION_WIDE`): the button is offered on an edit only, and that one the launcher keeps.
+  A page still open from before the update sends it straight to the server, which nothing of ours
+  stands in front of. The launcher finds such an answer in the server's record of the chat
+  (`control/sessionAllows.mjs`, `sessionRestart.ts` `sessionAllowsPlan`) and ends that Claude
+  session once the chat is quiet; the next message goes on with the same conversation and asks. Until
+  then, the rest of that turn and what is queued or still runs behind it goes on without asking.
 - **Fix, on our side (orchestrator decision):** the launcher keeps a grant per thread and per Claude
   provider session (`apps/openbots/src/control/handAllows.mjs`; its rules, `packages/t3-adapter/src/editGrant.ts`), in memory
   only. It starts when the user picks "Allow edits this session" on a `claude-bots` file-change card
   that is live, asked by the thread's current provider session (`responseCapability.providerSessionId`)
   and linked by native id to a file-change call naming its files, and only when the launcher allows
   those files. While it holds, the launcher answers that session's later file-change cards
-  with Allow once (`accept`), each once, never with `acceptForSession`. That one becomes Claude's
-  suggestions or, when a card has none, T3's bare session `addRules [{ toolName }]`
-  (`ClaudeAdapterV2.ts` 2418-2462): in an acceptEdits turn a sensitive in-folder write
-  (`.vscode/settings.json`) asks with no suggestion, and answering it for the session left a
-  session-wide `Write` allow under which later writes outside every folder ran with no card (security
-  review of 4168f94, (h-control-session)). Allow once adds no mode, rule or dir: every edit is
-  checked again, and Revoke binds at once. The user's own click stays what they chose.
+  with Allow once (`accept`), each once, never with `acceptForSession` (above; security review of
+  4168f94, (h-control-session)). Allow once adds no mode, rule or dir: every edit is checked again,
+  and Revoke binds at once.
 - **What it covers:** only files the launcher resolves inside that Bot's folder
   (`POST /v1/bots/edit-check`, `control/editGrant.mjs`: the folder and every file by `canonicalPath`,
   links followed, a dangling link refused; absolute paths only, since T3 labels a NotebookEdit
@@ -1798,16 +1809,15 @@ are disabled in dev (Codex would also run thread-title generation).
 - **Multi-tab:** a card is answered once, by the launcher (`ruleClaims.mjs`): the grant needs a claim
   the user's own click never waits for, so a card a user is answering is never auto-answered. A tab
   that only shows a card claims nothing.
-- **Residual:** none from the click itself any more: the launcher sends Allow once for the card that
-  gives the grant too, so nothing sets acceptEdits. A page from before an update still does, for that
-  one turn, as T3 always did (edits in T3's `additionalDirectories`, mkdir, touch, cp, mv; deny rules
-  still win), until it is reloaded.
-- **Proof:** `verify:bots-offline` (h) (one card, later turns' writes in the folder allowed by the
-  grant, a sensitive in-folder card in the acceptEdits turn answered and then a write outside still
-  asks, a write outside asks in a later turn too, SOUL.md denied, after Revoke a write asks),
-  (h-control) (without the grant it asks every turn), (h-control-session) (a grant answering with
-  Allow this session lets the outside writes run with no card). Unit tests: `editGrant.test.mjs` (launcher), `editGrant.test.ts`
-  (adapter), `approvalClaims.test.ts`, bot-kit `feed`/`helpers`.
+- **Proof:** `verify:bots-offline` (h), with Claude left in whatever mode the answers put it, as the
+  pinned server leaves it: one card, later turns' writes in the folder allowed by the grant, writes
+  outside ask, SOUL.md is denied, after Revoke a write asks, "default" at every prompt. Controls:
+  without the grant every turn asks; the click sent as Allow this session leaves acceptEdits and the
+  write after Revoke is saved with no card; a grant answering so lets the outside writes run.
+  `scripts/qa/session-allow-e2e.ts`: the same over every kind of card on the real app, and the page
+  from before the update. Unit tests: `sessionAllows.test.mjs`, `handAllows.test.mjs`,
+  `editGrant.test.mjs` (launcher), `sessionRestart.test.ts`, `editGrant.test.ts`, `heldEdits.test.ts`,
+  `chatView.test.ts` (adapter), bot-kit `synthetic`/`feed`/`helpers`.
 - **Path-spelling audit (same branch):** every launcher comparison that decides access uses
   `canonicalPath` on both sides or every spelling (`spellings`, `rootSpellings`): bots settings
   rules, temp denies, transcripts, fsguard, config roots, MCP policy, edit-check. Codex patch targets

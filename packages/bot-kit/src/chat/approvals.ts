@@ -5,7 +5,8 @@
  *   Allow once          → accept
  *   Allow this session  → acceptForSession, only when the shared policy allows it
  *                         (`sessionAllowRefusal`, an allowlist: a native-linked command, file edit,
- *                         Claude built-in or T3 tool that says what it runs; never MCP tools)
+ *                         Claude built-in or T3 tool that says what it runs; never MCP tools; a
+ *                         Claude Bot's: a file edit only, kept by the launcher)
  *   Deny                → decline
  * `acceptAlways` is never offered (Claude treats it as a deny) and `cancel` is left to Stop.
  * "Allow this session" is T3's own wording: the grant ends with the provider session.

@@ -51,6 +51,7 @@ import { createCodexTurnWatch } from "./codexTurnFailures.mjs";
 import { createSignInRefusalWatch } from "./signInRefusal.mjs";
 import { createFolderTurns } from "./folderTurns.mjs";
 import { createHandAllows } from "./handAllows.mjs";
+import { createSessionAllows } from "./sessionAllows.mjs";
 import { markChanged } from "./changed.mjs";
 import { ledgerAttribution } from "./handoffs.mjs";
 import { seatOf, underRoomsRoot } from "./roomSeats.mjs";
@@ -416,7 +417,7 @@ async function cardContext(paths, bot, card, { env, executorCatalog, computerTok
  * `tokenInfo` (what a computer confirm's token stands for, `{ site, kind, method, url, summary }` or
  * null; never spends it), for "Allow for this site".
  */
-export function createRulesAnswerer({ paths, t3Url, session, claims, log = () => {}, watch = null, env = process.env, executorCatalog = async () => null, computerTokenInfo = async () => null, attribution = ledgerAttribution(paths), away: awayOptions = {}, codexTurns: codexTurnOptions = {}, signInRefusals: refusalOptions = {}, only = null }) {
+export function createRulesAnswerer({ paths, t3Url, session, claims, log = () => {}, watch = null, env = process.env, executorCatalog = async () => null, computerTokenInfo = async () => null, attribution = ledgerAttribution(paths), away: awayOptions = {}, codexTurns: codexTurnOptions = {}, signInRefusals: refusalOptions = {}, sessionAllows: sessionAllowOptions = {}, only = null }) {
   let stopping = false;
   let controller = null;
   let lookups = null;
@@ -535,6 +536,9 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
   const codexTurns = createCodexTurnWatch({ paths, lookups: () => lookups, log, ...codexTurnOptions });
   // A claude-bots turn Claude Code ended authentication_failed (signInRefusal.mjs): remembered, for status, Settings and readiness. Same shell.
   const refusals = createSignInRefusalWatch({ paths, log, ...refusalOptions });
+
+  // A session a page from before an update told "Allow this session": ended once its chat is quiet (sessionAllows.mjs). Same shell, same session.
+  const sessionAllows = createSessionAllows({ lookups: () => lookups, log, ...sessionAllowOptions });
 
   async function consider(threadId, requestId) {
     const key = `${threadId} ${requestId}`;
@@ -754,6 +758,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     else if (item.kind === "thread-removed") {
       threads.delete(item.threadId);
       codexTurns.forget(item.threadId);
+      sessionAllows.forget(item.threadId);
     } else if (item.kind !== "thread") return;
     const list = item.kind === "snapshot" ? item.threads : item.kind === "thread" ? [item.thread] : [];
     for (const thread of list) {
@@ -765,6 +770,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
         continue;
       }
       handAllows.noticed(thread);
+      sessionAllows.observe(thread, { first: item.kind === "snapshot" });
       codexTurns.observe(thread);
       refusals.observe(thread);
       if (pending && pending.kind !== "user_input") {
@@ -885,6 +891,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       away.stop();
       codexTurns.stop();
       refusals.stop();
+      sessionAllows.stop();
       controller?.abort();
     },
     inspect,

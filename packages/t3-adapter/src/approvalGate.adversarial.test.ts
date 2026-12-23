@@ -39,7 +39,7 @@ const approval = (requestKind: string, nativeId: string | null): ChatPendingAppr
   runId: "run-1",
   live: true,
 });
-const chatOf = (items: ChatItem[], approvals: ChatPendingApproval[], questions: ChatPendingQuestion[] = []) => ({ items, pending: { approvals, questions } });
+const chatOf = (items: ChatItem[], approvals: ChatPendingApproval[], questions: ChatPendingQuestion[] = []) => ({ items, pending: { approvals, questions }, model: { instanceId: "x", model: "y" } });
 const feedOf = (chat: ReturnType<typeof chatOf>): ReadonlyArray<BotFeedRow> =>
   createBotFeedDeriver()(
     {

@@ -398,8 +398,18 @@ version with rough edges.
   saved a moment later while a long command runs. An edit you allow yourself, in the app, on the
   phone or with `openbots answer`, waits for the command too: the card says which one, and you can
   take it back or stop the Bot's work. Keep the page open until then. "Allow edits this session"
-  now holds in every tab and on the phone, and ends when OpenBots restarts. A helper's edit is saved while the helper works on, and a
+  now holds in every tab and on the phone, and every open chat shows it. A helper's edit is saved while the helper works on, and a
   command a subagent runs counts too.
+- **Revoke really ends "Allow edits this session".** Before, Revoke took the line in the chat away
+  and nothing else: the Bot went on saving edits in its folder without asking until its Claude
+  session ended. "Allow this command this session" went further than it said, too: it could allow
+  later commands as well, as long as they stayed in the Bot's folder and off new websites, or later
+  edits. In one case, "Allow edits this session" pressed again on a settings file, edits outside the
+  folder were saved without asking, another Bot's folder included. Now only edits can be allowed for
+  the session, the chat always shows it, and after Revoke the next edit asks. Commands and web pages
+  have **Allow once** and, where it fits, **Always allow**. Reload pages you had open before the
+  update: such a page can still press the old button, and OpenBots then ends that session as soon as
+  the Bot's work there is done.
 - **"Asks for important things" sees more of the deletes in a Bot's command.** The command is now
   read the way the shell reads it: a delete on a second line, in a loop, or through `bash -c`,
   `env -S`, `find -exec`, `tar --to-command` or `python3 -c` asks, and so do `git checkout` of a

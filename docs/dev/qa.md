@@ -100,6 +100,7 @@ fail](#checks-that-sometimes-fail).
 | `runtime-fixes-e2e.ts` | `--only runtime-fixes` | Runtime fixes through the native Claude binary (stub model) | the suite | 2 min (load 3-4, suite) |
 | `search-e2e.ts` | `--only search` | Search | the suite | 2 min (load 8), 35 checks |
 | `server-offline-e2e.ts` | `--only server-offline` | The server makes no outside call (network namespace) | the suite | 9 min (load 4-5, suite) |
+| `session-allow-e2e.ts` | `--only session-allow` | Whatever a person allows for the session, a Claude Bot goes on asking: ten kinds of card (edits in and outside the folder and in .vscode, commands, a web page), then a different command, a file outside, another Bot's files and, after Revoke, an edit; Claude's own record says "default" at every prompt. A page from before the update that sends "this session" straight to the server: that Claude process is ended once the chat is quiet, a queued message included, and the conversation goes on (real Claude Code, stub model) | the suite (skips without a Claude Code) | TIME |
 | `settings-links-e2e.ts` | `--only settings-links` | A link to a Settings row while the launcher is slow: every answer of the launcher's held 4 s (CDP `Fetch`), at 1440 and 390 each link ends with its row in view and focused, whether the row is drawn only with the answer or pushed down by one; `--rows all` walks every row | the suite; needs the built web app | 4 min |
 | `settings-modal-e2e.ts` | `--only settings-modal` | Settings as a modal over the chat | the suite | 6 min (load 4-4, suite) |
 | `settled-chats-e2e.ts` | `--only settled-chats` | Settled side chats | the suite | 80 s (load 3-2, suite) |
@@ -1136,6 +1137,7 @@ kept in `unknown`; every request is in `log`.
 | `edit-turns-e2e.ts` | Commands in one chat and saved files in another of the same Bot take turns: no file lands outside through a link that was not there when it was checked |
 | `held-edits-e2e.ts` | An edit a person allows on the page while a command runs is saved once it ended, in the folder; until then the card says what it waits for, and every way out works |
 | `level-commands-e2e.ts` | Deletes and reads outside the folder, each in a spelling the level once let by: a card each, denied, nothing deleted and nothing read; everyday commands run unasked |
+| `session-allow-e2e.ts` | Every kind of card allowed for the session where it is offered (edits only), else once: later commands, files outside and another Bot's files still ask; an older page's session answer is undone once the chat is quiet |
 | `claude-locked-down-e2e.ts` | The card and the sandbox before (the call that ran reads "Ran touch"); past Claude's settings limit the lock-down: no card, no tool offered, the witness command never runs and its step reads "Couldn't run touch". The filler folders are counted from the launcher's own record (a folder's share of the settings file follows this host's path lengths), at most 4 restarts and 4,000 folders; short of the lock-down it fails that one check |
 
 ## A Claude chat after a failed first run

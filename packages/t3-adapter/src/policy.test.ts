@@ -85,7 +85,7 @@ describe("Allow this session is an allowlist (review rounds 1 and 2)", () => {
   const command = (id: string, text: string, extra: Record<string, unknown> = {}) =>
     ({ id, kind: "command", type: "command_execution", status: "running", runId: "r1", nativeId: id, command: text, title: "Ran command", program: null, ...extra }) as never;
   const refusal = (item: never, prompt: string | null = null, requestKind = "command") =>
-    sessionAllowRefusal({ requestKind, link: linkApprovalTool({ nativeId: (item as { nativeId: string }).nativeId, runId: "r1" }, [item]), prompt });
+    sessionAllowRefusal({ instanceId: "another", requestKind, link: linkApprovalTool({ nativeId: (item as { nativeId: string }).nativeId, runId: "r1" }, [item]), prompt });
 
   it("allows a native-linked command, file change, Claude built-in or T3 tool that says what it runs", () => {
     expect(refusal(command("c1", "rm -rf exports"))).toBeNull();
@@ -98,11 +98,11 @@ describe("Allow this session is an allowlist (review rounds 1 and 2)", () => {
     const bash = tool("c1", { input: { kind: "object", value: { command: "ls" } } });
     const native = linkApprovalTool({ nativeId: "c1", runId: "r1" }, [bash]);
     expect(native).toMatchObject({ how: "native" });
-    expect(sessionAllowRefusal({ requestKind: "mcp-elicitation", link: native, prompt: null })).not.toBeNull();
-    expect(sessionAllowRefusal({ requestKind: "command", link: null, prompt: "ls" })).not.toBeNull();
+    expect(sessionAllowRefusal({ instanceId: "another", requestKind: "mcp-elicitation", link: native, prompt: null })).not.toBeNull();
+    expect(sessionAllowRefusal({ instanceId: "another", requestKind: "command", link: null, prompt: "ls" })).not.toBeNull();
     const guessed = linkApprovalTool({ nativeId: "mcp-elicitation:notes", runId: "r1" }, [bash]);
     expect(guessed).toMatchObject({ how: "nearest" });
-    expect(sessionAllowRefusal({ requestKind: "command", link: guessed, prompt: "ls" })).not.toBeNull();
+    expect(sessionAllowRefusal({ instanceId: "another", requestKind: "command", link: guessed, prompt: "ls" })).not.toBeNull();
     for (const name of ["gmail_users_messages_send", "acme_crm_contacts_delete", "Send email", "GmailSendMessage", "github.create_issue", "bash", null]) {
       expect(refusal(tool("c2", { toolName: name, input: { kind: "object", value: { command: "ls" } } }), "Do it"), String(name)).toMatch(/Only commands/);
     }

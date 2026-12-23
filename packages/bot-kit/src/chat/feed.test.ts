@@ -144,7 +144,7 @@ describe("feed: recorded approvals (adapter fixture)", () => {
     const approvalItem = waiting.items.find((item) => item.kind === "approval") ?? null;
     const link = linkApprovalTool(card.approval, waiting.items, approvalItem);
     expect(link).toMatchObject({ how: "native", tool: { kind: "command" } });
-    expect(sessionAllowRefusal({ requestKind: card.approval.requestKind, link, prompt: card.approval.prompt })).not.toBeNull();
+    expect(sessionAllowRefusal({ instanceId: chat.model.instanceId, requestKind: card.approval.requestKind, link, prompt: card.approval.prompt })).not.toBeNull();
     expect(card.connector).toBe(false);
     expect(card.title).toBe("Run a command?");
     expect(card.header).not.toBeNull();
