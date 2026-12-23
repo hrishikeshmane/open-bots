@@ -137,7 +137,7 @@ export async function printPairing(cli, { qr = false, first = null } = {}) {
   } else {
     cli.say(`open: ${link}`);
     cli.say("open the link within a minute (it works once); `openbots pair` prints a fresh one");
-    cli.say(`or type its pairing code: ${token} on the app's Connect page (one-time, valid ${ttl})`);
+    cli.say(`for another device only (its Connect page, through remote access), the pairing code: ${token} (one-time, valid ${ttl}). A browser on this computer needs the link`);
   }
   if (qr) process.stdout.write(`${await terminalQr(link)}\n`);
 }

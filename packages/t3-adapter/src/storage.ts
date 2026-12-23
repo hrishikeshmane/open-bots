@@ -59,6 +59,20 @@ function catalogError(operation: string, cause: unknown) {
   });
 }
 
+/** The saved servers in use, as the catalog in `storage` has them: for whoever asks before the client has loaded it. */
+export function savedServers(storage: Pick<KeyValueStorage, "getItem">): ReadonlyArray<{ readonly environmentId: string; readonly httpBaseUrl: string }> {
+  try {
+    const catalog = JSON.parse(storage.getItem(CONNECTION_CATALOG_KEY) ?? "null") as { readonly profiles?: unknown; readonly disabledEnvironmentIds?: unknown } | null;
+    const disabled = Array.isArray(catalog?.disabledEnvironmentIds) ? catalog.disabledEnvironmentIds : [];
+    const profiles = Array.isArray(catalog?.profiles) ? (catalog.profiles as ReadonlyArray<{ readonly environmentId?: unknown; readonly httpBaseUrl?: unknown } | null>) : [];
+    return profiles.flatMap((profile) =>
+      typeof profile?.environmentId === "string" && typeof profile.httpBaseUrl === "string" && !disabled.includes(profile.environmentId) ? [{ environmentId: profile.environmentId, httpBaseUrl: profile.httpBaseUrl }] : [],
+    );
+  } catch {
+    return [];
+  }
+}
+
 /** Minimal synchronous key/value storage (window.localStorage, or a Map in tests); defined in types.ts. */
 export type { KeyValueStorage };
 

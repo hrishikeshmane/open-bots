@@ -10,6 +10,7 @@
 // made by `checkedConnection`: opened first, its other end checked, and only then given to the client
 // that writes on it. limits/kit.mjs refuses a call to the server's client without one.
 import * as net from "node:net";
+import { isDeepStrictEqual } from "node:util";
 
 import { checkListener, checkListenerAway, connectionPeer } from "./listener.mjs";
 
@@ -30,12 +31,12 @@ const CHECKED_PLATFORMS = new Set(["linux", "darwin"]);
 /**
  * `check()` → `{ ok, exposed, reason }`: ok when every socket taking 127.0.0.1:`port` is held by
  * one of `pids()` (the server process). `exposed`: something else listens there, or it can't be
- * told on Linux or macOS, so a credential handed out before may have reached it; nothing listening
+ * told on Linux or macOS (`told: false`), so a credential handed out before may have reached it; nothing listening
  * at all (the server between restarts) is not ok and not exposed. On a platform with no listener
  * check at all it passes, as the CLI's own checks do.
  */
 export function createServerGuard({ port, pids, platform = process.platform, check = checkListener, checkAway = check === checkListener ? checkListenerAway : check, peer = connectionPeer, procRoot = undefined }) {
-  const asked = () => ({ pids: pids(), platform, ...(procRoot === undefined ? {} : { procRoot }) });
+  const asked = (names) => ({ pids: pids(), platform, names, ...(procRoot === undefined ? {} : { procRoot }) });
   return {
     port,
     pids,
@@ -44,20 +45,28 @@ export function createServerGuard({ port, pids, platform = process.platform, che
       if (!CHECKED_PLATFORMS.has(platform)) return { peer: "ours", reason: null };
       return peer(port, localPort, { pids: pids(), platform, ...(procRoot === undefined ? {} : { procRoot }) });
     },
-    check() {
-      return this.verdict(check(port, asked()));
+    /** `names: false`: the reason names no other process. Finding it means reading every process on the computer. */
+    check({ names = true } = {}) {
+      return this.verdict(check(port, asked(names)));
     },
     /**
-     * The same check with the system's tables read off this thread. Only a yes is taken from it: what
-     * it refuses is looked at again now, since the server may have ended while the tables were read.
+     * The same check with the system's tables read off this thread. Only a yes is taken from it, and only
+     * while the server is the process that was asked about: anything else is looked at again now, since the
+     * server may have ended, or another started, while the tables were read. `decide(verdict)`: called in
+     * the turn the verdict is made, for what must be read together with it. It is also told the
+     * milliseconds the look on this thread took (0 for a yes).
      */
-    async checkAway() {
-      const verdict = this.verdict(await checkAway(port, asked()));
-      return verdict.ok ? verdict : this.check();
+    async checkAway({ names = true, decide = (verdict) => verdict } = {}) {
+      const before = pids();
+      const verdict = this.verdict(await checkAway(port, { ...asked(names), pids: before }));
+      if (verdict.ok && isDeepStrictEqual(before, pids())) return decide(verdict, 0);
+      const from = performance.now();
+      const again = this.check({ names });
+      return decide(again, performance.now() - from);
     },
     verdict(listener) {
       if (!listener.supported) {
-        return CHECKED_PLATFORMS.has(platform) ? { ok: false, exposed: true, reason: `can't tell who holds 127.0.0.1:${port} (${listener.reason})` } : { ok: true, exposed: false, reason: null };
+        return CHECKED_PLATFORMS.has(platform) ? { ok: false, exposed: true, told: false, reason: `can't tell who holds 127.0.0.1:${port} (${listener.reason})` } : { ok: true, exposed: false, reason: null };
       }
       if (listener.ok) return { ok: true, exposed: false, reason: null };
       return { ok: false, exposed: listener.listening === true, reason: listener.reason };

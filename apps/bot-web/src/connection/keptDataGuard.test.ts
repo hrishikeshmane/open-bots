@@ -25,7 +25,8 @@ vi.mock("../lib/commands", () => ({ runCommand: mocks.runCommand }));
 
 const { Atom } = await import("effect/reactivity");
 const { appAtomRegistry } = await import("../lib/atomRegistry");
-const { isSignedOut, mayKeep } = await import("./keptData");
+const { forgetKept, isSignedOut, mayKeep } = await import("./keptData");
+const { keepPicture, keptPicture, showPicture } = await import("./keptPictures");
 const { watchKeptData } = await import("./keptDataGuard");
 const { writeDirectorySnapshot } = await import("../lib/bots/directorySnapshot");
 const { knownName, rememberName } = await import("../lib/bots/knownNames");
@@ -72,6 +73,30 @@ describe("what a server's answer does to what this browser kept", () => {
     expect(mayKeep(env.environmentId)).toBe(false);
   });
 
+  it("the pictures its chats showed go from this page's memory too, one still loading included; another server's stay", async () => {
+    const revoked: Array<string> = [];
+    let made = 0;
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => `blob:kept-${(made += 1)}`, revokeObjectURL: (url: string) => void revoked.push(url) }));
+    const env = server(connected);
+    stop = watchKeptData();
+    const picture = async () => new Blob(["png"]);
+    const mine = await keepPicture(env.environmentId, "a", picture);
+    showPicture(env.environmentId, "a");
+    const other = await keepPicture("another", "a", picture);
+    let arrive: (blob: Blob) => void = () => undefined;
+    const loading = keepPicture(env.environmentId, "b", () => new Promise((resolve) => (arrive = resolve)));
+    env.set(refused);
+    expect(revoked).toEqual([mine]);
+    arrive(new Blob(["png"]));
+    await expect(loading).rejects.toThrow("signed out");
+    expect([keptPicture(env.environmentId, "a"), keptPicture(env.environmentId, "b"), keptPicture("another", "a")]).toEqual([null, null, other]);
+    // Forget (Disconnect this browser) is the same.
+    forgetKept("another");
+    expect(keptPicture("another", "a")).toBeNull();
+    expect(revoked).toEqual([mine, other]);
+    vi.unstubAllGlobals();
+  });
+
   it("a session refused on the first try after a load does the same", () => {
     const env = server(refused);
     stop = watchKeptData();
@@ -95,6 +120,16 @@ describe("what a server's answer does to what this browser kept", () => {
     expect(drops()).toEqual([]);
     expect(window.localStorage.getItem(directoryKey(env.environmentId))).not.toBeNull();
     expect(mayKeep(env.environmentId)).toBe(true);
+  });
+
+  it("a browser the launcher doesn't know any more is told nothing: what it kept goes after its week all the same", () => {
+    const env = server(connected);
+    stop = watchKeptData();
+    // Its page sends nothing without a yes, so its connection never gets further than this.
+    env.set({ ...down!, phase: "connecting", error: null });
+    env.set(down);
+    expect(mayKeep(env.environmentId)).toBe(true);
+    expect(mayKeep(env.environmentId, Date.now() + 7.1 * 24 * 3_600_000)).toBe(false);
   });
 
   it("connected again after a sign-out: the browser may keep again, and a later sign-out deletes again", () => {

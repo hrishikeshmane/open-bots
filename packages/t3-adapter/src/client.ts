@@ -31,6 +31,13 @@ export function makeT3Client(host: T3Host, options: T3ClientOptions = {}) {
   const servers = makeServers(runtime);
   const shell = makeShell(runtime);
   return {
+    /**
+     * Before the app itself loads or opens a server's file by its signed address (a picture, a page, a
+     * download): resolves to the address to use, or rejects and nothing may be sent (askFirst.ts).
+     */
+    beforeSend: runtime.core.gate.before,
+    /** `fetch` of a server's file by its signed address, behind the same question. */
+    fetchFile: runtime.core.gate.fetch,
     servers,
     shell,
     thread: makeThread(runtime, shell, {

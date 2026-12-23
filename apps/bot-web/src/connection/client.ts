@@ -7,6 +7,7 @@ import { makeT3Client, memoryStorage, type T3Host } from "@open-bots/t3-adapter"
 
 import { APP_VERSION } from "../app/version";
 import { mayKeep } from "./keptData";
+import { askServer } from "./serverPort";
 import { runtimeConfig } from "./runtimeConfig";
 
 function deviceType(): T3Host["client"]["deviceType"] {
@@ -46,6 +47,8 @@ export const browserHost: T3Host = {
   ...(indexedDb === undefined ? {} : { indexedDB: indexedDb }),
   // Not once signed out, not after a week without a connection the server accepted (keptData.ts).
   mayKeep: (environmentId) => mayKeep(environmentId),
+  // Nothing goes to the server on this computer until the launcher says OpenBots' own holds its port.
+  askFirst: askServer,
   client: { label: "OpenBots web", appVersion: APP_VERSION, deviceType: deviceType() },
   network: {
     status: () => (typeof navigator === "undefined" ? "unknown" : navigator.onLine ? "online" : "offline"),

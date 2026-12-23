@@ -9,6 +9,10 @@
 // every 5 minutes; a browser unseen for 60 days opens nothing and is dropped, and past MAX_BROWSERS the least recently
 // seen goes first.
 //
+// A signed-out browser's record moves to `ended` (its id, Origin and token hash, 30 days, at most
+// MAX_BROWSERS): it opens nothing, and only lets the launcher prove to that browser that it was
+// signed out when it asks (browserProof.mjs), so its page deletes what it kept.
+//
 // Before this file existed every browser held the one master token (token.mjs). The first start of
 // a launcher with this file replaces the master token (`migrateSharedToken`): the old one is kept as
 // `legacy`, by its hash, and only swaps itself for a browser's own token (`upgrade`) until
@@ -26,6 +30,12 @@ export const TOUCH_EVERY_MS = 5 * 60_000;
 export const UNSEEN_DROP_MS = 60 * 24 * 3_600_000;
 /** How long a browser paired before per-browser tokens may still swap the old shared token for its own. */
 export const LEGACY_MS = 14 * 24 * 3_600_000;
+/**
+ * How long a signed-out browser that asks is still told so. After that it is one this launcher doesn't
+ * know, like one unseen for 60 days: its page learns nothing here and, without a yes, nothing from the
+ * server either, so it offers to connect again. What it kept goes after its own week (bot-web keptData.ts).
+ */
+export const ENDED_MS = 30 * 24 * 3_600_000;
 export const BROWSER_ID = /^brw_[0-9a-f]{16}$/;
 const TOKEN = /^obb_(brw_[0-9a-f]{16})\.([A-Za-z0-9_-]{43})$/;
 const MAX_LABEL = 40;
@@ -61,6 +71,8 @@ export function browserView(record, currentId = null) {
 /** Whether a browser's token may be used on a request with this Origin (`undefined`: none). */
 export const browserMayCall = (record, origin) => (origin ?? null) === record.origin;
 
+const isRecord = (entry) => typeof entry?.id === "string" && BROWSER_ID.test(entry.id) && typeof entry.tokenHash === "string" && (entry.origin === null || typeof entry.origin === "string");
+
 function decode(raw) {
   if (raw === null) return null;
   const parsed = JSON.parse(raw.toString("utf8"));
@@ -68,22 +80,23 @@ function decode(raw) {
   const legacy = parsed?.legacy;
   return {
     legacy: typeof legacy?.hash === "string" && typeof legacy.until === "string" ? { hash: legacy.hash, until: legacy.until } : null,
-    browsers: list.filter((entry) => typeof entry?.id === "string" && BROWSER_ID.test(entry.id) && typeof entry.tokenHash === "string" && (entry.origin === null || typeof entry.origin === "string")),
+    browsers: list.filter(isRecord),
+    ended: (Array.isArray(parsed?.ended) ? parsed.ended : []).filter((entry) => isRecord(entry) && typeof entry.endedAt === "string"),
   };
 }
 
-const EMPTY = Object.freeze({ legacy: null, browsers: [] });
+const EMPTY = Object.freeze({ legacy: null, browsers: [], ended: [] });
 
 function readStore(controlDir) {
   try {
     return decode(readManaged(controlDir, [BROWSERS_FILE], { maxBytes: 512 * 1024 }));
   } catch {
     // Unreadable: no browser signs in (fail closed); the next write starts it again.
-    return { ...EMPTY, browsers: [] };
+    return { ...EMPTY };
   }
 }
 
-const writeStore = (controlDir, store) => writeManaged(controlDir, [BROWSERS_FILE], `${JSON.stringify({ version: 1, legacy: store.legacy, browsers: store.browsers }, null, 2)}\n`, { mode: 0o600 });
+const writeStore = (controlDir, store) => writeManaged(controlDir, [BROWSERS_FILE], `${JSON.stringify({ version: 1, legacy: store.legacy, browsers: store.browsers, ended: store.ended }, null, 2)}\n`, { mode: 0o600 });
 const lockedStore = (controlDir, fn) => withLockSync(path.join(controlDir, BROWSERS_LOCK), fn);
 
 /**
@@ -105,7 +118,7 @@ export function migrateSharedToken(controlDir, { existing, rotate, now = () => D
     if (present) return false;
     const legacy = existing ? { hash: hashHex(existing), until: new Date(now() + LEGACY_MS).toISOString() } : null;
     // The record first: a crash between the two writes leaves the old token as legacy and the master as it was.
-    writeStore(controlDir, { legacy, browsers: [] });
+    writeStore(controlDir, { ...EMPTY, legacy });
     if (existing) rotate();
     return existing !== null && existing !== undefined;
   });
@@ -115,7 +128,7 @@ export function migrateSharedToken(controlDir, { existing, rotate, now = () => D
 export function createBrowsers({ controlDir, now = () => Date.now(), random = (n) => crypto.randomBytes(n) }) {
   ensureRoot(controlDir);
   const touched = new Map();
-  const read = () => readStore(controlDir) ?? { legacy: null, browsers: [] };
+  const read = () => readStore(controlDir) ?? { ...EMPTY };
   const write = (store) => writeStore(controlDir, store);
   const locked = (fn) => lockedStore(controlDir, () => fn(read()));
   const iso = () => new Date(now()).toISOString();
@@ -132,6 +145,10 @@ export function createBrowsers({ controlDir, now = () => Date.now(), random = (n
     const drop = new Set([...live].sort((a, b) => seen(a) - seen(b)).slice(0, live.length - keep));
     return live.filter((entry) => !drop.has(entry));
   };
+
+  /** `list` with these browsers signed out now; the oldest go past 30 days or MAX_BROWSERS. */
+  const endedWith = (list, gone) =>
+    [...list.filter((entry) => Date.parse(entry.endedAt) > now() - ENDED_MS && !gone.some((other) => other.id === entry.id)), ...gone.map((entry) => ({ id: entry.id, origin: entry.origin, tokenHash: entry.tokenHash, endedAt: iso() }))].slice(-MAX_BROWSERS);
 
   function issue({ id = newBrowserId(random), label, origin, via }) {
     if (!BROWSER_ID.test(id)) throw new Error("a browser id is brw_ and 16 hex digits");
@@ -159,6 +176,19 @@ export function createBrowsers({ controlDir, now = () => Date.now(), random = (n
         return null;
       }
       return sameHash(record.tokenHash, secret) ? record : null;
+    },
+    /**
+     * What the browser `id` is answered with (browserProof.mjs), when `origin` is where it may call
+     * from: `{ hash, ended }`, the SHA-256 (32 bytes) of its secret and whether it was signed out; else null.
+     */
+    secretOf(id, origin) {
+      const store = read();
+      const of = (list) => list.find((entry) => entry.id === id && browserMayCall(entry, origin));
+      const live = of(store.browsers);
+      const entry = live !== undefined && fresh(live) ? live : of(store.ended);
+      if (entry === undefined) return null;
+      const hash = Buffer.from(entry.tokenHash.replace(/^sha256-/, ""), "hex");
+      return hash.length === 32 ? { hash, ended: entry !== live } : null;
     },
     /** Whether a `obb_<id>.…` bearer names a browser this registry has (for the rate limit's buckets). */
     knows(id) {
@@ -194,7 +224,7 @@ export function createBrowsers({ controlDir, now = () => Date.now(), random = (n
       return locked((store) => {
         const record = store.browsers.find((entry) => entry.id === id);
         if (!record) return null;
-        write({ ...store, browsers: store.browsers.filter((entry) => entry.id !== id) });
+        write({ ...store, browsers: store.browsers.filter((entry) => entry.id !== id), ended: endedWith(store.ended, [record]) });
         touched.delete(id);
         return browserView(record);
       });
@@ -203,7 +233,7 @@ export function createBrowsers({ controlDir, now = () => Date.now(), random = (n
     revokeOthers(keepId = null) {
       return locked((store) => {
         const gone = store.browsers.filter((entry) => entry.id !== keepId);
-        write({ legacy: null, browsers: store.browsers.filter((entry) => entry.id === keepId) });
+        write({ legacy: null, browsers: store.browsers.filter((entry) => entry.id === keepId), ended: endedWith(store.ended, gone) });
         for (const entry of gone) touched.delete(entry.id);
         return { revoked: gone.length, legacyEnded: store.legacy !== null };
       });

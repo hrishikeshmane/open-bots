@@ -11,7 +11,9 @@ import { useSyncExternalStore } from "react";
 
 import { EXPECTED_T3_VERSION } from "../../app/version";
 import { useActiveEnvironment, useConnectionState, useConnectionStatus, useServerInfo, type SavedEnvironment } from "../../connection/hooks";
+import { useLauncherControl } from "../../connection/control";
 import { isSignedOut, subscribeKept } from "../../connection/keptData";
+import { lacksKey } from "../../connection/serverPort";
 import { shortHostLabel } from "../../lib/hostLabel";
 
 export { shortHostLabel };
@@ -35,7 +37,11 @@ export function useServerHealth(environment: SavedEnvironment | null): Connectio
   const environmentId = environment?.environmentId ?? null;
   // What the server last said stands until it accepts this browser again: a signed-out browser
   // whose computer is out of reach still reads as signed out, not as "unreachable" (keptData.ts).
-  const signedOut = useSyncExternalStore(subscribeKept, () => isSignedOut(environmentId), () => false);
+  const refused = useSyncExternalStore(subscribeKept, () => isSignedOut(environmentId), () => false);
+  // On this computer a browser without a launcher key can't ask who has the server's port, so it sends
+  // nothing (serverPort.ts) and is connected again like one that was signed out.
+  useLauncherControl(environmentId);
+  const signedOut = refused || (environment !== null && lacksKey(environment));
   const health = connectionHealth({ hasServer: environment !== null, connection, online });
   if (signedOut && health.state !== "connected" && health.state !== "syncing" && health.state !== "none" && health.state !== "unauthorized") {
     return { state: "unauthorized", label: "Not authorized", detail: null, rawDetail: null, retryAt: null };

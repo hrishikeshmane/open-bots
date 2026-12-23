@@ -26,6 +26,7 @@ import { parseArgs } from "node:util";
 
 import { assertManagedRoots, controlPaths, controlUrl, webOrigins } from "../../apps/openbots/src/control/config.mjs";
 import { readEndpoints } from "../../apps/openbots/src/control/endpoints.mjs";
+import { serverAnswer } from "../../apps/openbots/src/control/browserProof.mjs";
 import { startControlServer } from "../../apps/openbots/src/control/server.mjs";
 import { readControlToken } from "../../apps/openbots/src/control/token.mjs";
 import { createLimitsService } from "../../apps/openbots/src/limits/service.mjs";
@@ -128,6 +129,14 @@ function sharedServerPids() {
   }
 }
 
+/** What a page asks about before it sends the server anything (browserProof.mjs): the shared dev server's port. */
+function sharedServerPort() {
+  const url = readEndpoints(paths).t3;
+  if (!url) return null;
+  const guard = createServerGuard({ port: Number(new URL(url).port), pids: sharedServerPids });
+  return { port: guard.port, look: () => serverAnswer(guard), run: () => sharedServerPids().join(" ") || null };
+}
+
 const log = (message) => process.stdout.write(`[control-sidecar] ${message}\n`);
 let limits = null;
 if (values["limits-worker"]) {
@@ -158,6 +167,7 @@ try {
     t3Version: version,
     dev: true,
     ensureOnStart: false,
+    serverPort: sharedServerPort(),
     extraOrigins: webPort === null ? [] : webOrigins(webPort),
     ...(limits ? { limits } : {}),
     ...(rulesAnswerer ? { rulesAnswerer, ruleClaims } : {}),

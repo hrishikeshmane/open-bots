@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 const state: { catchingUp: "now" | "late" | null; trouble: "tabs" | "stuck" | null } = { catchingUp: null, trouble: null };
 vi.mock("../../connection/launcherEvents", () => ({ useCatchingUp: () => state.catchingUp, useStreamTrouble: () => state.trouble }));
+let cause: string | null = null;
+vi.mock("../../lib/reach", () => ({ useReachCause: () => cause }));
 const { CatchingUpMark, LiveUpdatesNotice } = await import("./LiveUpdatesNotice");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -33,6 +35,13 @@ describe("the live updates notice", () => {
     expect(line()?.textContent).toBe("Some updates can't reach this tab. OpenBots tabs that were open before the last update may be in the way: close or reload them.");
     draw({ trouble: null });
     expect(line()).toBeNull();
+  });
+
+  it("leaves the word to the page's own notice when the page reaches less than that", () => {
+    cause = "This page can't reach all of OpenBots";
+    draw({ trouble: "stuck" });
+    expect(line()).toBeNull();
+    cause = null;
   });
 });
 

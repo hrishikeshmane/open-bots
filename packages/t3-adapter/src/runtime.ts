@@ -42,6 +42,7 @@ import { Atom } from "effect/reactivity";
 import * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
 
+import { makeServerGate, openGate, type AskFirst, type ServerGate } from "./askFirst.ts";
 import { layerFirstConnection } from "./firstConnection.ts";
 import { layerWithStorage, type KeyValueStorage } from "./storage.ts";
 
@@ -75,13 +76,39 @@ export interface T3Host {
   /** Fires when the app becomes active again (tab visible), so connections retry at once. */
   readonly onActive?: (listener: () => void) => () => void;
   readonly fetch?: typeof globalThis.fetch;
+  /**
+   * Asked before anything goes to a server, and before each new socket (askFirst.ts): resolves when
+   * it may be sent something now, rejects and nothing is sent. The connection then tries again at
+   * its own pace. Default: never asked.
+   */
+  readonly askFirst?: AskFirst;
 }
 
 const unsupported = (detail: string) => new ConnectionBlockedError({ reason: "unsupported", detail });
 
-function hostLayer(host: T3Host) {
-  const doFetch = host.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init));
-  const layerHttpClient = layerRemoteHttpClient((input, init) => doFetch(input, init));
+/**
+ * The global WebSocket, except that a send on a socket already closing is dropped quietly. Effect's
+ * socket writer sends without checking the state, so a request that races the server's close (the
+ * launcher stopping, a restart) made Chrome log "WebSocket is already in CLOSING or CLOSED state"
+ * as a page error; the browser drops that data anyway, and the client reconnects on the close.
+ */
+function openSocket(url: string, protocols?: string | Array<string>): WebSocket {
+  const socket = new globalThis.WebSocket(url, protocols);
+  const send = socket.send.bind(socket);
+  socket.send = (data) => {
+    if (socket.readyState === globalThis.WebSocket.CLOSING || socket.readyState === globalThis.WebSocket.CLOSED) return;
+    send(data);
+  };
+  return socket;
+}
+
+function gateOf(host: T3Host): ServerGate {
+  const doFetch: typeof globalThis.fetch = host.fetch ?? ((input, init) => globalThis.fetch(input, init));
+  return host.askFirst === undefined ? openGate({ fetch: doFetch, openSocket }) : makeServerGate({ askFirst: host.askFirst, fetch: doFetch, openSocket });
+}
+
+function hostLayer(host: T3Host, gate: ServerGate) {
+  const layerHttpClient = layerRemoteHttpClient(gate.fetch);
 
   /**
    * T3 Connect (the pingdotgg relay) is not used: the relay client points at
@@ -182,23 +209,12 @@ function hostLayer(host: T3Host) {
     Persistence.EnvironmentOwnedDataCleanup.of({ clear: Effect.fn("Persistence.EnvironmentOwnedDataCleanup.clear")(() => Effect.void) }),
   );
 
-  /**
-   * The global WebSocket, except that a send on a socket already closing is dropped quietly. Effect's
-   * socket writer sends without checking the state, so a request that races the server's close (the
-   * launcher stopping, a restart) made Chrome log "WebSocket is already in CLOSING or CLOSED state"
-   * as a page error; the browser drops that data anyway, and the client reconnects on the close.
-   */
+  /** Every socket through the gate (askFirst.ts). */
   const layerWebSocketConstructor = Layer.succeed(Socket.WebSocketConstructor)((url, protocols) => {
     if (protocols !== undefined && typeof protocols !== "string" && !Array.isArray(protocols)) {
       throw new TypeError("WebSocket client options are not supported by the global WebSocket constructor");
     }
-    const socket = new globalThis.WebSocket(url, protocols);
-    const send = socket.send.bind(socket);
-    socket.send = (data) => {
-      if (socket.readyState === globalThis.WebSocket.CLOSING || socket.readyState === globalThis.WebSocket.CLOSED) return;
-      send(data);
-    };
-    return socket;
+    return gate.socket(url, protocols);
   });
 
   /** Command ids and other randomness come from WebCrypto (T3 web's own layers, cloud/dpop.ts). */
@@ -237,7 +253,8 @@ function hostLayer(host: T3Host) {
  * client-runtime atoms, which area modules map to plain types.
  */
 export function makeT3Runtime(host: T3Host) {
-  const atomRuntime = Atom.runtime(hostLayer(host));
+  const gate = gateOf(host);
+  const atomRuntime = Atom.runtime(hostLayer(host, gate));
   const catalog = createEnvironmentCatalogAtoms(atomRuntime);
   const shell = createEnvironmentShellAtoms(atomRuntime);
   // The shell keeps only the newest settled chats (#24723): these read the older ones in pages.
@@ -258,7 +275,7 @@ export function makeT3Runtime(host: T3Host) {
   const orchestration = createOrchestrationEnvironmentAtoms(atomRuntime);
   /** Ends when a server's first connection is made or can't be (firstConnection.ts): what a command checks right before it sends is checked after this. */
   const firstConnection = createEnvironmentCommand(atomRuntime, { label: "t3-adapter:first-connection", execute: (_input: null) => Effect.void });
-  return { core: { firstConnection, atomRuntime, catalog, shell, olderSettled, session, server, threads, threadState, orchestration } } as const;
+  return { core: { firstConnection, gate, atomRuntime, catalog, shell, olderSettled, session, server, threads, threadState, orchestration } } as const;
 }
 
 export type T3Runtime = ReturnType<typeof makeT3Runtime>;

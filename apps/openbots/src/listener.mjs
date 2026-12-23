@@ -280,7 +280,7 @@ const pidList = (pids) => `pid ${pids.slice(0, 3).join(", ")}${pids.length > 3 ?
  * with `pids`, so does one no pid among them holds. `unheld(pids)`: the listeners none of `pids`
  * holds; `holdersOf(listeners)`: the pids of this user that do hold them.
  */
-function verdict(port, listeners, { pids, uid, unheld, holdersOf }) {
+function verdict(port, listeners, { pids, uid, unheld, holdersOf, names }) {
   if (listeners.length === 0) return { supported: true, listening: false, ok: false, reason: `nothing listens on 127.0.0.1:${port}`, holders: [] };
   const foreign = listeners.find((listener) => listener.uid !== uid);
   if (foreign) {
@@ -290,7 +290,7 @@ function verdict(port, listeners, { pids, uid, unheld, holdersOf }) {
   if (pids === null) return { supported: true, listening: true, ok: true, reason: null, holders: [] };
   const left = unheld(pids);
   if (left.length > 0) {
-    const holders = holdersOf(left);
+    const holders = names ? holdersOf(left) : [];
     const who = holders.length > 0 ? pidList(holders) : "pid unknown";
     const ours = pids.length > 0 ? pidList(pids) : "it is not running";
     return { supported: true, listening: true, ok: false, reason: `another process of yours (${who}) listens on 127.0.0.1:${port}, not this install's (${ours})`, holders };
@@ -304,9 +304,10 @@ function verdict(port, listeners, { pids, uid, unheld, holdersOf }) {
  * read (no /proc/net on Linux, no netstat on macOS, another platform); else `{ supported: true,
  * listening, ok, reason, holders }`: when another process of this user holds it, `holders` are the
  * pids that do and `reason` names them. Every socket that takes the port must pass: another user's
- * listener on 0.0.0.0 next to ours is refused (`holders` stays empty).
+ * listener on 0.0.0.0 next to ours is refused (`holders` stays empty). `names: false`: `holders` is
+ * left empty and the reason names no pid, which spares reading every process of the computer.
  */
-export function checkListener(port, { pids = null, uid = process.getuid?.() ?? null, procRoot = "/proc", platform = process.platform, run = spawnSync, tables } = {}) {
+export function checkListener(port, { pids = null, uid = process.getuid?.() ?? null, procRoot = "/proc", platform = process.platform, run = spawnSync, names = true, tables } = {}) {
   const unsupported = (reason) => ({ supported: false, listening: null, ok: null, reason, holders: [] });
   if (uid === null) return unsupported("no user id here");
   if (platform === "darwin") {
@@ -315,6 +316,7 @@ export function checkListener(port, { pids = null, uid = process.getuid?.() ?? n
     return verdict(port, listeners, {
       pids,
       uid,
+      names,
       unheld: (ours) => listeners.filter((listener) => !ours.includes(listener.pid)),
       holdersOf: (left) => [...new Set(left.map((listener) => listener.pid))].toSorted((a, b) => a - b),
     });
@@ -324,6 +326,7 @@ export function checkListener(port, { pids = null, uid = process.getuid?.() ?? n
   return verdict(port, listeners, {
     pids,
     uid,
+    names,
     unheld: (ours) => {
       const held = socketHolders(listeners.map((listener) => listener.inode), ours, { procRoot });
       return listeners.filter((listener) => !held.has(`socket:[${listener.inode}]`));
@@ -332,17 +335,20 @@ export function checkListener(port, { pids = null, uid = process.getuid?.() ?? n
   });
 }
 
-/** checkListener with the socket tables read off this thread (Linux): the launcher's thread answers meanwhile. */
-export async function checkListenerAway(port, options = {}) {
-  const { procRoot = "/proc", platform = process.platform } = options;
-  return checkListener(port, { ...options, ...(platform === "linux" ? { tables: await socketTables(procRoot) } : {}) });
-}
-
 /** `netstat -anv -p tcp` off this thread: spawnSync's `{ status, stdout }`. */
 const netstatAsync = () =>
   new Promise((resolve) => {
     execFile("/usr/sbin/netstat", ["-anv", "-p", "tcp"], { encoding: "utf8", timeout: 5000, maxBuffer: 16 * 1024 * 1024, env: { PATH: "/usr/bin:/bin:/usr/sbin" } }, (error, stdout) => resolve({ status: error ? 1 : 0, stdout: String(stdout ?? "") }));
   });
+
+/** checkListener with the system's table read off this thread (Linux's /proc files, macOS's netstat): the launcher's thread answers meanwhile. */
+export async function checkListenerAway(port, options = {}) {
+  const { procRoot = "/proc", platform = process.platform, netstat = netstatAsync, run = spawnSync } = options;
+  if (platform === "linux") return checkListener(port, { ...options, tables: await socketTables(procRoot) });
+  if (platform !== "darwin") return checkListener(port, options);
+  const table = await netstat();
+  return checkListener(port, { ...options, run: (command, ...rest) => (command === "/usr/sbin/netstat" ? table : run(command, ...rest)) });
+}
 
 /**
  * Who holds the far end of ONE open connection, this process's from 127.0.0.1:`localPort` to
