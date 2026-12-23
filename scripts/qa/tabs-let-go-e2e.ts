@@ -370,7 +370,18 @@ try {
       return holder;
     };
     await goes("closed", (tab) => tab.page.close(), 2_000);
-    await goes("crashed", async (tab) => void tab.page.send("Page.crash", {}).catch(() => undefined), 20_000).then((tab) => tab.page.close());
+    // Its process ended, as a crash or a full memory ends it. Not DevTools' Page.crash: in Chrome 159 on a runner that
+    // process was still ending after 40 s, and a process that hasn't ended keeps its place and its connection.
+    await goes("crashed", async (tab) => {
+      const renderers = async () => new Map(((await chrome!.send("SystemInfo.getProcessInfo")) as { processInfo: Array<{ type: string; id: number; cpuTime: number }> }).processInfo.filter((process) => process.type === "renderer").map((process) => [process.id, process.cpuTime]));
+      const before = await renderers();
+      await tab.page.evaluate("(() => { const end = performance.now() + 600; while (performance.now() < end); return 'noop'; })()");
+      // The one that was busy just now is this window's.
+      const [pid] = [...(await renderers())].sort((x, y) => y[1] - (before.get(y[0]) ?? y[1]) - (x[1] - (before.get(x[0]) ?? x[1])))[0]!;
+      const command = fs.existsSync("/proc/self/cmdline") ? fs.readFileSync(`/proc/${pid}/cmdline`, "utf8") : "--type=renderer";
+      if (!command.includes("--type=renderer")) throw new Error("not this browser's window process");
+      process.kill(pid, "SIGKILL");
+    }, 3_000).then((tab) => tab.page.close());
     await goes("hidden by another tab", async (tab) => {
       await tab.page.send("Emulation.setFocusEmulationEnabled", { enabled: false });
       // A link that opens a new tab, as a person's click does: it comes in front, in the same window.
