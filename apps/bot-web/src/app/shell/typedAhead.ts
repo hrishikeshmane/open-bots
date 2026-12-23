@@ -5,15 +5,18 @@
  * computer, seconds on a slow one. Those keys are the next chat's: they never edit, send or answer
  * anything in the chat on its way out, and its message box has them as soon as it opens. Enter
  * sends nothing meanwhile (nobody has seen those words in a box yet); it is a line break if more follows.
+ * How long they are held, and what lets them go: connection/heldWords.
+ *
+ * An input method (Chinese, Japanese) writes into a field by itself and can't be held: what it
+ * composes in that moment stays in the chat being left, as its draft, and the Enter after it sends nothing.
  */
 import type { AnyRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
+import { dropHeldWords, heldWords, holdWords, keepHeldWords, letHeldWordsGo } from "../../connection/heldWords";
 import { registry } from "../../features";
 import { composerField, isTypingTarget, typeInto, typesCharacter } from "./composerFocus";
 
-/** Words typed for a chat whose message box isn't open yet, by chat. */
-const held = new Map<string, string>();
 /** The chat the main pane shows (`chatKeyOf`), or null on any other page. */
 let shownChat: string | null = null;
 let stopWaiting = () => {};
@@ -36,8 +39,9 @@ function chatOfAddress(router: AnyRouter): string | null {
 }
 
 function hold(chat: string, text: string): void {
-  if (text === "") held.delete(chat);
-  else held.set(chat, text);
+  // Behind the signed-out screen (it makes the app inert) nothing is a message.
+  if (document.querySelector("#root[inert]") !== null) return;
+  holdWords(chat, text);
   if (chat === shownChat) deliverWhenOpen(chat);
 }
 
@@ -49,23 +53,23 @@ function deliverWhenOpen(chat: string): void {
   stopWaiting = () => observer.disconnect();
   const attempt = () => {
     const field = composerField();
-    if (field === null || field.disabled) return;
+    if (field === null || field.disabled) return openingChat() === null ? letHeldWordsGo() : keepHeldWords();
     stopWaiting();
-    const words = (held.get(chat) ?? "").replace(/\n+$/u, "");
-    held.delete(chat);
+    const words = heldWords(chat).replace(/\n+$/u, "");
+    dropHeldWords();
     if (words === "") return;
     // They are typing (a touch screen with a keyboard included, where opening a chat alone takes no focus): the next key is the box's.
     if (typesAhead(document.activeElement)) field.focus({ preventScroll: true });
     field.setSelectionRange(field.value.length, field.value.length);
     typeInto(field, words);
   };
-  observer.observe(pane ?? document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled"] });
+  observer.observe(pane ?? document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled", "data-loading"] });
   attempt();
 }
 
 /** A key as an edit of a chat's held words; false for a key that edits nothing. */
 function holdKey(chat: string, event: KeyboardEvent): boolean {
-  const words = held.get(chat) ?? "";
+  const words = heldWords(chat);
   if (event.key === "Enter" || event.key === "Backspace" || event.key === " ") {
     if (words === "") return false;
     hold(chat, event.key === "Backspace" ? words.replace(event.altKey || event.ctrlKey || event.metaKey ? /\S*\s*$/u : /.$/su, "") : `${words}${event.key === "Enter" ? "\n" : " "}`);
@@ -88,11 +92,11 @@ export function openingChat(): string | null {
 }
 
 /** Whether words are already held for it: a letter then goes on with them, and starts no shortcut ("loading" ends in a g). */
-export const isTypingAhead = (chat: string | null): chat is string => chat !== null && held.has(chat);
+export const isTypingAhead = (chat: string | null): chat is string => heldWords(chat) !== "";
 
 /** A key pressed on the page while the shown chat's box is still loading (after `before`, the keys of a sequence that came to nothing). */
 export function typeAheadOf(chat: string, before: string, event: KeyboardEvent): boolean {
-  if (before !== "") hold(chat, `${held.get(chat) ?? ""}${before}`);
+  if (before !== "") hold(chat, `${heldWords(chat)}${before}`);
   return holdKey(chat, event);
 }
 
@@ -105,7 +109,7 @@ export function useTypedAhead(router: AnyRouter, shown: { readonly path: string;
   }, [arrived]);
   useLayoutEffect(() => {
     shownChat = chat;
-    if (chat !== null && held.has(chat)) deliverWhenOpen(chat);
+    if (chat !== null && heldWords(chat) !== "") deliverWhenOpen(chat);
     return () => {
       stopWaiting();
       shownChat = null;
@@ -118,10 +122,9 @@ export function useTypedAhead(router: AnyRouter, shown: { readonly path: string;
       const before = addressed;
       addressed = chatOfAddress(router);
       // An address that only leads to the chat's own (a side chat's link that is the home chat): its words go along.
-      if (action.type !== "REPLACE" || before === null || addressed === null || before === addressed || !held.has(before)) return;
-      const words = `${held.get(addressed) ?? ""}${held.get(before)}`;
-      held.delete(before);
-      hold(addressed, words);
+      if (action.type === "REPLACE" && addressed !== null && heldWords(before) !== "") hold(addressed, heldWords(before));
+      if (heldWords(addressed) === "") letHeldWordsGo();
+      else keepHeldWords();
     });
     /** The chat on its way, while another page is still painted. */
     const coming = (): string | null => {
@@ -144,7 +147,7 @@ export function useTypedAhead(router: AnyRouter, shown: { readonly path: string;
       const leaving = inPane(target);
       if (!leaving && !typesAhead(target)) return;
       // A space typed on in the box being left is the next message's too; elsewhere a first Space scrolls or presses.
-      if (event.key === " " && !held.has(next) && leaving && isTypingTarget(target)) {
+      if (event.key === " " && heldWords(next) === "" && leaving && isTypingTarget(target)) {
         hold(next, " ");
         return take(event);
       }
@@ -156,14 +159,14 @@ export function useTypedAhead(router: AnyRouter, shown: { readonly path: string;
       const next = coming();
       if (next === null || !event.cancelable || !inPane(event.target)) return;
       take(event);
-      if (event.data) hold(next, `${held.get(next) ?? ""}${event.data}`);
+      if (event.data) hold(next, `${heldWords(next)}${event.data}`);
     };
     const onPaste = (event: ClipboardEvent) => {
       const next = coming() ?? openingChat();
       if (next === null || !(inPane(event.target) || typesAhead(event.target))) return;
       take(event);
       const text = event.clipboardData?.getData("text/plain") ?? "";
-      if (text !== "") hold(next, `${held.get(next) ?? ""}${text}`);
+      if (text !== "") hold(next, `${heldWords(next)}${text}`);
     };
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("beforeinput", onBeforeInput, true);

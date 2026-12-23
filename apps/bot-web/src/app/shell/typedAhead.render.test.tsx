@@ -103,6 +103,8 @@ Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 })
 window.matchMedia = ((query: string) => ({ matches: finePointer && query === "(pointer: fine)", media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as unknown as typeof window.matchMedia;
 
 const { AppShell } = await import("./AppShell");
+const { dropHeldWords, HELD_WORDS_MS } = await import("../../connection/heldWords");
+const { forgetKept, markSignedOut } = await import("../../connection/keptData");
 const { hostedPage } = await import("./mainHost");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -179,8 +181,11 @@ beforeEach(() => {
   gate = null;
   finePointer = true;
   goHome.mockClear();
+  dropHeldWords();
+  window.localStorage.clear();
 });
 afterEach(() => {
+  vi.useRealTimers();
   act(() => root?.unmount());
   root = null;
   document.body.replaceChildren();
@@ -291,18 +296,43 @@ describe("typing while the next chat opens", () => {
     expect(document.activeElement).toBe(q("filter"));
   });
 
-  it("each chat on the way keeps its own words (a change of mind before the first opened)", async () => {
+  it("a change of mind: words wait for their chat, and typing for another lets them go", async () => {
     await mount("/bots/ana");
     await leaveFor("/bots/ben");
     type("for Ben");
     await leaveFor("/bots/cy");
-    type("for Cy");
     await arrive();
-    expect(q("chat").dataset.slug).toBe("cy");
-    expect(box().value).toBe("for Cy");
+    expect(box().value).toBe("");
     await leaveFor("/bots/ben");
     await arrive();
     expect(box().value).toBe("for Ben");
+    await leaveFor("/bots/dee");
+    type("for Dee");
+    await leaveFor("/bots/eve");
+    type("for Eve");
+    await arrive();
+    expect(box().value).toBe("for Eve");
+    await leaveFor("/bots/dee");
+    await arrive();
+    expect(box().value).toBe("");
+  });
+
+  it("an input method's text stays in the chat being left, as its draft, and is never sent there", async () => {
+    await mount("/bots/ana");
+    act(() => box().focus());
+    await leaveFor("/bots/ben");
+    const composing = new KeyboardEvent("keydown", { key: "n", keyCode: 229, isComposing: true, bubbles: true, cancelable: true });
+    act(() => void box().dispatchEvent(composing));
+    expect(composing.defaultPrevented).toBe(false);
+    act(() => {
+      box().setRangeText("\u4f60\u597d", 0, 0, "end");
+      box().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    press(["Enter"]);
+    await arrive();
+    expect(sent).toEqual([]);
+    expect(drafts).toEqual({ ana: "\u4f60\u597d" });
+    expect(box().value).toBe("");
   });
 
   it("words typed for an address that only leads to the chat go along with it", async () => {
@@ -413,6 +443,72 @@ describe("typing while the shown chat's message box still says Loading…", () =
     offline.delete("ana");
     await loaded("ana");
     expect(box().disabled).toBe(false);
+    expect(box().value).toBe("");
+  });
+
+  it("words for a chat that turns out shut come out if it opens soon, and never later", async () => {
+    for (const [slug, wait, shows] of [["ben", HELD_WORDS_MS - 1_000, "are you there"], ["cy", HELD_WORDS_MS + 1_000, ""]] as const) {
+      offline.add(slug);
+      await mount("/bots/ana");
+      await leaveFor(`/bots/${slug}`);
+      type("are you there");
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await act(async () => {
+        open();
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(q("chat").dataset.slug).toBe(slug);
+      expect(box().disabled).toBe(true);
+      await act(async () => await vi.advanceTimersByTimeAsync(wait));
+      offline.delete(slug);
+      await act(async () => {
+        redraw.forEach((draw) => draw());
+        await vi.advanceTimersByTimeAsync(100);
+      });
+      expect(box().disabled).toBe(false);
+      expect(box().value).toBe(shows);
+      vi.useRealTimers();
+      act(() => root?.unmount());
+      root = null;
+      document.body.replaceChildren();
+    }
+  });
+
+  it("a chat on its way again keeps its words, however long it then takes", async () => {
+    await mount("/bots/ana");
+    await leaveFor("/bots/ben");
+    type("for Ben");
+    // Their minute starts as another chat is asked for; Ben's is again before it is over.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    void act(() => void router.navigate({ to: "/bots/cy" }));
+    await act(async () => await vi.advanceTimersByTimeAsync(HELD_WORDS_MS - 1_000));
+    void act(() => void router.navigate({ to: "/bots/ben" }));
+    await act(async () => await vi.advanceTimersByTimeAsync(5_000));
+    vi.useRealTimers();
+    await arrive();
+    expect(q("chat").dataset.slug).toBe("ben");
+    expect(box().value).toBe("for Ben");
+  });
+
+  it("signing out, or removing the server, drops them; behind the signed-out screen nothing is held", async () => {
+    for (const end of [markSignedOut, forgetKept]) {
+      loading.add("ana");
+      await mount("/bots/ana");
+      type("a secret");
+      act(() => end("env-1"));
+      await loaded("ana");
+      expect(box().value).toBe("");
+      act(() => root?.unmount());
+      root = null;
+      document.body.replaceChildren();
+    }
+    loading.add("ana");
+    await mount("/bots/ana");
+    document.body.firstElementChild!.id = "root";
+    document.body.firstElementChild!.setAttribute("inert", "");
+    type("nor this");
+    document.body.firstElementChild!.removeAttribute("inert");
+    await loaded("ana");
     expect(box().value).toBe("");
   });
 });

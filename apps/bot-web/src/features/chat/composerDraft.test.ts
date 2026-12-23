@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { draftKey, dropUnsent, givenBackText, giveBackToDraft, holdUnsent, leftAfterSend, MAX_DRAFT_CHARS, readDraft, readUnsent, requestComposerFocus, takeComposerFocus, unsentKey, writeDraft, type DraftStorage } from "./composerDraft";
+import { draftKey, dropUnsent, givenBackText, giveBackToDraft, holdUnsent, MAX_DRAFT_CHARS, readDraft, readUnsent, requestComposerFocus, takeComposerFocus, unsentKey, writeDraft, type DraftStorage } from "./composerDraft";
 
 function memory(): DraftStorage & { readonly map: Map<string, string> } {
   const map = new Map<string, string>();
@@ -95,21 +95,5 @@ describe("a failed message's words, kept for a reload", () => {
     writeDraft(key, "a new thought", storage);
     giveBackToDraft(key, "Book a room", storage);
     expect(readDraft(key, storage)).toBe("Book a room\na new thought");
-  });
-});
-
-describe("the field after a message whose files took a while went", () => {
-  it("keeps only what was added since, before or after it", () => {
-    expect(leftAfterSend("plan it", "plan it")).toBe("");
-    expect(leftAfterSend("plan it\nand book it", "plan it")).toBe("and book it");
-    expect(leftAfterSend("first this. plan it", "plan it")).toBe("first this.");
-    expect(leftAfterSend("only files went", "")).toBe("only files went");
-  });
-
-  it("keeps all of a text changed in the middle, and nothing of one cut short", () => {
-    expect(leftAfterSend("plan all of it", "plan it")).toBe("plan all of it");
-    expect(leftAfterSend("something else", "plan it")).toBe("something else");
-    expect(leftAfterSend("plan", "plan it")).toBe("");
-    expect(leftAfterSend("", "plan it")).toBe("");
   });
 });

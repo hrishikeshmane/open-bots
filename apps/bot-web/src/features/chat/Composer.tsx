@@ -68,9 +68,10 @@ import { toast } from "../../lib/toast";
 import { ConsentSheet } from "../voice/ConsentSheet";
 import { DictateError, DictateMic, DictateToolbar, useDictateToolbar } from "../voice/DictateControl";
 import { useDictation } from "../voice/useDictation";
-import { givenBackText, leftAfterSend, readDraft, takeComposerFocus, writeDraft } from "./composerDraft";
+import { givenBackText, readDraft, takeComposerFocus, writeDraft } from "./composerDraft";
 import type { ComposerExtras } from "./composerExtras";
 import { composerSlots, Slot } from "./composerSlots";
+import { followSentWords, leftAfterSend, sentWordsAt, type SentWords } from "./sentWords";
 import { CHIP_ENTER, leaveTile, PendingFileTile, REMOVE_BADGE } from "./composerTiles";
 import { docBusy, RUNTIME_MODE_LABELS, type ComposerHandle, type Image, type ImageDraft, type ModelChoice, type PendingFile } from "./composerTypes";
 import { useComposerDrop } from "./useComposerDrop";
@@ -389,9 +390,12 @@ export const Composer = memo(forwardRef<
 
   const { uploads, startUpload, removeDoc } = useComposerUploads(attachFiles, setDocs);
 
+  // The words on their way while their files upload, followed through what the person types meanwhile.
+  const sentWords = useRef<SentWords | null>(null);
   const send = useCallback(
     async (useAlternate: boolean) => {
       if (!canSend) return;
+      sentWords.current = sentWordsAt(text);
       if (softKeyboardOpen && resolveDispatch({ running: props.running, alternate: useAlternate, canSteer: props.canSteer }) === "start") {
         if (blurFrame.current !== null) cancelAnimationFrame(blurFrame.current);
         blurFrame.current = requestAnimationFrame(() => {
@@ -456,7 +460,8 @@ export const Composer = memo(forwardRef<
         return outcome?.result.ok && doc.route === "attachment" ? { ...doc, upload: { status: "ready" as const, ref: outcome.result.value } } : doc;
       });
       // Only what was sent leaves: words typed and files attached while the uploads ran are the next message's.
-      const left = leftAfterSend(field.current?.value ?? (props.draftKey ? readDraft(props.draftKey) : ""), text);
+      const left = leftAfterSend(sentWords.current, field.current?.value ?? (props.draftKey ? readDraft(props.draftKey) : ""));
+      sentWords.current = null;
       setText(left);
       setImages((latest) => latest.filter((image) => !images.some((sent) => sent.id === image.id)));
       setDocs((latest) => latest.filter((doc) => !current.some((sent) => sent.id === doc.id)));
@@ -776,8 +781,10 @@ export const Composer = memo(forwardRef<
       aria-busy={dictating || undefined}
       onChange={(event) => {
         if (dictationError !== null) dictation.cancel();
-        setText(event.currentTarget.value);
-        setCaret(event.currentTarget.selectionStart ?? event.currentTarget.value.length);
+        const { value, selectionStart, selectionEnd } = event.currentTarget;
+        sentWords.current = followSentWords(sentWords.current, value, selectionEnd ?? value.length);
+        setText(value);
+        setCaret(selectionStart ?? value.length);
       }}
       onKeyDown={onKeyDown}
       onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
