@@ -12,7 +12,7 @@ export async function openLink(options: ScriptOptions, threadId: string) {
         Effect.sync(() => {
           const text = JSON.stringify(item.raw);
           for (const token of new Set(text.match(/late-[a-z]+-[0-9]+z/g) ?? [])) {
-            for (const key of new RegExp(`You said[^]{0,60}${token}`).test(text) ? [token, `reply ${token}`] : [token]) if (!seen.has(key)) seen.set(key, Date.now());
+            for (const key of new RegExp(`You said[^]{0,6}Are you there ${token}`).test(text) ? [token, `reply ${token}`] : [token]) if (!seen.has(key)) seen.set(key, Date.now());
           }
         }),
       ),

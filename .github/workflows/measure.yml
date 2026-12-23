@@ -1,4 +1,4 @@
-# Throwaway: nine real tabs in Safari and Firefox over WebDriver, three trees. Never merged.
+# Throwaway: how late a message is in a page, Safari first. Never merged.
 name: measure
 on:
   push:
@@ -6,19 +6,23 @@ on:
 permissions:
   contents: read
 jobs:
-  tabs:
+  late:
+    name: late (${{ matrix.browser }}, ${{ matrix.side }}, ${{ matrix.run }})
     runs-on: ${{ matrix.browser == 'safari' && 'macos-15' || 'ubuntu-latest' }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        browser: [safari, firefox]
-        side: [asks]
+        browser: [safari]
+        side: [main, asks]
+        run: [1, 2]
+        include:
+          - { browser: firefox, side: main, run: 1 }
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with: { submodules: false, fetch-depth: 1, persist-credentials: false }
-      - env: { REF: 1bf343049ac5cb0ecce95d943e095ead07a520d0 }
-        run: cp scripts/qa/many-tabs-webdriver.ts "$RUNNER_TEMP/" && git fetch -q --depth 1 https://github.com/${{ github.repository }} "$REF" && git checkout -q FETCH_HEAD && cp "$RUNNER_TEMP/many-tabs-webdriver.ts" scripts/qa/
+      - env: { REF: "${{ matrix.side == 'main' && 'bc866deab92290d36718198ab581cae26249f46d' || '1bf343049ac5cb0ecce95d943e095ead07a520d0' }}" }
+        run: cp scripts/qa/late-messages.ts packages/t3-adapter/src/lateLink.ts "$RUNNER_TEMP/" && git fetch -q --depth 1 https://github.com/${{ github.repository }} "$REF" && git checkout -q FETCH_HEAD && cp "$RUNNER_TEMP/late-messages.ts" scripts/qa/ && cp "$RUNNER_TEMP/lateLink.ts" packages/t3-adapter/src/
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 26.14.0 }
       - run: npm install -g corepack@0.36.0 && corepack enable
@@ -26,7 +30,7 @@ jobs:
       - if: matrix.browser == 'safari'
         run: sudo safaridriver --enable
       - name: Measured
-        timeout-minutes: 12
+        timeout-minutes: 35
         env:
           MEASURE_BROWSER: ${{ matrix.browser }}
-        run: export GECKODRIVER="$GECKOWEBDRIVER/geckodriver"; node scripts/qa/many-tabs-webdriver.ts 2>&1 | grep -vE '[A-Za-z0-9_-]{40,}'
+        run: uptime; export GECKODRIVER="$GECKOWEBDRIVER/geckodriver"; node scripts/qa/late-messages.ts 2>&1 | grep -vE '[A-Za-z0-9_-]{40,}'; uptime

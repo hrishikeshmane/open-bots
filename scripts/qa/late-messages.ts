@@ -202,7 +202,7 @@ const PROBE = `(() => {
     const keys = [];
     for (const token of new Set(text.match(TOKEN) ?? [])) {
       keys.push(token);
-      if (new RegExp("You said[^]{0,60}" + token).test(text)) keys.push("reply " + token);
+      if (new RegExp("You said[^]{0,6}Are you there " + token).test(text)) keys.push("reply " + token);
     }
     return keys;
   };
