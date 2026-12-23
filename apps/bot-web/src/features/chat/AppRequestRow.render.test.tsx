@@ -21,6 +21,7 @@ let refreshGate: Promise<void> = Promise.resolve();
 /** The Bot's sessions restarting: held until a test lets go, and what it found. */
 let restartGate: Promise<void> = Promise.resolve();
 let restartWaiting = 0;
+let restartFailed = 0;
 const saveAnswer: { value: object } = { value: { ok: true, value: { snapshot: "s", tools: { read: 1, ask: 0 } } } };
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
@@ -53,7 +54,7 @@ vi.mock("../../lib/bots/sessions", () => ({
   restartBotSessions: async () => {
     calls.restarts += 1;
     await restartGate;
-    return { applied: 1, waiting: restartWaiting, background: 0, failed: 0 };
+    return { applied: 1, waiting: restartWaiting, background: 0, failed: restartFailed };
   },
 }));
 
@@ -132,6 +133,7 @@ afterEach(async () => {
   executor.value = NOT_RUNNING;
   refreshGate = Promise.resolve();
   restartGate = Promise.resolve();
+  restartFailed = 0;
   restartWaiting = 0;
   signIn.status = "idle";
   saveAnswer.value = { ok: true, value: { snapshot: "s", tools: { read: 1, ask: 0 } } };
@@ -229,6 +231,19 @@ describe("app request card", () => {
     await click($("app-request-continue"));
     expect(sent).toEqual(["I gave you access to Gmail (read). Please go on. [after 3 restarts]"]);
     expect($("app-request-card")?.textContent).not.toContain("still busy");
+  });
+
+  it("a chat that couldn't restart is sent nothing: the card says so, and Continue tries again", async () => {
+    restartFailed = 1;
+    const sent: Array<string> = [];
+    await saveThenGranted(sent);
+    await click($("app-request-continue"));
+    expect(sent).toEqual([]);
+    expect($("app-request-card")?.textContent).toContain("Scout's chat couldn't start again with Gmail: press Continue to try again.");
+    restartFailed = 0;
+    await click($("app-request-continue"));
+    expect(sent).toEqual(["I gave you access to Gmail (read). Please go on. [after 3 restarts]"]);
+    expect($("app-request-card")?.textContent).not.toContain("couldn't start again");
   });
 
   it("saved in another tab: Continue here restarts the chat (or waits for that tab's restart) before its message goes", async () => {

@@ -9,6 +9,7 @@
 //   sooner  the same, Continue before the first tab has asked for the restart
 //   busy    the chat was busy at Save: Continue the moment it is quiet, before the restart kept for it has run
 //   during  Continue while the chat is still busy: not sent, the card says so; pressed again once quiet, it goes
+//   refused the restart fails, at Save and at Continue: not sent, the card says so; pressed again once it works, it goes
 //
 // Each: the message is sent once, answered whole, and by a session started after Save (an older one has no app).
 //
@@ -81,7 +82,7 @@ try {
   const open = async (slug: string, holdMs = 0): Promise<Page> => {
     const page = await chrome.newPage({ width: 1440, height: 900 });
     await page.send("Page.addScriptToEvaluateOnNewDocument", {
-      source: `(() => { const send = WebSocket.prototype.send; window.__held = 0; WebSocket.prototype.send = function (data) { if (${holdMs} > 0 && /detach/i.test(typeof data === "string" ? data : new TextDecoder().decode(data))) { window.__held += 1; setTimeout(() => send.call(this, data), ${holdMs}); return; } send.call(this, data); }; })()`,
+      source: `(() => { const send = WebSocket.prototype.send; window.__held = 0; window.__refuse = false; WebSocket.prototype.send = function (data) { if (window.__refuse && typeof data === "string" && data.includes("provider-session.detach")) { window.__held += 1; data = data.replace("provider-session.detach", "provider-session.none"); } if (${holdMs} > 0 && /detach/i.test(typeof data === "string" ? data : new TextDecoder().decode(data))) { window.__held += 1; setTimeout(() => send.call(this, data), ${holdMs}); return; } send.call(this, data); }; })()`,
     });
     if (link !== null) {
       await page.goto(link);
@@ -199,6 +200,29 @@ try {
       await sleep(3_500);
       check("busy: and still is after the kept restart", (await outcome(bot.threadId)).answered);
     }
+    await page.close();
+  }
+
+  // ---- refused
+  if (wanted("refused")) {
+    const bot = await makeBot("refused", "Refused");
+    await send(bot.threadId, [ASK]);
+    await idle(bot.threadId);
+    const before = await sessions(bot.threadId);
+    const page = await open("refused");
+    await openEditor(page);
+    if (await page.evaluate(`document.querySelector("[data-testid=app-grant-sign-in-button]") !== null`)) await signIn(page);
+    await page.evaluate("window.__refuse = true");
+    await page.click("[data-testid=app-grant-save]");
+    await continueAtOnce(page);
+    const said = await page.waitFor(() => /couldn't start again/.test(document.querySelector("[data-testid=app-request-card]")?.textContent ?? ""), { timeout: 10_000 }).then(() => true, () => false);
+    await sleep(1_000);
+    const items = JSON.stringify((await withT3Script(t3, (client) => client.threadChat(bot.threadId as never))).items);
+    check("refused: the restart was asked for and failed", ((await page.evaluate("window.__held")) as number) > 0);
+    check("refused: nothing is sent into the session without the app, and the card says why", said && !items.includes("I gave you access"), { said, card: await page.evaluate(`document.querySelector("[data-testid=app-request-card]").innerText`), before, after: await sessions(bot.threadId) });
+    await page.evaluate("window.__refuse = false");
+    if (said) await continueAtOnce(page);
+    verdict("refused", await outcome(bot.threadId), before);
     await page.close();
   }
 } catch (error) {

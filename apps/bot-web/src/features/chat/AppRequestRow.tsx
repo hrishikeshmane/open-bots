@@ -109,10 +109,10 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
     // saved and its restart is on the way (it would cut the message off). Now, before the message starts its turn.
     if ((saved === null || saved.waiting > 0) && context.projectId !== null) {
       const report = await restartBotSessions({ environmentId: context.environmentId, projectId: context.projectId, slug: context.slug, homeThreadId: context.homeThreadId, homeOnly: true });
-      if (report.waiting > 0) {
+      if (report.waiting > 0 || report.failed > 0) {
         // Sent now it would be answered by the session from before, which has no app.
         setBusy(false);
-        return setError(`${botName} is still busy: press Continue once it's done.`);
+        return setError(report.waiting > 0 ? `${botName} is still busy: press Continue once it's done.` : `${botName}'s chat couldn't start again with ${tile.label}: press Continue to try again.`);
       }
     }
     const sent = await context.send(continueMessage(tile.label, classes));
