@@ -70,6 +70,9 @@ version with rough edges.
 - **The desktop app says what to do** when it can't start because a port is taken ("Close the
   program it names, then Try again.") or the disk is full ("Free some space on this computer,
   then Try again.").
+- **The code under Connect this browser stays the same** when you make the window narrow and wide
+  again, or reload the page. Now and then it changed to another code, and the first one you had
+  noted no longer worked.
 - **After pairing with the code**, the first screen asks you to connect this browser, instead of
   saying a tool is missing.
 - **A settings file cut by a full disk or a crash no longer stops the next start.** OpenBots keeps

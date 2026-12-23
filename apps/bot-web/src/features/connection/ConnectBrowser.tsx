@@ -28,6 +28,8 @@ import { CommandLine, PHONE_TAP } from "./ui";
 
 /** How often a waiting page asks whether its code was typed. */
 const COLLECT_EVERY_MS = 1_500;
+/** A request past its time, in the launcher's own words (pairingRequests.mjs), for when its answer can't be read. */
+const RAN_OUT = "This code ran out. Ask for a new one.";
 /** This tab's open request, so a reload keeps showing the same code instead of asking again. */
 const SAVED_KEY = "openbots:browser-request:v1";
 
@@ -72,8 +74,10 @@ export function ownRequestId(): string | null {
 
 /** Screens showing a code, per launcher: while one is up, its request is still wanted. */
 const showing = new Map<string, number>();
-/** A screen that went away waits this long for another to take its request over (Home to New Bot). */
+/** A screen that went away waits this long for another to take its request over (Home to New Bot, a window made narrow). */
 const HANDOVER_MS = 1_000;
+/** That wait, per launcher: one, counted from the last screen that went (an earlier one's end would cut the next hand-over short). */
+const handingOver = new Map<string, number>();
 
 /**
  * Takes this tab's own request back, unless a screen here still shows it: this browser was signed
@@ -129,7 +133,11 @@ export function useBrowserAsk(launcher: string | null, open: (link: string) => v
       mounted.current = false;
       showing.set(launcher, (showing.get(launcher) ?? 1) - 1);
       // Gone for good (no screen took it over): nobody shows this code any more. A reload never gets here in time, so it keeps its code.
-      window.setTimeout(() => void withdrawOwnRequest(launcher), HANDOVER_MS);
+      window.clearTimeout(handingOver.get(launcher));
+      handingOver.set(
+        launcher,
+        window.setTimeout(() => void withdrawOwnRequest(launcher), HANDOVER_MS),
+      );
     };
   }, [launcher]);
   const start = useCallback(async () => {
@@ -169,9 +177,11 @@ export function useBrowserAsk(launcher: string | null, open: (link: string) => v
         opener.current(result.value.link);
         return;
       }
-      if (!result.ok && result.status !== 0) {
+      // Only the launcher's own word (its `code`) ends the request. An answer that can't be read is none: a
+      // reload cuts one off, and this page still runs a moment after it. Past its time nothing is worth asking after.
+      if (!result.ok && (result.code !== undefined || (result.status !== 0 && Date.parse(request.expiresAt) <= Date.now()))) {
         save(launcher, null);
-        return setAsk({ kind: "ended", text: result.error });
+        return setAsk({ kind: "ended", text: result.code === undefined ? RAN_OUT : result.error });
       }
       timer = window.setTimeout(() => void collect(), COLLECT_EVERY_MS);
     };

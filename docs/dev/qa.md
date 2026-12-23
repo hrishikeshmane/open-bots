@@ -1506,10 +1506,11 @@ compare a change the same way on the same machine.
 
 Build bot-web, then
 `node scripts/qa/no-terminal-e2e.ts [--t3-port 4981 --control-port 4989 --web-port 5381] [--state DIR] [--shots DIR]`
-(about 2 minutes, 20 checks). OFFLINE: a private stack, the fake agent and Executor, no Tailscale
+(about 2 minutes, 22 checks). OFFLINE: a private stack, the fake agent and Executor, no Tailscale
 (`OPEN_BOTS_TAILSCALE` names a missing file, so no real `tailscale` ever runs), two throwaway
 Chromes: the computer's browser paired with a printed link, and a new one. It checks that every
-unpaired screen names the same command, that the new browser connects by a code typed on the
+unpaired screen names the same command, that the code stays the same through a reload and a window
+made narrow and wide again, that the new browser connects by a code typed on the
 computer (a wrong one refused), Settings › Computer's honest remote access row with Tailscale
 missing and Add a phone's way there, and a stopped OpenBots: the copyable command, Start in the
 app's window (a stand-in for the desktop preload's bridge), and the page reconnecting by itself.
