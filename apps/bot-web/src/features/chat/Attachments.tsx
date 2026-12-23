@@ -15,6 +15,7 @@ import { FileIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { t3 } from "../../connection/client";
+import { keepPicture, keptPicture, showPicture } from "../../connection/keptPictures";
 import { toast } from "../../lib/toast";
 
 function formatSize(bytes: number | null): string | null {
@@ -82,30 +83,10 @@ function useServerFile<A>(url: string | null, load: (url: string, signal: AbortS
   return { near: setNode, value };
 }
 
-/**
- * The pictures a chat has shown, by attachment, each as an address of this page's own: a row that
- * scrolls out and back in shows its picture at once, as one with the server's own address did from the
- * browser's memory. Past either bound the oldest that no row shows goes.
- */
-const PICTURES_KEPT = 120;
-const PICTURE_BYTES_KEPT = 64 * 1024 * 1024;
-const pictures = new Map<string, { readonly url: string; readonly bytes: number; shown: number }>();
-
-async function loadPicture(key: string, url: string, signal: AbortSignal): Promise<string> {
+async function fetchPicture(url: string, signal: AbortSignal): Promise<Blob> {
   const response = await t3.fetchFile(url, { signal });
   if (!response.ok) throw new Error(`the server answered ${response.status}`);
-  const blob = await response.blob();
-  // Two rows may load it together: one copy stays.
-  if (!pictures.has(key)) pictures.set(key, { url: URL.createObjectURL(blob), bytes: blob.size, shown: 0 });
-  let bytes = [...pictures.values()].reduce((total, picture) => total + picture.bytes, 0);
-  for (const [old, picture] of pictures) {
-    if (pictures.size <= PICTURES_KEPT && bytes <= PICTURE_BYTES_KEPT) break;
-    if (picture.shown > 0 || old === key) continue;
-    pictures.delete(old);
-    bytes -= picture.bytes;
-    URL.revokeObjectURL(picture.url);
-  }
-  return pictures.get(key)!.url;
+  return response.blob();
 }
 
 /** Opens a server's file in a new tab: the tab at once (the tap allows it), its address once the server was asked about. */
@@ -135,17 +116,12 @@ function AttachmentImage(props: {
   );
   const url = useAtomValue(t3.thread.attachmentUrlAtom(props.environmentId, ref));
   const { onUrl } = props;
-  const key = `${props.environmentId} ${props.attachment.id}`;
-  const kept = pictures.get(key)?.url ?? null;
-  const load = useCallback((from: string, signal: AbortSignal) => loadPicture(key, from, signal), [key]);
+  const [server, id] = [props.environmentId, props.attachment.id];
+  const kept = keptPicture(server, id);
+  const load = useCallback((from: string, signal: AbortSignal) => keepPicture(server, id, () => fetchPicture(from, signal)), [server, id]);
   const { near, value: loaded } = useServerFile(kept === null && url.status === "ready" ? url.url : null, load);
   const ready = kept ?? loaded;
-  useEffect(() => {
-    const picture = ready === null ? undefined : pictures.get(key);
-    if (picture === undefined) return;
-    picture.shown += 1;
-    return () => void (picture.shown -= 1);
-  }, [key, ready]);
+  useEffect(() => (ready === null ? undefined : showPicture(server, id)), [server, id, ready]);
   useEffect(() => {
     if (ready !== null) onUrl(props.attachment.id, ready);
   }, [onUrl, props.attachment.id, ready]);

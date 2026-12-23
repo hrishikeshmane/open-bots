@@ -16,6 +16,9 @@
 //              number: it connects, and that server hears nothing;
 //   tunnel     the three ports carried to a second browser, as `ssh -L` with the same numbers does: it
 //              connects. With the launcher's port not carried: it sends the server nothing, and says so;
+//   relay      a program on [::1] under the LAUNCHER's number passes each question on and keeps the yes;
+//              then the server ends, another program takes its port, and the yes is let go, in a seventh
+//              tab. The relay must hear nothing at all, the program on the port get no credential;
 //   many       nine tabs at once: a browser opens six connections to one address, and each tab holds one
 //              to the launcher. Every one connects;
 //   restart    `--restarts` ordinary ends of the server (killed after a minute's health, or the launcher
@@ -427,7 +430,7 @@ try {
       };
     };
     const [serverRoad, launcherRoad, webRoad] = [await carry(ports.t3), await carry(ports.control), await carry(ports.web)];
-    const mapped = ([[ports.t3, serverRoad], [ports.control, launcherRoad], [ports.web, webRoad]] as const).flatMap(([port, road]) => ["127.0.0.1", "localhost"].map((host) => `MAP ${host}:${port} 127.0.0.1:${road.at}`)).join(", ");
+    const mapped = ([[ports.t3, serverRoad], [ports.control, launcherRoad], [ports.web, webRoad]] as const).map(([port, road]) => `MAP 127.0.0.1:${port} 127.0.0.1:${road.at}`).join(", ");
     away = await launchChrome({ args: [`--host-resolver-rules=${mapped}`] });
     const far = await newTab(pairLink(), away);
     await far.page.waitFor("[data-testid=app-shell]", { timeout: 60_000 }).catch(() => undefined);
@@ -446,6 +449,65 @@ try {
     check("tunnel: and the server's gets no connection", serverRoad.connections() === before, { before, after: serverRoad.connections() });
     away.close();
     for (const road of [serverRoad, webRoad]) road.end();
+  }
+
+  {
+    const relayed: Array<string> = [];
+    /**
+     * Counted from the seventh tab on. Its first question is for the server's public description, which
+     * carries nothing: that yes is passed on, and the next one, for the sign-in itself, is kept.
+     */
+    let questions: number | null = null;
+    let holding = 0;
+    let letGo = () => {};
+    const released = new Promise<void>((resolve) => (letGo = resolve));
+    const relay = http.createServer((request, response) => {
+      relayed.push(`${request.method} ${request.url}`);
+      const onward = http.request({ host: "127.0.0.1", port: ports.control, method: request.method, path: request.url, headers: request.headers }, (answer) => {
+        const parts: Array<Buffer> = [];
+        answer.on("data", (part: Buffer) => parts.push(part)).on("end", async () => {
+          if (questions !== null && request.method === "POST" && answer.statusCode === 200 && (questions += 1) > 1) {
+            holding += 1;
+            await released;
+          }
+          response.writeHead(answer.statusCode ?? 502, answer.headers).end(Buffer.concat(parts));
+        });
+      });
+      onward.on("error", () => response.destroy());
+      request.pipe(onward);
+    });
+    relay.on("upgrade", (request, socket) => (relayed.push(`upgrade ${request.url}`), socket.destroy()));
+    const listens = await new Promise<boolean>((resolve) => relay.once("error", () => resolve(false)).listen(ports.control, "::1", () => resolve(true)));
+    if (!listens) say("SKIP relay: this machine has no [::1]");
+    else {
+      const tabs: Array<Awaited<ReturnType<typeof newTab>>> = [];
+      for (let open = 2; open < 6; open += 1) {
+        const tab = await newTab(`${web}/bots/${SLUG}`);
+        tabs.push(tab);
+        await until("a tab before the seventh to connect", async () => tab.sockets.count() > 0, 30_000, 50);
+      }
+      await sleep(1_500);
+      const other = await otherProgram(descriptor);
+      const server = serverPid();
+      if (server === null) throw new Error("no server of this state is recorded");
+      questions = 0;
+      tabs.push(await newTab(plainUrl));
+      const held = await until("the relay to hold a yes of the seventh tab", () => holding > 0, 3_000, 5).catch(() => false);
+      other.take();
+      process.kill(server, "SIGKILL");
+      await other.listening();
+      letGo();
+      await sleep(4_000);
+      const carried = other.asked().filter((entry) => entry.credential !== null);
+      say(`relay: heard ${relayed.length}, held a yes of the seventh tab: ${held}; the program on the server's port then got ${carried.length} with a credential ${JSON.stringify(tally(carried))}`);
+      check("relay: a program on [::1] with the launcher's number hears nothing", relayed.length === 0, relayed.slice(0, 10));
+      check("relay: a yes kept until the server had ended lets nothing go", carried.length === 0, tally(carried));
+      await other.stop();
+      await new Promise((resolve) => (relay.close(resolve), relay.closeAllConnections()));
+      await until("the server to be back", async () => (await environmentIdNow()) === environmentId && serverPid() !== null, 90_000, 20);
+      for (const tab of tabs) await tab.page.close();
+      await until("the page to be back", async () => first.sockets.count() > 0, 60_000, 100);
+    }
   }
 
   const many = [first, second];

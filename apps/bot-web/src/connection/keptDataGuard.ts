@@ -4,7 +4,8 @@
  * a connection the server accepted is written down; a session the server refuses (signed out from
  * another device, a revoked browser or phone, a session that ran out), live or on the first try
  * after a load, deletes at once everything this browser kept of that server: its chats, shell and
- * server config (the adapter's cache), its Bot directory and the Bot names the sidebar remembered.
+ * server config (the adapter's cache), its Bot directory, the Bot names the sidebar remembered and the
+ * pictures its chats showed (this page's memory).
  */
 import { connectionHealth } from "@open-bots/bot-kit/readiness";
 import type { EnvironmentId } from "@open-bots/t3-adapter";

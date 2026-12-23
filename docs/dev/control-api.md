@@ -76,6 +76,12 @@ program's too: `id` is the browser's (`brw_…`, no secret), `nonce` 32 random b
 local request, JSON, from an allowed Origin; a phone's gets 403 `local_only`, one without an Origin
 403 `browser_only`.
 
+- **The same question by WebSocket**, for a page whose browser has no connection left for a POST:
+  `GET /v1/browsers/proof?id=…&nonce=…[&sinceNonce=…&sinceMark=…]` with the upgrade. It is checked as
+  the POST is, before the handshake is answered (Host, an allowed Origin, a local request, the fields,
+  the limits, which count together), and refused with a bare status. The launcher sends one text
+  message, the POST's answer, and closes. It reads nothing the page sends, ends the connection within
+  2 s, and never logs the address. This API takes no other upgrade.
 - **The key** is HKDF-SHA256 (no salt, info `openbots-browser-proof/v1`) of the SHA-256 of the
   browser's own secret, which both sides have. The stored hash is never itself a key.
 - **The proof** is base64url HMAC-SHA256 over seven lines: that label, the Origin, the id, the
@@ -88,7 +94,8 @@ local request, JSON, from an allowed Origin; a phone's gets 403 `local_only`, on
   run all along.
 - **Nothing else is told**, to anyone: no pid and no program's name. An id nobody has, or one asked
   about from another Origin, gets a proof made with a key of the launcher's own, in the same shape and
-  time.
+  time. The one thing it can learn: the same nonce asked about twice gets another `mark` once the
+  server has started again.
 - 600 questions a minute about one id, known or not, and 6,000 about all of them together, then 429
   `rate_limited`. The page reads that as no answer, and keeps what it knew.
 - Those who ask while a look at the port is still to come share it, and looking takes a fifth of the

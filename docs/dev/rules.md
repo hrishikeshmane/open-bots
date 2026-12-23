@@ -319,11 +319,13 @@ or a no: nothing is sent.
   again with the first answer's mark, and only `still` (the same server process as at the first
   question) spares later requests the question. Never put a time in its place: how soon the launcher
   starts the next server, or how late a slow computer asks, must not matter.
-- **Requests and keys go to 127.0.0.1**, however the page was opened (`onIpv4`): OpenBots listens
-  there only, and `localhost` may reach another program on [::1] with the same number. The question
-  alone goes to the launcher as `localhost` first, and to 127.0.0.1 when no proof comes that way. It
-  carries nothing secret, and every open tab already holds one of the six connections a browser opens
-  to one address: asked on 127.0.0.1, the seventh tab never got an answer.
+- **Everything goes to 127.0.0.1, the question too**, however the page was opened (`onIpv4`): OpenBots
+  listens there only, and `localhost` may reach another program on [::1] with the same number. Such a
+  program could pass the question on to the launcher, keep the yes until the server had ended, and get
+  the page's sign-in (tried: 3 of 3).
+- **A question that waited 250 ms by HTTP goes by WebSocket too.** A browser opens six connections to
+  one address, and every open tab holds one to the launcher: the seventh tab's POST never leaves the
+  browser. WebSockets are counted apart. The road that isn't needed any more is ended.
 - **What counts as this computer** (`onThisComputer`): every spelling of loopback and, on a page opened
   on this computer, any plain http name. Only https and another computer's number go unasked, so a
   spelling nobody thought of is asked about.
@@ -335,7 +337,8 @@ or a no: nothing is sent.
 **What stays open.** None of this is closed, so don't write that it is:
 
 - **The moment between the answer and the send.** The server can end, and a program take its port,
-  after the yes and before the page's bytes go out. A browser gives a page no way to check the
+  after the yes and before the page's bytes go out. That is milliseconds, or longer when the page itself
+  is stuck in between (a busy tab, a computer going to sleep). A browser gives a page no way to check the
   connection it sends on, as the launcher does. The same moment exists when the server ends under an
   open connection, until the page hears that it closed.
 - **What the browser loads again by itself.** A file open in its own tab, or a page an agent made shown
