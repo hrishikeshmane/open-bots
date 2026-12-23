@@ -109,6 +109,8 @@ vi.stubGlobal("fetch", () => new Promise(() => undefined));
 
 const { ConnectAppsPage } = await import("./ConnectAppsPage");
 const { BotAppsPage } = await import("./BotAppsPage");
+const { AddFromUrlView } = await import("./AddFromUrl");
+const { ExecutorGate } = await import("./parts");
 const { closeConnectApps, pushView } = await import("./dialogStore");
 const { startAppConnect } = await import("./useConnectFlow");
 const { refreshConnectors } = await import("../../lib/connectors");
@@ -314,6 +316,36 @@ describe("from one computer's apps to another's", () => {
       await settle();
       expect(valueOf("url-key"), to).toBe("");
     }
+  });
+});
+
+describe("the gate over a store that knows every computer's status at once", () => {
+  /** `useExecutor` as such a store would answer it: never loading between two computers. */
+  const READY = { status: "ready", value: ON, at: 0 } as const;
+  const form = () => createElement(AddFromUrlView, { url: "" });
+  const page = () => createElement(ExecutorGate, { executor: READY, notConfigured: form, children: form });
+
+  it("leaves no typed key on screen for another computer", async () => {
+    await render(page);
+    await type($("url-key")!, "sk-typed-here");
+    await changeComputer(`${world.server}-other`);
+    expect(valueOf("url-key")).toBe("");
+  });
+
+  it("nor for the same server's launcher at another address", async () => {
+    await render(page);
+    await type($("url-key")!, "sk-typed-here");
+    controls.set(`${world.server} false`, { ...control(), url: "http://127.0.0.1:4999" });
+    await changeComputer(world.server);
+    expect(valueOf("url-key")).toBe("");
+  });
+
+  it("keeps it for the same computer with a new token", async () => {
+    await render(page);
+    await type($("url-key")!, "sk-typed-here");
+    controls.set(`${world.server} false`, { ...control(), token: "tok-2" });
+    await changeComputer(world.server);
+    expect(valueOf("url-key")).toBe("sk-typed-here");
   });
 });
 
