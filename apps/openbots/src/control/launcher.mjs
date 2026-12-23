@@ -3,7 +3,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { busySignal, silentWords } from "../launcherBusy.mjs";
 import { APP_DIR } from "../paths.mjs";
+import { StatusError } from "../statusWords.mjs";
 import { assertManagedRoots, controlPaths, controlUrl, webOrigins } from "./config.mjs";
 import { writeEndpoints } from "./endpoints.mjs";
 import { freshFetch } from "./freshFetch.mjs";
@@ -68,12 +70,12 @@ export const CONTROL_TICKET_PARAM = "controlTicket";
  * `addOrigins: false` (`pair --no-origins`) leaves the shared origins.json alone: for a link to a
  * control-API sidecar that allows its own bot-web in memory (scripts/qa/control-sidecar.mjs).
  */
-export async function pairingControlParams(layout, { port, webPort, addOrigins = true, fetch: doFetch = freshFetch }) {
+export async function pairingControlParams(layout, { port, webPort, addOrigins = true, fetch: doFetch = freshFetch, wait }) {
   const paths = controlPaths(layout);
   const token = fs.existsSync(paths.controlDir) ? readControlToken(paths.controlDir) : null;
   if (!token) return { query: "", fragment: "", browserId: null };
   if (addOrigins) addAllowedOrigins(paths.controlDir, webOrigins(webPort));
-  const { ticket, browserId } = await mintControlTicketFor(port, token, { fetch: doFetch });
+  const { ticket, browserId } = await mintControlTicketFor(port, token, { fetch: doFetch, wait });
   return { query: `&control=${encodeURIComponent(controlUrl(port))}`, fragment: `&${CONTROL_TICKET_PARAM}=${ticket}`, browserId };
 }
 
@@ -82,22 +84,34 @@ export async function mintControlTicket(port, token, options = {}) {
   return (await mintControlTicketFor(port, token, options)).ticket;
 }
 
+/** How long a pairing ticket is waited for when nothing says the launcher is busy. */
+const TICKET_WAIT_MS = 10_000;
+
 /**
  * The ticket and the browser it will sign in (`browserId`: the server pairing beside it is labelled
  * with it; null from a launcher API before per-browser tokens).
  */
-async function mintControlTicketFor(port, token, { fetch: doFetch = freshFetch } = {}) {
+async function mintControlTicketFor(port, token, { fetch: doFetch = freshFetch, wait = { look: () => null } } = {}) {
   let response;
+  // `wait` (launcherBusy.mjs busySignal): this install's own launcher, busy, is waited for past the ten seconds.
+  const limit = busySignal({ afterMs: TICKET_WAIT_MS, ...wait });
   try {
     response = await doFetch(`${controlUrl(port)}/v1/pairing/tickets`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: "{}",
-      signal: AbortSignal.timeout(10_000),
+      signal: limit.signal,
       redirect: "error",
     });
   } catch (error) {
+    const state = wait.look();
+    if (limit.signal.aborted && state !== null) {
+      const [message, word] = silentWords(state, controlUrl(port));
+      throw new StatusError(word, message);
+    }
     throw new Error(`the launcher API at ${controlUrl(port)} did not answer for a pairing ticket (${error?.message ?? error})`);
+  } finally {
+    limit.clear();
   }
   const body = await response.json().catch(() => null);
   if (response.status === 404) throw new Error(`the launcher API at ${controlUrl(port)} is from before pairing tickets: restart OpenBots (\`openbots restart\`) to update it`);

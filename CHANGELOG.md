@@ -35,6 +35,10 @@ version with rough edges.
   same command again to carry on.", and the same command carries on. Once setup has started
   OpenBots, the Ctrl-C stops only setup, and it says so: OpenBots keeps running, the same command
   finishes setting it up, and `openbots stop` stops it. Two setups started at once both finish.
+- **OpenBots answers while it writes your Bots' safety settings.** With hundreds of Bot folders the
+  app and `openbots pair` got no answer for seconds after a start, and after each Bot you made or
+  deleted. When OpenBots is up but busy, or still starting, `pair`, `restart` and `status` now say
+  that and wait, instead of telling you to start it.
 - **From a clone, every next step names a command that works.** `npm run setup` ends with
   `openbots setup`, setup ends with `openbots open`, and `npm run install-cli` names your own
   shell's startup file (`~/.zshrc` for zsh, a Mac's own shell).
