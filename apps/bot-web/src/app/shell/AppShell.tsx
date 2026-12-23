@@ -8,7 +8,7 @@ import { lastInputWasPointer } from "@open-bots/bot-ui/lib/inputModality";
 import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { XIcon } from "lucide-react";
-import { CatchBoundary, ErrorComponent, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import { CatchBoundary, ErrorComponent, Outlet, useNavigate, useRouter, useRouterState, useBlocker } from "@tanstack/react-router";
 import { Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { registry } from "../../features";
@@ -42,6 +42,7 @@ import {
   type SidebarOverride,
 } from "./layout";
 import { PaneResizer } from "./PaneResizer";
+import { leavePanel } from "../../features/details/panelNav";
 import { hasBotPanel, PANEL_OPEN_KEY, panelOpen, showsDetailsColumn, storedPanelOpen } from "./panel";
 import { selectionFromPath, type ShellSelection } from "./selection";
 import { ShellContext, type ShellState } from "./ShellContext";
@@ -240,6 +241,18 @@ export function AppShell() {
     },
     [mode, botPanel, desktopDetails],
   );
+  // Back on a phone with the sheet up closes the sheet: it covers the chat, so leaving the chat under it is
+  // a step too many. (Unsaved edits in it are asked about first, as by its own Done.)
+  const backCloses = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    backCloses.current = mode === "phone" && detailsOpen ? () => leavePanel(() => setDetailsOpen(false)) : null;
+  }, [mode, detailsOpen, setDetailsOpen]);
+  const holdBack = useCallback(({ action }: { readonly action: string }) => {
+    if (action !== "BACK" || backCloses.current === null) return false;
+    backCloses.current();
+    return true;
+  }, []);
+  useBlocker({ shouldBlockFn: holdBack, enableBeforeUnload: false });
   const toggleDetails = useCallback(() => setDetailsOpen(!detailsOpen), [detailsOpen, setDetailsOpen]);
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   // The panel-open signal the sidebar's form reads: the Bot panel showing as a column.

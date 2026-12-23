@@ -110,7 +110,8 @@ export function CardError(props: { readonly error: string | null }) {
 type DraftRow = Extract<BotFeedRow, { kind: "draft" }>;
 
 /**
- * An outbound connector call as a draft (mockup "New email · Nothing sends until you approve").
+ * An outbound connector call as a draft (mockup "New email · Nothing sends until you approve"; one
+ * that can't be approved any more drops that line).
  * Send = accept, Discard (⋯) = decline. Edit changes the text in place (DraftEditor; Send then
  * hands the edit over first, `onSendEdited`), "Ask for changes" (⋯) replies in chat instead; a
  * draft with no editable text keeps Edit = reply in chat. Where it goes sits right under the
@@ -190,7 +191,7 @@ export const DraftCard = memo(function DraftCard(props: {
         : null;
   return (
     <ChatCard aria-labelledby={titleId} data-testid="draft-card">
-      <ChatCardHeader end={<AppChip app={draft.app} />} icon={<AppIcon />} subtitle={draft.subtitle} title={draft.title} titleId={titleId} />
+      <ChatCardHeader end={<AppChip app={draft.app} />} icon={<AppIcon />} subtitle={props.row.ended ? undefined : draft.subtitle} title={draft.title} titleId={titleId} />
       <DraftDestinationPanel
         confirmed={confirmed}
         disabled={disabled || Boolean(props.row.ended)}

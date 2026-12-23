@@ -116,3 +116,32 @@ export function MissedLine(props: { readonly environmentId: EnvironmentId; reado
     </div>
   );
 }
+
+/** This many missed routines stand above the list; the rest are behind a line that says how many. */
+const MISSED_SHOWN = 3;
+
+/** The missed routines above the list: the ones that should have caught up first, three at most until the rest are asked for. */
+export function MissedLines(props: {
+  readonly missed: ReadonlyArray<{ readonly routine: RoutineView; readonly missed: MissedRun; readonly quiet: boolean }>;
+  readonly environmentId: EnvironmentId;
+  readonly slug: string;
+  readonly nowMs: number;
+  readonly timeZone: string;
+  readonly onDone: (note: string) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const lines = [...props.missed.filter((entry) => !entry.quiet), ...props.missed.filter((entry) => entry.quiet)];
+  const more = lines.length - MISSED_SHOWN;
+  return (
+    <>
+      {(all ? lines : lines.slice(0, MISSED_SHOWN)).map(({ routine, missed, quiet }) => (
+        <MissedLine environmentId={props.environmentId} key={`missed:${routine.id}`} missed={missed} nowMs={props.nowMs} onDone={props.onDone} quiet={quiet} routine={routine} slug={props.slug} timeZone={props.timeZone} />
+      ))}
+      {more > 0 ? (
+        <button aria-expanded={all} className="w-full px-6 py-2 text-start text-xs text-muted-foreground hover:text-foreground sm:px-7 touch:min-h-11" data-testid="routines-missed-more" onClick={() => setAll(!all)} type="button">
+          {all ? "Show fewer" : `${more} more missed`}
+        </button>
+      ) : null}
+    </>
+  );
+}

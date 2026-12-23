@@ -325,7 +325,8 @@ export function NewBotForm(props: { readonly template: BotTemplate | undefined }
       clearNewBotDraft(keptKey);
       // Straight into its chat (simplify-v04 change 8): a Bot that needs an app asks there, with the connect-app card.
       handNewBotTheTyping(directory.environmentId, result.value);
-      void navigate({ to: botPath(result.value.slug) });
+      // In the form's place: Back is the page before it, not an empty form.
+      void navigate({ to: botPath(result.value.slug), replace: true });
     } catch (cause) {
       setError(errorSentence(cause));
     } finally {

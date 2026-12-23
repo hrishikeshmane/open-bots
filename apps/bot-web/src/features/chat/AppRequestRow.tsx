@@ -105,9 +105,15 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
     if (context === null) return;
     setBusy(true);
     setError(null);
-    // A chat that was busy at Save still waits for its restart: now, if it is quiet, before the message starts its turn.
-    if (saved !== null && saved.waiting > 0 && context.projectId !== null) {
-      await restartBotSessions({ environmentId: context.environmentId, projectId: context.projectId, slug: context.slug, homeThreadId: context.homeThreadId });
+    // Unless this card's own Save restarted the chat, it may still have to: it was busy then, or another tab
+    // saved and its restart is on the way (it would cut the message off). Now, before the message starts its turn.
+    if ((saved === null || saved.waiting > 0) && context.projectId !== null) {
+      const report = await restartBotSessions({ environmentId: context.environmentId, projectId: context.projectId, slug: context.slug, homeThreadId: context.homeThreadId, homeOnly: true });
+      if (report.waiting > 0) {
+        // Sent now it would be answered by the session from before, which has no app.
+        setBusy(false);
+        return setError(`${botName} is still busy: press Continue once it's done.`);
+      }
     }
     const sent = await context.send(continueMessage(tile.label, classes));
     setBusy(false);
@@ -167,6 +173,20 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
         break;
       }
       case "grant":
+        // Given here, less than it asked for: it can go on with that, and its message says what it got.
+        if ((acted || continued) && state.classes.length > 0 && state.signedIn) {
+          view = {
+            title: `${botName} has ${tile.label}`,
+            subtitle: continued ? "Told the Bot to go on" : saved !== null && saved.waiting > 0 ? "It picks the app up once its chat is quiet" : "You gave part of what it asked for",
+            line: state.line,
+            tone: "done",
+            actions: [
+              ...(continued ? [] : [{ label: "Continue", onClick: () => void doContinue(state.classes), tone: "primary" as const, busy: busy || saving, testId: "app-request-continue" }]),
+              { label: "Give more…", onClick: () => setDialog(true), tone: "ghost", testId: "app-request-give" },
+            ],
+          };
+          break;
+        }
         view = {
           title,
           subtitle: "Only you can give a Bot an app",

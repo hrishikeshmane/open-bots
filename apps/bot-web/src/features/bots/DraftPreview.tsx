@@ -75,7 +75,7 @@ export function DraftPreview(props: { readonly draft: DescribedDraft }) {
         return;
       }
       handNewBotTheTyping(directory.environmentId, result.value);
-      void navigate({ to: botPath(result.value.slug) });
+      void navigate({ to: botPath(result.value.slug), replace: true });
     } catch (cause) {
       setError(errorSentence(cause));
     } finally {

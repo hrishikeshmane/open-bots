@@ -25,6 +25,14 @@ describe("BotMarkdown pipeline", () => {
     expect(html).not.toMatch(/[✓✔]|<input/);
   });
 
+  it("a table's columns run the way its header row reads, whatever most of its cells are in", () => {
+    const table = (head: string) => /<table[^>]*>/.exec(render(`${head}\n| --- | --- |\n| Gmail inbox triage | https://mail.example.com |\n| Slack weekly digest | Sam Park, Lilet Park |\n`))?.[0];
+    expect(table("| שם | קישור |")).toContain('dir="rtl"');
+    expect(table("| Name | Link |")).toContain('dir="ltr"');
+    // An empty header leaves it to the words, as before.
+    expect(table("| | |")).toContain('dir="ltr"');
+  });
+
   it("renders fences as code blocks and keeps inline code inline", () => {
     const html = render("Run `npm test`:\n\n```sh\nnpm test\n```\n");
     expect(html.match(/data-testid="code-block"/g)).toHaveLength(1);

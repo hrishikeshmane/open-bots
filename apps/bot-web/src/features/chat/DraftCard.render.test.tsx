@@ -99,6 +99,15 @@ describe("draft card: its app named once, in its chip", () => {
   });
 });
 
+describe("a draft card whose request is over", () => {
+  it("no longer says it waits for you: nothing sends from it", async () => {
+    const view = await render(createElement(DraftCard, { onRespond: async () => null, row: { ...LILET, ended: "Its session ended" } }));
+    expect($(view, "draft-card")!.textContent).toContain("New email");
+    expect($(view, "draft-card")!.textContent).not.toContain("until you approve");
+    expect($(view, "card-ended")!.textContent).toContain("Nothing was sent");
+  });
+});
+
 describe("draft card: all of what goes", () => {
   it("scrolls a long text instead of cutting it", async () => {
     const body = Array.from({ length: 60 }, (_, line) => `line ${line}`).join("\n");
