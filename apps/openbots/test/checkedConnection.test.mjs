@@ -161,18 +161,33 @@ describe("a credential goes out only on a connection to this install's server", 
     }
   });
 
-  it("a server that accepts nothing is waited for, then sent nothing", { skip: process.platform !== "linux" }, async () => {
+  it("a server that accepts nothing yet: the request reaches it or nobody", async () => {
     const server = await program();
     process.kill(server.pid, "SIGSTOP");
+    let other = null;
     try {
       const started = Date.now();
-      await assert.rejects(freshFetch(`http://127.0.0.1:${server.port}/x`, { createConnection: checkedConnection(guardFor(server), { acceptWaitMs: 300 }) }), (error) => notOurs(error) && error.verdict.exposed === false);
-      assert.ok(Date.now() - started >= 300, "it waited");
-      process.kill(server.pid, "SIGCONT");
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      assert.deepEqual(server.asked(), []);
+      const sent = freshFetch(`http://127.0.0.1:${server.port}/x`, { headers: { authorization: "Bearer x" }, createConnection: checkedConnection(guardFor(server), { acceptWaitMs: 300 }) });
+      if (process.platform === "linux") {
+        // Linux says nobody has the connection until it is accepted: it is waited for, then sent nothing.
+        await assert.rejects(sent, (error) => notOurs(error) && error.verdict.exposed === false);
+        assert.ok(Date.now() - started >= 300, "it waited");
+        process.kill(server.pid, "SIGCONT");
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        assert.deepEqual(server.asked(), []);
+      } else {
+        // macOS says it is the listening process's, so the request is written. It waits in that
+        // process's queue and ends with it: a program that takes the port next never sees it.
+        const failed = assert.rejects(sent, (error) => !notOurs(error));
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        other = await swap(server);
+        await failed;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        assert.deepEqual([...server.asked(), ...other.asked()], []);
+      }
     } finally {
       await server.stop();
+      await other?.stop();
     }
   });
 
