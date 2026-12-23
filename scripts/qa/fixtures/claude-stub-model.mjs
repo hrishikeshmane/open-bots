@@ -14,7 +14,8 @@
 //                                 `{ name, input }`; a round's calls go out together, as Claude's
 //                                 parallel calls do); each result is kept in `results`, and the turn
 //                                 ends "Done." after the last round. `tag`: words of the message it
-//                                 answers, whatever else runs meanwhile (two chats at once);
+//                                 answers, whatever else runs meanwhile (two chats at once). `pauseMs`:
+//                                 how long the model thinks before each round after the first;
 //   { kind: "refuse" }            this turn's token is refused, the way the API refuses an expired or
 //                                 revoked claude.ai token (401 authentication_error, the message the
 //                                 API sends);
@@ -171,7 +172,9 @@ export async function startClaudeStubModel({ port = 0, logFile } = {}) {
         if (calls === undefined) turn.told.over = true;
         if (calls === undefined) return void stream(res, [{ type: "text", text: "Done." }], "end_turn");
         turn.round += 1;
-        return void stream(res, calls.map((call, index) => ({ type: "tool_use", id: `toolu_stub_${serial + 1}_${index}`, name: call.name, input: call.input })), "tool_use");
+        // The ids are made as the calls go out: another chat's may go out during the pause.
+        const send = () => stream(res, calls.map((call, index) => ({ type: "tool_use", id: `toolu_stub_${serial + 1}_${index}`, name: call.name, input: call.input })), "tool_use");
+        return void setTimeout(send, turn.round > 1 ? (turn.pauseMs ?? 0) : 0);
       }
       return void stream(res, [{ type: "text", text: turn.text ?? "Hello from the stub model." }], "end_turn");
     });

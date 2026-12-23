@@ -42,6 +42,12 @@ reason to answer:
 3. If the Bot's level runs that class, the launcher records the use and answers Allow once. The
    checks that guard rules apply too. Claude's own record must equal T3's copy. Handoff runs and
    room seats are never answered. A card the owner is answering is never taken.
+4. In one Bot folder, edits and commands answered this way take turns (`folderTurns.mjs`). Claude
+   Code's edit tools write outside the sandbox and follow links, and a command in another chat of
+   the Bot could put a link in the path between the check and the write. An edit waits until no
+   command runs there, is checked again and then answered. A command waits until that edit is
+   written. An edit that waited five minutes is the owner's card. The session's edit grant is refused
+   while a command runs.
 
 Levels live in `<state>/control/permissions.json` (0600, denied to Bots). The API is
 `GET /v1/permissions` and `PUT /v1/permissions` with `{ defaultLevel }` or `{ bot, level|null }`
