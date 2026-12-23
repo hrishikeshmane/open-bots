@@ -176,7 +176,7 @@ export function HandoffCard(props: {
   readonly link?: ReactNode;
   /** In the decisions dock with others waiting: its place, "1/2" (after the status). */
   readonly count?: string | null;
-  /** It may still change elsewhere: not drawn while the tab catches up (bot-web styles/index.css). */
+  /** It may still change elsewhere: no pointer reaches it while the tab catches up (bot-web styles/index.css). */
   readonly launcherFed?: boolean;
 }) {
   const { view } = props;

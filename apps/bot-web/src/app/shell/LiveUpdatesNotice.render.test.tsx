@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The one line a tab says when it isn't live, and the mark that keeps what may be old from being drawn. */
+/** The one line a tab says when it isn't live, and the mark that keeps what may be old from being pressed. */
 import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import { act, createElement } from "react";
@@ -57,10 +57,9 @@ describe("the catching up mark", () => {
     expect(mark()).toBeNull();
   });
 
-  it("the stylesheet draws nothing the launcher fed while it is \"now\", and lets nothing there be pressed", () => {
+  it("the stylesheet lets nothing the launcher fed be pressed while it is \"now\", and never hides it: that is a blank flash", () => {
     const css = readFileSync(path.join(import.meta.dirname, "../../styles/index.css"), "utf8");
     const rule = /:root\[data-catching-up="now"\] \[data-launcher-fed\] \{([^}]*)\}/u.exec(css)?.[1] ?? "";
-    expect(rule).toMatch(/opacity: 0 !important/u);
-    expect(rule).toMatch(/pointer-events: none !important/u);
+    expect(rule.trim()).toBe("pointer-events: none !important;");
   });
 });

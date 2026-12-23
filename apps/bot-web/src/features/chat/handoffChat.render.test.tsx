@@ -162,11 +162,11 @@ describe("in a tab shown again that hasn't heard from the computer yet", () => {
   const answered = record({ state: "answer-awaiting-owner", consent: { by: "tap", at: T }, answer: { text: "Here is the draft.", truncated: false, itemId: "rb", runId: "r", usedApps: [], at: T, consent: null, delivery: null } });
   const answerRow = { kind: "handoff-answer", key: "answer:rb", itemId: "rb", runId: "r", record: answered } as unknown as Extract<BotFeedRow, { kind: "handoff-answer" }>;
 
-  it("a card that may have been answered elsewhere is one the page doesn't draw, and its button does nothing", async () => {
+  it("a card that may have been answered elsewhere is marked for the page, and its buttons do nothing", async () => {
     catchingUp = "now";
     const node = render(createElement(HandoffRow, { row: handoffRow("{}"), context: context([record()]) }));
     expect(node.querySelector("[data-testid=handoff-card]")?.hasAttribute("data-launcher-fed")).toBe(true);
-    await act(async () => (node.querySelector("[data-action=send]") as HTMLButtonElement).click());
+    for (const action of ["send", "decline"]) await act(async () => (node.querySelector(`[data-action=${action}]`) as HTMLButtonElement).click());
     expect(taps).toEqual([]);
     act(() => root?.unmount());
     const answer = render(createElement(HandoffAnswerRow, { row: answerRow, context: context([answered]) }));
@@ -179,7 +179,21 @@ describe("in a tab shown again that hasn't heard from the computer yet", () => {
     expect(done.querySelector("[data-testid=handoff-card]")?.hasAttribute("data-launcher-fed")).toBe(false);
   });
 
-  it("after a second it is drawn, without its buttons, and says why", () => {
+  // The open menu is drawn outside the card, so the stylesheet's rule doesn't reach it.
+  it("the \"⋯\" menu left open does nothing either", async () => {
+    const row = handoffRow("{}");
+    const known = context([record({ removed: 0 })]);
+    const node = render(createElement(HandoffRow, { row, context: known }));
+    await act(async () => (node.querySelector("[data-testid=handoff-more]") as HTMLButtonElement).click());
+    catchingUp = "now";
+    act(() => root!.render(createElement(HandoffRow, { row, context: { ...known } })));
+    const always = document.querySelector<HTMLElement>("[data-testid=handoff-always]");
+    expect(always?.closest("[data-launcher-fed]")).toBeNull();
+    await act(async () => always!.click());
+    expect(taps).toEqual([]);
+  });
+
+  it("after a second it has no buttons, and says why", () => {
     catchingUp = "late";
     const node = render(createElement(HandoffRow, { row: handoffRow("{}"), context: context([record()]) }));
     expect(actions(node)).toEqual([]);
