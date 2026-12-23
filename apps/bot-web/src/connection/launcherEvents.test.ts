@@ -492,6 +492,27 @@ describe("a tab that isn't seen, or has no place", () => {
     off();
   });
 
+  it("nobody reads any more while the stream is down, or while it was hidden: it gives its place back too", async () => {
+    const held = async (url: string) => ((await navigator.locks.query()).held ?? []).filter((lock) => lock.name?.includes(new URL(url).port)).length;
+    const down = await page({ stream: 503 });
+    const off = down.open();
+    await landed(() => expect(down.shown()).toBe("poll-1"));
+    expect(await held(down.record.url)).toBe(1);
+    off();
+    await down.pass(2_100);
+    expect(await held(down.record.url)).toBe(0);
+    const tab = await page();
+    const stop = tab.open();
+    await landed(() => expect(tab.stub.streams).toHaveLength(1));
+    tab.turn("hidden");
+    await tab.pass(5_100);
+    stop();
+    await tab.pass(2_100);
+    tab.turn("visible");
+    await tab.pass(100);
+    expect(await held(tab.record.url)).toBe(0);
+  });
+
   it("nobody reads any more: it gives its place back", async () => {
     const tab = await page();
     const off = tab.open();

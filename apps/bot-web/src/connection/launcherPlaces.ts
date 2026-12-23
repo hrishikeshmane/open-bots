@@ -187,7 +187,7 @@ export function wantPlace(key: { readonly url: string; readonly device?: boolean
     tell("kept");
     leaving ??= setTimeout(() => letGo(), LET_GO_MS);
   };
-  const heard = (word: Word) => {
+  const onWord = (word: Word) => {
     if (word === "freed") return extra && free === null && again !== null ? tryAgain(200 + Math.random() * 300) : undefined;
     // Only one that found none free: one that is still asking may get another, and the two would take turns for ever.
     if (word === "kept") return state === "none" && !extra ? tell("needed") : undefined;
@@ -202,7 +202,7 @@ export function wantPlace(key: { readonly url: string; readonly device?: boolean
   const listen = () => {
     if (locks === null || typeof BroadcastChannel === "undefined") return;
     channel = new BroadcastChannel(CHANNEL);
-    channel.onmessage = (event: MessageEvent) => heard(event.data as Word);
+    channel.onmessage = (event: MessageEvent) => onWord(event.data as Word);
   };
   const deafen = () => {
     channel?.close();
@@ -220,15 +220,14 @@ export function wantPlace(key: { readonly url: string; readonly device?: boolean
     listen();
     look();
   };
-  page.addEventListener("visibilitychange", look);
-  frame.addEventListener("pagehide", onHide);
-  frame.addEventListener("pageshow", onShow);
+  const listening = new AbortController();
+  page.addEventListener("visibilitychange", look, { signal: listening.signal });
+  frame.addEventListener("pagehide", onHide, { signal: listening.signal });
+  frame.addEventListener("pageshow", onShow, { signal: listening.signal });
   listen();
   look();
   return () => {
-    page.removeEventListener("visibilitychange", look);
-    frame.removeEventListener("pagehide", onHide);
-    frame.removeEventListener("pageshow", onShow);
+    listening.abort();
     // Nobody hears of it any more.
     state = "away";
     letGo("away");
