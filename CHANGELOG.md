@@ -384,8 +384,9 @@ version with rough edges.
 - **A Bot's edits stay in its folder while it works in two chats.** A command in one chat could
   swap a folder for a link just as another chat saved a file there, and the file landed outside.
   Edits and commands that run without asking now take turns in a Bot's folder, so a file may be
-  saved a moment later while a long command runs. An edit you allow yourself while a command of the
-  same Bot runs is not held back yet. A helper's edit is saved while the helper works on, and a
+  saved a moment later while a long command runs. An edit you allow with
+  `openbots answer` waits for the command too, and says which one. One you allow in the app or on
+  the phone is not held back yet. A helper's edit is saved while the helper works on, and a
   command a subagent runs counts too.
 - **"Asks for important things" sees more of the deletes in a Bot's command.** The command is now
   read the way the shell reads it: a delete on a second line, in a loop, or through `bash -c`,

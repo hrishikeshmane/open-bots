@@ -4,6 +4,7 @@
 // a link in that path after the check. So no edit is allowed while a command may be running there, the
 // path is checked again once none is, and no command is allowed until that edit has been written.
 // Commands the person allows by hand are seen in the chats, a moment after they start.
+// An edit the person allows by hand takes its turn too when the launcher sends it (handAllows.mjs).
 
 /** How often the chats are looked at while something is waited for. */
 const LOOK_MS = 250;
@@ -44,21 +45,25 @@ export function createFolderTurns({ threadsIn, readChat, sleep = (ms) => new Pro
   /** How many commands were allowed per folder: one allowed and let go during a look is known by it. */
   const allowed = new Map();
 
+  /** Something may be running, and it isn't known what. */
+  const UNKNOWN = Object.freeze({ command: null, threadId: null });
+
   /**
-   * Whether some chat of the folder shows a command that may be running. A helper's chat is looked at
+   * What may be running in the folder by its chats: null, or `{ command, threadId }`, the command and
+   * the chat to stop for it to end (nulls when that isn't known). A helper's chat is looked at
    * as well: one still at work counts as background work of the chat that started it, and would hold
    * its own edit up for as long as it works; a subagent's has no run of its own, and is known only
    * from the chat that started it, which also shows its cards.
    */
-  async function chatsRunCommand(folder) {
+  async function runningIn(folder) {
     const threads = threadsIn(folder);
-    if (threads === null) return true;
+    if (threads === null) return UNKNOWN;
     const listed = new Set(threads.map((thread) => thread.id));
     /** Each chat to look at, and the one that started it. */
     const chats = new Map();
     for (const thread of threads) {
       const helpers = (thread.backgroundHelpers ?? []).filter((id) => listed.has(id));
-      if ((thread.backgroundTasks ?? 0) > helpers.length) return true;
+      if ((thread.backgroundTasks ?? 0) > helpers.length) return { command: null, threadId: thread.id };
       for (const id of helpers) chats.set(id, thread.id);
       if (typeof thread.activeRunId === "string" && thread.activeRunId !== "" && !chats.has(thread.id)) chats.set(thread.id, null);
     }
@@ -70,30 +75,35 @@ export function createFolderTurns({ threadsIn, readChat, sleep = (ms) => new Pro
         }
         const commands = commandsIn(chat);
         if (commands.length === 0) continue;
-        if (parent === null) return true;
+        if (parent === null) return { command: commands[0].command ?? null, threadId: id };
         // Read after the helper's chat: a card that still waits now had not been answered then.
         const waiting = cardsOf(await readChat(parent));
-        if (commands.some((item) => !waiting.has(item.nativeId))) return true;
+        const started = commands.find((item) => !waiting.has(item.nativeId));
+        if (started === undefined) continue;
+        let first = parent;
+        while (typeof chats.get(first) === "string") first = chats.get(first);
+        return { command: started.command ?? null, threadId: first };
       }
     } catch {
-      return true;
+      return UNKNOWN;
     }
-    return false;
+    return null;
   }
 
   /**
-   * Takes the folder's turn for the edit `id`, or not: false while a command may be running. Reading
+   * Takes the folder's turn for the edit `id` (null), or says what may be running there. Reading
    * the chats takes a while. A command allowed before it may be let go during it (its chat was read
    * a moment too early to show it), and one may be allowed meanwhile: the first is looked at before,
    * the second in the very step that takes the turn, with no `await` between them.
    */
   async function claimEdit(folder, id) {
-    if (commands.has(folder)) return false;
+    if (commands.has(folder)) return UNKNOWN;
     const before = allowed.get(folder) ?? 0;
-    if (await chatsRunCommand(folder)) return false;
-    if (commands.has(folder) || (allowed.get(folder) ?? 0) !== before) return false;
+    const running = await runningIn(folder);
+    if (running !== null) return running;
+    if (commands.has(folder) || (allowed.get(folder) ?? 0) !== before) return UNKNOWN;
     add(edits, folder, id);
-    return true;
+    return null;
   }
 
   /** Whether a chat of the folder shows an edit of one of `files` that is not over (its card may still wait for the answer). */
@@ -132,7 +142,7 @@ export function createFolderTurns({ threadsIn, readChat, sleep = (ms) => new Pro
      */
     async noteEdit(folder, files) {
       const id = Symbol("edit");
-      if (!(await claimEdit(folder, id))) return null;
+      if ((await claimEdit(folder, id)) !== null) return null;
       const from = now();
       let shown = false;
       release(edits, folder, id, async () => {
@@ -144,12 +154,18 @@ export function createFolderTurns({ threadsIn, readChat, sleep = (ms) => new Pro
     },
     /**
      * `allow()` once no command may be running in the folder (it checks the path again and answers;
-     * false: it didn't). Resolves to whether it answered.
+     * false: it didn't). Resolves to whether it answered. `left()`: nobody waits for it any more;
+     * `onWait(running)`: what holds it up, at each look.
      */
-    async edit({ folder, threadId, requestId, nativeId }, allow, { waitMs = EDIT_WAIT_MS } = {}) {
+    async edit({ folder, threadId, requestId, nativeId }, allow, { waitMs = EDIT_WAIT_MS, left = () => false, onWait = () => {} } = {}) {
       const from = now();
-      while (!(await claimEdit(folder, requestId))) {
-        if (stopped() || now() - from >= waitMs) return false;
+      // Each its own: a card asked for twice is held until both let it go.
+      const id = Symbol(requestId);
+      for (;;) {
+        const running = await claimEdit(folder, id);
+        if (running === null) break;
+        onWait(running);
+        if (stopped() || left() || now() - from >= waitMs) return false;
         await sleep(LOOK_MS);
       }
       let answered = false;
@@ -157,8 +173,8 @@ export function createFolderTurns({ threadsIn, readChat, sleep = (ms) => new Pro
         answered = (await allow()) !== false;
         return answered;
       } finally {
-        if (answered) release(edits, folder, requestId, async () => ((await readChat(threadId)).items ?? []).some((item) => item.nativeId === nativeId && item.kind === "file_change" && OVER.has(item.status)));
-        else drop(edits, folder, requestId);
+        if (answered) release(edits, folder, id, async () => ((await readChat(threadId)).items ?? []).some((item) => item.nativeId === nativeId && item.kind === "file_change" && OVER.has(item.status)));
+        else drop(edits, folder, id);
       }
     },
     /** `allow()` once every edit allowed in the folder has been written. */

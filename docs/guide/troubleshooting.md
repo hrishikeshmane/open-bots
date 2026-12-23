@@ -64,6 +64,7 @@ private-word scan, so only people building OpenBots from source meet them. The w
 | `NO_SUCH_BOT` | No Bot has the name you gave. | `openbots status --bots` lists your Bots by name. |
 | `AMBIGUOUS_BOT` | More than one Bot has the name you gave. | More than one Bot matches: name it exactly (`openbots status --bots` lists them). |
 | `NO_SUCH_CARD` | No waiting card matches the one you named. | `openbots status --bots` lists what is waiting; the card may be answered already. |
+| `NOT_KNOWN` | An Allow went out and no answer came back, so OpenBots can't say whether the edit was allowed. | `openbots status --bots` lists what is still waiting: a card that is there was not answered. |
 | `NO_SUCH_ROUTINE` | No routine has the id you gave. | `openbots routines` lists your Bots' routines with their ids. |
 | `AMBIGUOUS_CARD` | More than one waiting card matches what you named. | Name the card by its id (`openbots status --bots --json` lists them). |
 | `NEEDS_USER_APPROVAL` | `openbots answer … --decision allow` was given without `--user-approved`, so nothing was sent. | Ask the owner about this card; only after their yes for it pass `--user-approved` (or answer it in the app). |
