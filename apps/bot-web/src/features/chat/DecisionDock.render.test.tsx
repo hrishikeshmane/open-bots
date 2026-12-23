@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 const toastSpy = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/toast", () => ({ toast: toastSpy }));
 const { ANSWERED_ELSEWHERE_WAIT_MS, DecisionDock, DOCK_SETTLE_MS, forwardTyping } = await import("./DecisionDock");
+const { RoomDock } = await import("./RoomDock");
 const { DOCK_LEFT_EVENT } = await import("./Feed");
 
 class Observer {
@@ -106,6 +107,107 @@ async function rerender(rows: ReadonlyArray<ApprovalRow>) {
 
 const frontKeys = (element: HTMLElement) => [...element.querySelectorAll("[data-dock-item]")].map((item) => item.getAttribute("data-row-key"));
 const alsoText = (element: HTMLElement) => element.querySelector("[data-testid=dock-also-waiting-text]")?.textContent ?? null;
+
+/**
+ * A chat as a browser lays it out, which jsdom does not: the header at the top (it ends at `header`), the
+ * composer's box standing on `foot`, and a card whose content is `content` px tall, clipped by its own max height.
+ */
+async function laidOut(options: { header: number; foot: number; content: number; phone?: boolean; view?: "chat-view" | "room-view"; dock?: Parameters<typeof createElement>[0]; props?: object }) {
+  const FRAME = 24;
+  const size = { ...options };
+  const watching = new Set<{ readonly element: Element; readonly callback: ResizeObserverCallback }>();
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(readonly callback: ResizeObserverCallback) {}
+    observe(element: Element) {
+      watching.add({ element, callback: this.callback });
+    }
+    unobserve() {}
+    disconnect() {
+      for (const entry of watching) if (entry.callback === this.callback) watching.delete(entry);
+    }
+  });
+  const room = () => host!.querySelector<HTMLElement>("[data-testid=dock-card-room]");
+  const cardHeight = () => Math.min(size.content, Number.parseFloat(room()?.style.maxHeight ?? "") || Number.POSITIVE_INFINITY);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return this === room() ? cardHeight() : this.parentElement === room() ? size.content : 0;
+  });
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (this.tagName === "HEADER") return new DOMRect(0, 0, 500, size.header);
+    if (this.hasAttribute("data-composer-box")) return new DOMRect(0, size.foot - cardHeight() - FRAME, 500, cardHeight() + FRAME);
+    return new DOMRect(0, 0, 0, 0);
+  });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  const rows = [approval("a", "Run a command?")];
+  const props = options.props ?? { actions: {} as never, bot: { name: "Scout", shape: null, color: null } as never, controller: controller as never, drafts: null, environmentId: "env" as never, note: null, phone: options.phone === true, rows, threadId: "t1" };
+  await act(async () =>
+    root!.render(
+      createElement(
+        "div",
+        { "data-testid": options.view ?? "chat-view" },
+        createElement("header", options.phone ? { "data-phone-header": "" } : {}),
+        createElement("div", { "data-composer-box": "" }, createElement((options.dock ?? DecisionDock) as never, props)),
+      ),
+    ),
+  );
+  /** What changed, then the boxes the browser would report. */
+  const change = async (next: Partial<typeof size>, selector: string) => {
+    Object.assign(size, next);
+    const element = host!.querySelector(selector)!;
+    await act(async () => [...watching].filter((entry) => entry.element === element).forEach((entry) => entry.callback([], {} as ResizeObserver)));
+  };
+  return { room: () => room()!, change, cardTop: () => size.foot - cardHeight() - FRAME };
+}
+
+describe("a docked card's room", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("is what the header leaves: a line that comes above the chat later makes the card scroll, never lie over the header", async () => {
+    const dock = await laidOut({ header: 60, foot: 320, content: 200 });
+    expect(dock.room().hasAttribute("data-tight")).toBe(false);
+    expect(dock.room().style.maxHeight).toBe("");
+    // The line pushes the header down 49px and the chat gets that much shorter; the card doesn't render again.
+    await dock.change({ header: 109 }, "[data-testid=chat-view]");
+    expect(dock.cardTop()).toBe(109);
+    expect(dock.room().hasAttribute("data-tight")).toBe(true);
+    expect(dock.room().style.getPropertyValue("--dock-room")).toBe("187px");
+    // Gone again: the card is whole, with nothing to scroll.
+    await dock.change({ header: 60 }, "[data-testid=chat-view]");
+    expect(dock.room().hasAttribute("data-tight")).toBe(false);
+  });
+
+  it("follows what grows under and in the card too, and is never less than one button", async () => {
+    const dock = await laidOut({ header: 60, foot: 320, content: 180 });
+    // The composer's own lines: its box stands higher.
+    await dock.change({ foot: 250 }, "[data-composer-box]");
+    expect(dock.cardTop()).toBe(60);
+    await dock.change({ foot: 320, content: 400 }, "[data-testid=dock-card-room] > div");
+    expect(dock.cardTop()).toBe(60);
+    await dock.change({ foot: 100 }, "[data-composer-box]");
+    expect(dock.room().style.maxHeight).toBe("44px");
+  });
+
+  it("on a phone counts the header's fade, but for a gap of 8px", async () => {
+    const dock = await laidOut({ header: 131, foot: 320, content: 400, phone: true });
+    expect(dock.cardTop()).toBe(121);
+  });
+
+  it("caps a card's own scrollers at 24rem on a tall screen, and leaves the card whole", async () => {
+    const dock = await laidOut({ header: 60, foot: 900, content: 500 });
+    expect(dock.room().style.getPropertyValue("--dock-room")).toBe("384px");
+    expect(dock.room().hasAttribute("data-tight")).toBe(false);
+  });
+
+  it("holds in a group chat", async () => {
+    const decision = { slug: "scout", bot: { name: "Scout", shape: null, color: null, description: null }, row: approval("a", "Run a command?"), respond: noop, answer: noop };
+    const dock = await laidOut({ header: 109, foot: 300, content: 220, view: "room-view", dock: RoomDock as never, props: { decisions: [decision], phone: false, roomSlug: "launch-crew" } });
+    expect(dock.cardTop()).toBe(109);
+  });
+});
 
 describe("the decisions dock", () => {
   it("a card that leaves tells the feed its room is wanted for the reply; a card that comes does not", async () => {

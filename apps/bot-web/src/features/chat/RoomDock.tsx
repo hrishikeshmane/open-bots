@@ -16,7 +16,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { ChatAnswers } from "@open-bots/t3-adapter/types";
 import { useMemo, useState, type ReactNode } from "react";
 
-import { DockFrame, dockLeaving, dockRoom, useArrivedBehind, useDockExit, useSettlingFront, useVisualViewportHeight } from "./DecisionDock";
+import { DockFrame, dockLeaving, useArrivedBehind, useDockExit, useSettlingFront } from "./DecisionDock";
 import { CardWaiting } from "./FeedRow";
 import type { ChatIdentity } from "./useBot";
 
@@ -39,7 +39,6 @@ export function RoomDock(props: {
   readonly after?: ReactNode;
 }) {
   const { decisions } = props;
-  const viewportHeight = useVisualViewportHeight();
   const [front, setFront] = useState<string | null>(null);
   const ordered = useMemo(() => {
     const first = decisions.find((decision) => decision.row.key === front);
@@ -121,7 +120,6 @@ export function RoomDock(props: {
       data-count={decisions.length}
       data-testid="room-dock"
       role="region"
-      style={{ "--dock-room": `${dockRoom(viewportHeight, props.phone)}px` } as React.CSSProperties}
     >
       {body}
       {/* Below the card, whole, after a small gap (QA MVP: over the card's tucked edge it hid the

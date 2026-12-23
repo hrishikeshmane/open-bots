@@ -39,32 +39,50 @@ const SAYS_COUNT: ReadonlySet<DockedRow["kind"]> = new Set(["approval", "questio
 
 /**
  * Kinds that can be taller than the room left (a long draft, several questions): capped at
- * `--dock-room` and scrolling inside (a question scrolls its body only: its header and Answer stay).
+ * `--dock-room` (useCardRoom) and scrolling inside (a question scrolls its body only: its header and Answer stay).
  */
 const TALL: ReadonlySet<DockedRow["kind"]> = new Set(["draft", "secret", "handoff", "handoff-answer", "question"]);
 
-/**
- * The room a tall card may take: the VISUAL viewport (it shrinks when the keyboard opens; dvh
- * doesn't) less the chat header, the composer and the card's own lines, never under 96px or
- * over 24rem (review r1 MUST 3).
- */
-export function dockRoom(viewportHeight: number, phone: boolean): number {
-  return Math.round(Math.max(96, Math.min(384, viewportHeight - (phone ? 230 : 300))));
-}
+/** A card's own scrollers stop here on a tall screen (24rem), and no room makes a card shorter than one button under a finger. */
+const CARD_MAX_PX = 384;
+const CARD_MIN_PX = 44;
 
-export function useVisualViewportHeight(): number {
-  const read = () => (typeof window === "undefined" ? 900 : (window.visualViewport?.height ?? window.innerHeight));
-  const [height, setHeight] = useState(read);
-  useEffect(() => {
-    const update = () => setHeight(read());
-    window.visualViewport?.addEventListener("resize", update);
-    window.addEventListener("resize", update);
-    return () => {
-      window.visualViewport?.removeEventListener("resize", update);
-      window.removeEventListener("resize", update);
-    };
+/**
+ * Keeps a docked card under the chat's header: `--dock-room`, what the card may take, is its height now
+ * plus the gap between the header and all that is stacked on the composer (or less what of it lies over
+ * the header). Nothing is listed: a line above the chat, a keyboard, a status over the card or a larger
+ * text size each move one of the two edges, whose boxes are watched. The card's own scrollers take the
+ * room first (a question's choices, a handoff's text); a card still too tall scrolls whole
+ * (`data-tight`), so its buttons are always a scroll away. Written on the element, in the frame the size
+ * changed in: a render would draw the card over the header first.
+ */
+function useCardRoom(cardKey: string) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const measure = useCallback(() => {
+    const element = scroller.current;
+    const box = element?.closest("[data-composer-box]");
+    const header = element?.closest("[data-testid=chat-view], [data-testid=room-view]")?.querySelector(":scope > header");
+    const content = element?.firstElementChild;
+    if (!element || !box || !header || !(content instanceof HTMLElement)) return;
+    // The header's box ends in a fade under its pill: on a phone it is 18px, of which 8 stay as the gap.
+    const top = header.getBoundingClientRect().bottom - (header.matches("[data-phone-header]") ? 10 : 0);
+    const room = Math.max(CARD_MIN_PX, Math.floor(element.offsetHeight + box.getBoundingClientRect().top - top));
+    element.style.setProperty("--dock-room", `${Math.min(CARD_MAX_PX, room)}px`);
+    const tight = content.offsetHeight > room;
+    element.toggleAttribute("data-tight", tight);
+    element.style.maxHeight = tight ? `${room}px` : "";
+    element.toggleAttribute("data-more", tight && element.scrollTop + element.clientHeight < element.scrollHeight - 1);
   }, []);
-  return height;
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    measure();
+    const view = element.closest("[data-testid=chat-view], [data-testid=room-view]");
+    const observer = new ResizeObserver(measure);
+    for (const watched of [view, view?.querySelector(":scope > header"), element.closest("[data-composer-box]"), element.firstElementChild]) if (watched) observer.observe(watched);
+    return () => observer.disconnect();
+  }, [cardKey, measure]);
+  return { scroller, measure };
 }
 
 /**
@@ -124,6 +142,7 @@ const BUBBLE =
  * card there when it opens just appears). Reduced motion: the fade only.
  */
 export function DockFrame(props: { readonly cardKey: string; readonly kind?: string | undefined; readonly children: ReactNode }) {
+  const { scroller, measure } = useCardRoom(props.cardKey);
   return (
     // Detached from the composer (v0.7 §0): the whole card, its bottom edge too, sits above the
     // composer with a gap; T3's drawer tucks its last 17px under the composer, which hid the card's foot.
@@ -134,7 +153,10 @@ export function DockFrame(props: { readonly cardKey: string; readonly kind?: str
       >
         {/* T3's neutral drawer for every card: the amber is the approval's icon only (FLOW-WALK Polish 12). */}
         <ComposerBanner.Root className={cn(DETACHED, props.kind === "question" && BUBBLE)} density="comfortable" variant="default">
-          {props.children}
+          {/* A box to scroll only while the card has too little room: at other times it clips nothing (a fold's glide, a focus ring). */}
+          <div className="data-tight:overflow-y-auto data-tight:overscroll-contain data-more:mask-b-from-[calc(100%-1.5rem)]" data-testid="dock-card-room" onScroll={measure} ref={scroller}>
+            <div>{props.children}</div>
+          </div>
         </ComposerBanner.Root>
       </div>
     </ComposerBanner.Attachment>
@@ -287,26 +309,7 @@ export function DecisionDock(props: {
 }) {
   const { controller } = props;
   const { shown: rows, lost, respond, respondEdited, answer, dismiss, alwaysAllow } = useAnsweredOnPress(controller, props.rows, props.environmentId);
-  const viewportHeight = useVisualViewportHeight();
-  // The room measured where it is: from the chat header's bottom to the composer's top, less what
-  // sits above the dock (the queue tray, notices), its note and the "Also waiting" line (review r1 MUST 3).
   const root = useRef<HTMLDivElement>(null);
-  const [measured, setMeasured] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const element = root.current;
-    const frame = element?.parentElement ?? null;
-    const column = frame?.parentElement ?? null;
-    if (!element || !frame || !column) return;
-    const header = document.querySelector("[data-testid=chat-phone-header]") ?? document.querySelector("[data-testid=chat-view] > header");
-    const top = header ? header.getBoundingClientRect().bottom - (props.phone ? 18 : 0) : 0;
-    const bottom = element.getBoundingClientRect().bottom;
-    const above = frame.getBoundingClientRect().top - column.getBoundingClientRect().top;
-    const note = element.querySelector("[data-testid=dock-sent-note]")?.getBoundingClientRect().height ?? 0;
-    const also = element.querySelector("[data-testid=dock-also-waiting]")?.getBoundingClientRect().height ?? 0;
-    const space = Math.round(bottom - top - above - note - also - 24);
-    setMeasured((current) => (current === space ? current : space));
-  });
-  const room = measured === null ? dockRoom(viewportHeight, props.phone) : Math.max(96, Math.min(384, measured));
   // Oldest first, as T3 answers them; a card link or "Show" brings another to the front.
   const [front, setFront] = useState<string | null>(null);
   useEffect(() => {
@@ -431,7 +434,7 @@ export function DecisionDock(props: {
         ) : null}
         {/* An inert fieldset takes no tap or key for the whole card at once, whatever its kind, and looks the same. */}
         <fieldset className="m-0 min-w-0 border-0 p-0" data-settling={settling === row.key || undefined} inert={settling === row.key}>
-          <DockedCard value>{TALL.has(row.kind) && row.kind !== "question" ? <ComposerBanner.Scroll className="max-h-(--dock-room)">{view}</ComposerBanner.Scroll> : view}</DockedCard>
+          <DockedCard value>{TALL.has(row.kind) && row.kind !== "question" ? <ComposerBanner.Scroll chainVerticalScroll className="max-h-[calc(var(--dock-room,24rem)-0.625rem)]">{view}</ComposerBanner.Scroll> : view}</DockedCard>
         </fieldset>
       </div>
     );
@@ -508,7 +511,6 @@ export function DecisionDock(props: {
       data-testid="decision-dock"
       ref={root}
       role="region"
-      style={{ "--dock-room": `${room}px` } as React.CSSProperties}
     >
       {body}
     </div>

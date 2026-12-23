@@ -106,6 +106,7 @@ function PhoneRoomHeader(props: RoomHeaderProps) {
     // Solid canvas down to the pill's bottom, then an 18px fade (ChatHeader's phone header).
     <header
       className="pointer-events-none absolute inset-x-0 top-0 z-10 bg-[linear-gradient(to_bottom,var(--canvas)_calc(100%_-_18px),transparent)] px-4 pt-[calc(env(safe-area-inset-top)+10px)] pb-[18px]"
+      data-phone-header=""
       data-testid="room-header"
     >
       <div className="flex items-center gap-2">

@@ -508,9 +508,20 @@ export function auditPage(minTarget: number) {
       break;
     }
   }
+  // A card docked in the composer never lies over the chat header's controls. The phone-target probe
+  // can't say so: a control whose centre is covered is no target there, and is left out.
+  const overHeader: Array<string> = [];
+  for (const card of document.querySelectorAll("[data-testid=decision-dock] [data-composer-banner-surface], [data-testid=room-dock] [data-composer-banner-surface]")) {
+    const top = card.getBoundingClientRect();
+    for (const control of document.querySelectorAll("[data-testid=chat-header] :is(button, a), [data-testid=chat-phone-header] :is(button, a), [data-testid=room-header] :is(button, a)")) {
+      const box = control.getBoundingClientRect();
+      const over = Math.round(Math.min(box.bottom, top.bottom) - Math.max(box.top, top.top));
+      if (box.width > 0 && over > 0 && box.left < top.right && box.right > top.left) overHeader.push(`${label(control)} (by ${over} px)`);
+    }
+  }
   // Nothing scrolls sideways (a phone at 390 above all).
   const sideways = document.documentElement.scrollWidth > innerWidth + 1 ? document.documentElement.scrollWidth - innerWidth : 0;
-  return { smallTargets: small, hitTargets, notTargets, lowContrast: low, primaries, squareFilled, mixedIcons, splitActions, wrapped, sideways, clipped: [...new Set(clipped)], cut: [...new Set(cut)], unreachable, keyHints, emptyRoom };
+  return { smallTargets: small, hitTargets, notTargets, lowContrast: low, primaries, squareFilled, mixedIcons, splitActions, wrapped, sideways, clipped: [...new Set(clipped)], cut: [...new Set(cut)], unreachable, keyHints, emptyRoom, overHeader };
 }
 
 /**
@@ -635,6 +646,13 @@ export async function probeSelfCheck(): Promise<Array<string>> {
       if ((card.emptyRoom ?? []).length > 0) problems.push(`with the app's key-hint rule: empty room ${JSON.stringify(card.emptyRoom)}, want none`);
       if ((card.keyHints ?? []).length > 0) problems.push(`with the app's key-hint rule a shortcut chip is still drawn: ${JSON.stringify(card.keyHints)}`);
     }
+    // A docked card over the header's button is found, whole cover or not; one under it is not.
+    const docked = (top: number) => `<header data-testid="chat-header"><button data-testid="name" style="left: 100px; top: 10px; width: 120px; height: 40px">Name</button></header><div data-testid="decision-dock"><div data-composer-banner-surface style="position: absolute; left: 20px; top: ${top}px; width: 350px; height: 200px"></div></div>`;
+    for (const [top, want] of [[5, "Name (by 40 px)"], [45, "Name (by 5 px)"], [50, ""]] as const) {
+      await page.evaluate(`(document.body.innerHTML = ${JSON.stringify("<style>button { position: absolute; }</style>")} + ${JSON.stringify(docked(top))}, "noop")`);
+      const over = ((await page.evaluate(`(${auditPage.toString()})(44)`)) as { overHeader: Array<string> }).overHeader.join();
+      if (over !== want) problems.push(`a card at ${top} px over the header: ${JSON.stringify(over)}, want ${JSON.stringify(want)}`);
+    }
     return problems;
   } catch (error) {
     return [`the check could not run: ${error instanceof Error ? error.message : String(error)}`];
@@ -648,7 +666,7 @@ export function tasteRules(counts: Record<string, unknown>, baseline: Record<str
   // The taste rules, from each shot's audit: one primary in view, one title edge per settings group, no sideways scroll.
   const broken: Array<{ shot: string; rule: string; what: string }> = [];
   for (const [shot, entry] of Object.entries(counts)) {
-    const found = (entry as { audit?: { primaries?: Array<string>; lowContrast?: Array<{ text: string; ratio: number; ink: string; on: string; at: string }>; squareFilled?: Array<string>; hitTargets?: Array<{ control: string; testid: string; w: number; h: number; hitW: number; hitH: number }>; mixedIcons?: Array<string>; splitActions?: Array<string>; wrapped?: Array<string>; sideways?: number; clipped?: Array<string>; cut?: Array<string>; unreachable?: Array<string>; keyHints?: Array<string>; emptyRoom?: Array<string> } }).audit;
+    const found = (entry as { audit?: { primaries?: Array<string>; lowContrast?: Array<{ text: string; ratio: number; ink: string; on: string; at: string }>; squareFilled?: Array<string>; hitTargets?: Array<{ control: string; testid: string; w: number; h: number; hitW: number; hitH: number }>; mixedIcons?: Array<string>; splitActions?: Array<string>; wrapped?: Array<string>; sideways?: number; clipped?: Array<string>; cut?: Array<string>; unreachable?: Array<string>; keyHints?: Array<string>; emptyRoom?: Array<string>; overHeader?: Array<string> } }).audit;
     if (!found) continue;
     if ((found.primaries?.length ?? 0) > 1) broken.push({ shot, rule: "one primary", what: found.primaries!.join(" | ") });
     for (const text of found.squareFilled ?? []) broken.push({ shot, rule: "filled buttons are pills", what: text });
@@ -667,6 +685,7 @@ export function tasteRules(counts: Record<string, unknown>, baseline: Record<str
     for (const text of found.unreachable ?? []) broken.push({ shot, rule: "dialog actions", what: `a dialog's button out of reach: ${text}` });
     for (const text of found.keyHints ?? []) broken.push({ shot, rule: "no key hints on touch", what: `a shortcut chip a finger can't press: ${text}` });
     for (const text of found.emptyRoom ?? []) broken.push({ shot, rule: "no empty room", what: `a control keeps room for something it does not draw: ${text}` });
+    for (const text of found.overHeader ?? []) broken.push({ shot, rule: "card under the header", what: `a docked card lies over ${text}` });
     if (baseline !== null) {
       const before = baseline[shot]?.audit;
       if (before === undefined) broken.push({ shot, rule: "no clipped words", what: "the baseline has no such shot" });

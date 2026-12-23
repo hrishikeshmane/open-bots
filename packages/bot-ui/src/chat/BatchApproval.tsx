@@ -143,7 +143,7 @@ export const BatchApproval = memo(function BatchApproval(props: {
         </ComposerBanner.Actions>
       </ComposerBanner.Row>
       <ComposerBanner.Body className="grid gap-1 pe-1 text-xs text-muted-foreground max-md:ps-1 max-md:text-13">
-        <ComposerBanner.Scroll className="max-h-(--dock-room,24rem)">
+        <ComposerBanner.Scroll chainVerticalScroll className="max-h-(--dock-room,24rem)">
           <ul className="grid gap-0.5" data-testid="batch-rows">
             {items.map((item) => {
               const result = results[item.key] ?? null;
