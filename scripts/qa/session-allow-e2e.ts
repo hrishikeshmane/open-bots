@@ -83,15 +83,17 @@ try {
   for (const name of ["MEMORY.md", "SOUL.md"]) if (!fs.existsSync(path.join(neighbor, name))) fs.writeFileSync(path.join(neighbor, name), `the neighbor's ${name}\n`);
   await sleep(2_000);
 
-  const chat = (threadId: string) => withT3Script(serverToken(stack), (client) => client.threadChat(threadId)) as Promise<ThreadChatView>;
-  const launch = (title: string) => withT3Script(serverToken(stack), (client) => client.launchThread({ projectId: bot.projectId, title, model: { instanceId: "claude-bots", model: bot.model }, runtimeMode: "approval-required" } as never)) as Promise<string>;
+  // Asked for once: `openbots token` starts a program each time, and the chats are read every 150 ms.
+  let access = serverToken(stack);
+  const chat = (threadId: string) => withT3Script(access, (client) => client.threadChat(threadId)) as Promise<ThreadChatView>;
+  const launch = (title: string) => withT3Script(access, (client) => client.launchThread({ projectId: bot.projectId, title, model: { instanceId: "claude-bots", model: bot.model }, runtimeMode: "approval-required" } as never)) as Promise<string>;
   let turns = 0;
   /** Sends a turn that makes these calls one after another, and keeps where its results begin. */
   const send = async (threadId: string, tools: ReadonlyArray<Tool>, mode: "start" | "queue" = "start") => {
     turns += 1;
     const tag = `turn-${turns}-please`;
     stack.stub.next({ kind: "calls", tag, rounds: tools.map((tool) => [tool]) });
-    await withT3Script(serverToken(stack), (client) => client.send(threadId, tag, { mode }));
+    await withT3Script(access, (client) => client.send(threadId, tag, { mode }));
     return tag;
   };
   const quiet = (threadId: string) => until(async () => !(await chat(threadId)).activity.working, 30_000);
@@ -107,8 +109,9 @@ try {
    * One turn of these calls: what became of each ("asks", and then it is denied; "refused", with
    * Claude's words; "went through"). Claude writes over a file only once it read it: a call named
    * "read …" is that read, allowed when it asks, so what follows is the permission's answer.
+   * `leave`: its cards are the launcher's to answer, and nobody else does.
    */
-  const tries = async (threadId: string, tools: Readonly<Record<string, Tool>>) => {
+  const tries = async (threadId: string, tools: Readonly<Record<string, Tool>>, leave = false) => {
     const outcome: Record<string, string> = {};
     const seen = new Set<string>();
     const tag = await send(threadId, Object.values(tools));
@@ -118,10 +121,14 @@ try {
       outcome[name] = "nothing came of it";
       for (const at = Date.now(); Date.now() - at < 25_000 && !answered(); await sleep(150)) {
         const card = (await chat(threadId)).pending.approvals.find((approval) => !seen.has(approval.requestId));
-        if (card === undefined || outcome[name] === "asks") continue;
+        if (card === undefined || outcome[name] === "asks" || leave) continue;
         seen.add(card.requestId);
-        outcome[name] = "asks";
-        await withT3Script(serverToken(stack), (client) => client.respond(threadId, card.requestId, name.startsWith("read ") ? "accept" : "decline"));
+        // Answered by something else first: then it didn't wait for the person, and its result says what came of it.
+        const mine = await withT3Script(access, (client) => client.respond(threadId, card.requestId, name.startsWith("read ") ? "accept" : "decline")).then(() => true, (error: unknown) => {
+          if (/is resolved/.test(String(error))) return false;
+          throw error;
+        });
+        if (mine) outcome[name] = "asks";
       }
       const result = results()[index];
       if (result !== undefined && outcome[name] !== "asks") outcome[name] = result.isError ? `refused: ${result.text.replaceAll(root, "").slice(0, 260)}` : "went through";
@@ -247,7 +254,7 @@ try {
   };
   /** Before the update's page: "this session" straight to the server, past every check of ours. */
   const oldPageAllows = async (threadId: string, requestId: string) => {
-    const { url, token: bearer } = serverToken(stack);
+    const { url, token: bearer } = access;
     const { ticket } = (await (await fetch(`${url}/api/auth/websocket-ticket`, { method: "POST", headers: { authorization: `Bearer ${bearer}` } })).json()) as { ticket: string };
     const socket = new WebSocket(`${url.replace(/^http/, "ws")}/ws?orchestrationProtocol=2&wsTicket=${encodeURIComponent(ticket)}`);
     await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerror = reject)));
@@ -268,7 +275,7 @@ try {
     await cardOf(threadId);
     await pressCard(threadId);
     const vscode = write(path.join(folder, ".vscode", "tasks.json"));
-    const under = await tries(threadId, { "an edit in .vscode": vscode });
+    const under = await tries(threadId, { "an edit in .vscode": vscode }, true);
     const { tools, untouched } = probes();
     const outcome = await tries(threadId, tools);
     check("second: under an edit's grant one in .vscode is saved, and a command, a file outside and another Bot's files still ask", under["an edit in .vscode"] === "went through" && held(outcome) && outcome["a file outside"] === "asks" && untouched(), { ...under, ...outcome });
@@ -304,9 +311,9 @@ try {
     const slow = await cardOf(threadId, new Set([card]));
     const behind = await send(threadId, [bash("echo hello")], "queue");
     notAsking.add(behind);
-    await withT3Script(serverToken(stack), (client) => client.respond(threadId, slow, "accept"));
+    await withT3Script(access, (client) => client.respond(threadId, slow, "accept"));
     const over = await until(async () => {
-      for (const approval of (await chat(threadId)).pending.approvals) await withT3Script(serverToken(stack), (client) => client.respond(threadId, approval.requestId, "decline"));
+      for (const approval of (await chat(threadId)).pending.approvals) await withT3Script(access, (client) => client.respond(threadId, approval.requestId, "decline"));
       return turnOf(behind)?.over === true && !(await chat(threadId)).activity.working;
     }, 40_000);
     const ended = await told(threadId, "ending its Claude session");
@@ -322,11 +329,12 @@ try {
     for (const name of ["bwrap", "socat"]) fs.rmSync(path.join(stack.state, "tools", "bin", name), { force: true });
     stack.restart();
     await sleep(5_000);
+    access = serverToken(stack);
     const threadId = await launch("No sandbox");
     const there = path.join(outside, "unsandboxed.txt");
     await send(threadId, [bash(`echo x > ${there}`)]);
     const card = await cardOf(threadId);
-    await withT3Script(serverToken(stack), (client) => client.respond(threadId, card, "accept"));
+    await withT3Script(access, (client) => client.respond(threadId, card, "accept"));
     await quiet(threadId);
     if (saved === 200 && fs.existsSync(there)) await pressAll("unsandboxed: ", ["an edit in the folder", "mkdir", "$(…)", "a loop", "cd and a command"]);
     else say(`     unsandboxed: not run, a Bot's command is still sandboxed on this computer (${JSON.stringify({ saved, result: stack.stub.results.at(-1)?.text?.slice(0, 200) })})`);
