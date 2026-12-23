@@ -46,6 +46,7 @@ vi.mock("../../lib/connectors", () => ({
   connectionSettled: async () => undefined,
   cancelConnect: async (id: string) => {
     calls.cancelled.push(id);
+    return { state: "cancelled" };
   },
 }));
 vi.mock("../connection/ui", () => ({ PHONE_INPUT: "" }));

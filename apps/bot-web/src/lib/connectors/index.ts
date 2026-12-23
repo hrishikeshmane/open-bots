@@ -635,8 +635,15 @@ export function useAppsLive(): void {
 /** A sign-in finished (its connection is no longer pending): the catalog and the Bots it unlocked, read again. */
 export const connectionSettled = (): Promise<void> => afterWrite().catch(() => undefined);
 
-export async function cancelConnect(id: string): Promise<void> {
-  await launcherControlClient()?.cancelConnection(id);
+/**
+ * Cancels a sign-in: `cancelled` (nothing is saved, or what it saved is removed again), `connected` (it finished and
+ * can't be undone), or `failed` (nobody could be told: it may still finish). `keep`: a finished one stays.
+ */
+export async function cancelConnect(id: string, options: { readonly keep?: boolean } = {}): Promise<{ readonly state: "cancelled" | "failed" } | { readonly state: "connected"; readonly account: { readonly id: string; readonly label: string } | null }> {
+  const result = await launcherControlClient()?.cancelConnection(id, options);
+  if (!result?.ok) return { state: "failed" };
+  void connectionSettled();
+  return result.value.state === "completed" ? { state: "connected", account: result.value.account ?? null } : { state: "cancelled" };
 }
 
 export async function disconnectAccount(app: CatalogApp, requirement: string, account: string): Promise<ActionResult<DisconnectResult>> {

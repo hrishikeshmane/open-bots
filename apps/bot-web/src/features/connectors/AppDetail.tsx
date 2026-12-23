@@ -7,7 +7,7 @@
  * that Bot's Apps) and Give to a Bot; Accounts (a row each: its health, "⋯" Sign in again, Rename,
  * Disconnect; then Add another account); Remove last.
  */
-import { botsUsingApp, cardLine, CLASS_ORDER, connectorSupport, revocationLine, toolSwitches, type AppCard } from "@open-bots/bot-kit/connectors";
+import { botsUsingApp, CANCEL_FAILED_LINE, cardLine, CLASS_ORDER, connectorSupport, revocationLine, toolSwitches, type AppCard } from "@open-bots/bot-kit/connectors";
 import type { CatalogAccount, CatalogApp, ExecutorStatus, ToolClassName } from "@open-bots/bot-kit/control";
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { Button } from "@open-bots/bot-ui/components/button";
@@ -79,7 +79,7 @@ export function AppDetailView(props: { readonly card: AppCard; readonly status: 
           <h3 className="truncate text-16 font-medium leading-6 text-strong">{card.name}</h3>
           <Crossfade className="min-w-0 text-14 leading-5" face={flow.status === "waiting" || flow.status === "failed" ? flow.status : "line"} faceClassName="min-w-0 truncate">
             <p className={cn("truncate", flow.status === "failed" && !flow.quiet ? "text-destructive-foreground" : "text-muted-foreground")} title={card.description}>
-              {flow.status === "waiting" ? "Finish in the window that opened" : flow.status === "failed" ? flow.error : cardLine(card)}
+              {flow.status === "waiting" ? (flow.cancelFailed ? CANCEL_FAILED_LINE : "Finish in the window that opened") : flow.status === "failed" ? flow.error : cardLine(card)}
             </p>
           </Crossfade>
         </div>

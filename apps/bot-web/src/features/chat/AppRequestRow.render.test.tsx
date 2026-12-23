@@ -40,7 +40,7 @@ vi.mock("../../lib/connectors", () => ({
   },
   startConnect: async () => ({ ok: false, error: "no", status: 0 }),
   connectionSettled: async () => undefined,
-  cancelConnect: async () => undefined,
+  cancelConnect: async () => ({ state: "cancelled" }),
   useExecutor: () => ({ status: "ready", value: executor.value, at: 0 }),
   // The grant card's tool switches read the tools off for every Bot.
   useConnectorsOverview: () => ({ status: "loading" }),

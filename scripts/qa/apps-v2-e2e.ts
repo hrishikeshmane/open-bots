@@ -14,6 +14,7 @@
 //   key       Resend: the key form, a refused key in plain words, then a good one
 //   detail    Gmail's detail: what it can do, accounts; Add another account; Rename; Disconnect
 //   deny      a Deny on the service's page: "Sign-in cancelled. Nothing was saved."
+//   cancel    Cancel on the card, then Allow in the window left open: it says it was cancelled, nothing connects
 //   url       Add from a URL: an unreachable address, then one that needs no sign-in
 //   dialog    the sidebar pill's dialog, N connected, a fixed height across categories, Manage
 //   first run OpenBot's Gmail and Google Calendar cards: logo, verified, Manage and accounts, the caption
@@ -512,6 +513,27 @@ try {
   const denied = await popupDecide("deny");
   check("deny: our page says it plainly", /Sign-in cancelled\. Nothing was saved\./.test(denied ?? ""), denied);
   check("deny: the card says so quietly", await until(page, `(document.querySelector("[data-card='entry:posthog'] [data-testid=app-card-line]")?.textContent ?? "").includes("Sign-in cancelled")`));
+
+  // ---- cancel, with the service's window left open
+  const saved = () => JSON.stringify(fake.state.accounts.map((account: { id: string }) => account.id));
+  const before = saved();
+  await press(page, "[data-card='entry:posthog'] [data-testid=card-try-again]");
+  await page.waitFor("[data-card='entry:posthog'] [data-testid=card-show-window]");
+  await popupAt("/fake-auth/authorize");
+  await press(page, "[data-card='entry:posthog'] [data-testid=card-cancel]");
+  check("cancel: the card is back at Connect", await until(page, `document.querySelector("[data-face] [data-testid=card-connect]")?.closest("[data-card='entry:posthog']") !== null && document.querySelector("[data-card='entry:posthog'] [data-face] [data-testid=card-connect]") !== null`));
+  const { targetInfos: open } = (await chrome.send("Target.getTargets")) as { targetInfos: Array<{ url: string }> };
+  if (open.some((info) => info.url.includes("/fake-auth/authorize"))) {
+    const late = await popupDecide("allow");
+    check("cancel: Allow in the window left open says it was cancelled", /Sign-in cancelled\. Nothing was saved\./.test(late ?? ""), late);
+  } else check("cancel: the service's window closed with it", true);
+  await sleep(1_000);
+  check("cancel: nothing was saved", saved() === before, saved());
+  // Our page can't close the service's window (its opener is taken away, for safety): the browser says so once.
+  const refusals = page.consoleErrors.filter((line: string) => line.includes("Unsafe attempt to initiate navigation") && line.includes("/fake-auth/authorize"));
+  check("cancel: the browser refused at most one close of the service's window", refusals.length <= 1, refusals);
+  for (const line of refusals) page.consoleErrors.splice(page.consoleErrors.indexOf(line), 1);
+  check("cancel: the card doesn't say Connected", (await page.evaluate(`document.querySelector("[data-card='entry:posthog'] [data-face] [data-testid=card-connect]") !== null`)) === true);
 
   // ---- add from a URL
   await typeInto(page, "[data-testid=apps-search]", "https://unreachable.example/mcp");

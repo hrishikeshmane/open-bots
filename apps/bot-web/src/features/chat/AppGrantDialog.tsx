@@ -9,7 +9,7 @@
  * read changes nothing; connect-from-chat review F1). Not signed in to the app yet: Sign in, in the
  * same dialog. Once saved, the Bot's sessions restart (RC-02) so its next turn starts with the app.
  */
-import { accessList, addApp, connectorApp, grantIssues, sameGrant } from "@open-bots/bot-kit/connectors";
+import { CANCEL_FAILED_LINE, accessList, addApp, connectorApp, grantIssues, sameGrant } from "@open-bots/bot-kit/connectors";
 import type { CatalogApp, ToolClassName } from "@open-bots/bot-kit/control";
 import { PERMISSION_LEVEL_COPY } from "@open-bots/bot-kit/permissions";
 import { Button } from "@open-bots/bot-ui/components/button";
@@ -156,7 +156,7 @@ function GrantEditorBody(props: DialogProps) {
           {app.state !== "connected" && requirement !== null ? (
             <div className="flex flex-wrap items-center gap-2 text-12.5 text-muted-foreground max-md:text-13.5" data-testid="app-grant-sign-in">
               <span className="min-w-0 flex-1">
-                {flow.flow.status === "done" ? `Signed in${flow.flow.account ? ` as ${flow.flow.account.label}` : ""}.` : `Nobody is signed in to ${label} yet: its tools appear once you are.`}
+                {flow.flow.status === "waiting" && flow.flow.cancelFailed ? CANCEL_FAILED_LINE : flow.flow.status === "done" ? `Signed in${flow.flow.account ? ` as ${flow.flow.account.label}` : ""}.` : `Nobody is signed in to ${label} yet: its tools appear once you are.`}
               </span>
               {flow.flow.status === "starting" || flow.flow.status === "waiting" ? (
                 <Button className={PHONE_TAP} onClick={() => void flow.cancel()} size="sm" variant="ghost">
