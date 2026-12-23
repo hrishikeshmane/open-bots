@@ -190,7 +190,10 @@ effort. The starting model for new Bots is bot-kit `pickNewBotModel` (Claude Son
 owner chose; `prefs.defaultModel` may store an effort, `PROVIDER_EFFORT` for "Default effort" picked on purpose).
 Settings › Starting model shows it as "Claude Sonnet 5.5 · Medium" (`startingModelLabel`) with the effort menu,
 and counts the Bots on another model or effort of that instance (`botsOffStartingModel`) with one tap that moves
-them through `switchBotModel`. The Bot panel's Details › Model row mounts it; the Fallback row below it has its own
+them through `switchBotModel`. A pick on the panel (model, effort, fallback; Every Bot's followers too) shows at
+once and is saved behind it (`lib/bots/picks.ts` over `pickHolds.ts`, T3's branch-picker hold): one save at a time
+per Bot, the last pick wins, a failed save puts the old value back and says so. A message sent meanwhile, and a new
+chat, wait for that save (`modelPickLanded`), so they run on the model the pill names. The Bot panel's Details › Model row mounts it; the Fallback row below it has its own
 picker (`BotFallbackPicker`, `SHOW_FALLBACK_ROW`, docs/design/fallback.md). Test ids `bot-model`, `model-picker`, `model-picker-search`,
 `model-picker-model` (`data-instance`, `data-model`), `model-picker-effort`, `model-picker-scope-every`.
 

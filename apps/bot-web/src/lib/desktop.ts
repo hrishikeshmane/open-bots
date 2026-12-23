@@ -25,6 +25,7 @@ import type { ThreadId } from "@open-bots/t3-adapter";
 
 import { t3 } from "../connection/client";
 import { lastBotRecord } from "./bots/directory";
+import { modelPickLanded } from "./bots/pickHolds";
 import { runCommand } from "./commands";
 
 /** What the web app tells the desktop app (its tray, Dock badge and notices read it). */
@@ -254,6 +255,8 @@ export async function sendFromDesktop(slug: string, text: string): Promise<Deskt
   // The state's home chat first: the shell's pinned row can lag behind it.
   const threadId = known?.record.state?.homeThreadId ?? known?.record.homeThread?.id ?? null;
   if (known === null || threadId === null) return { ok: false, error: "Open this Bot's chat once first." };
+  // On the model its pill names: a pick on its way lands first.
+  await modelPickLanded(known.environmentId, slug);
   const result = await runCommand(t3.thread.send, { environmentId: known.environmentId, threadId: threadId as ThreadId, text, messageId: randomUUID() });
   return result.ok ? { ok: true } : { ok: false, error: result.error };
 }

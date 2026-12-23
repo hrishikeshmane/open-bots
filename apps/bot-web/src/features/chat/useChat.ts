@@ -55,6 +55,7 @@ import { t3 } from "../../connection/client";
 import { useServerInfo } from "../../connection/hooks";
 import { useComputerOffSince, useComputerPendingSummary } from "../../connection/launcherComputer";
 import { appAtomRegistry } from "../../lib/atomRegistry";
+import { modelPickLanded } from "../../lib/bots/pickHolds";
 import { runCommand } from "../../lib/commands";
 import { currentBudgetLine } from "../../lib/limits";
 import { useProactive } from "../../lib/proactive";
@@ -129,6 +130,8 @@ export const REDIRECT_NOT_SENT = {
 export const REDIRECT_QUEUES_ON: ReadonlySet<string> = new Set();
 
 const newId = () => randomUUID();
+/** A message this page held back itself, as the adapter's `sendFailure` reads one that never left. */
+const notSent = (error: string) => ({ ok: false as const, error, cause: { _tag: "OpenBotsSendNotSent" } });
 /** A card's quiet error when its edit could not be handed over: nothing was allowed. */
 export const EDIT_NOT_SENT = "Couldn't hand over your edit, so nothing was sent. Try again.";
 const NO_EVENTS: ReadonlyArray<FeedEvent> = [];
@@ -473,32 +476,51 @@ export function useChat(
     dropUnsent(unsent, [...earlier.filter((message) => inChat.has(message.messageId)), ...back].map((message) => message.messageId));
   }, [unsent, syncStatus, latestChat]);
 
+  /** This Bot's model pick on its way (lib/bots/pickHolds.ts), or null. */
+  const pickLanding = useCallback(() => (isBot && botSlug !== null ? modelPickLanded(environmentId, botSlug) : null), [isBot, botSlug, environmentId]);
+  /** Why a message may not start a turn on Codex now, or null. */
+  const codexRefusal = useCallback(async (): Promise<string | null> => {
+    if (!isBot) return null;
+    // Before the checks: the send would wait for the first connection, and they'd be old by then.
+    await runCommand(t3.servers.firstConnection, environmentId);
+    // T3's codex-bots entry drifted from the managed one (another home, launch args…) or the
+    // sandbox is gone: a turn would run outside what OpenBots checked, so it doesn't start
+    // (Fable round 2). Readiness says what to do.
+    const refusal = codexSendRefusal(codexBlockerRef.current);
+    if (refusal !== null || botSlug === null) return refusal;
+    // A Codex Bot's folder must not hold what Codex would load by itself (.codex/ and the like):
+    // checked right before the send, not only at the launcher's last scan.
+    const planted = await codexFolderProblem(botSlug);
+    return planted === null ? null : `This Bot can't run on Codex right now: ${planted}`;
+  }, [isBot, botSlug, environmentId]);
+  /**
+   * A message sent while the Bot's model is being saved leaves once it is, so it runs on the model
+   * the pill names (or on the old one when the save failed: the pill says that again). Then the
+   * Codex checks, for the model it really runs on. Why it may not leave, or null.
+   */
+  const afterPick = useCallback(
+    async (picking: Promise<ModelRef | null>): Promise<string | null> => {
+      const models = [await picking, latestChat()?.model];
+      // Either one: the chat's copy can be behind the pick, or a change elsewhere ahead of it.
+      return models.some((model) => model?.instanceId === CODEX_BOTS_INSTANCE_ID) ? codexRefusal() : null;
+    },
+    [latestChat, codexRefusal],
+  );
+
   const send = useCallback(
     async (text: string, options: SendOptions = {}): Promise<boolean> => {
       const trimmed = text.trim();
       if (!trimmed && !options.images?.length && !options.files?.length) return false;
-      // Before the checks below: the send would wait for the first connection, and they'd be old by then.
-      if (isBot && latestChat()?.model.instanceId === CODEX_BOTS_INSTANCE_ID) await runCommand(t3.servers.firstConnection, environmentId);
-      const current = latestChat();
-      // A Codex Bot's folder must not hold what Codex would load by itself (.codex/ and the like):
-      // checked right before the send, not only at the launcher's last scan.
-      if (isBot && current?.model.instanceId === CODEX_BOTS_INSTANCE_ID) {
-        // T3's codex-bots entry drifted from the managed one (another home, launch args…) or the
-        // sandbox is gone: a turn would run outside what OpenBots checked, so it doesn't start
-        // (Fable round 2). Readiness says what to do.
-        const refusal = codexSendRefusal(codexBlockerRef.current);
+      // A model pick on its way: the message waits for it below, and is checked for the model it lands on.
+      const picking = pickLanding();
+      if (picking === null && latestChat()?.model.instanceId === CODEX_BOTS_INSTANCE_ID) {
+        const refusal = await codexRefusal();
         if (refusal !== null) {
           toast({ type: "error", title: refusal });
           return false;
         }
       }
-      if (isBot && botSlug !== null && current?.model.instanceId === CODEX_BOTS_INSTANCE_ID) {
-        const planted = await codexFolderProblem(botSlug);
-        if (planted !== null) {
-          toast({ type: "error", title: `This Bot can't run on Codex right now: ${planted}` });
-          return false;
-        }
-      }
+      const current = latestChat();
       // Start fresh: this message begins a new conversation (T3's freshContext). Read once and
       // cleared now, so an arm made while it is on its way belongs to the next message. Never a
       // Tidy up: compacting the old conversation is not the new one.
@@ -512,6 +534,7 @@ export function useChat(
       // held queue and runs the held ones after it, so the Bot would answer the person out of order.
       // Resume the queue (its first message starts now), then this one queues behind it.
       if (dispatch === "start" && current?.queue.held === true && current.queue.messages.length > 0) {
+        await picking;
         const resumed = await runCommand(t3.thread.resumeQueue, { environmentId, threadId });
         if (resumed.ok) dispatch = "queue";
       }
@@ -554,7 +577,8 @@ export function useChat(
           ...(fresh ? { freshContext: true } : {}),
         });
       const commandId = options.ids?.commandId ?? newId();
-      const result = await dispatchAs(dispatch, messageId, commandId);
+      const held = picking === null ? null : await afterPick(picking);
+      const result = held === null ? await dispatchAs(dispatch, messageId, commandId) : notSent(held);
       onTheirWay.delete(messageId);
       if (result.ok) {
         if (optimistic) dropUnsent(unsent, [messageId]);
@@ -598,7 +622,7 @@ export function useChat(
       toast({ type: "error", title: `Couldn't ${dispatch === "queue" ? "queue" : "send"} it: ${reason}` });
       return false;
     },
-    [environmentId, threadId, latestChat, isBot, botSlug, unsent],
+    [environmentId, threadId, latestChat, isBot, botSlug, unsent, pickLanding, codexRefusal, afterPick],
   );
 
   /**
@@ -623,17 +647,20 @@ export function useChat(
         setLocalMessages((current) => current.map((message) => (message.messageId === messageId ? { ...message, status: "sending", error: null } : message)));
         setSentAt(at);
       });
-      void runCommand(t3.thread.send, {
-        environmentId,
-        threadId,
-        text: failed.text,
-        messageId,
-        commandId,
-        dispatchMode: failed.dispatch,
-        ...(failed.images.length > 0 ? { images: failed.images } : {}),
-        ...(failed.files.length > 0 ? { files: failed.files } : {}),
-        ...(failed.freshContext ? { freshContext: true } : {}),
-      })
+      const again = () =>
+        runCommand(t3.thread.send, {
+          environmentId,
+          threadId,
+          text: failed.text,
+          messageId,
+          commandId,
+          dispatchMode: failed.dispatch,
+          ...(failed.images.length > 0 ? { images: failed.images } : {}),
+          ...(failed.files.length > 0 ? { files: failed.files } : {}),
+          ...(failed.freshContext ? { freshContext: true } : {}),
+        });
+      const picking = pickLanding();
+      void (picking === null ? again() : afterPick(picking).then((held) => (held === null ? again() : notSent(held))))
         .then((result) => {
           if (result.ok) {
             failedSends.current.delete(messageId);
@@ -649,7 +676,7 @@ export function useChat(
         })
         .finally(() => retrying.current.delete(messageId));
     },
-    [environmentId, threadId, unsent],
+    [environmentId, threadId, unsent, pickLanding, afterPick],
   );
 
   const stop = useCallback(async () => {

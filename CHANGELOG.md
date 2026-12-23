@@ -297,6 +297,9 @@ version with rough edges.
   [Safety](docs/guide/safety.md).
 - **On a Mac, a Bot's `git` and `python3`** no longer print "couldn't create cache file" twice
   before their output.
+- **A model you pick shows at once.** The Bot panel kept showing the old model, effort or fallback
+  until everything was saved. A message you send in that moment waits for the save, so it runs on
+  the model you see. If the save fails, the old one comes back and OpenBots says why.
 - **The Bot panel's model** reads whole ("Sonnet 5.5 · Medium"), and so do the Computer tab's
   status words. A template that works with one app says "Connect it", not "Connect them".
 
