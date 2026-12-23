@@ -541,7 +541,9 @@ function makeClient(options: ScriptOptions) {
       restartIdleSession: (threadId: string) => projection(threadId).pipe(Effect.flatMap((current) => carryOut(threadId, sessionRestartPlan(current), SESSION_RESTART_REASON))),
       /** Ends a Claude Bot's session that was told "Allow this session" (sessionRestart.ts `sessionAllowsPlan`), when the chat is quiet. */
       endSessionAllows: (threadId: string) =>
-        projection(threadId).pipe(
+        // Asked after every turn of a chat: only what the plan reads, never the messages.
+        rpc["orchestration.getThreadProjection"]({ threadId: ThreadId.make(threadId), fields: ["runs", "providerSessions", "providerThreads", "runtimeRequests"] }).pipe(
+          Effect.mapError(scriptError),
           Effect.flatMap((current): Effect.Effect<SessionAllowsOutcome, T3ScriptError> => {
             const plan = sessionAllowsPlan(current);
             return plan.kind === "asks" ? Effect.succeed("asks") : carryOut(threadId, plan, SESSION_ALLOWS_REASON);
