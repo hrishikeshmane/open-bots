@@ -816,7 +816,7 @@ const LONG_REPLY = (marker) => {
 const scriptMessage = (text, chunkMs) => `/script ${JSON.stringify({ chunkMs, steps: [{ say: text }] })}`;
 
 async function send(text) {
-  await page.waitFor("[data-testid=composer-input]");
+  await page.waitFor("[data-testid=composer-input]:not(:disabled)");
   // An empty field first: a draft kept from an earlier scenario (typing) would join the message.
   await clearComposer();
   await page.send("Input.insertText", { text });
