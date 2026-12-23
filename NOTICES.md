@@ -49,3 +49,11 @@ lottie-web 5.13.0 (`build/player/esm/lottie_light.min.js` of the npm package, un
 https://github.com/airbnb/lottie-web. It plays the Bot avatars.
 
 MIT License. Copyright (c) 2015 Bodymovin. The MIT permission notice above applies.
+
+## ws
+
+The WebSocket client in the launcher's bundled server client (`dist/kit/t3-adapter/script.mjs` of the
+release package) is ws 8.22.0, unmodified, https://github.com/websockets/ws.
+
+MIT License. Copyright (c) 2011 Einar Otto Stangvik, (c) 2013 Arnout Kazemier and contributors,
+(c) 2016 Luigi Pinca and contributors. The MIT permission notice above applies.

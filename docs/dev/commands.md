@@ -92,8 +92,6 @@ No workflow runs these:
 - The e2e scripts `e2e-all.mjs --list` marks "not run", bar the package and WSL ones, which have workflows of their own; `t3-dedicated-home-e2e.ts`, which reads the real home; and the scripts [QA](qa.md) runs by hand (`card-race.ts`, `bots-lifecycle.ts`, `first-run-journey.mjs`).
 - Measurements and screenshots (`perf*`, `soak*`, `frame-budget.mjs`, the `*-screens.ts` and `*-shots.ts` other than `calm-shots.ts`): read by a person.
 - `packages/connectors-mcp`'s `integration` and `scripts/qa/executor-shapes-real.mjs`: they need a real Executor.
-- A typecheck of `scripts/**/*.ts`: Node runs them with their types stripped, and they have no tsconfig.
-- The launcher tests behind `OPEN_BOTS_E2E=1` (`test/cli.test.mjs`). They need work first: they start a server the tests' scratch home doesn't have, and stop at `SERVER_MISSING`.
 
 ### `node scripts/scan-private.mjs [--release]`
 

@@ -27,6 +27,7 @@ import * as fs from "node:fs";
 import { importKit } from "../kit.mjs";
 import { loadScriptClient } from "../limits/kit.mjs";
 import { mintWithT3CliAsync, revokeWithT3CliAsync } from "../limits/t3.mjs";
+import { checkedConnection } from "../serverGuard.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
 import { codexProviderEnvironment, codexRefusedNow, codexStopDir, codexStopped } from "./codexBotsConfig.mjs";
 import { botsLauncherPlan, botsPath, cliInstallDirs, cliSearchPath, findOnPath, refusedClaudeBwrap, refusedOnServerPath, sandboxToolsBin } from "./sandbox.mjs";
@@ -354,19 +355,19 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
 /**
  * The supervisor's `sync`: a short session with PICKUP_SESSION's scopes from the pinned server's
  * CLI (only while this install's server holds the port: serverGuard.mjs), the upserts, then the
- * probes, then the session revoked.
+ * probes, then the session revoked (`revoker`, limits/sessionRevoker.mjs: until it is).
  */
-export function createProviderSync({ url, t3, guard }) {
+export function createProviderSync({ url, t3, guard, revoker = null }) {
   // Off the launcher's thread: each run of the server's CLI took about 0.9 s (a soak's profile).
   const mint = mintWithT3CliAsync(t3, PICKUP_SESSION);
-  const revoke = revokeWithT3CliAsync(t3);
+  const revoke = revoker === null ? revokeWithT3CliAsync(t3) : (id) => revoker.add(id);
   return async ({ upserts, refresh }) => {
     const verdict = guard.check();
     if (!verdict.ok) throw new Error(`not now: ${verdict.reason}`);
     const session = await mint();
     try {
       const { withT3Script } = await loadScriptClient();
-      const options = { url, token: session.token };
+      const options = { url, token: session.token, connection: checkedConnection(guard) };
       for (const { instanceId, instance } of upserts) await withT3Script(options, (client) => client.upsertProviderInstance(instanceId, instance));
       for (const instanceId of refresh) await withT3Script(options, (client) => client.refreshProvider(instanceId)).catch(() => {});
     } finally {

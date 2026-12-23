@@ -16,7 +16,8 @@ import { terminalQr } from "../remote/qr.mjs";
 import { resolveT3 } from "../runtime.mjs";
 import { clearCachedSession, DEFAULT_PAIRING_TTL, DEFAULT_SCRIPT_TTL, expandScopes, formatPairedSessions, pairedSessions, parseIssuedSession, readCachedSession, SCRIPT_LABEL, SCRIPT_SCOPES, scriptSessionsToPrune, tokenOptionsProblem, writeCachedSession } from "../scriptToken.mjs";
 import { wordOf } from "../statusWords.mjs";
-import { descriptor, devViteHolds, diskFullWords, liveSupervisor, NEVER_STARTED, neverStarted, NOT_SET_UP, notSetUp, ownEnvironmentId, readSupervisorConfig, refuseConflictingPorts, remoteCli, t3Cli, t3Listener } from "./context.mjs";
+import { descriptor, devViteHolds, diskFullWords, liveSupervisor, NEVER_STARTED, neverStarted, NOT_SET_UP, notSetUp, ownEnvironmentId, readSupervisorConfig, refuseConflictingPorts, remoteCli, t3Cli, t3Connection, t3Listener } from "./context.mjs";
+import { freshFetch } from "../control/freshFetch.mjs";
 
 /** `browserId`: the launcher token the link's ticket will make (control/browsers.mjs), named in the server pairing's label. */
 export function mintPairing(cli, browserId = null) {
@@ -207,15 +208,14 @@ export async function setupPairing(cli) {
  * CLI reads the session list locally instead, and nothing is sent. Not this install's T3, or none:
  * keep the cache; the caller will find out.
  */
-export async function sessionStillValid(cli, session) {
-  const listener = t3Listener(cli);
+export async function sessionStillValid(cli, session, { listener = t3Listener(cli), connection = t3Connection(cli) } = {}) {
   if (!listener.supported) return sessionListedLocally(cli, session.sessionId);
   if (!listener.ok) return true;
   try {
-    const response = await fetch(`${cli.t3Url}/api/auth/session`, {
+    const response = await freshFetch(`${cli.t3Url}/api/auth/session`, {
       headers: { authorization: `Bearer ${session.token}` },
       signal: AbortSignal.timeout(2000),
-      redirect: "error",
+      createConnection: connection,
     });
     if (!response.ok) return true;
     return (await response.json())?.authenticated !== false;

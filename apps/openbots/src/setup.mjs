@@ -863,7 +863,7 @@ export async function setUpBots(ctx, paths, { changes, refresh = false, probe = 
     const session = issueSession(ctx);
     try {
       const { withT3Script } = await (ctx.loadScriptClient ?? loadScriptClient)();
-      const options = { url: ctx.t3Url, token: session.token };
+      const options = { url: ctx.t3Url, token: session.token, connection: ctx.serverConnection?.() };
       const wanted = kit.botsInstanceEnvironment(kept, environment);
       const held = !configured && inPlace && info.instanceWaits === true;
       if (!configured && !held) {

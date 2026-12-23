@@ -105,7 +105,7 @@ export function mintWithT3CliAsync(t3, { label = LAUNCHER_SESSION_LABEL, scopes 
 
 /** revokeWithT3Cli off the launcher's thread. */
 export function revokeWithT3CliAsync(t3) {
-  return async (sessionId) => revoked(await t3RunAsync(t3, ["auth", "session", "revoke", sessionId], 15_000));
+  return async (sessionId, timeoutMs = 15_000) => revoked(await t3RunAsync(t3, ["auth", "session", "revoke", sessionId], timeoutMs));
 }
 
 /**
@@ -229,6 +229,8 @@ export function cachedSession({ mint, revoke = null, revokeNow = null, file = nu
       }
       revokeNow(old.sessionId);
     },
+    /** Whether `token` is still the session's: false once it was withdrawn or replaced. */
+    holds: (token) => session !== null && session.token === token,
     /** Whether a session is held (minted or read from the file), so one could have been sent. */
     issued: () => session !== null,
   };
@@ -236,10 +238,34 @@ export function cachedSession({ mint, revoke = null, revokeNow = null, file = nu
 
 /**
  * The launcher's own session (the supervisor's): minted and revoked with the server's CLI off the
- * launcher's thread; revoked on the thread only at `close()`, as the launcher stops.
+ * launcher's thread; revoked on the thread only at `close()`, as the launcher stops. `revoker`
+ * (sessionRevoker.mjs): revokes what is dropped until it is revoked. With one, a session an earlier
+ * launcher left in the file (it was killed) is dropped and not used: its server ended too.
  */
-export function launcherSession(t3, options = {}) {
-  return cachedSession({ ...options, mint: mintWithT3CliAsync(t3), revoke: revokeWithT3CliAsync(t3), revokeNow: revokeWithT3Cli(t3) });
+export function launcherSession(t3, { revoker = null, mayRevokeNow = () => true, ...options } = {}) {
+  const revokeNow = revokeWithT3Cli(t3);
+  if (revoker === null) return cachedSession({ ...options, mint: mintWithT3CliAsync(t3), revoke: revokeWithT3CliAsync(t3), revokeNow });
+  const session = cachedSession({
+    ...options,
+    mint: mintWithT3CliAsync(t3),
+    revoke: (id) => void revoker.add(id),
+    revokeNow: (id) => {
+      revoker.leave(id);
+      if (!mayRevokeNow()) return;
+      revokeNow(id);
+      revoker.done(id);
+    },
+  });
+  if (session.issued()) session.invalidate();
+  return session;
+}
+
+/**
+ * The adapter's `watchShell` on the launcher's guarded session: a worker's `watch`. Every connection
+ * it makes with the bearer in `options` is checked first (serverGuard.mjs `checkedConnection`).
+ */
+export function guardedWatch(session) {
+  return async (options, handlers) => (await loadScriptClient()).watchShell({ ...options, connection: session.connection(options.token) }, handlers);
 }
 
 const unauthorized = (error) => isUnauthorized(error, /\b401\b|unauthori[sz]ed|not authenticated|credential is invalid|revoked|expired|missing required scope/i);
@@ -249,7 +275,8 @@ export function t3Connector({ url, session }) {
   return async (body) => {
     const { withRoutinesSession } = await loadScriptClient();
     try {
-      return await withRoutinesSession({ url, token: await session.token() }, body);
+      const token = await session.token();
+      return await withRoutinesSession({ url, token, connection: session.connection(token) }, body);
     } catch (error) {
       if (unauthorized(error)) session.invalidate();
       throw error;

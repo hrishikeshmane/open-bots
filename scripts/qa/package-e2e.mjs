@@ -150,6 +150,10 @@ if (only.has("sums")) {
   const animations = fs.readdirSync(path.join(repoRoot, "packages", "bot-ui", "src", "avatar", "generated")).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length));
   const noAnimation = animations.filter((name) => !lines.some((line) => new RegExp(`  web/assets/${name}-[\\w-]+\\.js$`).test(line)));
   check("the web app in the package carries every avatar animation, and NOTICES.md names their player", animations.length > 0 && noAnimation.length === 0 && /lottie-web/.test(fs.readFileSync(path.join(pkg, "src", "notices", "NOTICES.md"), "utf8")), `${animations.length} animations${noAnimation.length ? `, missing: ${noAnimation.slice(0, 5).join(", ")}` : ""}`);
+  // The launcher's WebSocket client is in the server client's bundle, in no file of the web app, and named in the notices.
+  const inWs = (file) => /Sec-WebSocket-Extensions/.test(fs.readFileSync(path.join(pkg, file), "utf8"));
+  const webWith = lines.map((line) => line.split("  ")[1]).filter((file) => /^web\/.*\.js$/.test(file ?? "") && inWs(file));
+  check("the launcher's WebSocket client is bundled for the launcher only, and NOTICES.md names it", inWs("dist/kit/t3-adapter/script.mjs") && webWith.length === 0 && /^## ws$/m.test(fs.readFileSync(path.join(pkg, "src", "notices", "NOTICES.md"), "utf8")), webWith.join(", "));
   // Named files a release must carry: the browser installer, the restart intent, the agent installer
   // with the key it pins (the key parses and has the fingerprint beside it); nothing of the held
   // desktop-apps unit.

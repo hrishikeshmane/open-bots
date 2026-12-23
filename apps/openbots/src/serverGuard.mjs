@@ -4,7 +4,14 @@
 // fix/cli-polish). While the server is down or restarting, another program, another user's on a
 // shared host, can take the port and would receive every reconnect's bearer. listener.mjs says who
 // holds it (Linux's /proc, macOS's netstat); where that can't tell, the guard refuses (fails closed).
-import { checkListener } from "./listener.mjs";
+//
+// A look at the port is not enough by itself: the server can die, and another program take the port,
+// between that look and the send. So every request that carries a credential goes out on a connection
+// made by `checkedConnection`: opened first, its other end checked, and only then given to the client
+// that writes on it. limits/kit.mjs refuses a call to the server's client without one.
+import * as net from "node:net";
+
+import { checkListener, connectionPeer } from "./listener.mjs";
 
 /** Thrown instead of sending a credential to a port this install's server doesn't hold. */
 export class ServerNotOurs extends Error {
@@ -27,9 +34,15 @@ const CHECKED_PLATFORMS = new Set(["linux", "darwin"]);
  * at all (the server between restarts) is not ok and not exposed. On a platform with no listener
  * check at all it passes, as the CLI's own checks do.
  */
-export function createServerGuard({ port, pids, platform = process.platform, check = checkListener, procRoot = undefined }) {
+export function createServerGuard({ port, pids, platform = process.platform, check = checkListener, peer = connectionPeer, procRoot = undefined }) {
   return {
     port,
+    pids,
+    /** Who holds the other end of this process's connection from `localPort` (listener.mjs connectionPeer). */
+    async peer(localPort) {
+      if (!CHECKED_PLATFORMS.has(platform)) return { peer: "ours", reason: null };
+      return peer(port, localPort, { pids: pids(), platform, ...(procRoot === undefined ? {} : { procRoot }) });
+    },
     check() {
       const listener = check(port, { pids: pids(), platform, ...(procRoot === undefined ? {} : { procRoot }) });
       if (!listener.supported) {
@@ -41,6 +54,76 @@ export function createServerGuard({ port, pids, platform = process.platform, che
   };
 }
 
+/** How long a new connection waits for the server to accept it (a busy server accepts late), then nothing is sent. */
+export const ACCEPT_WAIT_MS = 10_000;
+
+/**
+ * A `createConnection` for `http.request` and for the WebSocket client: a new connection to the
+ * server's port, handed over only once its other end is known to be this install's server. The
+ * bytes then go out on that very socket, so nothing can take the port in between; the request it is
+ * made for must not reuse, retry or redirect. Anything else ends it with nothing written, as
+ * ServerNotOurs. (`agent: false` makes Node ignore a `createConnection`: leave `agent` out.)
+ *
+ * `current()`: false once the credential was withdrawn, asked last, so a request that waited here
+ * doesn't send one. `refused(verdict)`: told of each refusal.
+ */
+export function checkedConnection(guard, { current = () => true, refused = () => {}, acceptWaitMs = ACCEPT_WAIT_MS } = {}) {
+  return (_options, callback) => {
+    let socket = null;
+    let settled = false;
+    const settle = (error) => {
+      if (settled) return;
+      settled = true;
+      if (error === null) {
+        socket.off("error", failed);
+        callback(null, socket);
+        return;
+      }
+      socket?.on("error", () => {});
+      socket?.destroy();
+      callback(error);
+    };
+    const refuse = (verdict) => {
+      if (settled) return;
+      refused(verdict);
+      settle(new ServerNotOurs(verdict));
+    };
+    // Nothing was written, whatever this is: a port nobody holds, or one let go of meanwhile.
+    const failed = (error) => refuse({ ok: false, exposed: false, reason: `no connection to 127.0.0.1:${guard.port} (${error?.code ?? error?.message ?? error})` });
+    const look = async (until, wait) => {
+      if (settled) return;
+      const { peer, reason } = await guard.peer(socket.localPort);
+      if (settled) return;
+      if (peer === "ours") {
+        if (!current()) return refuse({ ok: false, exposed: false, reason: "the session it was for has been withdrawn" });
+        return settle(null);
+      }
+      // `gone`: the server ending under us, as every restart does. Nothing was sent, and nobody else was seen.
+      if (peer !== "waiting") return refuse({ ok: false, exposed: peer !== "gone", reason });
+      // Nobody accepted it yet: a busy server, or a program that took the port and doesn't answer.
+      const listener = guard.check();
+      if (!listener.ok) return refuse(listener);
+      if (Date.now() >= until) return refuse({ ok: false, exposed: false, reason: `${reason}, after ${Math.round(acceptWaitMs / 1000)} s` });
+      setTimeout(() => void look(until, Math.min(wait * 2, 100)).catch(failed), wait);
+    };
+    socket = net.connect({ host: "127.0.0.1", port: guard.port, noDelay: true });
+    socket.once("error", failed);
+    socket.once("connect", () => void look(Date.now() + acceptWaitMs, 1).catch(failed));
+    return undefined;
+  };
+}
+
+/** The guard's refusal inside `error`, however a client wrapped it (`cause`, an error event's `error`, Effect's `reason`), or null. */
+export function refusalIn(error, depth = 8) {
+  if (error === null || typeof error !== "object" || depth === 0) return null;
+  if (error.code === "server_not_ours") return error;
+  for (const inner of [error.cause, error.error, error.reason]) {
+    const found = refusalIn(inner, depth - 1);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
 /** A refused bearer, as the server words it (`isUnauthorized`). */
 export const BEARER_REFUSED = /\b401\b|unauthori[sz]ed|authenticat|missing required scope/i;
 
@@ -49,7 +132,7 @@ export const BEARER_REFUSED = /\b401\b|unauthori[sz]ed|authenticat|missing requi
  * own refusal: it sent nothing, even when the pid, uid or port it names reads "401".
  */
 export function isUnauthorized(error, pattern = BEARER_REFUSED) {
-  return error?.code !== "server_not_ours" && pattern.test(String(error?.message ?? error));
+  return refusalIn(error) === null && pattern.test(String(error?.message ?? error));
 }
 
 /**
@@ -60,22 +143,34 @@ export function isUnauthorized(error, pattern = BEARER_REFUSED) {
  * before the session is asked for and again once it is in hand: a mint takes about a second.
  */
 export function guardedSession(session, guard, { log = () => {} } = {}) {
+  /** A credential given out before may have reached whoever holds the port now. */
+  const withdrawIfExposed = (verdict) => {
+    if (!verdict.exposed || session.issued?.() !== true) return;
+    log(`server guard: ${verdict.reason}; the launcher's server session is withdrawn, and a new one is made once this install's server holds the port again`);
+    session.invalidate();
+  };
   const refuseUnlessOurs = () => {
     const verdict = guard.check();
     if (verdict.ok) return;
-    if (verdict.exposed && session.issued?.() === true) {
-      log(`server guard: ${verdict.reason}; the launcher's server session is withdrawn, and a new one is made once this install's server holds the port again`);
-      session.invalidate();
-    }
+    withdrawIfExposed(verdict);
     throw new ServerNotOurs(verdict);
   };
   return {
     async token() {
       refuseUnlessOurs();
-      const token = await session.token();
+      let token;
+      try {
+        token = await session.token();
+      } catch (error) {
+        // The server ended while the session was being made: that is why it failed.
+        refuseUnlessOurs();
+        throw error;
+      }
       refuseUnlessOurs();
       return token;
     },
+    /** `createConnection` for requests that carry `token`: checked as it opens, and refused once `token` is no longer the session's. */
+    connection: (token) => checkedConnection(guard, { current: () => session.holds?.(token) !== false, refused: withdrawIfExposed }),
     invalidate: () => session.invalidate(),
     close: () => session.close(),
     issued: () => session.issued?.() === true,

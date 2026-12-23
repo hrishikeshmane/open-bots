@@ -28,7 +28,7 @@ T3 limits/validators for contract tests (e.g. routine schedules)
 
 ### `@open-bots/t3-adapter/script`
 
-A Node client for scripts (`withT3Script`): launch/send, follow/`recordThread`, approvals (`accept`/`acceptForSession`/`decline`/`cancel`), answers, secrets, `detachSessions`, `restartIdleSession` (bot-web's, below), `threadRecordUsage` (T3's full thread record, as `usage.backfillAtom` reads it), `liveWindow` (what a client's bounded snapshot holds), `listThreads`, `deleteThread` (QA cleanup), provider instances (`upsertLocalAcpInstance`), QA routines (`upsertRoutine`, `runRoutineNow`); and `watchShell(options, { onItem, onOpen, signal })` for long-lived watchers (the launcher's push notifier): the live shell as `ShellItemView`s with promise lookups (`pendingPreview`, `runRoutineId`, `routines`), `orchestration:read` only
+A Node client for scripts (`withT3Script`; `connection` in its options opens each connection, which is how the launcher checks who is at the other end before a credential is written, `checkedTransport.ts`): launch/send, follow/`recordThread`, approvals (`accept`/`acceptForSession`/`decline`/`cancel`), answers, secrets, `detachSessions`, `restartIdleSession` (bot-web's, below), `threadRecordUsage` (T3's full thread record, as `usage.backfillAtom` reads it), `liveWindow` (what a client's bounded snapshot holds), `listThreads`, `deleteThread` (QA cleanup), provider instances (`upsertLocalAcpInstance`), QA routines (`upsertRoutine`, `runRoutineNow`); and `watchShell(options, { onItem, onOpen, signal })` for long-lived watchers (the launcher's push notifier): the live shell as `ShellItemView`s with promise lookups (`pendingPreview`, `runRoutineId`, `routines`), `orchestration:read` only
 
 ### `@open-bots/t3-adapter/policy`
 

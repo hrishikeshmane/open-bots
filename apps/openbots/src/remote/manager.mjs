@@ -40,7 +40,7 @@ export const STOPPED_AT = "1970-01-01T00:00:00.000Z";
  * `destinations`: `{ launcher, web }`, each `() => http.Server | null`, the router's other two
  * listeners (the gate is this manager's own).
  */
-export function createRemoteManager({ controlDir, ports, forbidden = [], run, log = () => {}, onOff = () => {}, now = () => Date.now(), startGateImpl = startGate, startRouterImpl = startRouter, destinations = {}, upstreamGuard = null }) {
+export function createRemoteManager({ controlDir, ports, forbidden = [], run, log = () => {}, onOff = () => {}, now = () => Date.now(), startGateImpl = startGate, startRouterImpl = startRouter, destinations = {}, upstreamGuard = null, upstreamConnection = null }) {
   let gate = null;
   let gatePort = null;
   /** The last bind failure: `{ port, code, at }`, or null. */
@@ -73,6 +73,7 @@ export function createRemoteManager({ controlDir, ports, forbidden = [], run, lo
       port,
       upstreamPort: ports.t3,
       upstreamGuard,
+      upstreamConnection,
       remote: () => activeRemote(controlDir, now()).record,
       pending: () => activeRemote(controlDir, now()).state === "pending",
       log,

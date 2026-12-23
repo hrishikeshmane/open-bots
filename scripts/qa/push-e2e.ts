@@ -115,6 +115,9 @@ const extraRoutines: Array<string> = [];
 let worker = null as ChildProcess | null;
 const workerLog = path.join(scratch, "worker.log");
 
+/** The private stack's server: the only process the worker sends its bearer to. */
+const serverPid = () => (JSON.parse(fs.readFileSync(path.join(stackRoot, "run", "state.json"), "utf8")) as { t3Pid: number }).t3Pid;
+
 function startWorker(): Promise<void> {
   const configFile = path.join(scratch, "worker.json");
   fs.writeFileSync(configFile, `${JSON.stringify({ paths, t3Url, defaultClickOrigin: "http://127.0.0.1:5174", batchMs: BATCH_MS }, null, 2)}\n`, { mode: 0o600 });
@@ -125,7 +128,7 @@ function startWorker(): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`the worker did not connect; see ${workerLog}`)), 30_000);
     child.on("message", (message: { type?: string; state?: string }) => {
-      if (message?.type === "need-token") child.send({ type: "token", token: workerSession.token, expiresAt: workerSession.expiresAt });
+      if (message?.type === "need-token") child.send({ type: "token", token: workerSession.token, expiresAt: workerSession.expiresAt, serverPids: [serverPid()] });
       if (message?.type === "status" && message.state === "running") {
         clearTimeout(timer);
         resolve();
