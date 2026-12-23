@@ -197,6 +197,7 @@ describe("openbots answer", () => {
       run.calls.asked = [];
       run.apiTry = async (_method, route, body) => {
         run.calls.asked.push([route, body.requestId, body.place, run.calls.recorded.length > 0]);
+        run.calls.waits = [...(run.calls.waits ?? []), body.waitMs];
         const next = states.shift();
         if (next instanceof Error) throw next;
         return next;
@@ -210,6 +211,7 @@ describe("openbots answer", () => {
       await run.cli.answer();
       assert.deepEqual(run.calls.asked, Array.from({ length: 3 }, () => ["/v1/bots/ana/allow-edit", "req-edit-111111", null, true]), "noted as the terminal's before each ask");
       assert.deepEqual(run.calls.sent, []);
+      assert.deepEqual(run.calls.waits, [0, 10_000, 10_000], "the first ask answers at once, so the owner hears what it waits for");
       const waits = run.calls.said.filter((line) => /still running/.test(line));
       assert.equal(waits.length, 1, "said once");
       assert.match(waits[0], /^Ana is still running `npm run dev`: .*stop Ana in the app/);

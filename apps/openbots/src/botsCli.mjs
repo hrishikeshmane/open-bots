@@ -202,11 +202,12 @@ export function createBotsCli(ctx) {
     };
     let said = null;
     for (;;) {
+      // The first ask doesn't wait, so what is in the way is said at once.
       // Again at each ask: the note of an answer on its way counts for two minutes only.
       ctx.recordAnswer?.(record);
       let done;
       try {
-        done = await ctx.apiTry("POST", `/v1/bots/${encodeURIComponent(card.bot)}/allow-edit`, { threadId: card.chatId, requestId: card.requestId, place: card.leadsTo ?? null, waitMs: 10_000 });
+        done = await ctx.apiTry("POST", `/v1/bots/${encodeURIComponent(card.bot)}/allow-edit`, { threadId: card.chatId, requestId: card.requestId, place: card.leadsTo ?? null, waitMs: said === null ? 0 : 10_000 });
       } catch (error) {
         stays(error?.word === "NOT_FOUND" ? "OpenBots was updated and still runs the version before; run `openbots restart`, then try again" : (error?.message ?? String(error)), error?.word ?? "INTERNAL");
       }
