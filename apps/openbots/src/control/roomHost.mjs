@@ -25,6 +25,7 @@ import { importKit } from "../kit.mjs";
 import { loadScriptClient } from "../limits/kit.mjs";
 import { modelBlocked, modelChoiceOf } from "../limits/models.mjs";
 import { removeBotShellEnv } from "./botFolderSettings.mjs";
+import { settingsSettled } from "./botsSettings.mjs";
 import { readBotsModels, seatsNotIsolated } from "./botsSettingsState.mjs";
 import { BOTS_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, FAKE_INSTANCE_ID } from "./botState.mjs";
 import { deliverFresh, recoverFresh } from "./freshDelivery.mjs";
@@ -246,7 +247,8 @@ export function createRoomHost({
   /** Makes (or refreshes) a seat: its folder, the settings that deny it, its T3 project and thread. */
   async function makeSeat({ slug, roomName, purpose, bot, roster, existing = null }) {
     const kit = await loadRoomsKit();
-    const made = writeSeatFolder(paths, kit, { room: slug, roomName, purpose, bot: bot.botId, roster });
+    // A seat's folder is made and removed only while no ensure is writing into it (botsSettings.mjs).
+    const made = await settingsSettled(paths, () => writeSeatFolder(paths, kit, { room: slug, roomName, purpose, bot: bot.botId, roster }));
     await ensureSettings();
     if (existing !== null && existing.memberThreadId !== null) return { ...existing, personaSyncedFrom: made.personaSyncedFrom };
     const { projectId, threadId } = await connect(async (t3) => {
@@ -375,19 +377,21 @@ export function createRoomHost({
     }).catch((error) => stayed.push(`the server didn't delete the group chat's chats (${error?.message ?? error})`));
     const sweep = (seat) =>
       removeBotTranscripts(paths, seat.slug, { threadIds: [...seat.threadIds], projectId: [...seat.projectIds][0] ?? null, knownSessions: natives.get(seat.slug) ?? new Set(), seatSpellings: folderSpellings(seatFolder(paths, slug, seat.slug)) });
-    for (const seat of found.values()) {
-      try {
-        removeSeatFolder(paths, slug, seat.slug);
-      } catch (error) {
-        stayed.push(`${seat.slug}'s folder (${error?.message ?? error})`);
+    await settingsSettled(paths, () => {
+      for (const seat of found.values()) {
+        try {
+          removeSeatFolder(paths, slug, seat.slug);
+        } catch (error) {
+          stayed.push(`${seat.slug}'s folder (${error?.message ?? error})`);
+        }
+        removeBotShellEnv(paths, seatShellName(slug, seat.slug));
+        const swept = sweep(seat);
+        if (swept.kept.length > 0) stayed.push(`${seat.slug}: ${swept.kept[0]}`);
+        // Late writes (a session closing after the delete): swept again, the way a Bot's delete does.
+        for (const delay of resweepMs) schedule(() => void Promise.resolve().then(() => sweep(seat)).catch(() => undefined), delay);
       }
-      removeBotShellEnv(paths, seatShellName(slug, seat.slug));
-      const swept = sweep(seat);
-      if (swept.kept.length > 0) stayed.push(`${seat.slug}: ${swept.kept[0]}`);
-      // Late writes (a session closing after the delete): swept again, the way a Bot's delete does.
-      for (const delay of resweepMs) schedule(() => void Promise.resolve().then(() => sweep(seat)).catch(() => undefined), delay);
-    }
-    if (only === null) removeRoomDir(paths, slug);
+      if (only === null) removeRoomDir(paths, slug);
+    });
     if (only === null && fs.existsSync(roomDir)) stayed.push(`the group chat's folder still holds ${fs.readdirSync(roomDir).join(", ")}`);
     await ensureSettings();
     if (stayed.length > 0) log(`rooms: ${slug}: kept ${stayed.length} (${stayed[0]})`);
@@ -753,7 +757,7 @@ export function createRoomHost({
     const roster = botMembers(spec).map((candidate) => ({ slug: candidate.slug, mentionName: candidate.mentionName, name: ctx.names.get(candidate.slug) ?? candidate.mentionName, lead: candidate.role === "lead" }));
     if (seatSourceDigest(paths, turn.slug, { roomName: spec.name, purpose: spec.purpose, roster }) !== member.personaSyncedFrom) {
       const kit = await loadRoomsKit();
-      const made = writeSeatFolder(paths, kit, { room: slug, roomName: spec.name, purpose: spec.purpose, bot: turn.slug, roster });
+      const made = await settingsSettled(paths, () => writeSeatFolder(paths, kit, { room: slug, roomName: spec.name, purpose: spec.purpose, bot: turn.slug, roster }));
       await ensureSettings();
       await update(slug, ({ state: current }) => ({ state: { ...current, members: current.members.map((candidate) => (candidate.slug === turn.slug ? { ...candidate, personaSyncedFrom: made.personaSyncedFrom } : candidate)) } }));
     }

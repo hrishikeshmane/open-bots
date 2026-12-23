@@ -802,6 +802,91 @@ describe("attachments", () => {
     expect(held(view)).toBe(0);
   });
 
+  /** An inbox whose uploads wait until the test answers them. */
+  const slowInbox = () => {
+    const waiting: Array<(ok: boolean) => void> = [];
+    const onUploadFile = (picked: File) =>
+      new Promise((resolve) =>
+        waiting.push((ok) =>
+          resolve(
+            ok
+              ? { ok: true, entry: { name: picked.name, path: `inbox/${picked.name}`, size: picked.size, modifiedAt: "2026-12-22T09:00:00Z", mime: "application/pdf" } }
+              : { ok: false, error: `${picked.name}: OpenBots on your computer didn't answer.`, retry: true },
+          ),
+        ),
+      );
+    const answer = async (ok: boolean) => {
+      await act(async () => waiting.shift()!(ok));
+      await settle();
+    };
+    return { onUploadFile, answer };
+  };
+  const draftNow = () => sessionStorage.getItem(`test:draft:${drafts}`);
+
+  it("words typed while a sent message's files upload stay, as the next message", async () => {
+    const { onUploadFile, answer } = slowInbox();
+    const sends: Array<string> = [];
+    const onSend = async (text: string) => (sends.push(text), true);
+    const view = render({ phone: false, runtimeLocked: true, onSend: onSend as never, extra: { onUploadFile } });
+    await pick(view, [file("Q3.pdf", "application/pdf", 2048)]);
+    await typeIn(view, "Summarise this");
+    await click(view.querySelector("[data-testid=composer-send]"));
+    expect(view.querySelector("[data-testid=composer-uploading]")).not.toBeNull();
+    await typeIn(view, "Summarise this\nand then the next one");
+    await pick(view, [file("Q4.pdf", "application/pdf", 2048), file("chart.png", "image/png")]);
+    await answer(true);
+    expect(sends).toEqual(["Summarise this\n\n[file] inbox/Q3.pdf · PDF · 2 KB"]);
+    expect(field(view).value).toBe("and then the next one");
+    // Kept as the draft at once: a reload right away has them, and never the ones that went.
+    expect(draftNow()).toBe("and then the next one");
+    // Files attached meanwhile are the next message's too.
+    expect([...view.querySelectorAll("[data-testid=composer-file], [data-testid=composer-image]")].map((tile) => tile.getAttribute("title"))).toEqual(["chart.png", expect.stringContaining("Q4.pdf")]);
+  });
+
+  it("nothing typed meanwhile: the box and its draft are empty once it went", async () => {
+    const { onUploadFile, answer } = slowInbox();
+    const view = render({ phone: false, runtimeLocked: true, extra: { onUploadFile } });
+    await pick(view, [file("Q3.pdf", "application/pdf", 2048)]);
+    await typeIn(view, "Summarise this");
+    await click(view.querySelector("[data-testid=composer-send]"));
+    await answer(true);
+    expect(field(view).value).toBe("");
+    expect(draftNow()).toBeNull();
+    expect(held(view)).toBe(0);
+  });
+
+  it("an upload that fails keeps what was typed meanwhile, and Retry sends the box as it shows, once", async () => {
+    const { onUploadFile, answer } = slowInbox();
+    const sends: Array<string> = [];
+    const onSend = async (text: string) => (sends.push(text), true);
+    const view = render({ phone: false, runtimeLocked: true, onSend: onSend as never, extra: { onUploadFile } });
+    await pick(view, [file("Q3.pdf", "application/pdf", 2048)]);
+    await typeIn(view, "Summarise this");
+    await click(view.querySelector("[data-testid=composer-send]"));
+    await typeIn(view, "Summarise this, shortly");
+    await answer(false);
+    expect(field(view).value).toBe("Summarise this, shortly");
+    expect(sends).toEqual([]);
+    await click(view.querySelector("[data-testid=composer-attach-retry]"));
+    await answer(true);
+    expect(sends).toEqual(["Summarise this, shortly\n\n[file] inbox/Q3.pdf · PDF · 2 KB"]);
+    expect(field(view).value).toBe("");
+    expect(held(view)).toBe(0);
+  });
+
+  it("a steer that fails gives its image back beside one attached since", async () => {
+    let answer: (ok: boolean) => void = () => {};
+    const onSend = () => new Promise<boolean>((resolve) => (answer = resolve));
+    const view = render({ phone: false, runtimeLocked: true, onSend, extra: { ...bot, running: true, canSteer: true } });
+    await pick(view, [file("first.png", "image/png")]);
+    await typeIn(view, "look");
+    await click(view.querySelector("[data-testid=composer-send]"));
+    await pick(view, [file("second.png", "image/png")]);
+    await act(async () => answer(false));
+    await settle();
+    expect([...view.querySelectorAll("[data-testid=composer-image]")].map((tile) => tile.getAttribute("title"))).toEqual(["first.png", "second.png"]);
+  });
+
   it("a file the computer refused (too large, its inbox full) offers no Retry: sending it again would only fail again", async () => {
     const onUploadFile = async (picked: File) => ({ ok: false, error: `${picked.name}: The file is too large.` });
     const view = render({ phone: false, runtimeLocked: true, extra: { onUploadFile } });

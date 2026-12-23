@@ -32,7 +32,7 @@ import { ensureRoot, isPlaceholder, readManaged, removeManaged, writeManaged, wr
 import { botsPath, findOnPath, homePointers, refusedCodexBwrap, refusedCodexBwrapProblem, refusedRecordedBwrap, sandboxToolsBin } from "./sandbox.mjs";
 import { providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
-import { codexComputerServer, computerRoot, ensureComputerRoot } from "../computer/enable.mjs";
+import { codexComputerServer, computerBotSteps, computerRoot, ensureComputerRoot } from "../computer/enable.mjs";
 import { COMPUTER_SERVER } from "../computer/tools.mjs";
 
 export const CODEX_BOTS_INSTANCE_ID = "codex-bots";
@@ -270,6 +270,18 @@ export function ensureFolderConfigs(folders, { tempDirs } = {}) {
   return problems;
 }
 
+/** How long a pass over the Bot folders may hold the launcher's thread before it gives it back. */
+const SLICE_MS = 10;
+/** Resolves at once while the pass holds the thread for less than SLICE_MS since it last gave it back, else after a turn of it. */
+function breather() {
+  let since = performance.now();
+  return async () => {
+    if (performance.now() - since < SLICE_MS) return;
+    await new Promise((resolve) => setImmediate(resolve));
+    since = performance.now();
+  };
+}
+
 /** At most this many folder configs wait for the disk at once (each holds two open files meanwhile). */
 const FOLDER_CONFIG_WRITES_AT_ONCE = 16;
 
@@ -283,10 +295,13 @@ export async function ensureFolderConfigsAsync(folders, { tempDirs } = {}) {
   const found = [];
   const entriesOf = deniableEntriesOnce();
   // A few folders at a time: their checks on the thread, then their writes' waits off it, so
-  // neither the checks of every folder nor every wait is one stretch on the thread.
+  // neither the checks of every folder nor every wait is one stretch on the thread (with nothing to
+  // write there is no wait: the breather gives the thread back between two folders' checks).
+  const breathe = breather();
   for (let at = 0; at < folders.length; at += FOLDER_CONFIG_WRITES_AT_ONCE) {
     const writes = [];
     for (const folder of folders.slice(at, at + FOLDER_CONFIG_WRITES_AT_ONCE)) {
+      await breathe();
       const problems = [];
       found.push(problems);
       const due = folderConfigDue(folder, problems, entriesOf);
@@ -520,22 +535,31 @@ function isGitStandIn(dir) {
   }
 }
 
-/** Per Bot folder, which of CODEX_FOLDER_PLANTS exist (lstat only, never followed; the launcher's own `.codex/` read). */
-export function scanCodexFolders(folders) {
+/** Which of CODEX_FOLDER_PLANTS exist in one Bot folder (lstat only, never followed; the launcher's own `.codex/` read). */
+const plantsIn = (folder) =>
+  CODEX_FOLDER_PLANTS.filter((name) => {
+    try {
+      if (name === ".codex" && isManagedFolderConfig(folder)) return false;
+      // The launcher's own `.git` stand-in (botFolderSettings.mjs ensureGitStandIn: empty, or only
+      // the sandbox's empty mount points) is no project root: `project_root_markers = []` anyway.
+      if (name === ".git" && isGitStandIn(path.join(folder, name))) return false;
+      fs.lstatSync(path.join(folder, name));
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
+/** The Bot folders holding something Codex would load by itself, each with its names (CODEX_FOLDER_PLANTS). */
+export const scanCodexFolders = (folders) => folders.map((folder) => ({ folder, names: plantsIn(folder) })).filter(({ names }) => names.length > 0);
+
+/** scanCodexFolders for the launcher's ensure, giving its thread back as it goes: each folder's config is read whole, and names every other folder. */
+export async function scanCodexFoldersAsync(folders) {
   const found = [];
+  const breathe = breather();
   for (const folder of folders) {
-    const names = CODEX_FOLDER_PLANTS.filter((name) => {
-      try {
-        if (name === ".codex" && isManagedFolderConfig(folder)) return false;
-        // The launcher's own `.git` stand-in (botFolderSettings.mjs ensureGitStandIn: empty, or only
-        // the sandbox's empty mount points) is no project root: `project_root_markers = []` anyway.
-        if (name === ".git" && isGitStandIn(path.join(folder, name))) return false;
-        fs.lstatSync(path.join(folder, name));
-        return true;
-      } catch {
-        return false;
-      }
-    });
+    await breathe();
+    const names = plantsIn(folder);
     if (names.length > 0) found.push({ folder, names });
   }
   return found;
@@ -1000,16 +1024,19 @@ function ensurePrepare(paths, options) {
   const head = prepareFolders(paths, codex, installedCodexVersion(codex.codex, { env: options.env, ...(options.versionRun ? { run: options.versionRun } : {}) }));
   // Each Bot folder's own read denies (the other Bots' folders), before the scan reads them.
   head.problems.push(...ensureFolderConfigs(head.botFolders, { tempDirs: botFolderTempDirs(paths) }));
-  return prepareTail(paths, head);
+  return prepareTail(paths, head, scanCodexFolders(head.botFolders));
 }
 
-/** ensurePrepare with the folder configs' waits for the disk off the thread (ensureFolderConfigsAsync), the same steps in the same order. */
+/**
+ * ensurePrepare with the folder configs' waits for the disk off the thread (ensureFolderConfigsAsync)
+ * and the thread given back between folders, there and in the scan: the same steps in the same order.
+ */
 async function ensurePrepareAsync(paths, options) {
   const codex = prepareCodex(paths, options);
   const codexVersion = options.versionRun ? installedCodexVersion(codex.codex, { env: options.env, run: options.versionRun }) : await installedCodexVersionAsync(codex.codex, { env: options.env });
   const head = prepareFolders(paths, codex, codexVersion);
   head.problems.push(...(await ensureFolderConfigsAsync(head.botFolders, { tempDirs: botFolderTempDirs(paths) })));
-  return prepareTail(paths, head);
+  return prepareTailAsync(paths, head, await scanCodexFoldersAsync(head.botFolders));
 }
 
 /** ensurePrepare up to the Codex it runs (its version is read next, by the caller). */
@@ -1059,13 +1086,34 @@ function prepareFolders(paths, { env, trial, freshTrial, now, state, problems, b
   return { env, trial, freshTrial, now, state, problems, built, codex, codexVersion, denies, botFolders };
 }
 
-/** ensurePrepare from the scan of the Bot folders (their configs written) on. */
-function prepareTail(paths, { env, trial, freshTrial, now, state, problems, built, codex, codexVersion, denies, botFolders }) {
-  const plants = scanCodexFolders(botFolders);
+/** ensurePrepare from the scan of the Bot folders (their configs written; `plants`: its answer) on. */
+function prepareTail(paths, head, plants) {
+  const steps = tailSteps(paths, head, plants);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** prepareTail with the thread given back between its steps: the same steps in the same order. */
+async function prepareTailAsync(paths, head, plants) {
+  const breathe = breather();
+  const steps = tailSteps(paths, head, plants);
+  let step = steps.next();
+  while (!step.done) {
+    await breathe();
+    step = steps.next();
+  }
+  return step.value;
+}
+
+/** prepareTail's one pass: it pauses (yields) between steps, never between reading config.toml and writing it. */
+function* tailSteps(paths, { env, trial, freshTrial, now, state, problems, built, codex, codexVersion, denies, botFolders }, plants) {
   for (const { folder, names } of plants) {
     problems.push(`Codex would load ${names.join(", ")} in ${folder}: that Bot cannot run on codex-bots until they are removed (codex_config_in_folder)`);
   }
+  yield;
   const hostSkills = discoverAgentsSkills(paths);
+  yield;
 
   // CODEX_HOME's own instruction files: AGENTS.md stays empty, AGENTS.override.md never exists.
   const agents = readText(paths.codexBotsDir, ["AGENTS.md"], 256 * 1024);
@@ -1091,11 +1139,14 @@ function prepareTail(paths, { env, trial, freshTrial, now, state, problems, buil
     }
   }
 
-  const managed = managedCodexConfig({ denies: denies.entries, botFolders, hostSkills, zdotdir: canonicalPath(paths.codexZdotdir), injectedMcpServers: paths.injectedMcpServers ?? [], computer: codexComputerServer(paths) });
+  const computer = codexComputerServer(paths, { bots: yield* computerBotSteps(paths) });
+  yield;
+  const managed = managedCodexConfig({ denies: denies.entries, botFolders, hostSkills, zdotdir: canonicalPath(paths.codexZdotdir), injectedMcpServers: paths.injectedMcpServers ?? [], computer });
   const existing = readText(paths.codexBotsDir, [CODEX_CONFIG_FILE]) ?? "";
   const rendered = renderCodexBotsConfig(managed, existing);
   problems.push(...rendered.problems);
   writeManaged(paths.codexBotsDir, [CODEX_CONFIG_FILE], rendered.text, { mode: 0o600 });
+  yield;
 
   // `trial: false` (the periodic ensure) keeps the last trial's answer, unless it was a failure:
   // that one is tried again (RC3-04). `freshTrial` (Re-check) runs it even if one just failed.

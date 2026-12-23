@@ -5,12 +5,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { channelsStatusText, channelsSummaries } from "../channels/statusLine.mjs";
-import { controlPaths, credentialLines, credentialLookingDirs } from "../control/config.mjs";
+import { controlPaths, controlUrl, credentialLines, credentialLookingDirs } from "../control/config.mjs";
+import { readControlToken } from "../control/token.mjs";
 import { createControlCall } from "../controlCall.mjs";
 import { diskProblem } from "../diskSpace.mjs";
 import { managedAppsLine } from "../executorCli.mjs";
 import { readInstall } from "../install.mjs";
 import { importKit, PACKAGED } from "../kit.mjs";
+import { comesBack, launcherState, proveLauncher, silentWords } from "../launcherBusy.mjs";
 import { redactLog, serverLogText } from "../logRedact.mjs";
 import { nativeSettingNotes } from "../nativeHints.mjs";
 import { homeShort } from "../paths.mjs";
@@ -60,6 +62,19 @@ export function channelsLine(summaries, { packaged = PACKAGED } = {}) {
 export function blockerWords(blocker, { running }) {
   if (running || (blocker.text !== SIGN_IN_BLOCKER && blocker.text !== SIGN_IN_ENDED_BLOCKER)) return blocker.text;
   return blocker.text.replace("`openbots open`", "`openbots start`");
+}
+
+/** How long `status` waits for a busy launcher before it says so: the rest of what it knows is read without it. */
+const STATUS_WAIT_MS = 10_000;
+
+/** What `status` says while the launcher API doesn't answer (launcherBusy.mjs), or null when it does. */
+async function launcherLine(cli) {
+  const { controlDir } = controlPaths(cli.layout);
+  const token = fs.existsSync(controlDir) ? readControlToken(controlDir) : null;
+  if (!token) return null;
+  const proof = await proveLauncher(cli.ctlPort, token, { attempts: 2, waitMs: STATUS_WAIT_MS, look: () => launcherState(cli.layout, cli.ctlPort) });
+  if (proof.answer !== "none" || proof.state === null) return null;
+  return `${comesBack(proof.state) ? "" : "! "}${silentWords(proof.state, controlUrl(cli.ctlPort))[0]}`;
 }
 
 export async function status(cli) {
@@ -120,6 +135,8 @@ export async function status(cli) {
     if (cli.values.verbose || cli.layout.dev) show(`supervisor pid ${pid}, server pid ${state?.t3Pid ?? "?"}, restarts ${state?.restarts ?? 0}`);
     else if (state?.restarts > 0) show(`the server restarted by itself ${state.restarts === 1 ? "once" : `${state.restarts} times`} since the start (\`openbots logs\` says why)`);
     if (portsShown) show(`ports: ${portsLine}`);
+    const launcher = await launcherLine(cli);
+    if (launcher !== null) show(launcher);
     show(stateLine(cli));
     // A full disk: every message and sign-in fails to save until there is room.
     const disk = diskProblem(cli.layout.t3Home, { shown: homeShort(cli.layout.t3Home) });

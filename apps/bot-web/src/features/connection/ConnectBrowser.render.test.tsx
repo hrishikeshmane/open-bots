@@ -11,8 +11,9 @@ import { act, createElement, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { useBrowserAsk, withdrawOwnRequest, type BrowserAsk } from "./ConnectBrowser";
+import { ConnectBrowser, useBrowserAsk, withdrawOwnRequest, type BrowserAsk } from "./ConnectBrowser";
 
+vi.mock("../../connection/runtimeConfig", async (importOriginal) => ({ ...(await importOriginal<object>()), runtimeConfig: () => ({ controlUrl: "http://127.0.0.1:4779" }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const LAUNCHER = "http://127.0.0.1:4779";
@@ -24,6 +25,8 @@ let seen: BrowserAsk = { kind: "unavailable" };
 let again: () => void = () => {};
 const opened: Array<string> = [];
 let collects: Array<{ status: number; body: unknown }> = [];
+/** What the page read at each collect, as it was asked. */
+const shownAtCollect: Array<string> = [];
 const asks: Array<string> = [];
 const withdrawn: Array<unknown> = [];
 /** When set, the launcher's answer to an ask waits for `release()` (an ask still in flight). */
@@ -45,7 +48,9 @@ function Probe(props: { readonly launcher: string | null }) {
   return null;
 }
 
-const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+/** An answer whose body never came whole. */
+const CUT = Symbol("cut off");
+const reply = (status: number, body: unknown) => new Response(body === CUT ? '{"state":"wai' : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 /** Time passing in small steps, each its own act, so renders land between timers as in a browser. */
 async function flush(ms = 0) {
@@ -65,6 +70,7 @@ beforeEach(() => {
   withdrawn.length = 0;
   held = null;
   collects = [];
+  shownAtCollect.length = 0;
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url.endsWith("/v1/pairing/browser-requests")) {
       asks.push(url);
@@ -75,6 +81,7 @@ beforeEach(() => {
       withdrawn.push(JSON.parse(String(init?.body)));
       return reply(200, { withdrawn: true });
     }
+    shownAtCollect.push(host.textContent ?? "");
     const next = collects.shift() ?? { status: 202, body: { state: "waiting", expiresAt: ASKED.expiresAt } };
     return reply(next.status, next.body);
   });
@@ -101,6 +108,13 @@ describe("connecting this browser with a code", () => {
     expect(seen.kind).toBe("connecting");
     expect(opened).toEqual(["/pair?host=x#token=y&controlTicket=z"]);
     expect(window.sessionStorage.getItem("openbots:browser-request:v1")).toBeNull();
+  });
+
+  it("has the code on the page by the first time it asks after it: only then is the computer asked about it", async () => {
+    act(() => root.render(createElement(ConnectBrowser, { command: "openbots pair" })));
+    await flush();
+    expect(shownAtCollect.length).toBeGreaterThan(0);
+    expect(shownAtCollect[0]).toContain(ASKED.code);
   });
 
   it("a reload keeps the same code instead of asking again", async () => {
@@ -158,6 +172,64 @@ describe("connecting this browser with a code", () => {
     expect(withdrawn).toEqual([]);
     expect(seen).toEqual({ kind: "waiting", request: ASKED });
     expect(asks).toHaveLength(1);
+  });
+
+  it("a screen handed on twice (a window made narrow, then wide again) keeps its code: each hand-over has its whole time", async () => {
+    const handOn = async (gap: number) => {
+      act(() => root.unmount());
+      root = createRoot(host);
+      await flush(gap);
+      act(() => root.render(createElement(Probe, { launcher: LAUNCHER })));
+      await flush();
+    };
+    act(() => root.render(createElement(Probe, { launcher: LAUNCHER })));
+    await flush();
+    await handOn(0);
+    await flush(750);
+    // The first hand-over's second ends inside this one.
+    await handOn(500);
+    await flush(1_500);
+    expect(withdrawn).toEqual([]);
+    expect(seen).toEqual({ kind: "waiting", request: ASKED });
+    expect(asks).toHaveLength(1);
+  });
+
+  it("a screen gone after a hand-over still takes its request back", async () => {
+    act(() => root.render(createElement(Probe, { launcher: LAUNCHER })));
+    await flush();
+    act(() => root.unmount());
+    root = createRoot(host);
+    act(() => root.render(createElement(Probe, { launcher: LAUNCHER })));
+    await flush(1_500);
+    act(() => root.unmount());
+    root = createRoot(host);
+    await flush(1_500);
+    expect(withdrawn).toEqual([{ id: ASKED.id, secret: ASKED.secret }]);
+  });
+
+  it("an answer cut off by a reload ends nothing: the request stays saved for the page that comes", async () => {
+    act(() => root.render(createElement(Probe, { launcher: LAUNCHER })));
+    await flush();
+    for (const status of [202, 401, 500]) {
+      collects.push({ status, body: CUT });
+      await flush(1_500);
+      expect(seen).toEqual({ kind: "waiting", request: ASKED });
+      expect(window.sessionStorage.getItem("openbots:browser-request:v1")).toContain(ASKED.code);
+    }
+    // The launcher's own word still ends it.
+    collects.push({ status: 401, body: { error: "This request isn't known here any more. Ask for a new code.", code: "request_unknown" } });
+    await flush(1_500);
+    expect(seen.kind).toBe("ended");
+    expect(window.sessionStorage.getItem("openbots:browser-request:v1")).toBeNull();
+  });
+
+  it("past its time, an answer that can't be read ends the wait", async () => {
+    act(() => root.render(createElement(Probe, { launcher: LAUNCHER })));
+    await flush();
+    vi.setSystemTime(Date.parse(ASKED.expiresAt) + 1_000);
+    collects.push({ status: 202, body: CUT });
+    await flush(1_500);
+    expect(seen).toEqual({ kind: "ended", text: "This code ran out. Ask for a new one." });
   });
 
   it("an ask that comes back after its screen went is taken back, never saved or shown (the race of a link pairing)", async () => {

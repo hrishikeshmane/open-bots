@@ -181,6 +181,33 @@ describe("a hidden tab", () => {
   });
 });
 
+describe("given back", () => {
+  it("it hears its page no more, and needs nothing of a page that is gone by then", async () => {
+    const page = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    const frame = Object.assign(new EventTarget(), { location: { hostname: "127.0.0.1" } });
+    vi.stubGlobal("document", page);
+    vi.stubGlobal("window", frame);
+    const states: Array<string> = [];
+    const giveBack = wantPlace(key, (state) => states.push(state));
+    await settle();
+    // As a test's page after its teardown.
+    Object.assign(page, { removeEventListener: undefined });
+    Object.assign(frame, { removeEventListener: undefined });
+    giveBack();
+    page.dispatchEvent(new Event("visibilitychange"));
+    frame.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
+    frame.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    await settle();
+    expect(states).toEqual(["held"]);
+  });
+
+  it("a page that lacks what it needs from the start is an error, not a quiet nothing", () => {
+    vi.stubGlobal("document", { visibilityState: "visible" });
+    vi.stubGlobal("window", { location: { hostname: "127.0.0.1" } });
+    expect(() => wantPlace(key, () => undefined)).toThrow(TypeError);
+  });
+});
+
 describe("a page put away for Back", () => {
   it("gives its place up at once and asks again when it comes back", async () => {
     const tabs = Array.from({ length: 4 }, () => tab());

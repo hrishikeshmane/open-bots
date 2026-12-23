@@ -115,7 +115,7 @@ Bots, the seventh tab. So `connection/launcherPlaces.ts` says which tabs may hol
   at a random point 15 to 60 s after, so tabs hidden together don't all ask at once. The count in a
   hidden tab's title can therefore be a minute old.
 - **A tab in view needs one of four places,** each a Web Lock, which the browser takes back from a
-  tab that is closed, crashed or discarded. With none free it waits its turn, reads once a minute,
+  tab that is closed, crashed or discarded (a crashed one once its process has ended). With none free it waits its turn, reads once a minute,
   and says so in one line above the page (`app/shell/LiveUpdatesNotice.tsx`) after 3 s.
 - **A Bot's live screen and the apps feed take a place too,** and give it up when another tab's
   stream waits. A screen without one shows the frame there is every 2 s.
