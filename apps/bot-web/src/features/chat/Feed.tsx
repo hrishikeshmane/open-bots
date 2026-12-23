@@ -82,7 +82,7 @@ const useLastMatch = (test: (row: BotFeedRow) => boolean) => useState(() => crea
 function naturalHeight(root: HTMLElement): number {
   const last = root.lastElementChild as HTMLElement | null;
   if (!last) return 0;
-  // The root's will-change makes it the rows' offsetParent, so their offsets already start at its top.
+  // The root is positioned, so it is the rows' offsetParent and their offsets already start at its top.
   return last.offsetTop + last.offsetHeight - (last.offsetParent === root ? 0 : root.offsetTop);
 }
 
@@ -739,8 +739,13 @@ export function Feed(props: {
         style={{ paddingBottom: `calc(${props.bottomInset}px + var(--safe-bottom, 0px))` }}
         tabIndex={-1}
       >
-        {/* Its own layer for good: the anchored glide (transform) no longer repaints the whole feed as it starts and ends (frame-budget: paint -42% while streaming). */}
-        <div className="mx-auto flex min-h-full w-full max-w-(--chat-max-width) flex-col will-change-transform" ref={content}>
+        {/*
+         * Never a layer of its own for good (will-change): with it, a long chat scrolled fast could leave
+         * Chrome's main thread waiting for its compositor until the tab was closed (docs/dev/performance.md
+         * "The feed's own layer"). The glide's animation makes one while it runs. `relative`: the rows'
+         * offsetParent (naturalHeight). `isolate`: what a row puts forward stays inside the feed.
+         */}
+        <div className="relative isolate mx-auto flex min-h-full w-full max-w-(--chat-max-width) flex-col" ref={content}>
           {/* Room for the reach banner on phones (ReachBanner's --reach-banner-h): inside the rows, so the bottom stays anchored when it comes and goes. */}
           <div aria-hidden="true" className="hidden shrink-0 max-md:block max-md:h-[var(--reach-banner-h,0px)]" />
           {/* Room for the find bar while it is open (FindBar): it covers no message at the top. */}
