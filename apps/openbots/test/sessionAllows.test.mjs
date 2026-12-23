@@ -144,7 +144,7 @@ describe("a session an older page allowed to go on without asking", () => {
     connected = false;
     await see(card());
     await see(row());
-    assert.deepEqual([asked, watch.watching()], [[], ["c1"]]);
+    assert.deepEqual([asked, watch.watching(), logs, planned], [[], ["c1"], [], []]);
     connected = true;
     answers.push("asks");
     await see(row(), { first: true });
@@ -174,6 +174,8 @@ describe("a session an older page allowed to go on without asking", () => {
     await see(row());
     await see(card());
     watch.stop();
+    await see(row());
+    await see(card());
     await see(row());
     assert.deepEqual(asked, []);
   });

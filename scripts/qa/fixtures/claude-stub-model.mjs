@@ -59,7 +59,7 @@ export async function startClaudeStubModel({ port = 0, logFile } = {}) {
   const unknown = [];
   /** Each "run" turn's tool result as Claude sent it back: `{ command, isError, text }`. */
   const results = [];
-  /** Each turn started: `{ kind, prompt }` (the person's words the turn answers); a "calls" turn is `over` once its last round is answered; a tagged one `carries` the tags its conversation holds. */
+  /** Each turn started: `{ kind, prompt }` (the person's words the turn answers); a "calls" turn is `over` once its last round is answered; its own `results` in order; a tagged one `carries` the tags its conversation holds. */
   const turns = [];
   let current = null;
   let serial = 0;
@@ -168,7 +168,11 @@ export async function startClaudeStubModel({ port = 0, logFile } = {}) {
       if (turn.kind === "calls") {
         turn.round ??= 0;
         // Claude Code may put a note of its own in a message after the results: all since the last call.
-        for (const block of messages.slice(messages.findLastIndex((message) => message?.role === "assistant") + 1).flatMap((message) => resultsOf(message?.content))) results.push({ command: null, id: block.tool_use_id, isError: block.is_error === true, text: typeof block.content === "string" ? block.content : textOf(block.content) });
+        for (const block of messages.slice(messages.findLastIndex((message) => message?.role === "assistant") + 1).flatMap((message) => resultsOf(message?.content))) {
+          const result = { command: null, id: block.tool_use_id, isError: block.is_error === true, text: typeof block.content === "string" ? block.content : textOf(block.content) };
+          results.push(result);
+          (turn.told.results ??= []).push(result);
+        }
         const calls = turn.rounds[turn.round];
         if (calls === undefined) turn.told.over = true;
         if (calls === undefined) return void stream(res, [{ type: "text", text: "Done." }], "end_turn");

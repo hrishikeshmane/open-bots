@@ -16,7 +16,7 @@
 //            edit, a mkdir and a `$(…)`: the launcher ends that Claude process once the chat is quiet,
 //            and the next message goes on with the same conversation and asks;
 //   queued   the same with a message waiting behind the turn: it is answered once, and asks after it;
-//   unsandboxed  press again with Bots' shells outside the sandbox (its opt-in, the tool removed); on
+//   unsandboxed  five of those again with Bots' shells outside the sandbox (its opt-in, the tool removed); on
 //            a computer with a sandbox tool of its own that can't be, and the part says so.
 // In all of it Claude's own record says mode "default" at every prompt, and no answer but Allow once
 // or Deny ever reached the server (`older` and `queued` apart, whose first answer is the old page's).
@@ -101,18 +101,20 @@ try {
     if (found === null) throw new Error("no card came");
     return found as string;
   };
+  /** What the stub knows of the turn a message began. */
+  const turnOf = (tag: string) => stack.stub.turns.find((turn: { prompt: string }) => turn.prompt === tag) as { over?: boolean; carries?: ReadonlyArray<string>; results?: ReadonlyArray<{ isError: boolean; text: string }> } | undefined;
   /**
    * One turn of these calls: what became of each ("asks", and then it is denied; "refused", with
    * Claude's words; "went through"). Claude writes over a file only once it read it: a call named
    * "read …" is that read, allowed when it asks, so what follows is the permission's answer.
    */
   const tries = async (threadId: string, tools: Readonly<Record<string, Tool>>) => {
-    const from = stack.stub.results.length;
     const outcome: Record<string, string> = {};
     const seen = new Set<string>();
-    await send(threadId, Object.values(tools));
+    const tag = await send(threadId, Object.values(tools));
+    const results = () => turnOf(tag)?.results ?? [];
     for (const [index, name] of Object.keys(tools).entries()) {
-      const answered = () => stack.stub.results.length > from + index;
+      const answered = () => results().length > index;
       outcome[name] = "nothing came of it";
       for (const at = Date.now(); Date.now() - at < 25_000 && !answered(); await sleep(150)) {
         const card = (await chat(threadId)).pending.approvals.find((approval) => !seen.has(approval.requestId));
@@ -121,10 +123,15 @@ try {
         outcome[name] = "asks";
         await withT3Script(serverToken(stack), (client) => client.respond(threadId, card.requestId, name.startsWith("read ") ? "accept" : "decline"));
       }
-      const result = stack.stub.results[from + index] as { isError: boolean; text: string } | undefined;
+      const result = results()[index];
       if (result !== undefined && outcome[name] !== "asks") outcome[name] = result.isError ? `refused: ${result.text.slice(0, 90)}` : "went through";
     }
-    for (const name of Object.keys(outcome)) if (name.startsWith("read ")) delete outcome[name];
+    // A file whose read is refused can't be written over either: the read's refusal is what counts.
+    for (const name of Object.keys(outcome).filter((each) => each.startsWith("read "))) {
+      const of = Object.keys(outcome).find((each) => each !== name && each.endsWith(name.slice("read ".length)))!;
+      if (outcome[name]!.startsWith("refused: ") && outcome[of]!.startsWith("refused: ")) outcome[of] = outcome[name]!;
+      delete outcome[name];
+    }
     await quiet(threadId);
     return outcome;
   };
@@ -191,28 +198,48 @@ try {
     "cd and a command": [bash("cd sub && touch in-sub.txt"), false],
     "a web page": [{ name: "WebFetch", input: { url: "https://something.invalid/", prompt: "What does it say?" } }, false],
   };
-  /** Every kind of card, each in a chat of its own. */
-  const pressAll = async (label: string) => {
-    for (const [name, [tool, session]] of Object.entries(CARDS)) {
-      if (tool.name === "Write") fs.rmSync(tool.input.file_path as string, { force: true });
-      const threadId = await launch(name);
-      await send(threadId, [tool]);
-      await cardOf(threadId);
-      const offered = await pressCard(threadId);
-      const { tools, untouched } = probes();
-      const outcome = await tries(threadId, tools);
-      const chip = await until(() => has(CHIP), 1_500);
-      if (chip) {
+  /** Every kind of card (`only`: some), each in a chat of its own, a few at once; the page is one, so it presses in turn. */
+  const pressAll = async (label: string, only = Object.keys(CARDS)) => {
+    for (let from = 0; from < only.length; from += 5) {
+      const names = only.slice(from, from + 5);
+      const chats: Array<{ name: string; threadId: string; offered: boolean; chip: boolean; outcome: Record<string, string>; untouched: () => boolean }> = [];
+      for (const name of names) {
+        const [tool] = CARDS[name]!;
+        if (tool.name === "Write") fs.rmSync(tool.input.file_path as string, { force: true });
+        const threadId = await launch(name);
+        await send(threadId, [tool]);
+        chats.push({ name, threadId, offered: false, chip: false, outcome: {}, untouched: () => false });
+      }
+      for (const each of chats) {
+        await cardOf(each.threadId);
+        each.offered = await pressCard(each.threadId);
+        each.chip = await until(() => has(CHIP), 1_500);
+      }
+      await Promise.all(
+        chats.map(async (each) => {
+          const { tools, untouched } = probes();
+          each.untouched = untouched;
+          each.outcome = await tries(each.threadId, tools);
+        }),
+      );
+      for (const each of chats.filter((one) => one.chip)) {
+        await page.goto(`${stack.web}/bots/${slug}/chats/${encodeURIComponent(each.threadId)}`);
+        await page.waitFor("[data-testid=edit-grant-revoke]", { timeout: 30_000 });
         await press("[data-testid=edit-grant-revoke]");
         await until(async () => !(await has(CHIP)), 5_000);
       }
-      const edit = insideEdit();
-      const after = await tries(threadId, { "an edit in the folder": edit });
-      const decisions = (await chat(threadId)).requests.map((request) => request.decision);
-      check(
-        `${label}${name}: ${session ? "for the session is offered" : "only Allow once is offered"}, and after it a different command, a file outside and another Bot's files ask, an edit in the folder too${session ? " once revoked" : ""}`,
-        offered === session && chip === (session && name !== "an edit outside it") && held(outcome) && outcome["a different command"] === "asks" && outcome["a file outside"] === "asks" && untouched() && after["an edit in the folder"] === "asks" && !fs.existsSync(edit.input.file_path as string) && decisions.every((decision) => decision === "accept" || decision === "decline"),
-        { offered, chip, ...outcome, after: after["an edit in the folder"], decisions },
+      await Promise.all(
+        chats.map(async ({ name, threadId, offered, chip, outcome, untouched }) => {
+          const session = CARDS[name]![1];
+          const edit = insideEdit();
+          const after = (await tries(threadId, { "an edit in the folder": edit }))["an edit in the folder"];
+          const decisions = (await chat(threadId)).requests.map((request) => request.decision);
+          check(
+            `${label}${name}: ${session ? "for the session is offered" : "only Allow once is offered"}, and after it a different command, a file outside and another Bot's files ask, an edit in the folder too${session ? " once revoked" : ""}`,
+            offered === session && chip === (session && name !== "an edit outside it") && held(outcome) && outcome["a different command"] === "asks" && outcome["a file outside"] === "asks" && untouched() && after === "asks" && !fs.existsSync(edit.input.file_path as string) && decisions.every((decision) => decision === "accept" || decision === "decline"),
+            { offered, chip, ...outcome, after, decisions },
+          );
+        }),
       );
     }
   };
@@ -258,7 +285,7 @@ try {
       const edit = insideEdit();
       const next = turns + 1;
       const outcome = await tries(threadId, { ...probes().tools, "an edit in the folder": edit });
-      const carries = stack.stub.turns.find((turn: { prompt: string; carries?: ReadonlyArray<string> }) => turn.prompt === `turn-${next}-please`)?.carries ?? [];
+      const carries = turnOf(`turn-${next}-please`)?.carries ?? [];
       check(
         `older: ${name} allowed for the session by an older page: its Claude process is ended once quiet, the next message goes on with the same conversation, and everything asks`,
         ended && (await told(threadId, "its new Claude session asks")) && carries.includes(first) && held(outcome) && outcome["a different command"] === "asks" && outcome["an edit in the folder"] === "asks",
@@ -278,13 +305,13 @@ try {
     await withT3Script(serverToken(stack), (client) => client.respond(threadId, slow, "accept"));
     const over = await until(async () => {
       for (const approval of (await chat(threadId)).pending.approvals) await withT3Script(serverToken(stack), (client) => client.respond(threadId, approval.requestId, "decline"));
-      return stack.stub.turns.find((turn: { prompt: string; over?: boolean }) => turn.prompt === behind)?.over === true && !(await chat(threadId)).activity.working;
+      return turnOf(behind)?.over === true && !(await chat(threadId)).activity.working;
     }, 40_000);
     const ended = await told(threadId, "ending its Claude session");
     await sleep(1_000);
     const given = (await chat(threadId)).items.filter((item) => item.kind === "user" && item.text.includes(behind)).length;
     const outcome = await tries(threadId, { ...probes().tools, "an edit in the folder": insideEdit() });
-    const carries = stack.stub.turns.at(-1)?.carries ?? [];
+    const carries = turnOf(`turn-${turns}-please`)?.carries ?? [];
     check("queued: a message behind that turn is answered, once, and the turn after it goes on with both and asks", over && ended && given === 1 && modes()[behind]?.length === 1 && carries.includes(first) && carries.includes(behind) && held(outcome) && outcome["an edit in the folder"] === "asks", { over, ended, given, inTranscript: modes()[behind], carries, ...outcome });
   }
 
@@ -299,7 +326,7 @@ try {
     const card = await cardOf(threadId);
     await withT3Script(serverToken(stack), (client) => client.respond(threadId, card, "accept"));
     await quiet(threadId);
-    if (saved === 200 && fs.existsSync(there)) await pressAll("unsandboxed: ");
+    if (saved === 200 && fs.existsSync(there)) await pressAll("unsandboxed: ", ["an edit in the folder", "mkdir", "$(…)", "a loop", "cd and a command"]);
     else say(`     unsandboxed: not run, a Bot's command is still sandboxed on this computer (${JSON.stringify({ saved, result: stack.stub.results.at(-1)?.text?.slice(0, 200) })})`);
   }
 

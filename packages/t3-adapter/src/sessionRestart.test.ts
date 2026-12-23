@@ -58,7 +58,7 @@ describe("sessionAllowsPlan: a Claude Bot's session that was told Allow this ses
   it("leaves a session no card was answered so", () => {
     for (const decision of ["accept", "decline", "cancel", undefined]) expect(allows({ requests: [answer({ decision })] }), String(decision)).toEqual({ kind: "asks" });
     expect(allows({ sessions: [] })).toEqual({ kind: "none" });
-    expect(allows({ sessions: [claude({ status: "stopped" })] })).toEqual({ kind: "none" });
+    for (const requests of [[answer()], []]) expect(allows({ sessions: [claude({ status: "stopped" })], requests })).toEqual({ kind: "none" });
   });
 
   it("leaves another provider's session: its own answer is its own", () => {

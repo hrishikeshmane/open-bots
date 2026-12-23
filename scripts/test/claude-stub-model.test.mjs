@@ -64,6 +64,7 @@ describe("the Claude stub model", () => {
     await read(await ask({ tools: TOOLS, messages: [user("first-tag"), said, result("t1", "one"), user("a note")] }));
     await read(await ask({ tools: TOOLS, messages: [user("first-tag"), said, result("t1", "one"), user("a note"), said, user("second-tag")] }));
     assert.deepEqual(stub.results.slice(from).map((entry) => entry.text), ["one"]);
+    assert.deepEqual(stub.turns.at(-2).results.map((entry) => entry.text), ["one"]);
     assert.deepEqual([stub.turns.at(-2).carries, stub.turns.at(-1).carries], [["first-tag"], ["first-tag", "second-tag"]]);
   });
 
