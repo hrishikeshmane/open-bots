@@ -122,7 +122,7 @@ try {
       await page.evaluate(`window.dispatchEvent(new Event("focus")), document.dispatchEvent(new Event("visibilitychange")), 'noop'`);
       await sleep(1000);
     }
-    await page.waitFor("[data-testid=composer-input]", { timeout: 30_000 });
+    await page.waitFor("[data-testid=composer-input]:not(:disabled)", { timeout: 30_000 });
     await sleep(1500);
     return page;
   }
