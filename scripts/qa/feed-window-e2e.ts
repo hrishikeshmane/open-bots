@@ -5,7 +5,7 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/feed-window-e2e.ts [--t3-port 5577 --control-port 5578 --web-port 5579]
-//     [--state DIR] [--turns 300] [--fresh] [--out DIR] [--only open,paging,window,widths,memory,stream,phone,reduced,room,reopen]
+//     [--state DIR] [--turns 300] [--fresh] [--out DIR] [--only open,paging,window,widths,memory,stream,held,phone,reduced,room,reopen]
 //
 // A --state dir keeps the seeded Bot (one chat of --turns turns, about 2 minutes to seed, once), so a
 // re-run with the same --state starts at once; without one the run seeds a scratch state and removes it. Checks, each a pass/fail line:
@@ -27,8 +27,13 @@
 //            the step 2 frames later (2 px), and the new first row holds still; a fast flick (big
 //            wheel deltas): some row with content is in the view in every frame.
 //   memory   five round trips top to bottom and back: DOM nodes and JS heap after GC, flat (10 %).
-// A page that does not answer is asked why (whyNoAnswer): its main thread busy (and where), its frames
-// stopped, or a loop still going with frames coming; a wait for a frame that never comes ends by itself.
+//   held     in a browser of its own, 24 round trips, a screen a frame, while garbage is collected four
+//            times a second: the page answers all the way. With the feed's rows as a layer of their own
+//            (will-change on their root) Chrome's main thread ended up waiting for its compositor for
+//            good, and only closing the tab helped; it came without the forced collection too, only later.
+// A page that does not answer is asked why (whyNoAnswer): its main thread asleep (waiting for the
+// browser itself), busy (and where), its frames stopped, or a loop still going with frames coming; a
+// wait for a frame that never comes ends by itself.
 //   stream   a long reply streamed at the bottom: its bottom in view every frame and the bottom gap
 //            steady frame to frame (the designed glide taken out); a wheel up mid-stream stops the
 //            follow at once and shows "Jump to latest"; a new reply then says "New messages"; the
@@ -79,7 +84,7 @@ const { values } = parseArgs({
     turns: { type: "string", default: "300" },
     fresh: { type: "boolean", default: false },
     out: { type: "string", default: path.join(os.tmpdir(), "feed-window-e2e") },
-    only: { type: "string", default: "open,paging,window,widths,memory,stream,phone,reduced,room,reopen" },
+    only: { type: "string", default: "open,paging,window,widths,memory,stream,held,phone,reduced,room,reopen" },
   },
 });
 const ports = { web: values["web-port"]!, t3: values["t3-port"]!, control: values["control-port"]! };
@@ -551,15 +556,28 @@ const ev = <T = any>(page: Page, expression: string): Promise<T> =>
   (page.evaluate(expression) as Promise<T>).catch(async (error: Error) => {
     throw /no answer within/.test(error.message) ? new Error(`${error.message}: ${await whyNoAnswer(page)}`) : error;
   });
+/** The browser each page is in (newPage), for what only the browser can say. */
+const browserOf = new WeakMap<Page, Awaited<ReturnType<typeof launchChrome>>>();
 /**
- * Why a page did not answer: its main thread busy (then what runs there), frames that stopped, or a
- * loop still going with its frames coming. The three look the same from here without asking.
+ * Why a page did not answer: its main thread asleep or busy (then what runs there), frames that
+ * stopped, or a loop still going with its frames coming. They look the same from here without asking.
  */
 async function whyNoAnswer(page: Page): Promise<string> {
   const within = <T>(what: Promise<T>, ms: number) => Promise.race([what, sleep(ms).then(() => null)]).catch(() => null);
   const read = `(async () => { const from = { ...__fw.pulse }; await new Promise((resolve) => setTimeout(resolve, 1000)); let drawn = false; requestAnimationFrame(() => { drawn = true; }); await new Promise((resolve) => setTimeout(resolve, 2000)); return { drawn, frames: __fw.pulse.frames - from.frames, note: from.note, state: document.visibilityState }; })()`;
   const free = (await within(page.evaluate(read), 10_000)) as { drawn: boolean; frames: number; note: string; state: string } | null;
   if (free !== null) return free.drawn ? `the main thread is free and frames come (${free.frames} of the loop's in 3 s): the loop goes on${free.note ? `, ${free.note}` : ""}` : `the main thread is free but no frame comes in 2 s: frames stopped (the page is ${free.state})`;
+  // Asleep or busy: a page waiting for the browser's own compositor uses no CPU at all.
+  const chrome = browserOf.get(page);
+  const cpu = async () => {
+    const info = chrome === undefined ? null : ((await within(chrome.send("SystemInfo.getProcessInfo"), 5_000)) as { processInfo?: Array<{ type: string; cpuTime: number }> } | null);
+    return info?.processInfo?.filter((entry) => entry.type === "renderer").reduce((sum, entry) => sum + entry.cpuTime, 0) ?? null;
+  };
+  const before = await cpu();
+  await sleep(2_000);
+  const after = await cpu();
+  // Two seconds of one busy thread are about 2 s of CPU; the compositor's own beat is a few hundredths.
+  if (before !== null && after !== null && after - before < 0.5) return `the main thread is asleep (${Math.round((after - before) * 1000)} ms of CPU in 2 s in every page of this browser): it waits for the browser itself, not for a script, style, layout or paint`;
   // Busy: V8 stops at the next statement and says where it is.
   const where = new Promise<string>((resolve) => {
     page.on((message: { method?: string; params?: { callFrames?: Array<{ functionName: string; url: string; location: { lineNumber: number } }> } }) => {
@@ -614,6 +632,7 @@ async function newChrome() {
 /** A paired page with the probe, at a size, with or without reduced motion. */
 async function newPage(chrome: Awaited<ReturnType<typeof launchChrome>>, options: { width: number; height: number; reduced?: boolean }): Promise<Page> {
   const page: Page = await chrome.newPage({ width: options.width, height: options.height });
+  browserOf.set(page, chrome);
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: PROBE });
   // On before a page can hang (it can't be turned on after): whyNoAnswer pauses it.
   await page.send("Debugger.enable");
@@ -935,6 +954,8 @@ async function seedRoom(control: ReturnType<typeof makeControlClient>, environme
 
 let exitCode = 0;
 const chromes: Array<{ close: () => void }> = [];
+/** Round trips of the `held` phase: 47 of 48 pages that froze did so within 20 (docs/dev/performance.md "The feed's own layer"). */
+const HELD_TRIPS = 24;
 const exceptions: Array<string> = [];
 const watchErrors = (page: Page, label: string) =>
   page.on((message: { method?: string; params?: any }) => {
@@ -1178,6 +1199,49 @@ try {
   });
   await desk.close();
   desktopChrome.close();
+
+  await phase("held", async () => {
+    // Its own browser: a page that stops answering takes nothing else with it.
+    const chrome = await newChrome();
+    chromes.push(chrome);
+    const page = await newPage(chrome, { width: 1440, height: 900 });
+    watchErrors(page, "held");
+    await loadChat(page);
+    const rows = await ev<number>(page, `(async () => { const feed = __fw.feed(); const from = performance.now(); while (__fw.stats().more && performance.now() - from < 120000) { feed.scrollTop = 0; await __fw.frame(); } return __fw.stats().wrappers; })()`);
+    await ev(page, `(() => {
+      const feed = __fw.feed();
+      const trip = (window.__held = { done: 0, frames: 0, at: 0 });
+      let down = true, still = 0;
+      const go = () => {
+        trip.frames += 1;
+        trip.at = Math.round(feed.scrollTop);
+        still = (down ? feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 1 : feed.scrollTop <= 0) ? still + 1 : 0;
+        if (still >= 3) { still = 0; if (!down) trip.done += 1; down = !down; if (trip.done >= ${HELD_TRIPS}) return; }
+        feed.scrollTop += down ? feed.clientHeight : -feed.clientHeight;
+        requestAnimationFrame(go);
+      };
+      requestAnimationFrame(go);
+      return 0;
+    })()`);
+    type Trip = { done: number; frames: number; at: number };
+    let trip: Trip = { done: 0, frames: 0, at: 0 };
+    let why: string | null = null;
+    let still = 0;
+    // Every step has its own end: a page that stops is told by the ask that gets no answer in 10 s, or by 10 s with no new frame.
+    while (trip.done < HELD_TRIPS && why === null) {
+      await Promise.race([page.send("HeapProfiler.collectGarbage"), sleep(10_000)]).catch(() => undefined);
+      await sleep(250);
+      const seen = (await Promise.race([page.evaluate("window.__held"), sleep(10_000).then(() => null)]).catch(() => null)) as Trip | null;
+      if (seen === null) why = await whyNoAnswer(page);
+      else {
+        still = seen.frames === trip.frames ? still + 1 : 0;
+        trip = seen;
+        if (still >= 40) why = await whyNoAnswer(page);
+      }
+    }
+    check(`${HELD_TRIPS} round trips, a screen a frame, while garbage is collected: the page answers all the way`, why === null && rows > 500, { rows, trips: trip.done, frames: trip.frames, ...(why === null ? {} : { stoppedAt: trip.at, why }) });
+    chrome.close();
+  });
 
   await phase("phone", async () => {
     const chrome = await newChrome();
