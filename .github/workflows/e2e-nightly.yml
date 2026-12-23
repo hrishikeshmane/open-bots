@@ -73,7 +73,7 @@ jobs:
       - name: Build the web app
         run: node scripts/ws.mjs build @open-bots/bot-web
       # computer-e2e drives a Bot's browser with the native Claude Code (it says "no native Claude
-      # here" and skips without one), and four scripts run Codex Bots on the native Codex the pinned
+      # here" and skips without one), and five scripts run Codex Bots on the native Codex the pinned
       # server installs: the same checked installs the safety jobs use, no sign-in, no model call
       # (their stubs answer). Codex is named, not put on PATH: every other script is a computer
       # without one, as before.
