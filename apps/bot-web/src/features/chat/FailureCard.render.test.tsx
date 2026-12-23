@@ -32,7 +32,7 @@ const row = (action: ErrorRow["action"], canRetry: boolean): ErrorRow => ({
   continues: true,
 });
 
-async function mount(next: ErrorRow, onRetry = () => {}, signInRow?: "claude" | "codex", settled?: boolean) {
+async function mount(next: ErrorRow, onRetry: () => void | Promise<void> = () => {}, signInRow?: "claude" | "codex", settled?: boolean) {
   const element = document.createElement("div");
   document.body.append(element);
   const root = createRoot(element);
@@ -88,6 +88,19 @@ describe("the failure card's one action", () => {
       expect(onRetry).toHaveBeenCalledOnce();
       await card.unmount();
     }
+  });
+
+  it("is busy while its try is on its way: a second press does nothing", async () => {
+    let done: () => void = () => undefined;
+    const onRetry = vi.fn(() => new Promise<void>((resolve) => void (done = resolve)));
+    const card = await mount(row("retry", true), onRetry);
+    await act(async () => card.buttons[0]!.click());
+    expect(card.buttons[0]!.getAttribute("aria-busy")).toBe("true");
+    await act(async () => card.buttons[0]!.click());
+    expect(onRetry).toHaveBeenCalledOnce();
+    await act(async () => done());
+    expect(card.buttons[0]!.getAttribute("aria-busy")).toBeNull();
+    await card.unmount();
   });
 
   it("nothing to press when no action helps, whatever a retry could do", async () => {

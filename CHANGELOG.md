@@ -155,6 +155,9 @@ version with rough edges.
   opens New routine or starts fresh, instead of going to the Bot as a message.
 - **Back by itself.** A page left open across `openbots stop` and `openbots start` reconnects a few
   seconds after the start, instead of saying the server isn't answering for a minute or more.
+- **A press right after a page opens counts.** The page shows your chats before it has reached
+  OpenBots. A message, Try again or a model switch in that moment said "Not sent" or "not connected";
+  now it waits for the connection (15 seconds at most) and then goes, once.
 - **A chat's address opens with its page**, drawn with the rest of the app, and the Bot panel's
   code comes after the chat, so a chat is ready to type in sooner.
 - **Copy buttons** confirm with a quick swap to a check mark instead of a one-frame flicker.

@@ -384,6 +384,16 @@ describe("placeBot and saveBot", () => {
     const stateMoved = fakeControl({ botState: { ok: true, value: {}, etag: '"sha256-other"' } as never });
     expect(await makeLifecycle(moved.deps).saveBot({ environmentId: env, control: stateMoved.control, record: record(), plan: edit() })).toEqual({ ok: false, error: CHANGED_ELSEWHERE });
     expect(moved.log).toEqual(["refresh"]);
+    // bot.json can wait for the server's connection: a state that moved meanwhile is seen.
+    let current = '"sha256-rev"';
+    const late = fakeDeps();
+    const lateControl = { ...fakeControl().control, botState: async () => ({ ok: true, value: {}, etag: current }) } as unknown as ControlClient;
+    const readLate = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      current = '"sha256-other"';
+      return t3ok(plan.files["bot.json"]!);
+    };
+    expect(await makeLifecycle({ ...late.deps, readBotJson: readLate }).saveBot({ environmentId: env, control: lateControl, record: record(), plan: edit() })).toEqual({ ok: false, error: CHANGED_ELSEWHERE });
     // Unchanged: the save goes on, If-Match over the revision it checked.
     const same = fakeDeps();
     const sameControl = fakeControl();
