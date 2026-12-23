@@ -280,6 +280,12 @@ it did not come without `will-change: transform` on the feed's content (0 of 12 
 frames, against 12 of 12 over 12,433 with it), but at 2 it came without it too (6 of 6
 with garbage collection forced, 2 of 6 without), so taking the property away is no fix.
 
+Real input was not seen to bring it on: 0 of 180 runs of about three minutes (the same Chrome, garbage
+collection forced four times a second), by wheel, keys and finger, and through every moment in which
+OpenBots writes `scrollTop` itself: a reply growing at the end, the same with the wheel going up and
+back, "Jump to latest", sending, a long message typed, an older page landing. The loop froze 6 pages of
+6 there. Not tried: a computer with a real GPU, a window with a head.
+
 The `memory` phase used to scroll with such a loop, and about one run in three on the runners ended in
 "no frame for 10 s" and then `stream` in "no answer within 60000 ms". It now scrolls with real wheel
 input, as a person does. The loop is the `held` phase, for `--only held` and never in the suite: a FAIL
