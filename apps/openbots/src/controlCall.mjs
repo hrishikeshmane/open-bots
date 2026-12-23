@@ -4,17 +4,20 @@
 // A refusal dies with the API's own status word (statusWords.mjs `httpWord`).
 import * as fs from "node:fs";
 
-import { challengeControl } from "./control/challenge.mjs";
 import { controlPaths, controlUrl } from "./control/config.mjs";
 import { freshFetch } from "./control/freshFetch.mjs";
 import { readControlToken } from "./control/token.mjs";
+import { busySignal, launcherState, proveLauncher, silentWords, waitingWords } from "./launcherBusy.mjs";
 import { httpWord, StatusError } from "./statusWords.mjs";
+
+/** This install's own launcher, waited for while it is busy or starting (launcherBusy.mjs); said on stderr, so a command's output stays its own. */
+const ownLauncherWait = (layout, port) => ({ look: () => launcherState(layout, port), onWait: (state) => process.stderr.write(`[openbots] ${waitingWords(state)}\n`) });
 
 /**
  * `{ token, api }` for one CLI command. `running()`: this install's supervisor is up. `notRunning(line)`:
  * `[message, word]` while it isn't (cli/context.mjs notRunningWords: setup first where it never finished).
  */
-export function createControlCall({ layout, port, die, running, notRunning = (line) => [line, "SERVER_NOT_RUNNING"], fetch: doFetch = freshFetch }) {
+export function createControlCall({ layout, port, die, running, notRunning = (line) => [line, "SERVER_NOT_RUNNING"], fetch: doFetch = freshFetch, wait = ownLauncherWait(layout, port) }) {
   const controlDir = controlPaths(layout).controlDir;
   const cli = layout.dev ? "npm run openbots --" : "openbots";
 
@@ -42,15 +45,24 @@ export function createControlCall({ layout, port, die, running, notRunning = (li
       die(message, word);
     }
     const secret = token();
-    const proof = await challengeControl(port, secret, { attempts: 3 });
+    const proof = await proveLauncher(port, secret, { attempts: 3, ...wait });
+    /** What a person reads for an answer that never came. */
+    const silent = (state) => {
+      const [message, word] = silentWords(state, controlUrl(port));
+      return die(message, word);
+    };
+    if (proof.answer === "none" && proof.state !== null) silent(proof.state);
     if (proof.answer !== "ours") die(`the launcher API at ${controlUrl(port)} didn't prove it is this install's (${proof.answer === "none" ? "no answer" : `HTTP ${proof.status}`}); nothing was sent to it`, "NOT_THIS_INSTALL");
+    const limit = busySignal({ afterMs: 60_000, waitMs: 60_000, look: wait.look });
     const response = await doFetch(`${controlUrl(port)}${route}`, {
       method,
       headers: { authorization: `Bearer ${secret}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(60_000),
+      signal: limit.signal,
       redirect: "error",
-    });
+    })
+      .catch((error) => (limit.signal.aborted ? silent(wait.look() ?? "silent") : Promise.reject(error)))
+      .finally(limit.clear);
     const json = await response.json().catch(() => null);
     if (!response.ok) die(json?.error ?? `the launcher API answered HTTP ${response.status}`, httpWord(response.status, json));
     return json;

@@ -65,24 +65,27 @@ export function answerProof({ id, origin, nonce, since, launcherPort, serverPort
   return { proof: proofOf(proofKey(browser?.hash ?? decoy), { origin, id, launcherPort, serverPort, nonce, answer }), mark: markOf(nonce).toString("base64url") };
 }
 
-/** What a look at the server's port (serverGuard.mjs) is as an answer. */
-export function serverAnswer(guard) {
-  const verdict = guard.check({ names: false });
-  if (verdict.ok) return "yes";
-  return verdict.exposed && verdict.told !== false ? "taken" : "no";
-}
+/**
+ * One look at the server's port (serverGuard.mjs): `{ seen, run, spent }`, what it is as an answer,
+ * which server process that is about, and the milliseconds of this thread a second look took. `run()` is read in the turn the port's owner is decided: read
+ * later, it could name a server that started since, and a page's old connection would pass for its.
+ */
+export const lookAtServer = (guard, run) =>
+  guard.checkAway({ names: false, decide: (verdict, spent) => ({ seen: verdict.ok ? "yes" : verdict.exposed && verdict.told !== false ? "taken" : "no", run: run(), spent }) });
 
-/** Looking takes a fifth of the launcher's one thread at most, once this many milliseconds of it were spent at a stretch. */
+/** Looking on the launcher's one thread takes a fifth of it at most, once it took this many milliseconds at a stretch. */
 const LOOK_SHARE = 0.2;
 const LOOK_BURST_MS = 200;
 /**
  * `look`, for many who ask: whoever asks is answered by a look that began after they did, and those
- * who wait meanwhile share one. One look takes some 10 ms, and a few hundred on a computer with
- * thousands of connections: however many ask, the launcher's other work goes on.
+ * who wait meanwhile share one. One look at a time. A yes is read off the thread and costs it little;
+ * anything else is looked at again on it (serverGuard.mjs `checkAway`), so those looks are spaced out:
+ * however many ask while the server is down, the launcher's other work goes on.
  */
-export function sharedLook(look, { now = () => performance.now(), later = (run, ms) => setTimeout(run, ms) } = {}) {
+export function sharedLook(look, { now = () => performance.now(), later = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+  let running = null;
   let next = null;
-  /** Milliseconds of looking not yet made up for, as of `at`. */
+  /** Milliseconds of looking on the thread not yet made up for, as of `at`. */
   let spent = 0;
   let at = now();
   const owed = () => {
@@ -91,19 +94,19 @@ export function sharedLook(look, { now = () => performance.now(), later = (run, 
     at = time;
     return spent;
   };
-  return () =>
-    (next ??= new Promise((resolve, reject) => {
-      later(() => {
-        next = null;
-        const from = now();
-        try {
-          resolve(look());
-        } catch (error) {
-          reject(error);
-        } finally {
-          owed();
-          spent += now() - from;
-        }
-      }, Math.max(0, (owed() - LOOK_BURST_MS) / LOOK_SHARE));
-    }));
+  const one = async () => {
+    const looked = await look();
+    owed();
+    spent += looked.spent;
+    return looked;
+  };
+  const begin = async () => {
+    await running?.catch(() => undefined);
+    const wait = (owed() - LOOK_BURST_MS) / LOOK_SHARE;
+    if (wait > 0) await later(wait);
+    next = null;
+    running = one();
+    return running;
+  };
+  return () => (next ??= begin());
 }

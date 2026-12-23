@@ -452,8 +452,9 @@ export function listBots(paths, { now = Date.now() } = {}) {
 
 /**
  * `listBots`, giving the launcher's one thread back after every few Bots (each is a few guarded
- * reads): for a read that only shows the list (channels' Settings), never for a decision, since
- * a Bot may change between two turns.
+ * reads): for the workers and reads that go on to wait for the server anyway, so the list they act
+ * on is as old as that already. Each Bot is read whole in one turn, but one may be made, changed or
+ * deleted before the last is read: never for a check that must hold in the turn it is made in.
  */
 export async function listBotsInTurns(paths, { now = Date.now(), perTurn = 6 } = {}) {
   const steps = listingSteps(paths, now);
@@ -465,7 +466,7 @@ export async function listBotsInTurns(paths, { now = Date.now(), perTurn = 6 } =
   return step.value;
 }
 
-/** listBots' one pass: it pauses (yields) before each Bot. */
+/** listBots' one pass: it pauses (yields) before each Bot, and before each folder a create may have left. */
 function* listingSteps(paths, now) {
   const rootPath = path.resolve(paths.projectsDir);
   const root = projectsRoot(paths);
@@ -500,7 +501,7 @@ function* listingSteps(paths, now) {
     bots.push({ botId, folder, state: result.state, problem: result.problem, revision: result.revision, ...(deleting ? { deleting: true } : {}) });
   }
   const salt = destinationSalt(paths);
-  const creating = createsInProgress(paths, root, entries.filter((botId) => !saved.has(botId)));
+  const creating = yield* createsInProgress(paths, root, entries.filter((botId) => !saved.has(botId)));
   return { root: rootPath, roots: rootSpellings(paths), taken, bots, creating, ...(salt === null ? {} : { destinationSalt: salt }) };
 }
 
@@ -511,11 +512,12 @@ function* listingSteps(paths, now) {
  * (h-09: the page reloaded between the folder, the server's project and the state); a folder
  * someone made, or a Bot whose state was saved, is never one.
  */
-function createsInProgress(paths, root, entries) {
+function* createsInProgress(paths, root, entries) {
   if (root === null) return [];
   const creating = [];
   for (const botId of entries) {
     if (!BOT_SLUG.test(botId) || creating.length >= MAX_LISTED_BOTS) continue;
+    yield;
     try {
       const folder = lstatOrNull(path.join(root, botId));
       if (folder === null || folder.isSymbolicLink() || !folder.isDirectory()) continue;

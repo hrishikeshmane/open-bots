@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
-import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
+import { ensureBotsSettings, settingsSettled } from "../src/control/botsSettings.mjs";
 import { botsProviderInfo } from "../src/control/botsProviderInfo.mjs";
 import { BOTS_SETTINGS_LOCK, STATE_FILE } from "../src/control/botsSettingsState.mjs";
 import { controlPaths } from "../src/control/config.mjs";
@@ -424,6 +424,8 @@ describe("the guard's check again while another process holds the Bots' settings
       fs.rmSync(lock, { force: true });
       assert.equal(timers.fire(), true);
       await waitFor(() => guardedDenied(host).length === 0, "the guarded tools open", 5_000);
+      // The record is written after the settings, off this thread.
+      await settingsSettled(host.paths);
       assert.equal(botsProviderInfo(host.paths).t3Guard, "ok");
     } finally {
       if (holder !== null && holder.exitCode === null && holder.signalCode === null) {

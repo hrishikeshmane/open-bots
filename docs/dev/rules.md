@@ -495,7 +495,10 @@ where the code holds it today.
   before and after it, and two writes of one file land in call order.
 - **Nothing async runs inside `ensureBotsSettings`.** It runs in one synchronous pass inside
   `withCanonicalPaths` (`paths.mjs`), whose answers are dropped when the pass returns; an await
-  inside it would let another pass read stale answers.
+  inside it would let another pass read stale answers. The launcher runs the whole pass in a worker
+  thread (`ensureBotsSettingsWhenFree`); code there that makes or removes a Bot's or a seat's folder
+  awaits `settingsSettled` first. Nothing else holds that thread for long either: a list of every Bot
+  is read in turns (`listBotsInTurns`), and a check that must hold in one turn reads only its own Bot.
 - **The Slack gateway journals DMs in arrival order.** Anything that awaits before `append` keeps
   each line waiting for the one before (`channels/gateway.mjs`). Why: a later DM journaled first
   could burn a pairing code or reorder a person's messages.

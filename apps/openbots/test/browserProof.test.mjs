@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
 import { askServerPort } from "../../../packages/bot-kit/src/control/serverProof.ts";
-import { ALL_PROOFS_PER_MINUTE, ANSWERS, answerProof, PROOF_PATH, PROOFS_PER_MINUTE, proofKey, proofOf, serverAnswer, sharedLook } from "../src/control/browserProof.mjs";
+import { ALL_PROOFS_PER_MINUTE, ANSWERS, answerProof, PROOF_PATH, PROOFS_PER_MINUTE, proofKey, proofOf, lookAtServer, sharedLook } from "../src/control/browserProof.mjs";
 import { BROWSERS_FILE, createBrowsers, ENDED_MS } from "../src/control/browsers.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { startControlServer } from "../src/control/server.mjs";
@@ -48,7 +48,7 @@ before(async () => {
   };
   mine = issue(WEB);
   other = issue(OTHER_WEB);
-  server = await startControlServer({ port: 0, paths, launcherVersion: "test", t3Version: "test", dev: true, ensureOnStart: false, browsers, serverPort: { port: SERVER_PORT, look: () => ((looks += 1), holds), run: () => run } });
+  server = await startControlServer({ port: 0, paths, launcherVersion: "test", t3Version: "test", dev: true, ensureOnStart: false, browsers, serverPort: { port: SERVER_PORT, look: async () => ((looks += 1), { seen: holds, run }) } });
   port = server.address().port;
 });
 after(() => {
@@ -276,7 +276,7 @@ describe("ids made up one after the other", () => {
     addAllowedOrigins(own.controlDir, [WEB]);
     const registry = createBrowsers({ controlDir: own.controlDir });
     const signedIn = registry.issue({ agent: "Chrome/140 Linux", origin: WEB });
-    const one = await startControlServer({ port: 0, paths: own, launcherVersion: "test", t3Version: "test", dev: true, ensureOnStart: false, browsers: registry, serverPort: { port: SERVER_PORT, look: () => "yes", run: () => "run 1" } });
+    const one = await startControlServer({ port: 0, paths: own, launcherVersion: "test", t3Version: "test", dev: true, ensureOnStart: false, browsers: registry, serverPort: { port: SERVER_PORT, look: async () => ({ seen: "yes", run: "run 1" }) } });
     const at = one.address().port;
     const agent = new http.Agent({ keepAlive: true, maxSockets: 16 });
     const post = (id) =>
@@ -302,65 +302,106 @@ describe("ids made up one after the other", () => {
 });
 
 describe("many who ask at once", () => {
-  it("each is answered by a look that began after it asked, and those who wait share one", async () => {
-    const waiting = [];
-    let looked = 0;
-    const look = sharedLook(() => (looked += 1), { now: () => 0, later: (go) => waiting.push(go) });
-    const first = [look(), look(), look()];
-    assert.equal(looked, 0);
-    waiting.shift()();
-    assert.deepEqual(await Promise.all(first), [1, 1, 1]);
-    const late = look();
-    waiting.shift()();
-    assert.equal(await late, 2);
-    assert.equal(waiting.length, 0);
+  it("each is answered by a look that began after it asked, those who wait share one, and one runs at a time", async () => {
+    const begun = [];
+    const ends = [];
+    let running = 0;
+    let most = 0;
+    const ask = sharedLook(() => {
+      begun.push(begun.length + 1);
+      most = Math.max(most, (running += 1));
+      return new Promise((resolve) => ends.push(() => ((running -= 1), resolve({ look: begun.length, spent: 0 }))));
+    });
+    const turn = () => new Promise((resolve) => setImmediate(resolve));
+    const first = [ask(), ask()];
+    await turn();
+    // This look has begun: whoever asks now is answered by the next one.
+    const later = [ask(), ask(), ask()];
+    await turn();
+    assert.deepEqual(begun, [1]);
+    ends.shift()();
+    assert.deepEqual((await Promise.all(first)).map(({ look }) => look), [1, 1]);
+    await turn();
+    ends.shift()();
+    assert.deepEqual((await Promise.all(later)).map(({ look }) => look), [2, 2, 2]);
+    assert.equal(most, 1);
   });
 
   it("a look that fails fails for those who waited, not for the next", async () => {
-    let fail = true;
-    const look = sharedLook(() => {
-      if (fail) throw new Error("no /proc");
-      return "yes";
+    let fails = true;
+    const ask = sharedLook(async () => {
+      if (fails) throw new Error("no table");
+      return { seen: "yes", spent: 0 };
     });
-    await assert.rejects(look(), /no \/proc/);
-    fail = false;
-    assert.equal(await look(), "yes");
-  });
-
-  it("looking takes at most a fifth of the thread, however many ask and however long one look takes", async () => {
-    for (const each of [15, 300]) {
-      let clock = 0;
-      const timers = [];
-      const look = sharedLook(() => (clock += each), { now: () => clock, later: (go, ms) => timers.push({ go, at: clock + ms }) });
-      let looked = 0;
-      while (clock < 60_000) {
-        const asked = look();
-        const { go, at } = timers.shift();
-        clock = Math.max(clock, at);
-        go();
-        await asked;
-        looked += 1;
-      }
-      assert.ok((looked * each) / clock <= 0.22, `${looked} looks of ${each} ms in ${clock} ms`);
-      assert.ok((looked * each) / clock > 0.15, `${looked} looks of ${each} ms in ${clock} ms`);
-    }
-  });
-
-  it("an ordinary page's few questions wait for nothing", async () => {
-    let clock = 0;
-    const waits = [];
-    const look = sharedLook(() => (clock += 15), { now: () => clock, later: (go, ms) => (waits.push(ms), queueMicrotask(go)) });
-    for (let asked = 0; asked < 10; asked += 1) await look();
-    assert.deepEqual(waits, Array(10).fill(0));
+    await assert.rejects(ask(), /no table/);
+    fails = false;
+    assert.equal((await ask()).seen, "yes");
   });
 });
 
-describe("what the port's look says to a page", () => {
-  const answerOf = (listener) => serverAnswer(createServerGuard({ port: 4999, pids: () => [1], platform: "linux", check: () => listener }));
-  it("yes only for this install's own server; taken for another program; no when nobody listens, or nobody can tell", () => {
-    assert.equal(answerOf({ supported: true, listening: true, ok: true, reason: null }), "yes");
-    assert.equal(answerOf({ supported: true, listening: true, ok: false, reason: "another process" }), "taken");
-    assert.equal(answerOf({ supported: true, listening: false, ok: false, reason: "nothing listens" }), "no");
-    assert.equal(answerOf({ supported: false, listening: null, ok: null, reason: "no /proc/net here" }), "no");
+describe("what looking costs the launcher's thread", () => {
+  /** 100 questions in a row, on a clock of its own: each look takes 10 ms, on the thread unless it is a yes. Returns how long they took. */
+  const flood = async (seen) => {
+    let time = 0;
+    const ask = sharedLook(async () => ((time += 10), { seen, spent: seen === "yes" ? 0 : 10 }), { now: () => time, later: async (ms) => void (time += ms) });
+    for (let n = 0; n < 100; n += 1) await ask();
+    return time;
+  };
+
+  it("looks that find no server of ours take a fifth of it at most, past the first few; a yes is never kept waiting", async () => {
+    assert.equal(await flood("yes"), 1_000);
+    for (const seen of ["no", "taken"]) {
+      const took = await flood(seen);
+      assert.ok(took > 3_900 && took < 5_100, `${seen}: 1 s of looking in ${took} ms`);
+    }
+  });
+});
+
+describe("what one look at the port says to a page", () => {
+  const listening = (ok, more = {}) => ({ supported: true, listening: true, ok, reason: ok ? null : "another program", holders: [], ...more });
+  const look = (answer, more = {}) => lookAtServer(createServerGuard({ port: 1, pids: () => [7], platform: "linux", check: () => answer, checkAway: async () => answer, ...more }), () => "run");
+
+  it("yes only for this install's own server; taken for another program; no when nobody listens, or nobody can tell", async () => {
+    assert.equal((await look(listening(true))).seen, "yes");
+    assert.equal((await look(listening(false))).seen, "taken");
+    assert.equal((await look({ ...listening(false), listening: false })).seen, "no");
+    assert.equal((await look({ supported: false, listening: null, ok: null, reason: "no /proc", holders: [] })).seen, "no");
+  });
+
+  it("asks for no program's name: that means reading every process of the computer", async () => {
+    const asked = [];
+    const check = (_port, options) => (asked.push(options.names), listening(false));
+    await look(null, { check, checkAway: async (...given) => check(...given) });
+    assert.deepEqual(asked, [false, false]);
+  });
+
+  it("a server that is replaced while the tables are read: the yes and the run are both the new one's", async () => {
+    // The old tables still say yes for the process that was asked about, as macOS's do of one that has ended.
+    let now = { pid: 7, run: "first" };
+    const decided = [];
+    const guard = createServerGuard({
+      port: 1,
+      platform: "linux",
+      pids: () => [now.pid],
+      checkAway: async () => ((now = { pid: 8, run: "second" }), listening(true)),
+      check: (_port, { pids }) => (decided.push(pids[0]), listening(true)),
+    });
+    const looked = await lookAtServer(guard, () => now.run);
+    assert.deepEqual([looked.seen, looked.run], ["yes", "second"]);
+    // The second look was on the thread: it is told what that took.
+    assert.ok(looked.spent > 0);
+    assert.deepEqual(decided, [8]);
+  });
+
+  it("the run is the one of the turn the owner was decided in, however late the answer is read", async () => {
+    let run = "first";
+    const guard = createServerGuard({ port: 1, platform: "linux", pids: () => [7], check: () => listening(true), checkAway: async () => listening(true) });
+    const looked = lookAtServer(guard, () => {
+      // Ends in the very next step after the decision, before anyone who waits hears of it.
+      queueMicrotask(() => (run = "second"));
+      return run;
+    });
+    assert.deepEqual(await looked, { seen: "yes", run: "first", spent: 0 });
+    assert.equal(run, "second");
   });
 });

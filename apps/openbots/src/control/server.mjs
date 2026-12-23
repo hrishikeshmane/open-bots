@@ -116,13 +116,13 @@ import { botsProviderRoutes } from "./botsProviderApi.mjs";
 
 /** codex-bots' config is ensured again this often while the launcher runs (new credentials get denied). */
 export const CODEX_ENSURE_EVERY_MS = 12 * 60 * 1000;
-import { ensureBotsSettings, ensureBotsSettingsWhenFree } from "./botsSettings.mjs";
+import { ensureBotsSettingsWhenFree, settingsBusy } from "./botsSettings.mjs";
 import { createLockdownRecount, RECOUNT_EVERY_MS } from "./lockdownRecount.mjs";
 import { T3_ALLOWED_TOOLS } from "./botsPolicy.mjs";
 import { createT3Guard, ensureGuardToken, GUARD_SCOPES, guardBearer, MAX_HOOK_INPUT_BYTES, NONCE_HEADER, probeT3Guard, signVerdict, t3GuardInstall } from "./t3Guard/api.mjs";
 import { createGuardRecheck, RECHECK_AFTER_MS } from "./t3Guard/recheck.mjs";
 import { loadPersonaKit } from "../limits/kit.mjs";
-import { refreshAgentsFiles } from "./personaRefresh.mjs";
+import { refreshAgentsFilesInTurns } from "./personaRefresh.mjs";
 import { assertManagedRoots } from "./config.mjs";
 import { probeT3, probeWhenUp, readEndpoints } from "./endpoints.mjs";
 import * as Executor from "./executor.mjs";
@@ -487,11 +487,16 @@ export async function startControlServer({
   const guardRecheck = ensureOnStart
     ? createGuardRecheck({
         check: guardProbe,
-        ensure: (verdict) => {
+        ensure: async (verdict) => {
           // Stopped with this API (its close): only a Bots provider still there is written.
-          // Tried once, in the turn the check resolved in: a lock another process holds throws, and
-          // the check and this ensure come again later (the guarded tools stay as they are).
-          if (fs.existsSync(paths.claudeBotsDir)) ensureBotsSettings(paths, { t3GuardProbe: verdict, lockTimeoutMs: 0 });
+          if (!fs.existsSync(paths.claudeBotsDir)) return verdict;
+          // Behind another ensure of this launcher's, whose own check may say otherwise by then: checked again.
+          const behind = settingsBusy(paths);
+          let written = verdict;
+          // Tried once: a lock another process holds throws, and the check and this ensure come again
+          // later (the guarded tools stay as they are).
+          await ensureBotsSettingsWhenFree(paths, { waitMs: 0, prepare: async () => ({ t3GuardProbe: (written = behind ? await guardProbe() : verdict) }) });
+          return written;
         },
         afterMs: guardRecheckAfterMs,
         onError,
@@ -506,7 +511,7 @@ export async function startControlServer({
    */
   const refreshPersonas = async ({ restart = true } = {}) => {
     try {
-      const result = refreshAgentsFiles(paths, { kit: await loadPersonaKit() });
+      const result = await refreshAgentsFilesInTurns(paths, { kit: await loadPersonaKit() });
       for (const failure of result.failed) onError(new Error(`AGENTS.md refresh (${failure.botId}): ${failure.error}`));
       if (restart && sessionRestarter !== null) {
         for (const bot of result.refreshed) void sessionRestarter.request(bot).catch(onError);
@@ -1102,8 +1107,8 @@ export async function startControlServer({
         if (wait > 0) return send(response, 429, { error: "too many questions; wait a minute", code: "rate_limited" }, { ...cors, "retry-after": String(Math.ceil(wait / 1000)) });
         proofLimiter.fail(asked.id);
         allProofs.fail("all");
-        const seen = await lookAtServer();
-        return send(response, 200, answerProof({ id: asked.id, origin, nonce: asked.nonce, since: asked.since, launcherPort: boundPort, serverPort: serverPort.port, token, known: browserRegistry.secretOf, seen, run: serverPort.run() }), cors);
+        const { seen, run } = await lookAtServer();
+        return send(response, 200, answerProof({ id: asked.id, origin, nonce: asked.nonce, since: asked.since, launcherPort: boundPort, serverPort: serverPort.port, token, known: browserRegistry.secretOf, seen, run }), cors);
       }
       // A browser on this computer asks to connect (pairingRequests.mjs). No bearer, so it grants
       // nothing by itself: only the code typed on the computer approves it. A local request from an

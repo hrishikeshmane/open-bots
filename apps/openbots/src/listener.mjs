@@ -42,24 +42,38 @@ function takesLoopback(hex, { v6Loopback = false } = {}) {
   return mapped && v4(bytes.subarray(12)) === "127.0.0.1";
 }
 
-/** The rows of /proc/net/tcp{,6} as fields, or null without either (no /proc/net at all). */
-function socketRows(procRoot) {
+const SOCKET_TABLES = Object.freeze(["tcp", "tcp6"]);
+
+/** /proc/net/tcp{,6} as text, read off this thread: whole, they take 50 to 100 ms with 6,000 connections on the computer. */
+async function socketTables(procRoot) {
+  // No IPv6, or no /proc/net at all: null.
+  const read = await Promise.all(SOCKET_TABLES.map((name) => fs.promises.readFile(path.join(procRoot, "net", name), "utf8").catch(() => null)));
+  return read.filter((table) => table !== null);
+}
+
+function socketTablesNow(procRoot) {
   const tables = [];
-  for (const name of ["tcp", "tcp6"]) {
+  for (const name of SOCKET_TABLES) {
     try {
       tables.push(fs.readFileSync(path.join(procRoot, "net", name), "utf8"));
     } catch {
       // no IPv6, or no /proc/net at all
     }
   }
+  return tables;
+}
+
+/** The rows of the socket tables that name `port`, as fields; null without any (no /proc/net at all). */
+function socketRows(tables, port) {
   if (tables.length === 0) return null;
   // sl local_address rem_address st tx:rx tr:when retrnsmt uid timeout inode …
-  return tables.flatMap((table) => table.split("\n").slice(1).map((line) => line.trim().split(/\s+/)).filter((fields) => fields.length >= 10));
+  const named = `:${port.toString(16).toUpperCase().padStart(4, "0")} `;
+  return tables.flatMap((table) => table.split("\n").slice(1).filter((line) => line.includes(named)).map((line) => line.trim().split(/\s+/)).filter((fields) => fields.length >= 10));
 }
 
 /** LISTEN sockets that take 127.0.0.1:`port` (and [::1] with `v6Loopback`): `[{ uid, inode }]`, or null without /proc/net. */
-export function loopbackListeners(port, { procRoot = "/proc", v6Loopback = false } = {}) {
-  const rows = socketRows(procRoot);
+export function loopbackListeners(port, { procRoot = "/proc", v6Loopback = false, tables = socketTablesNow(procRoot) } = {}) {
+  const rows = socketRows(tables, port);
   if (rows === null) return null;
   const found = [];
   for (const fields of rows) {
@@ -273,7 +287,7 @@ function verdict(port, listeners, { pids, uid, unheld, holdersOf, names }) {
  * listener on 0.0.0.0 next to ours is refused (`holders` stays empty). `names: false`: `holders` is
  * left empty and the reason names no pid, which spares reading every process of the computer.
  */
-export function checkListener(port, { pids = null, uid = process.getuid?.() ?? null, procRoot = "/proc", platform = process.platform, run = spawnSync, names = true } = {}) {
+export function checkListener(port, { pids = null, uid = process.getuid?.() ?? null, procRoot = "/proc", platform = process.platform, run = spawnSync, names = true, tables } = {}) {
   const unsupported = (reason) => ({ supported: false, listening: null, ok: null, reason, holders: [] });
   if (uid === null) return unsupported("no user id here");
   if (platform === "darwin") {
@@ -287,7 +301,7 @@ export function checkListener(port, { pids = null, uid = process.getuid?.() ?? n
       holdersOf: (left) => [...new Set(left.map((listener) => listener.pid))].toSorted((a, b) => a - b),
     });
   }
-  const listeners = platform === "linux" ? loopbackListeners(port, { procRoot }) : null;
+  const listeners = platform === "linux" ? loopbackListeners(port, { procRoot, ...(tables === undefined ? {} : { tables }) }) : null;
   if (listeners === null) return unsupported(platform === "linux" ? "no /proc/net here" : `no listener check on ${platform}`);
   return verdict(port, listeners, {
     pids,
@@ -307,6 +321,15 @@ const netstatAsync = () =>
     execFile("/usr/sbin/netstat", ["-anv", "-p", "tcp"], { encoding: "utf8", timeout: 5000, maxBuffer: 16 * 1024 * 1024, env: { PATH: "/usr/bin:/bin:/usr/sbin" } }, (error, stdout) => resolve({ status: error ? 1 : 0, stdout: String(stdout ?? "") }));
   });
 
+/** checkListener with the system's table read off this thread (Linux's /proc files, macOS's netstat): the launcher's thread answers meanwhile. */
+export async function checkListenerAway(port, options = {}) {
+  const { procRoot = "/proc", platform = process.platform, netstat = netstatAsync, run = spawnSync } = options;
+  if (platform === "linux") return checkListener(port, { ...options, tables: await socketTables(procRoot) });
+  if (platform !== "darwin") return checkListener(port, options);
+  const table = await netstat();
+  return checkListener(port, { ...options, run: (command, ...rest) => (command === "/usr/sbin/netstat" ? table : run(command, ...rest)) });
+}
+
 /**
  * Who holds the far end of ONE open connection, this process's from 127.0.0.1:`localPort` to
  * 127.0.0.1:`port`: `ours` (one of `pids`), `other`, `waiting` (nobody has accepted it yet), `gone`
@@ -318,7 +341,7 @@ const netstatAsync = () =>
  */
 export async function connectionPeer(port, localPort, { pids, uid = process.getuid?.() ?? null, procRoot = "/proc", platform = process.platform, netstat = netstatAsync } = {}) {
   if (platform === "linux") {
-    const rows = socketRows(procRoot);
+    const rows = socketRows(await socketTables(procRoot), port);
     if (rows === null) return { peer: "unknown", reason: "no /proc/net here" };
     const ends = rows.filter((fields) => {
       const [near, nearPort] = fields[1].split(":");

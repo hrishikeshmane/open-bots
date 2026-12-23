@@ -23,6 +23,7 @@ import * as path from "node:path";
 import { canonicalPath } from "../paths.mjs";
 import * as Bots from "./bots.mjs";
 import { botsProviderInfo, lastProbeFailed } from "./botsProviderInfo.mjs";
+import { settingsSettled } from "./botsSettings.mjs";
 import { codexBotsInfo, codexBotsVerify, codexEnsureSettled, ensureCodexBotsConfigAsync, scanCodexFolders } from "./codexBotsConfig.mjs";
 import { codexApprovalCheck, codexCallResult, codexCallResults } from "./codexRollout.mjs";
 import { editGrantCheck } from "./editGrant.mjs";
@@ -38,14 +39,16 @@ export function botsProviderRoutes({ paths, readJson, ensure, refreshPersonas, f
   /** codex-bots approval lookups since start: how many found the model's call, the last that did not. */
   const codexChecks = { read: 0, unread: 0, lastReadAt: null, lastUnread: null };
   return [
+    // After any ensure under way: it writes the settings, then the record this answer is read from.
     ["GET", ["v1", "bots-provider"], async () => {
+      const due = () => lastProbeFailed(paths) && fs.existsSync(paths.claudeBotsDir);
+      const info = await settingsSettled(paths, () => (due() ? null : botsProviderInfo(paths)));
+      if (info !== null) return info;
       // A failed check of T3's address is looked at again (readiness' Re-check): once T3 answers,
       // an ensure records it and the problem goes; while it still fails, nothing is rewritten.
-      if (lastProbeFailed(paths) && fs.existsSync(paths.claudeBotsDir)) {
-        const probe = await probeT3(readEndpoints(paths).t3);
-        if (probe.ok) return ensure({}, { probe });
-      }
-      return botsProviderInfo(paths);
+      const probe = await probeT3(readEndpoints(paths).t3);
+      if (probe.ok) return ensure({}, { probe });
+      return settingsSettled(paths, () => botsProviderInfo(paths));
     }],
     ["POST", ["v1", "bots-provider", "ensure"], async (request) => {
       await readJson(request);

@@ -10,8 +10,9 @@
 // made by `checkedConnection`: opened first, its other end checked, and only then given to the client
 // that writes on it. limits/kit.mjs refuses a call to the server's client without one.
 import * as net from "node:net";
+import { isDeepStrictEqual } from "node:util";
 
-import { checkListener, connectionPeer } from "./listener.mjs";
+import { checkListener, checkListenerAway, connectionPeer } from "./listener.mjs";
 
 /** Thrown instead of sending a credential to a port this install's server doesn't hold. */
 export class ServerNotOurs extends Error {
@@ -34,7 +35,8 @@ const CHECKED_PLATFORMS = new Set(["linux", "darwin"]);
  * at all (the server between restarts) is not ok and not exposed. On a platform with no listener
  * check at all it passes, as the CLI's own checks do.
  */
-export function createServerGuard({ port, pids, platform = process.platform, check = checkListener, peer = connectionPeer, procRoot = undefined }) {
+export function createServerGuard({ port, pids, platform = process.platform, check = checkListener, checkAway = check === checkListener ? checkListenerAway : check, peer = connectionPeer, procRoot = undefined }) {
+  const asked = (names) => ({ pids: pids(), platform, names, ...(procRoot === undefined ? {} : { procRoot }) });
   return {
     port,
     pids,
@@ -45,7 +47,24 @@ export function createServerGuard({ port, pids, platform = process.platform, che
     },
     /** `names: false`: the reason names no other process. Finding it means reading every process on the computer. */
     check({ names = true } = {}) {
-      const listener = check(port, { pids: pids(), platform, names, ...(procRoot === undefined ? {} : { procRoot }) });
+      return this.verdict(check(port, asked(names)));
+    },
+    /**
+     * The same check with the system's tables read off this thread. Only a yes is taken from it, and only
+     * while the server is the process that was asked about: anything else is looked at again now, since the
+     * server may have ended, or another started, while the tables were read. `decide(verdict)`: called in
+     * the turn the verdict is made, for what must be read together with it. It is also told the
+     * milliseconds the look on this thread took (0 for a yes).
+     */
+    async checkAway({ names = true, decide = (verdict) => verdict } = {}) {
+      const before = pids();
+      const verdict = this.verdict(await checkAway(port, { ...asked(names), pids: before }));
+      if (verdict.ok && isDeepStrictEqual(before, pids())) return decide(verdict, 0);
+      const from = performance.now();
+      const again = this.check({ names });
+      return decide(again, performance.now() - from);
+    },
+    verdict(listener) {
       if (!listener.supported) {
         return CHECKED_PLATFORMS.has(platform) ? { ok: false, exposed: true, told: false, reason: `can't tell who holds 127.0.0.1:${port} (${listener.reason})` } : { ok: true, exposed: false, reason: null };
       }
@@ -54,6 +73,9 @@ export function createServerGuard({ port, pids, platform = process.platform, che
     },
   };
 }
+
+/** A guard's check off this thread, where it has one. */
+const checkedAway = async (guard) => (guard.checkAway === undefined ? guard.check() : guard.checkAway());
 
 /** How long a new connection waits for the server to accept it (a busy server accepts late), then nothing is sent. */
 export const ACCEPT_WAIT_MS = 10_000;
@@ -102,7 +124,8 @@ export function checkedConnection(guard, { current = () => true, refused = () =>
       // `gone`: the server ending under us, as every restart does. Nothing was sent, and nobody else was seen.
       if (peer !== "waiting") return refuse({ ok: false, exposed: peer !== "gone", reason });
       // Nobody accepted it yet: a busy server, or a program that took the port and doesn't answer.
-      const listener = guard.check();
+      const listener = await checkedAway(guard);
+      if (settled) return;
       if (!listener.ok) return refuse(listener);
       if (Date.now() >= until) return refuse({ ok: false, exposed: false, reason: `${reason}, after ${Math.round(acceptWaitMs / 1000)} s` });
       setTimeout(() => void look(until, Math.min(wait * 2, 100)).catch(failed), wait);
@@ -150,24 +173,24 @@ export function guardedSession(session, guard, { log = () => {} } = {}) {
     log(`server guard: ${verdict.reason}; the launcher's server session is withdrawn, and a new one is made once this install's server holds the port again`);
     session.invalidate();
   };
-  const refuseUnlessOurs = () => {
-    const verdict = guard.check();
+  const refuseUnlessOurs = async () => {
+    const verdict = await checkedAway(guard);
     if (verdict.ok) return;
     withdrawIfExposed(verdict);
     throw new ServerNotOurs(verdict);
   };
   return {
     async token() {
-      refuseUnlessOurs();
+      await refuseUnlessOurs();
       let token;
       try {
         token = await session.token();
       } catch (error) {
         // The server ended while the session was being made: that is why it failed.
-        refuseUnlessOurs();
+        await refuseUnlessOurs();
         throw error;
       }
-      refuseUnlessOurs();
+      await refuseUnlessOurs();
       return token;
     },
     /** `createConnection` for requests that carry `token`: checked as it opens, and refused once `token` is no longer the session's. */

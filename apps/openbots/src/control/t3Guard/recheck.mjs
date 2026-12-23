@@ -9,7 +9,9 @@
 // So after a check that failed, this checks again on its own timer, sooner first, then once a
 // minute for as long as it fails; a failed check writes nothing. Only a check that passed is handed
 // to the ensure (the same call the start makes once this API listens), in the same turn of the
-// thread it resolved in, so no later verdict can land between them. It never skips the check and
+// thread it resolved in. The ensure writes that verdict only when no other ensure is under way or
+// waiting; behind one it checks again right before it writes, so no later verdict can land between
+// them. It never skips the check and
 // never opens anything itself: until a check passes, the tools stay denied.
 
 /** Waits before each check again after a failed one; the last repeats for as long as it fails. */
@@ -17,7 +19,7 @@ export const RECHECK_AFTER_MS = Object.freeze([2_000, 5_000, 15_000, 30_000, 60_
 
 /**
  * `check()` runs the guard's check (null or undefined: nothing this API may judge, so no verdict),
- * `ensure(verdict)` writes the bots settings with a verdict that passed. `after(verdict)` is called
+ * `ensure(verdict)` writes the bots settings with a verdict that passed and resolves to the verdict it wrote. `after(verdict)` is called
  * with every verdict an ensure wrote: a failure starts the checks (if none are under way), a pass
  * ends them. `setTimer` and `clearTimer` are for tests.
  */
@@ -45,9 +47,9 @@ export function createGuardRecheck({ check, ensure, onError = () => {}, afterMs 
     const verdict = await check();
     if (stopped || verdict === null || verdict === undefined) return "skipped";
     if (verdict.ok !== true) return "failed";
-    // In the turn the check resolved in: nothing else writes a verdict between the two.
-    ensure(verdict);
-    return "opened";
+    // Asked for in the turn the check resolved in: nothing else writes a verdict between the two.
+    const written = await ensure(verdict);
+    return written?.ok === false ? "failed" : "opened";
   };
   const tick = () => {
     if (running !== null) return running;
