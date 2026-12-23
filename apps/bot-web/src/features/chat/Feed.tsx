@@ -455,7 +455,15 @@ export function Feed(props: {
     [],
   );
   useLayoutEffect(() => {
-    if (showJump) checkUnderJump();
+    if (!showJump) return;
+    checkUnderJump();
+    // The box the pill hangs in, not the scroller: that one never gets shorter than its own padding,
+    // which a tall docked card makes taller than a short screen.
+    const box = jumpPill.current?.parentElement;
+    if (!box) return;
+    const observer = new ResizeObserver(checkUnderJump);
+    observer.observe(box);
+    return () => observer.disconnect();
   }, [showJump, checkUnderJump, props.bottomInset]);
 
   // Rows that arrive while you watch rise or fade in (rowMotion.ts). The baseline is the first
@@ -645,13 +653,12 @@ export function Feed(props: {
       if (atBottom.current) scrollToBottom(false, settled() && !viewResized, !viewResized);
       followTail();
       remember();
-      if (viewResized) checkUnderJump();
     });
     observer.observe(element);
     if (scroller.current) observer.observe(scroller.current, { box: "border-box" });
     return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scrollToBottom, release, remember, followTail, checkUnderJump]);
+  }, [scrollToBottom, release, remember, followTail]);
 
   // A chat that opens with new messages above the fold opens at the "New" line (useUnreadLine.ts).
   useOpenAtLine({ scroller, scope: props.actions.chatScope, ready: live && props.lineSettled !== false, away: () => void (atBottom.current = false) });

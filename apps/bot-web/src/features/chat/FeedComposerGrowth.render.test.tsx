@@ -191,13 +191,18 @@ describe("Feed: the jump pill over a tall composer", () => {
 
   it("steps aside while a docked card leaves it no room, and comes back when the card is gone or the view grows", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const resized: Array<ResizeObserverCallback> = [];
-    vi.stubGlobal("ResizeObserver", class extends Observer {
-      constructor(callback: ResizeObserverCallback) {
-        super();
-        resized.push(callback);
+    const watching = new Set<{ readonly element: Element; readonly callback: ResizeObserverCallback }>();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(readonly callback: ResizeObserverCallback) {}
+      observe(element: Element) {
+        watching.add({ element, callback: this.callback });
+      }
+      unobserve() {}
+      disconnect() {
+        for (const entry of watching) if (entry.callback === this.callback) watching.delete(entry);
       }
     });
+    const resize = (element: Element) => act(async () => [...watching].filter((entry) => entry.element === element).forEach((entry) => entry.callback([{ target: element } as unknown as ResizeObserverEntry], {} as ResizeObserver)));
     const card = document.createElement("div");
     card.setAttribute("data-composer-box", "");
     let reached = false;
@@ -216,7 +221,8 @@ describe("Feed: the jump pill over a tall composer", () => {
       await render(100, 0);
       expect(aside()).toBe(false);
       reached = true;
-      await act(async () => resized.forEach((callback) => callback([{ target: feed } as unknown as ResizeObserverEntry], {} as ResizeObserver)));
+      // The box around the scroller: the scroller itself can't get shorter than its padding.
+      await resize(feed.parentElement!);
       expect(aside()).toBe(true);
       await unmount();
     } finally {
