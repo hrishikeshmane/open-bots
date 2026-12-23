@@ -271,6 +271,11 @@ try {
   fs.writeFileSync(path.join(dist, "late-probe.js"), PROBE);
   const html = fs.readFileSync(path.join(dist, "index.html"), "utf8");
   if (!html.includes("late-probe.js")) fs.writeFileSync(path.join(dist, "index.html"), html.replace("<head>", '<head><script src="/late-probe.js"></script>'));
+  if (process.env.MEASURE_WHAT === "looks") {
+    const supervisor = path.join(repo, "apps/openbots/src/supervisor.mjs");
+    const source = fs.readFileSync(supervisor, "utf8");
+    if (!source.includes("count-looks")) fs.writeFileSync(supervisor, `import "../../../scripts/measure/count-looks.mjs";\n${source}`);
+  }
   openbots("start", "--port", String(ports.t3), "--control-port", String(ports.control), "--web-port", String(ports.web));
   running = true;
   const t3 = (...scopes: Array<string>) => ({ url: t3Url, token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token });
@@ -392,10 +397,39 @@ try {
   };
   const N = Number(process.env.MEASURE_N ?? 10);
 
+  const bot0 = `${web}/bots/${SLUG}`;
   await goto(link);
   await until("the app", () => run("document.querySelector('[data-testid=app-shell]') !== null").catch(() => false), 60_000, 200);
   await sleep(2_000);
   if (kind === "safari") execFileSync("open", ["-a", "Safari"]);
+  if (process.env.MEASURE_WHAT === "looks") {
+    const part = Number(process.env.MEASURE_PART_S ?? 60) * 1_000;
+    type Seen = { readonly at: number; readonly ms: number; readonly kind: string; readonly what: string };
+    const log = () => readText(path.join(tmp, "looks.jsonl")).split("\n").filter(Boolean).map((line) => JSON.parse(line) as Seen);
+    const pid = Number(readText(path.join(scratch, "run", "supervisor.pid")).trim());
+    const cpu = () => {
+      if (process.platform !== "darwin") return readText(`/proc/${pid}/stat`).split(") ")[1]!.split(" ").slice(11, 13).reduce((sum, ticks) => sum + Number(ticks) / 100, 0);
+      return execFileSync("ps", ["-o", "time=", "-p", String(pid)], { encoding: "utf8" }).trim().split(":").reduce((sum, one) => sum * 60 + Number(one), 0);
+    };
+    const during = async (name: string) => {
+      const from = Date.now();
+      const spent = cpu();
+      await sleep(part);
+      const seen = log().filter((entry) => entry.at >= from && entry.at < from + part && entry.kind !== "started");
+      const groups = new Map<string, Array<number>>();
+      for (const { kind: of, what, ms } of seen) groups.set(`${of}: ${what}`, [...(groups.get(`${of}: ${what}`) ?? []), ms]);
+      say(`${name}, ${part / 1_000} s: launcher's CPU ${(cpu() - spent).toFixed(2)} s; ${seen.filter(({ kind: of }) => of.startsWith("child")).length} children`);
+      for (const [what, ms] of [...groups].sort()) say(`   ${ms.length} x ${what} (median ${[...ms].sort((a, b) => a - b)[Math.floor(ms.length / 2)]} ms, most ${Math.max(...ms)})`);
+    };
+    await goto("about:blank");
+    await sleep(3_000);
+    await during("no page open");
+    await goto(bot0);
+    await during("the first minute after a page opens");
+    await during("a quiet minute after that, the page in front");
+    await browser.end();
+    throw new Error("done");
+  }
   await goto(bot);
   await connected();
   say(`one window, one tab: ${await run("document.visibilityState + ', focus ' + document.hasFocus()")}`);
@@ -453,6 +487,7 @@ try {
   }
   await browser.end();
 } catch (error) {
+  if ((error as Error)?.message === "done") cleanUp(), process.exit(0);
   exitCode = 1;
   checks.push({ name: "the run", ok: false });
   say(`FAIL the run ${String((error as Error)?.stack ?? error)}`);
