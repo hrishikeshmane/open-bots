@@ -46,6 +46,7 @@ vi.mock("../../lib/connectors", () => ({
   connectionSettled: async () => undefined,
   cancelConnect: async (id: string) => {
     calls.cancelled.push(id);
+    return { state: "cancelled" };
   },
 }));
 vi.mock("../connection/ui", () => ({ PHONE_INPUT: "" }));
@@ -92,7 +93,7 @@ describe("the key form", () => {
     expect(document.body.textContent).toContain("It stays on this computer. Bots never see it.");
     await submit();
     expect(calls.submit).toEqual([]);
-    expect($("field-error")?.textContent).toContain("Paste the api key");
+    expect($("field-error")?.textContent).toContain("Paste the API key.");
 
     await type(field, "bad-key");
     answers.submit.push({ ok: false, status: 422, code: "key_rejected", error: "the service didn't accept this key" });

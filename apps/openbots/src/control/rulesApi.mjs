@@ -5,7 +5,13 @@
 //   GET    /v1/bots/:bot/rules                      { status, problem, rules } (the Rules page)
 //   POST   /v1/bots/:bot/rules/check {threadId, requestId}   { offered, kind, summary, exact, next, saved, tool, note, reason, leadsTo? }: may this card be "Always allow"? (`tool`: for a web card, the tool Claude's own record names, WebFetch or WebSearch, which T3 shows alike; else null) (`exact`: the bytes it would match; `next`: it can't be answered any more (its session ended, or T3 closed it with nobody's answer: a Stop, a restart), the offer is "Allow next time"; `saved`: an Allow next time whose rule is already saved and active; `note`: why this tool and place never get a rule, for the card to say)
 //   POST   /v1/bots/:bot/rules {threadId, requestId, exact, nextTime?}  "Always allow": the rule from the card, and Allow once for the card (`exact`: the bytes the card showed; 409 unless they are the rule's now); `nextTime: true` for a card whose session ended: the rule only
+//                                                    `place` given (as below): an edit's Allow once takes the folder's turn, `allowed` says how it went
 //   DELETE /v1/bots/:bot/rules/:rule                 revoke (audited)
+//   POST   /v1/bots/:bot/allow-edit {threadId, requestId, place, session?, waitMs?}   a person's Allow of an edit, sent once no command
+//                                                    runs in the Bot's folder (handAllows.mjs): { state, command?, place?, session?, reason? };
+//                                                    `place`: where the card said the file really goes (`leadsTo`), else null
+//   GET    /v1/bots/:bot/edit-grant?thread=<id>      { granted, allowed, waiting }: "Allow edits this session" in that chat
+//   DELETE /v1/bots/:bot/edit-grant?thread=<id>      takes it back: { ended }
 //   POST   /v1/bots/:bot/rules/:rule/suspend {requestId?, reason}   e.g. the user's Deny lost the race to the rule
 //   POST   /v1/bots/:bot/rules/:rule/resume
 //   GET    /v1/bots/:bot/rules/uses?thread=<id>      [{ ruleId, requestId, summary, at }]: the feed's "Allowed by rule"
@@ -38,6 +44,33 @@ const ids = (body) => {
   const requestId = body?.requestId;
   if (typeof threadId !== "string" || !SAFE_ID.test(threadId) || typeof requestId !== "string" || !SAFE_ID.test(requestId)) throw new GuardError(400, "threadId and requestId: the card's ids");
   return { threadId, requestId };
+};
+
+/** The longest one request waits for a command to end: the caller asks again, so an Allow never outlives who gave it by more. */
+export const MAX_ALLOW_WAIT_MS = 10_000;
+
+/** An Allow's options from the request that brings it (handAllows.mjs `allow`). */
+const allowOptions = (request, body, context) => {
+  const { place, session, waitMs = 0 } = body;
+  if (place !== null && (typeof place !== "string" || place === "" || place.length > 4096)) throw new GuardError(400, "place: where the card said the file goes, or null");
+  if (session !== undefined && typeof session !== "boolean") throw new GuardError(400, "session: true for every later edit of this session");
+  if (!Number.isFinite(waitMs) || waitMs < 0) throw new GuardError(400, "waitMs: how long to wait for a command to end");
+  return {
+    place,
+    session: session === true,
+    waitMs: Math.min(waitMs, MAX_ALLOW_WAIT_MS),
+    by: context?.deviceId ?? "computer",
+    ...(context?.alive === undefined ? {} : { alive: context.alive }),
+    left: () => request.socket?.destroyed === true,
+  };
+};
+
+/** The chat an edit-grant route is about. */
+const grantThread = (request, params) => {
+  Bots.assertBotId(params.bot);
+  const thread = new URL(request.url, "http://127.0.0.1").searchParams.get("thread");
+  if (thread === null || !SAFE_ID.test(thread)) throw new GuardError(400, "thread: a thread id"); // thread-copy-ok: names the API's own `thread` parameter
+  return thread;
 };
 
 /** The routes, given the answerer (null: rules are inspected but nothing reads T3), the claims and the body reader. */
@@ -87,14 +120,26 @@ export function rulesRoutes({ paths, answerer, claims, readJson }) {
       const saved = usable?.ok === true && usable.rules.some((rule) => rule.kind === seen.qualified.kind && rule.suspended === undefined && JSON.stringify(rule.match) === JSON.stringify(seen.qualified.match));
       return { offered: true, kind: seen.qualified.kind, summary: seen.qualified.summary, exact: seen.qualified.exact, next, saved, tool, note: null, reason: null, ...leads };
     }],
-    ["POST", ["v1", "bots", ":bot", "rules"], async (request, params) => {
+    ["POST", ["v1", "bots", ":bot", "allow-edit"], async (request, params, context) => {
+      Bots.assertBotId(params.bot);
+      const body = await readJson(request);
+      const { threadId, requestId } = ids(body);
+      const options = allowOptions(request, body, context);
+      return answerer === null ? { state: "unavailable" } : answerer.handAllows.allow(params.bot, threadId, requestId, options);
+    }],
+    ["GET", ["v1", "bots", ":bot", "edit-grant"], (request, params) => {
+      const thread = grantThread(request, params);
+      return answerer === null ? { granted: null, allowed: {}, waiting: {} } : answerer.handAllows.session(params.bot, thread);
+    }],
+    ["DELETE", ["v1", "bots", ":bot", "edit-grant"], (request, params) => ({ ended: answerer?.handAllows.revoke(params.bot, grantThread(request, params)) === true })],
+    ["POST", ["v1", "bots", ":bot", "rules"], async (request, params, context) => {
       identityOf(params.bot);
       const body = await readJson(request);
       const { threadId, requestId } = ids(body);
       if (typeof body?.exact !== "string" || body.exact.length > 4096) throw new GuardError(400, "exact: the bytes the card showed");
       if (body?.nextTime !== undefined && typeof body.nextTime !== "boolean") throw new GuardError(400, "nextTime: true for a card whose session ended");
-      const created = await fromAnswerer(() => answerer.createFromCard(params.bot, threadId, requestId, { exact: body.exact, nextTime: body?.nextTime === true }));
-      return { rule: created.rule, existing: created.existing, answered: created.answered, summary: created.summary };
+      const created = await fromAnswerer(() => answerer.createFromCard(params.bot, threadId, requestId, { exact: body.exact, nextTime: body?.nextTime === true, turn: body.place === undefined ? null : { ...allowOptions(request, body, context), session: false } }));
+      return { rule: created.rule, existing: created.existing, answered: created.answered, summary: created.summary, ...(created.allowed === undefined ? {} : { allowed: created.allowed }) };
     }],
     ["DELETE", ["v1", "bots", ":bot", "rules", ":rule"], (_request, params) => {
       revokeRule(paths, params.bot, { identity: identityOf(params.bot), ruleId: ruleId(params.rule) });

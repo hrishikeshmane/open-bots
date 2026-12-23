@@ -8,7 +8,7 @@
  * counts you as watching it. A modal names its own cold "behind" page (a Bot's settings: its chat).
  */
 import { AppRouteModal } from "@open-bots/bot-ui/components/AppRouteModal";
-import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider, useRouter, type AnyRouter } from "@tanstack/react-router";
+import { createBrowserHistory, createMemoryHistory, createRootRoute, type RouterHistory, createRoute, createRouter, Outlet, RouterProvider, useRouter, type AnyRouter } from "@tanstack/react-router";
 import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -25,6 +25,8 @@ vi.mock("../../features/voice/stopSignal", () => ({
 }));
 
 const counts = { chat: 0, home: 0 };
+/** The shell as its overlays see it. */
+const shell: { current: ReturnType<typeof useShell> | null } = { current: null };
 
 function FakeChat(props: MainHostProps) {
   const background = useInBackground();
@@ -41,7 +43,9 @@ function FakeChat(props: MainHostProps) {
 
 /** What the shell's overlays see: the shown pathname and the chat presence reports. */
 function Probe() {
-  const { pathname } = useShell();
+  const state = useShell();
+  shell.current = state;
+  const { pathname } = state;
   const watched = useWatchedChat();
   return <div data-pathname={pathname} data-testid="probe" data-watched={watched === null ? "" : `${watched.slug}:${watched.threadId ?? ""}`} />;
 }
@@ -96,6 +100,7 @@ const { VoiceStopper } = await import("../../features/voice/VoiceStopper");
 const { useWatchedChat } = await import("../../features/pwa/watchedChat");
 const { closeAppModal, resetModalReturn } = await import("./appModal");
 const { hostedPage } = await import("./mainHost");
+const { registerPanelLeaveGuard } = await import("../../features/details/panelNav");
 const { buildRouteTree } = await import("../router");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -111,7 +116,7 @@ function Settings() {
 const HOME = () => ({ path: "/", params: {} });
 const BOT_CHAT = (params: Readonly<Record<string, string>>) => ({ path: "/bots/$slug", params: { slug: params.slug ?? "" } });
 
-function makeRouter(initial: string): AnyRouter {
+function makeRouter(initial: string, history: RouterHistory = createMemoryHistory({ initialEntries: [initial] })): AnyRouter {
   const root = createRootRoute({ component: Outlet });
   const shell = createRoute({ getParentRoute: () => root, id: "shell", component: AppShell });
   const routes = [
@@ -122,7 +127,7 @@ function makeRouter(initial: string): AnyRouter {
     // The next package's shape: a Bot's settings, its chat behind it when opened cold.
     createRoute({ getParentRoute: () => shell, path: "/bots/$slug/bot-settings", component: Settings, staticData: { modal: { behind: BOT_CHAT } } }),
   ];
-  return createRouter({ routeTree: root.addChildren([shell.addChildren(routes)]), history: createMemoryHistory({ initialEntries: [initial] }) });
+  return createRouter({ routeTree: root.addChildren([shell.addChildren(routes)]), history });
 }
 
 let root: Root | null = null;
@@ -137,8 +142,8 @@ const settle = async () => {
   }
 };
 
-async function mount(initial: string) {
-  router = makeRouter(initial);
+async function mount(initial: string, history?: RouterHistory) {
+  router = makeRouter(initial, history);
   host = document.createElement("div");
   document.body.append(host);
   await act(async () => {
@@ -177,6 +182,72 @@ afterEach(() => {
   host?.remove();
   root = null;
   host = null;
+});
+
+describe("Back on a phone with the panel's sheet up", () => {
+  // The browser's own history: the in-memory one never asks what may hold a Back.
+  const browser = () => {
+    window.history.replaceState(null, "", "/");
+    return createBrowserHistory();
+  };
+  const resize = (width: number) =>
+    act(async () => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+      window.dispatchEvent(new Event("resize"));
+    });
+  const back = async () => {
+    await act(async () => router.history.back());
+    await settle();
+  };
+  const sheet = async (open: boolean) => {
+    await act(async () => shell.current!.setDetailsOpen(open));
+    await settle();
+  };
+  afterEach(async () => {
+    await resize(1440);
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("closes the sheet and stays in the chat; the next Back leaves it", async () => {
+    await resize(390);
+    await mount("/", browser());
+    await go("/bots/ana");
+    await sheet(true);
+    expect(shell.current!.detailsOpen).toBe(true);
+    await back();
+    expect(shell.current!.detailsOpen).toBe(false);
+    expect(router.state.location.pathname).toBe("/bots/ana");
+    await back();
+    expect(router.state.location.pathname).toBe("/");
+  });
+
+  it("asks first when something in the sheet isn't saved", async () => {
+    await resize(390);
+    await mount("/", browser());
+    await go("/bots/ana");
+    await sheet(true);
+    let discard = () => {};
+    const off = registerPanelLeaveGuard((then) => ((discard = then), false));
+    await back();
+    expect(shell.current!.detailsOpen).toBe(true);
+    expect(router.state.location.pathname).toBe("/bots/ana");
+    await act(async () => discard());
+    expect(shell.current!.detailsOpen).toBe(false);
+    off();
+  });
+
+  it("on a computer the panel is a column: Back leaves the chat as ever, and a link out of the sheet isn't held", async () => {
+    await mount("/", browser());
+    await go("/bots/ana");
+    await sheet(true);
+    await back();
+    expect(router.state.location.pathname).toBe("/");
+    await resize(390);
+    await go("/bots/ana");
+    await sheet(true);
+    await go("/bots/new");
+    expect(router.state.location.pathname).toBe("/bots/new");
+  });
 });
 
 describe("Settings over the open chat", () => {

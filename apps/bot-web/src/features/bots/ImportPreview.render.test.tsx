@@ -35,12 +35,14 @@ vi.mock("../../lib/bots", () => ({
 }));
 vi.mock("../../connection/control", () => ({ launcherControlClient: () => ({}), useIsPhoneCredential: () => false }));
 vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop" }) }));
+/** Where the page went. */
+const went: Array<unknown> = [];
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const { createElement } = await import("react");
   return {
     ...(await importOriginal<typeof import("@tanstack/react-router")>()),
     Link: (props: { readonly children?: unknown; readonly to?: string; readonly "data-testid"?: string }) => createElement("a", { href: props.to, "data-testid": props["data-testid"] }, props.children as never),
-    useNavigate: () => () => undefined,
+    useNavigate: () => (to: unknown) => void went.push(to),
   };
 });
 
@@ -125,6 +127,14 @@ describe("the import preview's name", () => {
     records.value = [{ slug: "notes-helper", spec: { name: "Notes Helper" } }];
     await preview();
     expect(document.querySelector<HTMLInputElement>("[data-testid=import-install-name]")?.value).toBe("Notes Helper 2");
+  });
+});
+
+describe("an installed Bot's chat", () => {
+  it("takes the import's place: Back is not the file again", async () => {
+    const view = await preview();
+    await act(async () => view.querySelector<HTMLButtonElement>("[data-testid=import-install]")!.click());
+    expect(went.at(-1)).toMatchObject({ to: "/bots/notes-helper", replace: true });
   });
 });
 

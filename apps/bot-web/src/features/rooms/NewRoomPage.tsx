@@ -110,7 +110,8 @@ function NewGroupChat(props: { readonly onDone: () => void; readonly onMade: () 
     // The new group chat opens ready to type in, as a new chat does.
     requestComposerFocus(`room:${result.value.slug}`);
     props.onMade();
-    void navigate({ to: "/rooms/$slug", params: { slug: result.value.slug } });
+    // In the form's place: Back is the page before it, not an empty form.
+    void navigate({ to: "/rooms/$slug", params: { slug: result.value.slug }, replace: true });
   };
   const leadName = lead === null ? null : (bots.find((bot) => bot.slug === lead)?.name ?? lead);
   // At the cap there is nothing to fill in: say so first, not under the fold after the form.

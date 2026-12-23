@@ -37,6 +37,12 @@ describe("a routine proposal card", () => {
     expect(html).toMatch(/<details[^>]*data-testid="proposal-details"[\s\S]*data-testid="proposal-prompt"[\s\S]*NO_REPLY/);
   });
 
+  it("a created card has no word of an earlier failure left (another tab was making it, and made it)", () => {
+    const error = "Another tab is creating it.";
+    expect(renderToStaticMarkup(<RoutineProposalCard error={error} state={ready} view={base} />)).toContain(error);
+    expect(renderToStaticMarkup(<RoutineProposalCard error={error} onOpen={() => {}} state={{ kind: "created", note: null }} view={base} />)).not.toContain(error);
+  });
+
   it("a created card offers Open routine, and none once its once reminder ran (the server removed it)", () => {
     const created = { kind: "created", note: null } as const;
     expect(renderToStaticMarkup(<RoutineProposalCard onOpen={() => {}} state={created} view={base} />)).toContain('data-testid="proposal-open"');

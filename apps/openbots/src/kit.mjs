@@ -54,6 +54,8 @@ export const KIT_ENTRIES = Object.freeze({
   "bot-kit/importer/plan": "packages/bot-kit/src/importer/plan.ts",
   "t3-adapter/script": "packages/t3-adapter/src/script.ts",
   "t3-adapter/policy": "packages/t3-adapter/src/policy.ts",
+  // "Allow edits this session" kept by the launcher (control/handAllows.mjs): what a grant is and when it ends.
+  "t3-adapter/editGrant": "packages/t3-adapter/src/editGrant.ts",
   "t3-adapter/delivery": "packages/t3-adapter/src/delivery.ts",
   "t3-adapter/botsInstance": "packages/t3-adapter/src/botsInstance.ts",
   // The codex-bots instance's hardened entry (control/providerPickup.mjs registers it once Codex is found).

@@ -44,12 +44,14 @@ vi.mock("../../lib/bots", () => ({
 vi.mock("../../lib/prefs", () => ({ usePrefs: () => ({ newBotIntro: true }) }));
 const CONTROL = { permissions: { get: async () => ({ ok: false, error: "not here" }) } };
 vi.mock("../../connection/control", () => ({ launcherControlClient: () => CONTROL, useIsPhoneCredential: () => false }));
+/** Where the page went. */
+const went: Array<unknown> = [];
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
   return {
     ...actual,
     Link: (props: { readonly children?: unknown; readonly to?: string; readonly "data-testid"?: string; readonly className?: string }) => createElement("a", { href: props.to, "data-testid": props["data-testid"], className: props.className }, props.children as never),
-    useNavigate: () => () => undefined,
+    useNavigate: () => (to: unknown) => void went.push(to),
   };
 });
 
@@ -118,6 +120,8 @@ describe("New Bot › Blank keeps what you typed", () => {
     expect(takeComposerFocus(draftKey("env", "draft-home"))).toBe(false);
     await act(async () => host!.querySelector<HTMLFormElement>("[data-testid=new-bot-form]")!.requestSubmit());
     expect(takeComposerFocus(draftKey("env", "draft-home"))).toBe(true);
+    // In the form's place: Back is not an empty form.
+    expect(went.at(-1)).toMatchObject({ to: "/bots/draft-name", replace: true });
   });
 
   it("keeps nothing for a form nobody touched", async () => {

@@ -8,6 +8,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const state = { status: "ready" as string, records: [] as Array<unknown>, unread: new Map<string, unknown>(), rooms: [] as Array<unknown>, created: null as string | null };
+/** Where the page went. */
+const went: Array<unknown> = [];
 const bot = (slug: string, name: string) => ({ slug, spec: { name, avatar: { shape: null, color: null } }, homeThread: { id: `home-${slug}` }, state: { providerInstanceId: "claude-bots", placement: { hidden: false } } });
 
 vi.mock("../../lib/bots", () => ({ useBotDirectory: () => ({ status: state.status, error: null, records: state.records, unread: state.unread }) }));
@@ -18,7 +20,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
   return {
     ...actual,
     Link: (props: { readonly children?: unknown; readonly "data-testid"?: string }) => createElement("a", { "data-testid": props["data-testid"] }, props.children as never),
-    useNavigate: () => () => undefined,
+    useNavigate: () => (to: unknown) => void went.push(to),
     useRouter: () => ({}),
   };
 });
@@ -108,6 +110,8 @@ describe("New group chat", () => {
     for (const slug of ["chief", "writer"]) await act(async () => body.querySelector<HTMLButtonElement>(`[data-testid=new-room-bot][data-slug=${slug}]`)!.click());
     await act(async () => body.querySelector<HTMLButtonElement>("[data-testid=new-room-create]")!.click());
     expect(takeComposerFocus("room:crew")).toBe(true);
+    // In the form's place: Back is not an empty form.
+    expect(went.at(-1)).toEqual({ to: "/rooms/$slug", params: { slug: "crew" }, replace: true });
   });
 
   it("opened from New Bot (a route modal it replaces) and closed, gives the focus to New Bot's button, not the page", async () => {

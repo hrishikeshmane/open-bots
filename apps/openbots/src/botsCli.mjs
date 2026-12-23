@@ -94,8 +94,8 @@ export async function ttyConfirm(lines, { ttyPath = "/dev/tty", timeoutMs = CONF
   }
 }
 
-/** The hash `--preview` prints and `--expect` passes back: the card and its exact target. */
-export const targetHash = (card) => createHash("sha256").update(`${card.requestId}\0${card.target?.kind ?? ""}\0${card.target?.text ?? ""}`).digest("hex").slice(0, 16);
+/** The hash `--preview` prints and `--expect` passes back: the card, its exact target and, for an edit through a link, the file it really goes to (`leadsTo`). */
+export const targetHash = (card) => createHash("sha256").update(`${card.requestId}\0${card.target?.kind ?? ""}\0${card.target?.text ?? ""}${card.leadsTo ? `\0${card.leadsTo}` : ""}`).digest("hex").slice(0, 16);
 
 /** Why the terminal may not allow this card (its target isn't one an owner's yes here can name), or null. */
 export function allowRefusal(card) {
@@ -171,8 +171,8 @@ const CHAIN_WORDS = Object.freeze({
 const routineLine = (routine, when) => `  ${routine.title} (${routine.id})${routine.enabled ? "" : " · paused"}${routine.nextRunAt ? ` · next ${when(routine.nextRunAt)}` : ""}${routine.lastRunStatus === "failed" ? " · last run failed" : ""}`;
 
 /**
- * The three commands. `ctx`: `{ values, positionals, say, die, api, withSession, statusKit }`: `api`
- * the proven launcher call (controlCall.mjs), `withSession(body)` a fresh operate session on this
+ * The three commands. `ctx`: `{ values, positionals, say, die, api, apiTry, withSession, statusKit }`: `api`
+ * the proven launcher call (controlCall.mjs), `apiTry` the same one throwing instead of exiting, `withSession(body)` a fresh operate session on this
  * install's server through the adapter (revoked after), `statusKit()` bot-kit `status` (kit.mjs).
  */
 export function createBotsCli(ctx) {
@@ -187,6 +187,50 @@ export function createBotsCli(ctx) {
     return picked.slug;
   };
 
+  /** What the card would do, as lines: its target and, for an edit through a link, the file it really goes to. */
+  const cardLines = (card, kit) => [...(card.target ? kit.targetLines(card.target) : []), ...(card.leadsTo ? [`  through a link, to: ${kit.terminalSafe(card.leadsTo).text}`] : [])];
+
+  /**
+   * Allows an edit through the launcher, once no command runs in the Bot's folder
+   * (control/handAllows.mjs), asking again for as long as this command runs: it sends nothing itself.
+   * False: not an edit the launcher holds back (a Codex Bot's).
+   */
+  async function allowEdit(card, record) {
+    const stays = (why, word = "REFUSED", what = "nothing was allowed") => {
+      ctx.forgetAnswer?.(record);
+      die(`${what}: ${why}`, word);
+    };
+    /** It went out and no answer came back: allowed or not. The terminal's note stays, as it may be the terminal's. */
+    const unknown = (why) =>
+      die(`no answer came back (${why}), so it isn't known whether the edit was allowed. Look with \`openbots status --bots\`: while the card is still there, nothing was; once it is gone, the file or ${card.botName}'s chat says`, "NOT_KNOWN");
+    let said = null;
+    for (;;) {
+      // The first ask doesn't wait, so what is in the way is said at once.
+      // Again at each ask: the note of an answer on its way counts for two minutes only.
+      ctx.recordAnswer?.(record);
+      let done;
+      try {
+        done = await ctx.apiTry("POST", `/v1/bots/${encodeURIComponent(card.bot)}/allow-edit`, { threadId: card.chatId, requestId: card.requestId, place: card.leadsTo ?? null, waitMs: said === null ? 0 : 10_000 });
+      } catch (error) {
+        if (error?.lost === true || (error?.word ?? "INTERNAL") === "INTERNAL") unknown(error?.message ?? String(error));
+        stays(error?.word === "NOT_FOUND" ? "OpenBots was updated and still runs the version before; run `openbots restart`, then try again" : error.message, error.word);
+      }
+      done ??= {};
+      if (done.state === "sent") return true;
+      if (done.state === "direct") return false;
+      if (done.state === "changed") stays(`${card.botName}'s file now goes ${done.place === null ? "where its path says" : `through a link, to ${done.place}`}, not where the preview said; preview it again`);
+      if (done.state === "gone") stays("the card isn't waiting any more (answered somewhere else, or its turn ended)", "NO_SUCH_CARD", "nothing was sent from here");
+      if (done.state === "failed") stays(`the server refused it (${done.reason})`);
+      if (done.state === "unavailable") stays("OpenBots isn't connected to its server just now; try again in a moment", "UNAVAILABLE");
+      if (done.state !== "waiting") unknown(done.reason ?? "the launcher's answer couldn't be read");
+      const command = done.command?.command ?? null;
+      const line = `${card.botName} is still running ${command === null ? "a command" : `\`${(await ctx.statusKit()).terminalSafe(command, { maxLines: 1, maxChars: 120 }).text}\``}: the edit goes ahead once that ends. To end it now, stop ${card.botName} in the app. Ctrl-C stops waiting; the card stays unless the edit was just let through.`;
+      if (line !== said) say(line);
+      said = line;
+      await (ctx.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))))(250);
+    }
+  }
+
   async function answer() {
     const query = positionals[1];
     if (!query) die("answer takes a card: openbots answer <card id> --preview (`openbots status --bots` lists the cards)", "USAGE");
@@ -198,17 +242,23 @@ export function createBotsCli(ctx) {
     const digest = await api("GET", "/v1/status/bots");
     const picked = pickCard(openCards(digest, botIn(digest)), query);
     if (!picked.card) die(picked.message, picked.word);
-    const card = picked.card;
+    let card = picked.card;
     if (card.kind !== "approval") die(`${card.botName}'s card is a ${card.kind === "question" ? "question" : "sign-in"}: answer it in the app`, "REFUSED");
     const kit = await ctx.statusKit();
+    if (card.target?.kind === "files" && (preview || values.decision === "allow")) {
+      // Where the file really goes when a link leads its path elsewhere, as the app's card says it.
+      // Not known: taken as "where its path says", and the launcher refuses the Allow if that isn't so.
+      const { leadsTo } = await ctx.apiTry("POST", `/v1/bots/${encodeURIComponent(card.bot)}/rules/check`, { threadId: card.chatId, requestId: card.requestId }).catch(() => ({}));
+      if (typeof leadsTo === "string") card = { ...card, leadsTo };
+    }
     const hash = targetHash(card);
     if (preview) {
       // What the owner says yes to: the exact target, and the hash the send must pass back. Nothing is sent.
       const refusal = allowRefusal(card);
-      if (values.json) write(`${JSON.stringify({ card: card.requestId, bot: card.bot, label: card.label, target: card.target ?? null, expect: hash, allowable: refusal === null, ...(refusal === null ? {} : { why: refusal }) })}\n`);
+      if (values.json) write(`${JSON.stringify({ card: card.requestId, bot: card.bot, label: card.label, target: card.target ?? null, ...(card.leadsTo ? { leadsTo: card.leadsTo } : {}), expect: hash, allowable: refusal === null, ...(refusal === null ? {} : { why: refusal }) })}\n`);
       else {
         say(`${card.botName}'s card ${shortCardId(card.requestId)} (${card.label})`);
-        if (card.target) for (const line of kit.targetLines(card.target)) say(line);
+        for (const line of cardLines(card, kit)) say(line);
         say(refusal === null ? `expect: ${hash} (allow with --decision allow --user-approved --expect ${hash}; nothing was sent)` : `${refusal}; nothing was sent`);
       }
       return;
@@ -219,22 +269,24 @@ export function createBotsCli(ctx) {
       if (refusal !== null) die(refusal, "REFUSED");
       if (values.expect !== hash) die(`${card.botName}'s card is not the one the preview showed (its target changed, or the hash is another card's): preview it again`, "REFUSED");
       // The flag is an agent's word too: the owner types the yes on this computer's terminal.
-      const shown = [`${card.botName}'s card ${shortCardId(card.requestId)} (${card.label})`, ...(card.target ? kit.targetLines(card.target) : [])];
+      const shown = [`${card.botName}'s card ${shortCardId(card.requestId)} (${card.label})`, ...cardLines(card, kit)];
       const typed = await confirm(shown);
       if (typed === null) die("nothing was sent: allow asks the owner to type it on this computer's terminal, and there is none here (allow it in the app)", "REFUSED");
       if (typed !== true) die("nothing was sent: allow wasn't typed", "REFUSED");
     }
     say(`${values.decision === "allow" ? "allowing once" : "declining"}: ${card.botName}'s card ${shortCardId(card.requestId)} (${card.label})`);
-    if (card.target) for (const line of kit.targetLines(card.target)) say(line);
+    for (const line of cardLines(card, kit)) say(line);
     // Its follow-ups say "answered from the terminal" (control/closers.mjs): written as in flight before
     // the send (the notifier may see the card close first), marked sent after it; taken back on a failure.
     const record = { botId: card.bot, threadId: card.chatId, requestId: card.requestId, decision: ANSWER_DECISIONS[values.decision] };
-    ctx.recordAnswer?.(record);
-    try {
-      await withSession((session) => session.respond(card.chatId, card.requestId, ANSWER_DECISIONS[values.decision]));
-    } catch (error) {
-      ctx.forgetAnswer?.(record);
-      throw error;
+    if (values.decision !== "allow" || card.target?.kind !== "files" || !(await allowEdit(card, record))) {
+      ctx.recordAnswer?.(record);
+      try {
+        await withSession((session) => session.respond(card.chatId, card.requestId, ANSWER_DECISIONS[values.decision]));
+      } catch (error) {
+        ctx.forgetAnswer?.(record);
+        throw error;
+      }
     }
     ctx.markAnswerSent?.(record);
     const done = values.decision === "allow" ? "allowed once" : "declined";

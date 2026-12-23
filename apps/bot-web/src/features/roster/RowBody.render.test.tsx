@@ -62,6 +62,13 @@ describe("RowBody", () => {
     expect(view.querySelector("[data-status-dot]")).toBeNull();
   });
 
+  it("a right-to-left line starts under the name, not at the row's far end", () => {
+    const view = render(bot({ thread: { ...bot().thread!, lastMessage: { role: "assistant", text: "מיינתי 14 הודעות.", fromUser: false } } }));
+    const line = view.querySelector("[data-testid=roster-status-line]")!;
+    expect(line.getAttribute("dir")).toBe("auto");
+    expect(line.className.split(/\s+/)).toContain("text-left");
+  });
+
   it("an unread row: the time at the name's end, the dot, the line in the body colour", () => {
     const view = render(bot({ thread: { ...bot().thread!, lastVisitedAt: "2026-10-14T08:00:00.000Z" } }));
     expect(view.querySelector("[data-testid=roster-time]")?.textContent).toBe("9:00 AM");

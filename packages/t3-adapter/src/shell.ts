@@ -83,6 +83,7 @@ export function toAttentionInput(thread: OrchestrationV2ThreadShell): AttentionI
     lastVisitedAt: isoOrNull(thread.lastVisitedAt),
     activityRunStatus: thread.activityRunStatus ?? null,
     backgroundTasks: thread.pendingBackgroundTasks?.length ?? 0,
+    backgroundHelpers: (thread.pendingBackgroundTasks ?? []).flatMap((task) => (task.kind === "subagent" && "childThreadId" in task && task.childThreadId ? [String(task.childThreadId)] : [])),
     blockedOnThreadWait: thread.blockedOnThreadWait === true,
   };
 }

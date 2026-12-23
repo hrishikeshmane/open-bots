@@ -56,7 +56,7 @@ import { installZone, useRoutineClock } from "../../lib/routineClock";
 import { clearRoutineIntent, scrollToRequest, useRoutineIntent } from "./intents";
 import { RoutineDialog } from "./RoutineDialog";
 import { RoutineWeek } from "./RoutineWeek";
-import { LimitCard, MissedLine } from "./RoutineNotices";
+import { LimitCard, MissedLines } from "./RoutineNotices";
 import type { DetailsBot } from "./useDetailsBot";
 import { useSelectedBot } from "./useSelectedBot";
 import { useDetailsAttention } from "./fold";
@@ -320,13 +320,18 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
         </button>
       ) : null}
       {limits ? <LimitCard limits={limits} nowMs={nowMs} slug={bot.slug} /> : null}
-      {routines.map((routine) => {
-        const missed = markerOptions.get(routine.id)?.missed ?? null;
-        const marker = markerFor(routine);
-        // Without "Catch up on start" a slot skipped while the computer was off is expected: said quietly.
-        const quiet = clockInfo?.routines[routine.id]?.catchUp !== true;
-        return missed && marker.kind === "missed" ? <MissedLine environmentId={bot.environmentId} key={`missed:${routine.id}`} slug={bot.slug} missed={missed} nowMs={nowMs} onDone={setNote} quiet={quiet} routine={routine} timeZone={zone} /> : null;
-      })}
+      <MissedLines
+        missed={routines.flatMap((routine) => {
+          const missed = markerOptions.get(routine.id)?.missed ?? null;
+          // Without "Catch up on start" a slot skipped while the computer was off is expected: said quietly.
+          return missed && markerFor(routine).kind === "missed" ? [{ routine, missed, quiet: clockInfo?.routines[routine.id]?.catchUp !== true }] : [];
+        })}
+        environmentId={bot.environmentId}
+        nowMs={nowMs}
+        onDone={setNote}
+        slug={bot.slug}
+        timeZone={zone}
+      />
       {list.status === "error" ? (
         <PaneNote className="text-error-foreground">Couldn't load routines: {list.error}</PaneNote>
       ) : routines.length === 0 ? (

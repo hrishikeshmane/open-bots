@@ -81,6 +81,7 @@ const FORBIDDEN = [
   "control/grants.mjs",
   "control/connectors.mjs",
   "control/editGrant.mjs",
+  "control/handAllows.mjs",
   "control/handoffs.mjs",
   "control/handoffWorker.mjs",
   "control/handoffBots.mjs",

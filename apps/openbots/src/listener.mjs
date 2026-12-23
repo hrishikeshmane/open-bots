@@ -164,6 +164,25 @@ export function socketHolders(inodes, pids, { procRoot = "/proc" } = {}) {
 
 /** Every process of this user holding one of these socket inodes (scans /proc/<pid>/fd; others' are unreadable). */
 export function processesHolding(inodes, { procRoot = "/proc" } = {}) {
+  const steps = holdingSteps(inodes, { procRoot });
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** The same scan with the thread given back every few processes: whole, it took 140 ms on a computer with many. */
+async function processesHoldingInTurns(inodes, { procRoot = "/proc", perTurn = 8 } = {}) {
+  const steps = holdingSteps(inodes, { procRoot });
+  let step = steps.next();
+  for (let count = 1; !step.done; count += 1) {
+    if (count % perTurn === 0) await new Promise((resolve) => setImmediate(resolve));
+    step = steps.next();
+  }
+  return step.value;
+}
+
+/** The scan: it pauses (yields) before each process. */
+function* holdingSteps(inodes, { procRoot }) {
   let entries;
   try {
     entries = fs.readdirSync(procRoot);
@@ -174,6 +193,7 @@ export function processesHolding(inodes, { procRoot = "/proc" } = {}) {
   const holders = [];
   for (const entry of entries) {
     if (!/^\d+$/.test(entry)) continue;
+    yield;
     const fdDir = path.join(procRoot, entry, "fd");
     let fds;
     try {
@@ -327,7 +347,7 @@ const netstatAsync = () =>
 /**
  * Who holds the far end of ONE open connection, this process's from 127.0.0.1:`localPort` to
  * 127.0.0.1:`port`: `ours` (one of `pids`), `other`, `waiting` (nobody has accepted it yet), `gone`
- * (closed at that end, or the process there is ending), or `unknown` (it can't be read here), each but `ours` with a `reason`. Unlike a look at who listens, this can't be
+ * (closed at that end, or the process there is ending), or `unknown` (it can't be read here), each but `ours` with a `reason`. `doubt`: gone, and whoever accepted it wasn't seen, so it may have been another program. Unlike a look at who listens, this can't be
  * out of date: an accepted connection stays with the process that accepted it, whoever takes the
  * port next. Linux: the far end is a row of its own in /proc/net/tcp{,6}, whose inode is 0 until a
  * process accepts it. macOS: netstat names the pid (the listener's until it is accepted, and a
@@ -349,11 +369,11 @@ export async function connectionPeer(port, localPort, { pids, uid = process.getu
     if (inodes.includes(0)) return { peer: "waiting", reason: "nobody has accepted the connection yet" };
     const held = socketHolders(inodes, pids, { procRoot });
     if (inodes.every((inode) => held.has(`socket:[${inode}]`))) return { peer: "ours", reason: null };
-    const holders = processesHolding(inodes, { procRoot });
+    const holders = await processesHoldingInTurns(inodes, { procRoot });
     // Ours by its user and held by nobody: the process that accepted it is ending, as our server does at a
     // restart. (Another user's processes can't be read, so theirs is told by the uid. A program of this
     // user's that hides its files from it reads the same: refused either way, with nothing sent.)
-    if (holders.length === 0 && ends.every((fields) => Number(fields[7]) === uid)) return { peer: "gone", reason: "the process at the other end is ending" };
+    if (holders.length === 0 && ends.every((fields) => Number(fields[7]) === uid)) return { peer: "gone", doubt: true, reason: "the process at the other end is ending" };
     return { peer: "other", reason: `another process (${holders.length > 0 ? pidList(holders) : "pid unknown"}) accepted the connection to 127.0.0.1:${port}` };
   }
   if (platform === "darwin") {

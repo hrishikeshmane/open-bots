@@ -23,11 +23,13 @@ import {
   localTimeOf,
   NEW_ROUTINE_DRAFT,
   nextRunLine,
+  rebaseDraft,
   relativeAt,
   routineInput,
   routineMarker,
   routineRunsIn,
   routineTitle,
+  sameSchedule,
   scheduleText,
   upcomingRuns,
   waitLine,
@@ -227,9 +229,12 @@ export function RoutineDialog(props: {
   const [shift, setShift] = useState<{ readonly saved: RoutineView; readonly mismatch: ClockMismatch; readonly done: string; readonly created: boolean } | null>(null);
   const ids = { name: useId(), prompt: useId(), time: useId(), every: useId(), at: useId(), zone: useId(), zones: useId() };
 
+  // What the form was filled from, to tell what was edited here from what changed elsewhere.
+  const based = useRef({ initial, zone: defaultZone, catchUp: savedCatchUp });
   // A different routine (or a fresh "new") resets the form.
   useEffect(() => {
     if (!props.open) return;
+    based.current = { initial, zone: defaultZone, catchUp: savedCatchUp };
     setDraft(initial ?? NEW_ROUTINE_DRAFT);
     setMode(initialMode);
     setEventDraft(initialEvent);
@@ -241,6 +246,18 @@ export function RoutineDialog(props: {
     setBusy(null);
     setShift(null);
   }, [props.open, routine?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Its routine changed while it is open (another tab, the Bot itself): a save here must not put the
+  // old name, words or an earlier Pause back, so what was not edited here follows the routine.
+  useEffect(() => {
+    if (!props.open || routine === null || initial === null) return;
+    const from = based.current;
+    if (from.initial === initial && from.zone === defaultZone && from.catchUp === savedCatchUp) return;
+    based.current = { initial, zone: defaultZone, catchUp: savedCatchUp };
+    const zoneEdited = zoneText !== from.zone;
+    setDraft((current) => (from.initial === null ? initial : rebaseDraft(current, from.initial, initial, { keepSchedule: zoneEdited })));
+    if (!zoneEdited && (from.initial === null || sameSchedule(draft, from.initial))) setZoneText(defaultZone);
+    if (catchUp === from.catchUp) setCatchUp(savedCatchUp);
+  }, [props.open, routine, initial, defaultZone, savedCatchUp]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const keep = routine?.schedule.type === "interval" && entry?.when.kind !== "once" ? { keepEveryMs: routine.schedule.everyMs } : {};
   const check = checkDraft(draft, { ...keep, timeZone: routineZone, nowMs: props.nowMs });

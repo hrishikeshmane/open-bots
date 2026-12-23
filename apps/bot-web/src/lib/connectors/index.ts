@@ -9,8 +9,8 @@
  *   useExecutor()               Executor status (configured, reachable, key file, protection…), live
  *                               from the launcher's stream (an older launcher: every 30 s)
  *   useConnectorCatalog()       grantable apps: requirements, linked accounts, classed tools
- *   useConnectorsOverview()     every Bot's grant (Connect apps' "which Bots use each")
- *   useBotConnectors(slug)      one Bot's allowlist and manifest
+ *   useConnectorsOverview()     every Bot's grant (Connect apps' "which Bots use each"), live from the stream
+ *   useBotConnectors(slug)      one Bot's allowlist and manifest, live from the stream
  *   useBotConnectorCatalog(slug) the Bot's manifest as the chat's ConnectorCatalog (or null)
  *   useBotAudit(slug, limit)    the Bot's connector audit, newest first
  *   useBotAccess(slug)          the Bot's "Can access" line (bot-kit botAccess), or null
@@ -174,8 +174,8 @@ function joinBeat(id: string, start: () => () => void): () => void {
   };
 }
 
-/** Re-reads `key` every `refreshMs`, or follows `topic` on the launcher's stream when it can watch it. */
-function startBeat<A>(key: string, control: ReturnType<typeof useLauncherControl>, owner: string | null, fetch: (client: ControlClient) => Promise<ControlResult<A>>, refreshMs: number, topic: string | undefined): () => void {
+/** Re-reads `key` every `refreshMs`, or follows `topic` on the launcher's stream when it can watch it (`onChange`: it said something new). */
+function startBeat<A>(key: string, control: ReturnType<typeof useLauncherControl>, owner: string | null, fetch: (client: ControlClient) => Promise<ControlResult<A>>, refreshMs: number, topic: string | undefined, onChange: (() => void) | undefined): () => void {
   let timer: ReturnType<typeof setInterval> | null = null;
   const poll = () => {
     timer ??= setInterval(() => void load(key, launcherControlClient(control), owner, fetch), refreshMs);
@@ -187,7 +187,10 @@ function startBeat<A>(key: string, control: ReturnType<typeof useLauncherControl
           topic,
           (result) => {
             const current = entry(key);
-            if (current.owner === owner) settle(current, result as ControlResult<A>, "value" in current.state ? (current.state.value as A | null) : null);
+            if (current.owner !== owner) return;
+            const before = "value" in current.state ? (current.state.value as A | null) : null;
+            settle(current, result as ControlResult<A>, before);
+            if (before !== null && result.ok && JSON.stringify(result.value) !== JSON.stringify(before)) onChange?.();
           },
           poll,
           control,
@@ -204,7 +207,7 @@ function startBeat<A>(key: string, control: ReturnType<typeof useLauncherControl
  * snapshot is the entry's state object itself (replaced on every change, stable otherwise), so a
  * change re-renders without any memo the compiler could cache.
  */
-function useResource<A>(key: string | null, fetch: (client: ControlClient) => Promise<ControlResult<A>>, { refreshMs, staleMs = STALE_MS, topic }: { readonly refreshMs?: number; readonly staleMs?: number; readonly topic?: string } = {}): Loadable<A> {
+function useResource<A>(key: string | null, fetch: (client: ControlClient) => Promise<ControlResult<A>>, { refreshMs, staleMs = STALE_MS, topic, onChange }: { readonly refreshMs?: number; readonly staleMs?: number; readonly topic?: string; readonly onChange?: () => void } = {}): Loadable<A> {
   const control = useLauncherControl();
   const owner = ownerOf(control);
   const state = useSyncExternalStore(subscribe, () => {
@@ -218,7 +221,7 @@ function useResource<A>(key: string | null, fetch: (client: ControlClient) => Pr
     const stale = current.owner !== owner || current.state.status !== "ready" || Date.now() - current.loadedAt > staleMs;
     if (stale) void load(key, launcherControlClient(control), owner, fetch);
     if (refreshMs === undefined) return;
-    return joinBeat(`${key}\n${owner}`, () => startBeat(key, control, owner, fetch, refreshMs, topic));
+    return joinBeat(`${key}\n${owner}`, () => startBeat(key, control, owner, fetch, refreshMs, topic, onChange));
     // fetch is a stable function of key for every caller.
   }, [key, owner, refreshMs]);
   return state as Loadable<A>;
@@ -281,13 +284,21 @@ export async function readConnectorCatalog(): Promise<ExecutorCatalog | null> {
   return result.ok ? result.value : null;
 }
 
+/**
+ * A grant is often changed on another screen (given on the computer, asked for on the phone): it is
+ * followed on the launcher's stream (an older launcher: read each minute), and an app given there
+ * was likely connected there too, so the apps are read again with it.
+ */
+const GRANTS_MS = 60_000;
+const appsChanged = () => void refreshConnectors("catalog");
+
 export function useConnectorsOverview(): Loadable<ConnectorsOverview> {
-  return useResource("overview", keyed("overview", (client) => client.connectorsOverview()));
+  return useResource("overview", keyed("overview", (client) => client.connectorsOverview()), { refreshMs: GRANTS_MS, topic: "/v1/connectors", onChange: appsChanged });
 }
 
 export function useBotConnectors(slug: string | null): Loadable<ConnectorsState> {
   const key = slug === null ? null : `bot:${slug}`;
-  return useResource(key, key === null ? () => Promise.reject(new Error("no slug")) : keyed(key, (client) => client.connectors(slug!)));
+  return useResource(key, key === null ? () => Promise.reject(new Error("no slug")) : keyed(key, (client) => client.connectors(slug!)), slug === null ? {} : { refreshMs: GRANTS_MS, topic: `/v1/connectors/${encodeURIComponent(slug)}`, onChange: appsChanged });
 }
 
 /** The Bot's rules manifest as the chat's ConnectorCatalog: cards follow connectors-mcp's classes. */
@@ -624,8 +635,15 @@ export function useAppsLive(): void {
 /** A sign-in finished (its connection is no longer pending): the catalog and the Bots it unlocked, read again. */
 export const connectionSettled = (): Promise<void> => afterWrite().catch(() => undefined);
 
-export async function cancelConnect(id: string): Promise<void> {
-  await launcherControlClient()?.cancelConnection(id);
+/**
+ * Cancels a sign-in: `cancelled` (nothing is saved, or what it saved is removed again), `connected` (it finished and
+ * can't be undone), or `failed` (nobody could be told: it may still finish). `keep`: a finished one stays.
+ */
+export async function cancelConnect(id: string, options: { readonly keep?: boolean } = {}): Promise<{ readonly state: "cancelled" | "failed" } | { readonly state: "connected"; readonly account: { readonly id: string; readonly label: string } | null }> {
+  const result = await launcherControlClient()?.cancelConnection(id, options);
+  if (!result?.ok) return { state: "failed" };
+  void connectionSettled();
+  return result.value.state === "completed" ? { state: "connected", account: result.value.account ?? null } : { state: "cancelled" };
 }
 
 export async function disconnectAccount(app: CatalogApp, requirement: string, account: string): Promise<ActionResult<DisconnectResult>> {

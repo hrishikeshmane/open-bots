@@ -226,7 +226,7 @@ describe("the chat header", () => {
   it("copies a link your other devices open (remote access's address), else says it works on this computer (FLOW-WALK A20)", async () => {
     const written: Array<string> = [];
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void written.push(text) } });
-    for (const [state, expected] of [[null, { title: "Link copied", description: "Link works on this computer." }], ["on", { title: "Link copied" }]] as const) {
+    for (const [state, expected] of [[null, { id: "share-link", title: "Link copied", description: "Link works on this computer." }], ["on", { id: "share-link", title: "Link copied" }]] as const) {
       remote = state === null ? { status: "loading" } : { status: "ready", value: { state, urls: { web: "https://studio.tailnet.ts.net/" } } };
       toast.mockClear();
       await mountShare();

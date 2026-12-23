@@ -108,7 +108,7 @@ export type AppRequestState =
    * The grant doesn't cover what it asked for (or there is none): the editor. `missing`: what it
    * asked for and lacks; `notes`: what the editor will refuse (the sandbox, the ceiling).
    */
-  | { readonly kind: "grant"; readonly label: string; readonly line: string; readonly app: CatalogApp; readonly missing: ReadonlyArray<ToolClassName>; readonly notes: ReadonlyArray<string>; readonly signedIn: boolean }
+  | { readonly kind: "grant"; readonly label: string; readonly line: string; readonly app: CatalogApp; readonly missing: ReadonlyArray<ToolClassName>; /** What it has already. */ readonly classes: ReadonlyArray<ToolClassName>; readonly notes: ReadonlyArray<string>; readonly signedIn: boolean }
   /** Granted, but nobody has signed in to the app yet: Sign in. */
   | { readonly kind: "sign-in"; readonly label: string; readonly line: string; readonly app: CatalogApp }
   /** It has what it asked for: Continue. */
@@ -159,7 +159,7 @@ export function appRequestState(input: {
     }
     if (!input.canAct && acting.length > 0) notes.push(`${capitalize(accessList(acting))} needs the sandbox on this computer: you can give read now.`);
     const line = draft === null ? `${input.botName} has no access to ${label}.` : `${input.botName} can ${accessList(draft.classes)} in ${label}, not ${accessList(missing)}.`;
-    return { kind: "grant", label, line, app, missing, notes, signedIn: app.state === "connected" };
+    return { kind: "grant", label, line, app, missing, classes: draft?.classes ?? [], notes, signedIn: app.state === "connected" };
   }
   if (app.state === "not_connected") return { kind: "sign-in", label, line: `${input.botName} may use ${label}, but nobody has signed in to it yet.`, app };
   if (attention?.action === "reconnect") return { kind: "reconnect", label, line: app.reason === "account_mismatch" ? `${attention.line}.` : `${label}'s sign-in expired. Sign in again and ${input.botName} can use it.`, app };
