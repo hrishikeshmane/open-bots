@@ -76,7 +76,8 @@ export function RowBody(props: { readonly row: RosterRow; readonly time?: string
           <span
             // A line that fills late (a preview arriving) fades in; later text swaps in place.
             className={cn(
-              "block min-h-[18px] min-w-0 flex-1 truncate transition-opacity duration-(--duration-enter) ease-out",
+              // text-left: a right-to-left line still starts under the name, not at the row's far end.
+              "block min-h-[18px] min-w-0 flex-1 truncate text-left transition-opacity duration-(--duration-enter) ease-out",
               row.unread ? "text-foreground" : "text-muted-foreground",
               !row.statusLine && "opacity-0",
             )}

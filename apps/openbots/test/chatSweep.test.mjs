@@ -102,8 +102,8 @@ describe("the chat sweep", () => {
   const logOf = (id) => path.join(logs, `events.${t3ThreadSegment(id)}.log`);
   const exists = (file) => fs.existsSync(file);
 
-  it("lists the Bots to sweep from their stored states (home chats, recorded side chats)", () => {
-    assert.deepEqual(botsToSweep(paths).map(({ botId, projectId, home, homes, chats }) => ({ botId, projectId, home, homes, chats })), [{ botId: "chief", projectId: PROJECT, home: HOME, homes: [HOME, OLD], chats: [SIDE, KEPT_SIDE, LATE] }]);
+  it("lists the Bots to sweep from their stored states (home chats, recorded side chats)", async () => {
+    assert.deepEqual((await botsToSweep(paths)).map(({ botId, projectId, home, homes, chats }) => ({ botId, projectId, home, homes, chats })), [{ botId: "chief", projectId: PROJECT, home: HOME, homes: [HOME, OLD], chats: [SIDE, KEPT_SIDE, LATE] }]);
   });
 
   it("removes what a chat deleted on the server directly left (its sessions, their files, its log), and nothing of the Bot's other chats", async () => {

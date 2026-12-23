@@ -35,6 +35,7 @@ import { MarkdownMath } from "./MarkdownMath";
 import { MarkdownMermaidCodeBlock } from "./MarkdownMermaidCodeBlock";
 import { MarkdownTable } from "./MarkdownTable";
 import { rehypeTextDirection } from "./markdownTextDirection";
+import { rehypeTableDirection } from "./tableDirection";
 import { MENTION_PROPERTY, rehypeMentions } from "./mentions";
 
 /**
@@ -116,8 +117,8 @@ export const BOT_MARKDOWN_REMARK_PLUGINS: PluggableList = [REMARK_MATH, ...CHAT_
 export const BOT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS: PluggableList = [REMARK_MATH, ...CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS];
 
 // T3's chat pipeline (GFM, GitHub alerts, sanitizing) plus our checklist rows, then T3's block
-// direction (#22777): each top-level block reads in the direction of most of its words.
-const REHYPE_PLUGINS = [...CHAT_MARKDOWN_REHYPE_PLUGINS, rehypeChecklists, rehypeTextDirection];
+// direction (#22777): each top-level block reads in the direction of most of its words (a table: of its header row).
+const REHYPE_PLUGINS = [...CHAT_MARKDOWN_REHYPE_PLUGINS, rehypeChecklists, rehypeTableDirection, rehypeTextDirection];
 const NO_MENTIONS: ReadonlyArray<MarkdownMention> = [];
 const CODE_FENCE = /(?:^|\n) {0,3}(?:`{3}|~{3})/;
 const HTTP_URL = /^https?:\/\//i;

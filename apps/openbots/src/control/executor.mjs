@@ -37,7 +37,7 @@ import { BROWSER_BLOCKED_PORTS, portBindError, portHolder } from "../ports.mjs";
 import { cleanEnv } from "../env.mjs";
 import { DEFAULT_T3_PORT, launcherPorts, readEndpoints } from "./endpoints.mjs";
 import { ensureRoot, GuardError, readManaged, removeManaged, resolveManaged, writeManaged } from "./fsguard.mjs";
-import { appDetailView, overviewStatuses } from "./executorShape.mjs";
+import { appDetailView, overviewLinks, overviewStatuses } from "./executorShape.mjs";
 
 /** The Executor release this launcher runs and is tested against (CONNECTORS.md §7). */
 export const EXECUTOR_VERSION = "2.0.0-beta.87";
@@ -794,6 +794,8 @@ export async function executorCatalog(paths, config, { fresh = false } = {}) {
 export async function connectionState(paths, config, id) {
   if (config === null) throw new GuardError(409, "Apps aren't running");
   const connection = seg(id, CONNECTION_ID, "connection id");
+  const over = await cancelledHere(id);
+  if (over !== null) return { connection: id, state: over };
   if (config.mode === "fake") {
     // Same as a real Executor: a completed connection changes the app list (C-001: no stale row).
     const fake = fakeConnectionState(paths, config, id);
@@ -814,12 +816,126 @@ export async function connectionState(paths, config, id) {
   };
 }
 
-export async function cancelConnection(paths, config, id) {
+/**
+ * Sign-ins cancelled in this launcher, by connection: a promise of why it is over ("cancelled", or
+ * "expired" for the page's time limit), or null when it finished after all.
+ * Executor closes a pending one itself; this also covers one that finished first and was undone (Executor
+ * keeps calling that "completed"), and one it couldn't be told about.
+ */
+const cancels = new Map();
+const CANCELS_KEPT = 200;
+/** Why `id` is over when it was cancelled here, else null (a cancel under way is waited for). */
+export const cancelledHere = async (id) => (await cancels.get(id)) ?? null;
+
+/**
+ * What was there before a sign-in finished, by connection: the accounts in the vault, and every link
+ * (`app account`), read right before Executor finishes it. An undo removes only what this shows to be new; one it
+ * knows nothing of (the launcher started since, or the read failed) removes nothing.
+ */
+const priors = new Map();
+const linkOf = (app, account) => `${app} ${account}`;
+const vaultLinks = async (config) => {
+  const overview = await call(config, "GET", "/dashboard/api/overview");
+  if (!Array.isArray(overview?.links)) throw new ExecutorError(502, "Executor didn't say which accounts are linked", "no_links");
+  return overviewLinks(overview).map((link) => linkOf(link.app, link.account));
+};
+
+/** The accounts and links there are now, or null when Executor didn't say. */
+export async function readPrior(config) {
+  try {
+    const [accounts, links] = await Promise.all([call(config, "GET", "/v1/accounts?owner=local"), vaultLinks(config)]);
+    return Array.isArray(accounts) ? { accounts: accounts.map((account) => account?.id), links } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Remembers a `readPrior` for a sign-in that hasn't finished yet. */
+export function rememberPrior(connection, prior) {
+  priors.delete(connection);
+  if (prior === null) return;
+  priors.set(connection, prior);
+  if (priors.size > CANCELS_KEPT) priors.delete(priors.keys().next().value);
+}
+
+/** The authorization servers a provider's browser sign-ins use (none for a key's); null when Executor couldn't say. */
+const issuersOf = (config, provider) =>
+  call(config, "GET", `/v1/oauth-client-issuers?provider=${encodeURIComponent(provider)}`).then(
+    (listed) => (Array.isArray(listed) && listed.every((entry) => typeof entry?.issuer === "string") ? listed.map((entry) => entry.issuer) : null),
+    () => null,
+  );
+
+/**
+ * Whether removing `account` could sign another one out. Executor asks the service to revoke what it removes, and
+ * a service may take that as the person's whole grant to this client (Google does), whichever account or app it
+ * came through. Who signed in isn't known, so any other account of the same authorization server counts, and so
+ * does one whose server can't be told.
+ */
+async function revokesOthers(config, account, accounts) {
+  const { revocation } = await call(config, "GET", `/v1/accounts/${seg(account.id, APP_ID, "account id")}/revocation`);
+  if (revocation === "manual") return false;
+  const others = [...new Set(accounts.filter((other) => other.id !== account.id).map((other) => other.provider))];
+  if (others.length === 0) return false;
+  const [mine, ...theirs] = await Promise.all([account.provider, ...others].map((provider) => issuersOf(config, provider)));
+  return mine === null || mine.length === 0 || theirs.some((issuers) => issuers === null || issuers.some((issuer) => mine.includes(issuer)));
+}
+
+/**
+ * POST /v1/executor/connections/:id/cancel: `{ connection, state, account? }`. A sign-in that finished just
+ * before the Cancel is undone: the account it made is unlinked and removed, the one it took the place of (an app
+ * that takes one account) is linked again, and it is `cancelled`. Only an account that wasn't in the vault, nor
+ * linked to any app, before the sign-in finished is ever removed, and only when that can't sign another one out
+ * (`revokesOthers`). Any other, or one that couldn't be unlinked, is `completed`, with its account: the page says
+ * it is connected. `keep`: a finished one stays (the page's time limit, not a person).
+ */
+export async function cancelConnection(paths, config, id, { keep = false } = {}) {
   if (config === null) throw new GuardError(409, "Apps aren't running");
   const connection = seg(id, CONNECTION_ID, "connection id");
-  if (config.mode === "fake") return fakeCancel(paths, config, id);
-  await call(config, "POST", `/v1/account-connections/${connection}/cancel`, { body: {} });
-  return { connection: id, state: "cancelled" };
+  const ended = config.mode === "fake" ? Promise.resolve().then(() => fakeCancel(paths, config, id, { keep })) : cancelAndUndo(config, id, connection, { keep });
+  // One Executor couldn't be told about counts as cancelled: its late answer is refused here.
+  cancels.delete(id);
+  const why = keep ? "expired" : "cancelled";
+  cancels.set(id, ended.then((value) => (value.state === "completed" ? null : why), () => (keep ? null : why)));
+  if (cancels.size > CANCELS_KEPT) cancels.delete(cancels.keys().next().value);
+  return ended;
+}
+
+async function cancelAndUndo(config, id, connection, { keep }) {
+  const value = await call(config, "POST", `/v1/account-connections/${connection}/cancel`, { body: {} });
+  if (value?.state?.status !== "completed") return { connection: id, state: "cancelled" };
+  const { account } = value.state;
+  if (!isRecord(account) || typeof account.id !== "string") throw new ExecutorError(502, "Executor finished the sign-in without saying which account", "no_account");
+  invalidateCatalog();
+  const connected = { connection: id, state: "completed", app: value.target?.app ?? null, requirement: value.target?.requirement ?? null, account: { id: account.id, label: account.label ?? account.id } };
+  if (keep || (value.reconnectAccount ?? null) !== null) return connected;
+  const prior = priors.get(id);
+  if (prior === undefined || prior.accounts.includes(account.id) || prior.links.some((link) => link.endsWith(` ${account.id}`))) return connected;
+  const app = seg(value.target?.app, APP_ID, "app id");
+  const requirement = seg(value.target?.requirement, NAME, "requirement");
+  const scope = value.target?.scope === "app" ? "app" : "user";
+  const linkRoute = (accountId) => `/dashboard/api/apps/${app}/accounts/${scope}/${requirement}/${seg(accountId, APP_ID, "account id")}`;
+  const gone = (error) => {
+    if (error?.status !== 404) throw error;
+  };
+  try {
+    const [links, accounts] = await Promise.all([vaultLinks(config), call(config, "GET", "/v1/accounts?owner=local")]);
+    const now = new Set(links);
+    const made = accounts.find((other) => other.id === account.id);
+    // Used by another app since: no longer only this sign-in's.
+    if ([...now].some((link) => link.endsWith(` ${account.id}`) && link !== linkOf(value.target.app, account.id))) return connected;
+    if (made !== undefined && (await revokesOthers(config, made, accounts))) return connected;
+    // An app that takes one account let go of the one it had: linking that one again unlinks this one.
+    const apps = await call(config, "GET", "/v1/apps?owner=local");
+    const takesOne = apps.find((candidate) => candidate.id === value.target.app)?.requirements?.accounts?.[requirement]?.cardinality === "one";
+    const replaced = takesOne ? accounts.find((other) => other.provider === made?.provider && prior.links.includes(linkOf(value.target.app, other.id)) && !now.has(linkOf(value.target.app, other.id))) : undefined;
+    if (replaced !== undefined) await call(config, "PUT", linkRoute(replaced.id));
+    else await call(config, "DELETE", linkRoute(account.id)).catch(gone);
+  } catch {
+    return connected;
+  }
+  await call(config, "DELETE", `/v1/accounts/${seg(account.id, APP_ID, "account id")}?owner=local`).catch(gone);
+  invalidateCatalog();
+  return { connection: id, state: "cancelled", undone: true };
 }
 
 /**
@@ -966,7 +1082,16 @@ function fakeConnectionState(paths, config, id) {
   return { connection: id, state: record.state, app: record.app, requirement: record.requirement, ...(record.accountId ? { account: { id: record.accountId, label } } : {}) };
 }
 
-function fakeCancel(paths, config, id) {
+function fakeCancel(paths, config, id, { keep }) {
+  // A sign-in inside OpenBots (executorSignIn.mjs fakeStart), waiting for its key or finished.
+  const fixture = readFixture(config);
+  const signIn = (fixture.signIns ?? []).find((entry) => entry.connection === id);
+  if (signIn) {
+    if (signIn.linked && (keep || signIn.account)) return { connection: id, state: "completed", app: signIn.app, requirement: signIn.requirement, account: { id: signIn.linked, label: fixture.accountInfo?.[signIn.linked]?.label ?? signIn.linked } };
+    writeFixture(config, { ...fixture, signIns: fixture.signIns.filter((entry) => entry !== signIn) });
+    if (signIn.linked) fakeDisconnect(paths, config, { app: signIn.app, requirement: signIn.requirement, account: signIn.linked });
+    return { connection: id, state: "cancelled", ...(signIn.linked ? { undone: true } : {}) };
+  }
   const list = readConnections(config);
   const record = list.find((entry) => entry.connection === id);
   if (!record) throw new GuardError(404, "Executor: no such connection");

@@ -18,7 +18,7 @@
 // "Copy details"). Nothing here grants an app to a Bot.
 import * as crypto from "node:crypto";
 
-import { executorRequest, invalidateCatalog, readFakeFixture, validateLocalOrigin, writeFakeFixture } from "./executor.mjs";
+import { cancelledHere, executorRequest, invalidateCatalog, readFakeFixture, readPrior, rememberPrior, validateLocalOrigin, writeFakeFixture } from "./executor.mjs";
 import { GOOGLE_ISSUER, keyFamily, MICROSOFT_ISSUERS, requirementView } from "./executorShape.mjs";
 import { allowedHttpOrigins, restartSidecar, updateManagedConfig } from "./executorSidecar.mjs";
 import { GuardError } from "./fsguard.mjs";
@@ -257,10 +257,18 @@ export function parseCallbackUrl(raw, { allowed = () => false } = {}) {
   return url;
 }
 
+/** A sign-in cancelled in OpenBots (or timed out there), whatever its window said later. */
+function overHere(why, target = {}) {
+  const error = refuse(409, why === "cancelled" ? "this sign-in was cancelled" : "this sign-in is over", why);
+  error.detail = target;
+  return error;
+}
+
 /**
  * POST /v1/executor/sign-in/complete { callbackUrl }: our return page posts the URL it landed on.
  * The service said no (`error=`): its code, and the sign-in is cancelled. Otherwise Executor finds
- * the connection by its `state` and completes it: `{ account, app, appName, connection }`.
+ * the connection by its `state` and completes it: `{ account, app, appName, connection }`. One cancelled in
+ * OpenBots meanwhile (its window was left open) is `cancelled`, never finished.
  */
 export async function completeSignIn(paths, config, body, { allowed }) {
   if (config === null) throw new GuardError(409, "Apps aren't running", "executor_off");
@@ -269,6 +277,12 @@ export async function completeSignIn(paths, config, body, { allowed }) {
   const found = await executor(config, "POST", "/v1/account-connections/oauth/find", { body: { owner: OWNER, callbackUrl: url.href } });
   if (!isRecord(found) || typeof found.id !== "string") throw new GuardError(409, "this sign-in is over", "expired");
   const target = { app: found.target?.app ?? null, appName: found.target?.name ?? null, connection: found.id };
+  const over = async () => {
+    const why = await cancelledHere(found.id);
+    if (why !== null) throw overHere(why, target);
+  };
+  await over();
+  if (found.state?.status === "cancelled") throw overHere("cancelled", target);
   const said = url.searchParams.get("error");
   if (said) {
     await executor(config, "POST", `/v1/account-connections/${encodeURIComponent(found.id)}/cancel?owner=${OWNER}`, { body: {} }).catch(() => null);
@@ -276,11 +290,16 @@ export async function completeSignIn(paths, config, body, { allowed }) {
     error.detail = { ...error.detail, ...target };
     throw error;
   }
+  // While it still waits (its page loaded twice finds it finished: the account is no longer new).
+  if (found.state?.status === "pending") rememberPrior(found.id, await readPrior(config));
   try {
     const account = await executor(config, "POST", "/v1/account-connections/oauth/complete", { body: { connection: found.id, owner: OWNER, callbackUrl: url.href } });
     invalidateCatalog();
+    // Cancelled as it finished: the account is gone again.
+    await over();
     return { ...target, account: { id: String(account?.id ?? ""), label: String(account?.label ?? account?.id ?? "") } };
   } catch (error) {
+    if (error instanceof GuardError && error.code === "expired") await over();
     if (error instanceof GuardError) error.detail = { ...(error.detail ?? {}), ...target };
     throw error;
   }
@@ -328,8 +347,15 @@ export async function submitSignIn(paths, config, body) {
       if (checked?.status === "upstream_unavailable" || checked?.status === "check_failed") throw refuse(409, "couldn't check the key", "check_failed", checked.message ?? checked.status);
     }
   }
+  const prior = await readPrior(config);
+  // One already finished is refused below, and what is there now is no longer from before it.
+  const waiting = await executor(config, "GET", `/v1/account-connections/${encodeURIComponent(connection)}?owner=${OWNER}`);
+  if (waiting?.state?.status === "pending") rememberPrior(connection, prior);
   const account = await executor(config, "POST", "/v1/account-connections/submit", { body: { connection, owner: OWNER, method, fields, ...(label ? { label } : {}) } });
   invalidateCatalog();
+  // Cancelled as it was saved: the account is gone again.
+  const why = await cancelledHere(connection);
+  if (why !== null) throw overHere(why);
   return { account: { id: String(account?.id ?? ""), label: String(account?.label ?? account?.id ?? "") } };
 }
 
@@ -445,14 +471,15 @@ function fakeStart(config, { app, requirement, account, method }) {
 function fakeLink(config, connection) {
   const fixture = readFakeFixture(config);
   const record = (fixture.signIns ?? []).find((entry) => entry.connection === connection);
-  if (!record) throw new GuardError(409, "this sign-in is over", "expired");
+  if (!record || record.linked) throw new GuardError(409, "this sign-in is over", "expired");
   const app = fixture.apps.find((candidate) => (candidate.id ?? `app_${candidate.slug}`) === record.app);
   const accountId = record.account ?? `acc_fake_${crypto.randomBytes(4).toString("hex")}`;
   const linked = app.accounts?.[record.requirement] ?? [];
   fixture.accountInfo = { ...(fixture.accountInfo ?? {}), [accountId]: fixture.accountInfo?.[accountId] ?? { label: linked.length === 0 ? `${app.name ?? app.slug} (fake)` : `Account ${linked.length + 1}`, provider: `prv_fake_${app.slug}`, method: "fake", createdAt: new Date().toISOString() } };
   app.accounts = { ...(app.accounts ?? {}), [record.requirement]: [...new Set([...linked, accountId])] };
   if (app.failWith === "AccountRequired" || /OAuth|Credentials|AccountNotFound|Reconnect/.test(app.failWith ?? "")) delete app.failWith;
-  fixture.signIns = fixture.signIns.filter((entry) => entry.connection !== connection);
+  // Kept: a Cancel that comes just after it undoes it (executor.mjs fakeCancel).
+  record.linked = accountId;
   writeFakeFixture(config, fixture);
   return { id: accountId, label: fixture.accountInfo[accountId].label };
 }

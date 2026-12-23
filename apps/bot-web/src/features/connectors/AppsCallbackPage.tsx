@@ -56,7 +56,7 @@ export function AppsCallbackPage() {
       if (result.ok) {
         const app = result.value.app ?? null;
         setOutcome({ kind: "done", app, appName: result.value.appName ?? null, account: result.value.account.label });
-        if (app !== null) tell({ type: "signed-in", app, account: result.value.account });
+        if (app !== null) tell({ type: "signed-in", app, account: result.value.account, ...(result.value.connection ? { connection: result.value.connection } : {}) });
         window.setTimeout(() => {
           if (back.current !== null) window.location.replace(back.current.path);
           else window.close();
@@ -68,7 +68,7 @@ export function AppsCallbackPage() {
       const appName = typeof detail.appName === "string" ? detail.appName : null;
       const line = signInErrorLine(result.code, { app: appName ?? "The app", provider: appName ?? "" });
       setOutcome({ kind: "failed", app, appName, line: line.line, quiet: line.quiet === true });
-      tell({ type: "sign-in-failed", app, code: result.code, ...(result.raw ? { raw: result.raw } : {}) });
+      tell({ type: "sign-in-failed", app, code: result.code, ...(result.raw ? { raw: result.raw } : {}), ...(typeof detail.connection === "string" ? { connection: detail.connection } : {}) });
     });
   }, []);
 

@@ -72,6 +72,11 @@ export const WATCHABLE = Object.freeze({
   // Rooms' files (writeRoomSpec and writeRoomState mark), a seat waiting on a card (the room host
   // marks), Bot names (RELATED); the budget's day: DEADLINES. The backstop is for a hand edit.
   "GET /v1/rooms": BACKSTOP_MS,
+  // Which apps each Bot has: their files mark every write (connectors.mjs); whether an acting app may
+  // run also depends on the Bots' settings (RELATED). The backstop is for a hand edit, and for a Bot
+  // the launcher holds or lets go as it checks those settings.
+  "GET /v1/connectors": BACKSTOP_MS,
+  "GET /v1/connectors/:bot": BACKSTOP_MS,
   // Executor itself (up, down, its own config), and `openbots executor` in its own process.
   "GET /v1/executor": 30_000,
 });
@@ -109,6 +114,8 @@ export const RELATED = Object.freeze([
   [(segments) => segments[1] === "bots" && (segments[3] === "state" || segments[3] === "folder"), [["v1", "channels"], ["v1", "rooms"], ["v1", "handoffs"]]],
   // The owner's zone: handoffs' daily caps, a room's day, each Bot's limits day.
   [(segments) => segments[1] === "routines" && segments[2] === "clock", [["v1", "handoffs"], ["v1", "rooms"], ["v1", "bots", "*", "limits"]]],
+  // The Bots' settings: whether an app that writes or sends may run (the sandbox, the owner's opt-in).
+  [(segments) => segments[1] === "bots-provider", [["v1", "connectors"]]],
   // The limits every Bot starts from.
   [(segments) => segments[1] === "limits", [["v1", "bots", "*", "limits"]]],
 ]);

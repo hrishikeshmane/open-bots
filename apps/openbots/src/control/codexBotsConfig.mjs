@@ -271,7 +271,7 @@ export function ensureFolderConfigs(folders, { tempDirs } = {}) {
 }
 
 /** How long a pass over the Bot folders may hold the launcher's thread before it gives it back. */
-const SLICE_MS = 10;
+const SLICE_MS = 4;
 /** Resolves at once while the pass holds the thread for less than SLICE_MS since it last gave it back, else after a turn of it. */
 function breather() {
   let since = performance.now();
@@ -1034,7 +1034,7 @@ function ensurePrepare(paths, options) {
 async function ensurePrepareAsync(paths, options) {
   const codex = prepareCodex(paths, options);
   const codexVersion = options.versionRun ? installedCodexVersion(codex.codex, { env: options.env, run: options.versionRun }) : await installedCodexVersionAsync(codex.codex, { env: options.env });
-  const head = prepareFolders(paths, codex, codexVersion);
+  const head = await prepareFoldersAsync(paths, codex, codexVersion);
   head.problems.push(...(await ensureFolderConfigsAsync(head.botFolders, { tempDirs: botFolderTempDirs(paths) })));
   return prepareTailAsync(paths, head, await scanCodexFoldersAsync(head.botFolders));
 }
@@ -1074,7 +1074,27 @@ function prepareCodex(paths, { env, trial, freshTrial }) {
  * old for Bots" (codexFloor.mjs): read by the ensure, which already runs Codex, so a status read
  * never runs it (codexBotsInfo checks the binary is still the same one).
  */
-function prepareFolders(paths, { env, trial, freshTrial, now, state, problems, built, codex }, codexVersion) {
+function prepareFolders(paths, codex, codexVersion) {
+  const steps = folderSteps(paths, codex, codexVersion);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** prepareFolders with the thread given back between folders: each one's real path is several reads. */
+async function prepareFoldersAsync(paths, codex, codexVersion) {
+  const breathe = breather();
+  const steps = folderSteps(paths, codex, codexVersion);
+  let step = steps.next();
+  while (!step.done) {
+    await breathe();
+    step = steps.next();
+  }
+  return step.value;
+}
+
+/** prepareFolders' one pass: it pauses (yields) before each folder. */
+function* folderSteps(paths, { env, trial, freshTrial, now, state, problems, built, codex }, codexVersion) {
   const codexDir = codex === null ? null : path.dirname(codex.realpath);
   const executorPaths = executorDenyPaths(paths, { dev: paths.dev === true });
   const denies = codexReadDenies(paths, { executorPaths, keep: [codexDir, paths.codexZdotdir].filter(Boolean) });
@@ -1082,7 +1102,13 @@ function prepareFolders(paths, { env, trial, freshTrial, now, state, problems, b
   for (const entry of denies.placeholders) {
     problems.push(`${entry} is an empty read-only file, the mount point a Codex sandbox left for a deny on a missing path (OpenBots before 2026-10-16 denied missing paths). If you never made it, remove it: rm ${entry}`);
   }
-  const botFolders = unique(botFolderPaths(paths).map(canonicalPath));
+  yield;
+  const real = [];
+  for (const folder of botFolderPaths(paths)) {
+    yield;
+    real.push(canonicalPath(folder));
+  }
+  const botFolders = unique(real);
   return { env, trial, freshTrial, now, state, problems, built, codex, codexVersion, denies, botFolders };
 }
 

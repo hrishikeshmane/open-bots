@@ -206,13 +206,14 @@ export function admitTap(input: {
   return capRefusal({ records: input.records, from: record.source.botId, to: record.target.botId, fromName: input.fromName, toName: input.toName, settings: input.settings, nowMs: input.nowMs, timeZone: input.timeZone, excludeId: record.id });
 }
 
-/** The target's handoff run ended: the record's next state and answer. `apps`: connector apps the run called. */
+/** The target's handoff run ended: the record's next state and answer. `apps`: connector apps the run called; `restarted`: a restart of OpenBots cut it (chat `isServerCutNotice`). */
 export function onRunFinished(
   record: HandoffRecord,
-  input: { readonly status: string; readonly reply: { readonly itemId: string; readonly text: string } | null; /** The run's failed error item's message, if any. */ readonly error?: string | null; readonly runId: string; readonly usedApps: ReadonlyArray<string>; readonly nowIso: string; readonly targetName: string },
+  input: { readonly status: string; readonly reply: { readonly itemId: string; readonly text: string } | null; /** The run's failed error item's message, if any. */ readonly error?: string | null; readonly restarted?: boolean; readonly runId: string; readonly usedApps: ReadonlyArray<string>; readonly nowIso: string; readonly targetName: string },
 ): HandoffRecord {
   if (record.state !== "working") return record;
   const at = { updatedAt: input.nowIso };
+  if (input.restarted === true && input.status !== "completed") return { ...record, ...at, state: "done", reason: `OpenBots restarted before ${input.targetName} finished; nothing goes back.` };
   if (input.status === "interrupted" || input.status === "cancelled") return { ...record, ...at, state: "stopped", reason: `Stopped in ${input.targetName}'s chat.` };
   if (input.status !== "completed") return { ...record, ...at, state: "done", reason: input.status === "failed" ? (modelUnavailable(input.error) ? `${input.targetName} failed: model not available; nothing goes back.` : `${input.targetName} stopped with an error; nothing goes back.`) : `${input.targetName} stopped before it finished; nothing goes back.` };
   if (!record.reply) return { ...record, ...at, state: "done", reason: null };

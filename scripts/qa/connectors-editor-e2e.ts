@@ -6,8 +6,9 @@
 //   - add Gmail → Save (read) → `grant-saved`;
 //   - "Allow anyway…" → its dialog (the warning) → allowed → toggle send → the row carries its
 //     weight → Save → `grant-saved`;
-//   - the opt-in goes away behind the page's back (another tab): an acting Save is refused by
-//     the launcher (`sandbox_required`), the error offers the opt-in;
+//   - the opt-in goes away behind the page's back (another tab) with an unsaved change on: the page
+//     says it is paused by itself, keeps the change, offers both ways out and can't save; an acting
+//     grant that reaches the launcher all the same is refused (`sandbox_required`);
 //   - reload: the Bot is paused (its saved grant acts), "Make it read-only" → Save → saved;
 //   - add Calendar → Save → Remove it alone (one click) → only Gmail is left (checked through
 //     the control API) → "Remove all apps" → `grant-revoked`.
@@ -233,13 +234,14 @@ try {
     { eval: `(() => { const row = ${q(`${card("gmail")} [data-testid=grant-class][data-class=outbound]`)}; return String(row.className.includes('bg-warning-surface/40') && !!row.querySelector('[data-testid=class-chips] [data-class=outbound]')); })()` }, // 10
     { click: "[data-testid=save-grants]" },
     until(`${q("[data-testid=grant-saved]")}?.textContent`), // 11
-    // Another tab stops allowing it: this page still thinks it may act; the launcher refuses.
-    { eval: inPageControl("PUT", "/v1/bots-provider/options", { unsandboxedConnectors: false }) }, // 12
+    // Another tab stops allowing it while a change waits here to be saved: this page hears of it.
     { click: `${card("gmail")} [data-testid=grant-write]` },
-    { sleep: 300 },
-    { click: "[data-testid=save-grants]" },
-    until(`${q("[data-testid=grant-error]")}?.dataset.code`), // 13
-    { eval: `${q("[data-testid=grant-error]")}?.textContent ?? 'none'` }, // 14
+    { waitFor: "[data-testid=grant-dirty]" },
+    { eval: inPageControl("PUT", "/v1/bots-provider/options", { unsandboxedConnectors: false }) }, // 12
+    until(`${q("[data-testid=sandbox-notice]")}?.textContent.includes('Apps are paused') && ${q("[data-testid=allow-unsandboxed]")} !== null && ${q("[data-testid=make-read-only]")} !== null && ${isChecked(`${card("gmail")} [data-testid=grant-write]`)} === 'true' && ${isDisabled("[data-testid=save-grants]")} === 'true'`), // 13
+    ...photo("withdrawn"),
+    // One that reaches the launcher all the same (a page that hasn't heard yet).
+    { eval: inPageControl("PUT", `/v1/connectors/${slug}/grants`, { version: 1, apps: [{ slug: "gmail", classes: ["read", "write", "outbound"] }] }) }, // 14
     // Reloaded: paused (its saved grant can send), and the way out.
     { goto: page },
     { waitFor: "[data-testid=grant-editor]" },
@@ -286,8 +288,8 @@ try {
   check("an on send row carries its weight (tint and chip)", e[10] === "true", e[10]);
   check("Save (read + send) → saved", /^Saved: /.test(e[11] ?? ""), e[11]);
   check("the opt-in is withdrawn behind the page's back", (e[12] ?? "").startsWith("200"), e[12]?.slice(0, 40));
-  check("an acting save is refused by the launcher (sandbox_required)", e[13] === "sandbox_required", e[13]);
-  check("…and the error offers the opt-in", (e[14] ?? "").includes("Allow anyway"), e[14]);
+  check("…the page says it is paused by itself, keeps the unsaved change, offers both ways out, and can't save", e[13] === "true", e[13]);
+  check("an acting save that reaches the launcher is refused (sandbox_required)", /^409 .*"code":"sandbox_required"/.test(e[14] ?? ""), e[14]);
   check("reloaded: paused, with 'Make it read-only'", e[15] === "true", e[15]);
   check("paused: the Read row says it waits with the rest (no apps run, reads included)", e[16] === "Paused with the rest of this grant.", e[16]);
   check("made read-only → saved", /^Saved: /.test(e[17] ?? ""), e[17]);

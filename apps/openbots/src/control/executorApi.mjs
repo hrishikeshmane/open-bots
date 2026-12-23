@@ -13,7 +13,7 @@
 //   GET    /v1/executor/icons/:file                    an app icon from our origin (cached)
 //   GET    /v1/executor/live                           SSE: apps' status as Executor pushes it, and OpenBots' own changes
 //   GET    /v1/executor/connections/:id                { state: pending|completed|expired|cancelled } (completed refreshes Bots)
-//   POST   /v1/executor/connections/:id/cancel
+//   POST   /v1/executor/connections/:id/cancel {keep?} → cancelled, or completed with its account when it can't be undone
 //   POST   /v1/executor/disconnect {app,requirement,account}  unlink (and delete when unused); refreshes Bots
 //   POST   /v1/executor/turn-on {}                     get apps ready: set up (managed), install the pinned release and start Executor, in the background
 //                                                     (`turnOn.progress`); the launcher's start runs the same step unless apps are off
@@ -98,8 +98,11 @@ export function executorRoutes({ paths, readJson, query, executorConfig, executo
       return state;
     }],
     ["POST", ["v1", "executor", "connections", ":id", "cancel"], async (request, params) => {
-      await readJson(request);
-      return Executor.cancelConnection(paths, executorConfig(), params.id);
+      const body = await readJson(request, 1024);
+      const ended = await Executor.cancelConnection(paths, executorConfig(), params.id, { keep: body?.keep === true });
+      // Undone, or finished after all: Bots granted the app follow, as after a Disconnect or a sign-in.
+      if (ended.state === "completed" || ended.undone) ended.refreshed = await Grants.refreshGrants(paths, {}, { dev: paths.dev });
+      return ended;
     }],
     ["POST", ["v1", "executor", "disconnect"], async (request) => {
       const result = await Executor.disconnect(paths, executorConfig(), await readJson(request));
