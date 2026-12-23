@@ -176,6 +176,8 @@ export function HandoffCard(props: {
   readonly link?: ReactNode;
   /** In the decisions dock with others waiting: its place, "1/2" (after the status). */
   readonly count?: string | null;
+  /** It may still change elsewhere: not drawn while the tab catches up (bot-web styles/index.css). */
+  readonly launcherFed?: boolean;
 }) {
   const { view } = props;
   const labels = ACTION_LABEL(view);
@@ -214,7 +216,7 @@ export function HandoffCard(props: {
   const shownActions = props.actions.filter((action) => action !== "always");
   const footerActions = [...shownActions.filter((action) => !isPrimary(action)), ...shownActions.filter(isPrimary)];
   return (
-    <ChatCard data-state={view.tone} data-testid="handoff-card" tone={view.tone === "refused" ? "error" : "default"}>
+    <ChatCard data-launcher-fed={props.launcherFed ? "" : undefined} data-state={view.tone} data-testid="handoff-card" tone={view.tone === "refused" ? "error" : "default"}>
       <ChatCardHeader
         icon={<WaypointsIcon />}
         subtitle={
@@ -451,12 +453,14 @@ export function HandoffAnswerLine(props: {
   /** A quiet line where the actions would be ("Answer handoffs on your computer."). */
   readonly hint?: string | null;
   readonly fromName: string;
+  /** As the card's. */
+  readonly launcherFed?: boolean;
   readonly onAction?: (action: HandoffCardAction) => void;
 }) {
   const status = useFocusAfterTap(props.busy);
   return (
     // Phones: Send back takes its own row, so a long Bot name never makes it taller than Keep here (QA v0.4 B15).
-    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground max-md:text-13 max-md:[&>[data-tone]]:basis-full" data-testid="handoff-answer-row">
+    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground max-md:text-13 max-md:[&>[data-tone]]:basis-full" data-launcher-fed={props.launcherFed ? "" : undefined} data-testid="handoff-answer-row">
       <CornerDownRightIcon aria-hidden className="size-3.5 text-faint" />
       <span className="outline-none" data-testid="handoff-answer-status" ref={status} role="status" tabIndex={-1}>
         {props.text}

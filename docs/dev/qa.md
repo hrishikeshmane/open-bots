@@ -40,6 +40,7 @@ fail](#checks-that-sometimes-fail).
 | `codex-held-update-e2e.ts` | `--only codex-held-update` | A Codex Bot's reply and what writes its instance meanwhile, through the real server and native Codex (stub model that holds a reply until the script lets it go) in a sealed namespace: Codex moves to another folder mid-reply, the launcher says it holds that update, Set up pressed in Settings says a Codex Bot is replying and writes nothing, the reply finishes, the PATH is written once after it; Set up pressed as the computer's bubblewrap becomes one OpenBots does not take: the stop goes in at once, the reply ends, no turn runs anything; Set up's answer delayed until after the stop went in: it writes a PATH from before it, a turn still runs nothing, and the next look puts the stop back. Skips (exit 2) without a namespace or native Codex | the suite; needs the built web app | 5 min (load 8-15, suite) |
 | `codex-honesty-e2e.ts` | `--only codex-honesty` | A Codex Bot says what it did (stub model); the same skip | the suite | 69 s (load 6-8, suite) |
 | `cache-bfcache-e2e.ts` | `--only cache-bfcache` | The cold-start cache after a page left while it was still opening it (a full Chrome: skips, exit 2, with only the headless shell) | the suite | 94 s (load 12-7, suite) |
+| `tabs-let-go-e2e.ts` | `--only tabs-let-go` | Many OpenBots tabs in one browser: which hold a connection to the launcher, a tab shown again, nine windows in view (a full Chrome with real tabs: skips, exit 2, with only the headless shell) | the suite | 108 s (load 9-14) |
 | `cold-cache-e2e.ts` | `--only cold-cache` | The cold-start cache | the suite | 2 min (load 6-10, suite) |
 | `computer-e2e.ts` | `--only computer` | Computer use phases 1 and 2 (stub model) | the suite | 2 min (load 8-9, suite) |
 | `connect-claude-e2e.ts` | `--only connect-claude` | Connect Claude offline: no CLI to Connected | the suite | 76 s (load 7-9, suite) |
@@ -176,6 +177,7 @@ fail](#checks-that-sometimes-fail).
 | `browser.mjs` | `node scripts/qa/browser.mjs --steps FILE` | Headless Chrome steps runner (used by most scripts); a `goto` that changes only the #hash returns at once, as `cdp.mjs` does (it fires no load event) | used by other scripts | runs inside the scripts that use it |
 | `cdp.mjs` | imported | DevTools-protocol driver | used by other scripts | runs inside the scripts that use it |
 | `findChrome.mjs` | imported | Which Chrome the scripts drive | used by other scripts | runs inside the scripts that use it |
+| `fullChrome.mjs` | imported | A full Chrome that starts here, for real tabs and the back/forward cache | used by other scripts | runs inside the scripts that use it |
 | `dbus-reaper.mjs` | imported | Stops a QA browser's leaked dbus-daemon | used by other scripts | runs inside the scripts that use it |
 | `chromeProfile.mjs` | imported | The QA browsers' flags and seeded throwaway profile: none of a full Chrome's own calls home; `removeChromeProfile` removes the profile and the one-instance folder (`com.google.Chrome.XXXXXX`) a full Chrome makes for it in the temp dir, which a killed Chrome never removes | used by other scripts | runs inside the scripts that use it |
 | `removeState.mjs` | imported | How every QA script removes the scratch it made (`removeState(dir)`): Node's own retries, read-only parts made writable; a folder it still cannot remove is one `state left:` line naming what is left and the process that holds it, never a throw after the result line (the suite counts it: "scratch left" in `e2e-all.mjs`) | used by other scripts | runs inside the scripts that use it |
@@ -1216,6 +1218,18 @@ another tab's upgrade, which then gives up), the case only the open's Web Lock c
 needs a Chrome that keeps pages in the back/forward cache: `$OPEN_BOTS_CHROME`, else the newest
 Playwright full Chromium that starts here, else an installed Chrome; the headless shell never keeps
 one (`BackForwardCacheDisabledForDelegate`), and with no full Chrome the script exits 2.
+
+## Many OpenBots tabs in one browser
+
+`node scripts/qa/tabs-let-go-e2e.ts [--t3-port 4961 --control-port 4962 --web-port 5361] [--cost SECONDS] [--only-cost] [--out DIR] [--keep]`
+runs a private stack and a full Chrome with real tabs (`cdp.mjs` `newPage({ tab: true })`; each hides
+the one before, which the headless shell can't do). Nine tabs of one window: only the one in view
+holds a stream, Settings in it gets every answer, six times back and forth between two tabs opens and
+closes nothing. A handoff answered elsewhere while its tab was hidden: every frame drawn after the tab
+is shown is read, and none may offer its buttons. A discarded tab gives its place up. Then nine windows,
+all in view: four hold a stream, five say why, the chat of one without a place is live, and another gets
+its place when one is closed, crashes, is hidden or is put away for Back. `--cost 60` counts what nine
+tabs ask of the launcher in that time, and its CPU.
 
 ## Every e2e script in one run, and exploratory walks
 

@@ -400,6 +400,11 @@ version with rough edges.
   Connect apps' status. A Bot that has used its saved rules thousands of times no longer slows it.
 - A page you come back to with Back or Forward no longer keeps its old connections open, so going
   back and forth can't stall the next page.
+- **Many OpenBots tabs in one browser work.** From the seventh tab on, Settings and the Bots' lists
+  used to wait for ever, because each open tab kept a connection and a browser has six. A tab you
+  don't see now lets go of its own and catches up when you come back; the count in its title can be a
+  minute old. With more than four in view at once, one says that its updates come late, and why. Tabs
+  left open from before this update still hold theirs: reload or close them.
 - Opening a Bot's panel no longer freezes OpenBots for a moment. An open tab no longer slowly
   gathers memory, and several tabs in one browser no longer hang on "Connecting to OpenBots…".
 - With a chat open, OpenBots uses about a third of the processor time it did.
