@@ -155,6 +155,20 @@ try {
   check("New Bot names the same command (one source, after /openbots.json loaded)", newBotCommand === homeCommand, { newBotCommand, homeCommand });
   check("a reload keeps the same code (no second request)", sameCode === code, { sameCode, code });
   await shoot(asker, "02-unpaired-new-bot");
+  // The window made narrow and wide again: another screen shows the code each time, and each takes the
+  // same request over. The gaps are around the second a screen that went waits for the next one.
+  await asker.goto(`${web}/`);
+  await asker.waitFor("[data-testid=connect-browser-code]", { timeout: 30_000 });
+  const resized: Array<string> = [];
+  for (const gap of [500, 700, 850, 1_000]) {
+    for (const width of [390, 1440]) {
+      await asker.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 });
+      await sleep(width === 390 ? gap : 1_500);
+    }
+    await asker.waitFor("[data-testid=connect-browser-code]", { timeout: 30_000 });
+    resized.push(await text(asker, "[data-testid=connect-browser-code]"));
+  }
+  check("a window made narrow and wide again keeps the same code", resized.every((shown) => shown === code), { resized, code });
 
   // The computer's browser asks for the code; a wrong one is refused, the right one connects.
   await desk.waitFor("[data-testid=browser-request-dialog]", { timeout: 20_000 });

@@ -164,9 +164,21 @@ export function Section(props: {
  * What a connectors page shows until Executor can be used: the pairing hint without a launcher
  * token; until Executor is set up (or while it sets up), `notConfigured` (Connect apps: the grid,
  * whose first Connect sets apps up). Children render when it is configured (down or not: pages show that themselves).
+ *
+ * Both are drawn in the one wrapper, so a page that draws the same thing for both (Connect apps)
+ * is not thrown away when apps become ready, with what a person typed there. And once the children
+ * have been shown they stay, also when apps stop or start again, for the same reason (a Bot's
+ * unsaved choices). Another computer, or no token for this one, starts over: a key typed for one
+ * computer is never left on screen for another.
  */
 export function ExecutorGate(props: { readonly executor: Loadable<ExecutorStatus>; readonly notConfigured: (status: ExecutorStatus) => ReactNode; readonly children: (status: ExecutorStatus) => ReactNode }) {
   const { executor } = props;
+  const [opened, setOpened] = useState(false);
+  const known = "value" in executor ? executor.value : null;
+  // Not set up, or the launcher is getting apps ready now.
+  const ready = known !== null && known.configured && !(known.turnOn?.state === "starting" && !known.reachable);
+  if (ready && !opened) setOpened(true);
+  if (known === null && opened) setOpened(false);
   if (executor.status === "no-control") {
     return (
       <Notice testId="connectors-needs-control" title="Open OpenBots from your computer">
@@ -174,8 +186,7 @@ export function ExecutorGate(props: { readonly executor: Loadable<ExecutorStatus
       </Notice>
     );
   }
-  const status = "value" in executor ? executor.value : null;
-  if (status === null) {
+  if (known === null) {
     if (executor.status === "error") {
       return (
         <Notice testId="connectors-error" title="OpenBots on your computer didn't answer">
@@ -189,9 +200,12 @@ export function ExecutorGate(props: { readonly executor: Loadable<ExecutorStatus
       </p>
     );
   }
-  // Not set up, or the launcher is getting apps ready now.
-  if (!status.configured || (status.turnOn?.state === "starting" && !status.reachable)) return <div data-testid="connectors-setup">{props.notConfigured(status)}</div>;
-  return <>{props.children(status)}</>;
+  const setup = !ready && !opened;
+  return (
+    <div className="contents" data-testid={setup ? "connectors-setup" : undefined}>
+      {setup ? props.notConfigured(known) : props.children(known)}
+    </div>
+  );
 }
 
 /**

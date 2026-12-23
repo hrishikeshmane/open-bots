@@ -191,7 +191,8 @@ try {
   await page.goto(link);
   await page.waitFor("[data-testid=app-shell]", { timeout: 60_000 });
   await page.goto(`${web}/bots/${SLUG}`);
-  await page.waitFor("[data-testid=composer-input]", { timeout: 60_000 });
+  // Open, not only there: while it says "Loading…" the box is shut, takes no focus, and what is written goes nowhere.
+  await page.waitFor("[data-testid=composer-input]:not(:disabled)", { timeout: 60_000 });
 
   // The page's own record of the CSV's PUT going out (its request id), from DevTools' network events.
   await page.send("Network.enable");

@@ -12,6 +12,7 @@
  *
  * Storage only (no React, no adapter): the adapter's host, the directory and the guard read it.
  */
+import { dropHeldWords } from "./heldWords";
 import { dropPictures } from "./keptPictures";
 import { dropPresses } from "./pressedAnswers";
 
@@ -100,6 +101,7 @@ export function markConfirmed(environmentId: string, now: number = Date.now()): 
 export function markSignedOut(environmentId: string, now: number = Date.now()): void {
   dropPresses(environmentId);
   dropPictures(environmentId);
+  dropHeldWords();
   if (isSignedOut(environmentId)) return;
   write({ ...read(), [environmentId]: { signedOutAt: now } });
 }
@@ -108,6 +110,7 @@ export function markSignedOut(environmentId: string, now: number = Date.now()): 
 export function forgetKept(environmentId: string): void {
   dropPresses(environmentId);
   dropPictures(environmentId);
+  dropHeldWords();
   const { [environmentId]: gone, ...rest } = read();
   if (gone !== undefined) write(rest);
 }
