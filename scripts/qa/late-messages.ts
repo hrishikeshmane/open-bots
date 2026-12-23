@@ -17,6 +17,8 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { openLink } from "../../packages/t3-adapter/src/lateLink.ts";
 import { hostFreeEnv } from "../lib/privateStack.mjs";
 import { launchChrome } from "./cdp.mjs";
+// @ts-ignore: plain JS
+import { startCpuCount } from "../measure/who-uses-cpu.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -266,6 +268,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
     cleanUp();
     process.exit(130);
   });
+let cpuBy: { report: (name: string, say: (text: string) => void) => void; end: () => void } | null = null;
 try {
   const dist = path.join(repo, "apps/bot-web/dist");
   fs.writeFileSync(path.join(dist, "late-probe.js"), PROBE);
@@ -274,6 +277,10 @@ try {
   if (process.env.MEASURE_WHAT === "looks") {
     const supervisor = path.join(repo, "apps/openbots/src/supervisor.mjs");
     const source = fs.readFileSync(supervisor, "utf8");
+    const pids = () => ({ launcher: Number(readText(path.join(scratch, "run", "supervisor.pid")).trim() || -1), server: Number((/"t3Pid":\s*(\d+)/.exec(readText(path.join(scratch, "run", "state.json"))) ?? [])[1] ?? -1) });
+    cpuBy = startCpuCount(pids);
+    await sleep(Number(process.env.MEASURE_PART_S ?? 60) * 500);
+    cpuBy.report("before OpenBots is started", say);
     if (!source.includes("count-looks")) fs.writeFileSync(supervisor, `import "../../../scripts/measure/count-looks.mjs";\n${source}`);
   }
   openbots("start", "--port", String(ports.t3), "--control-port", String(ports.control), "--web-port", String(ports.web));
@@ -419,14 +426,39 @@ try {
       const groups = new Map<string, Array<number>>();
       for (const { kind: of, what, ms } of seen) groups.set(`${of}: ${what}`, [...(groups.get(`${of}: ${what}`) ?? []), ms]);
       say(`${name}, ${part / 1_000} s: launcher's CPU ${(cpu() - spent).toFixed(2)} s; ${seen.filter(({ kind: of }) => of.startsWith("child")).length} children`);
+      cpuBy!.report(name, say);
       for (const [what, ms] of [...groups].sort()) say(`   ${ms.length} x ${what} (median ${[...ms].sort((a, b) => a - b)[Math.floor(ms.length / 2)]} ms, most ${Math.max(...ms)})`);
     };
+    cpuBy!.report("OpenBots started, a Bot made, the browser opened and paired", say);
     await goto("about:blank");
     await sleep(3_000);
     await during("no page open");
     await goto(bot0);
     await during("the first minute after a page opens");
     await during("a quiet minute after that, the page in front");
+    const link3 = await openLink(admin, threadId);
+    const talk = async (name: string, windows: ReadonlyArray<Handle>) => {
+      const until2 = Date.now() + part;
+      const answered: Array<number> = [];
+      for (let n = 0; Date.now() < until2; n += 1) {
+        if (windows.length > 0) await browser.front(windows[n % windows.length]!);
+        const from = Date.now();
+        await link3.send(`Are you there late-talk-${n}z`);
+        answered.push(Date.now() - from);
+        await sleep(2_000);
+      }
+      say(`${name}: ${answered.length} messages, the server answered after ${answered.join(" ")} ms`);
+      cpuBy!.report(name, say);
+    };
+    await talk("messages every two seconds, one tab", []);
+    const wins: Array<Handle> = [];
+    for (let n = 0; n < 6; n += 1) {
+      wins.push(await browser.open("window"));
+      await browser.goto(bot0);
+    }
+    cpuBy!.report("six windows opened", say);
+    await talk("messages every two seconds, six windows", wins);
+    cpuBy!.end();
     await browser.end();
     throw new Error("done");
   }

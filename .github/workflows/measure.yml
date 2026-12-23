@@ -28,7 +28,7 @@ jobs:
       - if: matrix.browser == 'safari'
         run: sudo safaridriver --enable
       - name: Measured
-        timeout-minutes: 35
+        timeout-minutes: 25
         env:
           MEASURE_BROWSER: ${{ matrix.browser }}
         run: |
