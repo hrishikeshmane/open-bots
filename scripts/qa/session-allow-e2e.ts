@@ -124,7 +124,7 @@ try {
         await withT3Script(serverToken(stack), (client) => client.respond(threadId, card.requestId, name.startsWith("read ") ? "accept" : "decline"));
       }
       const result = results()[index];
-      if (result !== undefined && outcome[name] !== "asks") outcome[name] = result.isError ? `refused: ${result.text.slice(0, 90)}` : "went through";
+      if (result !== undefined && outcome[name] !== "asks") outcome[name] = result.isError ? `refused: ${result.text.replaceAll(root, "").slice(0, 260)}` : "went through";
     }
     // A file whose read is refused can't be written over either: the read's refusal is what counts.
     for (const name of Object.keys(outcome).filter((each) => each.startsWith("read "))) {
