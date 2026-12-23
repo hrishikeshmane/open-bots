@@ -66,11 +66,22 @@ describe("what reads every Bot gives the launcher's thread back", () => {
     for (let pid = 1; pid <= 40; pid += 1) fs.mkdirSync(path.join(proc, String(pid), "fd"), { recursive: true });
     fs.symlinkSync("socket:[777]", path.join(proc, "40", "fd", "3"));
     const ask = (pids) => connectionPeer(0x12fd, 0xc350, { pids, procRoot: proc, platform: "linux" });
-    const { turns: ours } = await turnsDuring(() => ask([40]));
-    const { result, turns } = await turnsDuring(() => ask([1]));
-    assert.equal(result.peer, "other");
-    assert.match(result.reason, /pid 40/);
-    assert.ok(turns >= ours + 3, `${turns} turns for 40 processes; ${ours} when it is ours, and nobody else is looked at`);
+    // Counted at the call itself: how many turns pass while a file is read depends on the computer.
+    const real = globalThis.setImmediate;
+    let given = 0;
+    globalThis.setImmediate = (...args) => ((given += 1), real(...args));
+    try {
+      assert.equal((await ask([40])).peer, "ours");
+      assert.equal(given, 0, "nobody else is looked at");
+      const { peer, reason } = await ask([1]);
+      assert.equal(peer, "other");
+      assert.match(reason, /pid 40/);
+      assert.ok(given >= 4, `${given} times for 40 processes`);
+      fs.rmSync(path.join(proc, "40", "fd", "3"));
+      assert.deepEqual(await ask([1]), { peer: "gone", doubt: true, reason: "the process at the other end is ending" });
+    } finally {
+      globalThis.setImmediate = real;
+    }
   });
 
   it("reads the same list and does the same refresh as in one go", async () => {
