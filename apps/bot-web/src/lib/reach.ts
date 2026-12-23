@@ -26,7 +26,7 @@ import { useWakeAt } from "./wakeAt";
 export const META_CACHE = "openbots-meta";
 export const LAST_OPEN_KEY = "/__openbots/last-open";
 
-export type ReachState = "live" | "phone-offline" | "restarting" | "computer-unreachable" | "server-down" | "port-taken" | "launcher-silent";
+export type ReachState = "live" | "phone-offline" | "restarting" | "computer-unreachable" | "server-down" | "port-taken" | "launcher-silent" | "launcher-unproved";
 
 /**
  * How long after the launcher said it restarts the app keeps saying so (qa-fresh Q-05). Five
@@ -50,16 +50,19 @@ export function reachState(input: { readonly port?: PortAnswer | null; readonly 
   if (input.appReachable === false) return "computer-unreachable";
   // Stopped on purpose, on this computer: it isn't running, though its page still answers a moment.
   if (input.stopping === true && input.local === true && input.serverDown) return "computer-unreachable";
-  if (input.serverDown) return launcherUnheard(input) ? "launcher-silent" : "server-down";
+  if (input.serverDown) return launcherTrouble(input) ?? "server-down";
   return "live";
 }
 
 /**
- * This page's own address answers and the launcher's doesn't (or something else does there), though
- * one process serves both: its port isn't reachable here, as through an SSH tunnel that forwards only
- * the others. The page can't ask about the server then, and sends it nothing (connection/serverPort.ts).
+ * This page's own address answers and the launcher gives it no answer it can use, though one process
+ * serves both. `launcher-silent`: nothing answers on its port, as through an SSH tunnel that forwards
+ * only the others. `launcher-unproved`: something does, without a proof: the launcher, which has no
+ * record of this browser any more, or another program there. The page can't ask about the server
+ * then, and sends it nothing (connection/serverPort.ts).
  */
-export const launcherUnheard = (input: { readonly appReachable: boolean | null; readonly port?: PortAnswer | null }): boolean => input.appReachable === true && (input.port === "silent" || input.port === "unproved");
+export const launcherTrouble = (input: { readonly appReachable: boolean | null; readonly port?: PortAnswer | null }): "launcher-silent" | "launcher-unproved" | null =>
+  input.appReachable !== true ? null : input.port === "silent" ? "launcher-silent" : input.port === "unproved" ? "launcher-unproved" : null;
 
 /** The launcher's health as the page last heard it: `live` (it answers now) and its last word (bot-kit ControlHealth `stopping`). */
 export interface LauncherWord {
@@ -281,6 +284,8 @@ export function reachCause(state: ReachState, local: boolean): string | null {
       return "Another program is using OpenBots' port";
     case "launcher-silent":
       return "This page can't reach all of OpenBots";
+    case "launcher-unproved":
+      return "OpenBots doesn't recognize this browser";
   }
 }
 
@@ -381,6 +386,11 @@ export function reachCopy(
       const port = options.ports ? ` ${options.ports.launcher}` : "";
       const forward = options.ports ? `, with \`-L ${options.ports.launcher}:127.0.0.1:${options.ports.launcher}\`` : "";
       return { title, body: `Its port${port} doesn't answer here, so this page can't check the server and sends it nothing. OpenBots tabs open since before the last update can be in its way: close or reload them. Through an SSH tunnel, forward that port too${forward}. Otherwise restart OpenBots.` };
+    }
+    case "launcher-unproved": {
+      const title = waiting ? `${waiting} is waiting, but OpenBots doesn't recognize this browser` : reachCause("launcher-unproved", options.local)!;
+      const port = options.ports ? ` ${options.ports.launcher}` : "";
+      return { title, body: `Either it no longer knows this browser, or another program answers on its port${port}. This page can't tell which, so it sends nothing. If this says OpenBots is running and names no other program, connect this browser again.`, command: `${options.cli ?? "openbots"} status` };
     }
     case "server-down": {
       // The computer answers, so its launcher runs: a server it can't bring back keeps exiting (a

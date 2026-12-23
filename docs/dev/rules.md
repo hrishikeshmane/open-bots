@@ -328,6 +328,17 @@ or a no: nothing is sent.
   ([launcher-events.md](../design/launcher-events.md#many-tabs-in-one-browser)). Hold no other
   connection to the launcher open without a place, and don't take a yes from another tab: it proves
   nothing about when it was asked.
+- **A yes counts only for the server whose key it was proved with** (`serverPort.ts` `ask`). A program on
+  the launcher's port can give this browser a key of its own, when the person connects while it sits
+  there, and prove that one honestly. So another server's key never speaks for this one, a key that a
+  pairing brought counts for that pairing's own requests alone (they carry no sign-in), what waited
+  for a pairing that replaced a sign-in isn't sent, and a tab keeps to the key its own sign-in came with
+  (`launcherKeyOfThisPage`) until that is good for nothing, then loads again. One server is saved at
+  an address: connecting replaces the one there before (`connection/pairServer.ts`).
+- **A browser the launcher has no record of gets no proof**, as from another program on that port: one
+  unseen for 60 days, signed out over 30 days ago, past the 256 kept, or whose list was lost. Nobody
+  can tell it which, and the server can't either, since nothing is sent there. So the page says both and offers
+  **Connect this browser**. What it kept goes after its week (`connection/keptData.ts`).
 - **What counts as this computer** (`onThisComputer`): every spelling of loopback and, on a page opened
   on this computer, any plain http name. Only https and another computer's number go unasked, so a
   spelling nobody thought of is asked about.
@@ -352,6 +363,9 @@ or a no: nothing is sent.
   in a chat, has its signed address in the browser. A reload, Back, or a tab the browser had put to
   sleep sends that address again, unasked. It opens that one file, until it expires.
 - **A page open since before the update** runs the old code until it is reloaded.
+- **Connecting while another program sits on the launcher's port.** That program can answer the page
+  with a link of its own. It gets nothing this browser had, but the browser is then connected to it, and
+  what is typed there from then on goes to it.
 - **The launcher's port has the same moment** between its proof and the key. And a link's one-time
   ticket, a code typed on the Connect page and the old shared key's one swap go there without a proof:
   the browser has no key of its own yet to check one with.
@@ -501,7 +515,10 @@ where the code holds it today.
   before and after it, and two writes of one file land in call order.
 - **Nothing async runs inside `ensureBotsSettings`.** It runs in one synchronous pass inside
   `withCanonicalPaths` (`paths.mjs`), whose answers are dropped when the pass returns; an await
-  inside it would let another pass read stale answers.
+  inside it would let another pass read stale answers. The launcher runs the whole pass in a worker
+  thread (`ensureBotsSettingsWhenFree`); code there that makes or removes a Bot's or a seat's folder
+  awaits `settingsSettled` first. Nothing else holds that thread for long either: a list of every Bot
+  is read in turns (`listBotsInTurns`), and a check that must hold in one turn reads only its own Bot.
 - **The Slack gateway journals DMs in arrival order.** Anything that awaits before `append` keeps
   each line waiting for the one before (`channels/gateway.mjs`). Why: a later DM journaled first
   could burn a pairing code or reorder a person's messages.

@@ -10,6 +10,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { CloudOffIcon, HourglassIcon, RotateCwIcon, WifiOffIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useState } from "react";
 
+import { ConnectAgain } from "../connection/ConnectAgain";
 import { onMac, startFromDesktop } from "../connection/desktopStart";
 import { useActiveServer, useOnline } from "../connection/health";
 import { StartOpenBots } from "../connection/StartOpenBots";
@@ -142,6 +143,7 @@ export function ReachBanner() {
             <CodeText text={copy.body} />
           </p>
           {copy.command ? <CommandLine className="mt-2" command={copy.command} /> : null}
+          {state === "launcher-unproved" ? <ConnectAgain className="mt-2" /> : null}
           {state === "computer-unreachable" && local ? <StartOpenBots className="mt-2" /> : null}
         </div>
       </div>

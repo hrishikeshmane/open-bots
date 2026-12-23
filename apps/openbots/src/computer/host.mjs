@@ -1021,7 +1021,7 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
     async start() {
       let ids = [];
       try {
-        ids = botIds() ?? [];
+        ids = (await botIds()) ?? [];
       } catch (error) {
         log(`computer: could not list the Bots: ${error?.message ?? error}`);
       }

@@ -363,18 +363,21 @@ function makeHub(initial: LauncherControl): Hub {
     if (linger !== null) clearTimeout(linger);
     linger = null;
     const sync = () => {
+      if (wanted.size === 0) {
+        reconnect();
+        givePlaceBack?.();
+        givePlaceBack = null;
+        place = "asking";
+        setTrouble(null);
+        setCatchingUp(null);
+        return;
+      }
       if ([...wanted.keys()].sort().join("\n") === streaming) return;
       if (state.status === "fallback") {
         for (const topic of wanted.keys()) if (!state.topics.has(topic)) void read(topic);
         return;
       }
       reconnect();
-      if (wanted.size > 0) return;
-      givePlaceBack?.();
-      givePlaceBack = null;
-      place = "asking";
-      setTrouble(null);
-      setCatchingUp(null);
     };
     linger = setTimeout(sync, added ? GATHER_MS : LINGER_MS);
   }

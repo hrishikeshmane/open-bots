@@ -36,12 +36,14 @@ const settle = async () => {
 function setup(answer: (since?: Asked) => Promise<Asked>) {
   const asked: Array<string> = [];
   const since: Array<Asked | undefined> = [];
+  const pairs: Array<boolean> = [];
   const sent: Array<string> = [];
   const sockets: Array<FakeSocket> = [];
   const state = { answer };
   const gate = makeServerGate({
-    askFirst: (url, before) => {
+    askFirst: (url, before, pairing) => {
       asked.push(url);
+      pairs.push(pairing === true);
       since.push(before);
       return state.answer(before);
     },
@@ -55,7 +57,7 @@ function setup(answer: (since?: Asked) => Promise<Asked>) {
       return socket as unknown as WebSocket;
     },
   });
-  return { gate, asked, since, sent, sockets, state };
+  return { gate, asked, pairs, since, sent, sockets, state };
 }
 /** The same server all along: `still` for whoever asks with an earlier yes. */
 const yes = async (since?: Asked): Promise<Asked> => ({ still: since !== undefined, answer: "run 1" });
@@ -99,6 +101,27 @@ describe("nothing goes to a server until the app says it may", () => {
     await gate.fetch(new Request(`${SERVER}/api/y`));
     expect(asked).toHaveLength(2);
     expect(sent).toEqual([`${SERVER}/api/x`, `${SERVER}/api/y`]);
+  });
+
+  it("says which requests are a pairing's own: those that find the server and swap its code, and carry no sign-in", async () => {
+    const { gate, pairs } = setup(yes);
+    await gate.fetch(`${SERVER}/.well-known/t3/environment`);
+    await gate.fetch(`${SERVER}/oauth/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "code" });
+    await gate.fetch(new Request(`${SERVER}/oauth/token`, { method: "POST" }));
+    expect(pairs).toEqual([true, true, true]);
+    await gate.fetch(`${SERVER}/oauth/token`, { method: "POST", headers: { authorization: "Bearer b" } });
+    await gate.fetch(new Request(`${SERVER}/oauth/token`, { method: "POST", headers: { dpop: "proof" } }));
+    await gate.fetch(`${SERVER}/api/x`);
+    await gate.before(`${SERVER}/oauth/token`);
+    gate.socket(SOCKET);
+    await settle();
+    expect(pairs.slice(3)).toEqual([false, false, false, false, false]);
+  });
+
+  it("a pairing's question is never another request's: its yes may be another launcher's", async () => {
+    const { gate, asked } = setup(yes);
+    await Promise.all([gate.fetch(`${SERVER}/oauth/token`, { method: "POST" }), gate.fetch(`${SERVER}/api/x`), gate.fetch(`${SERVER}/api/y`)]);
+    expect(asked).toHaveLength(2);
   });
 
   it("a request given up while it was being asked about is not sent", async () => {

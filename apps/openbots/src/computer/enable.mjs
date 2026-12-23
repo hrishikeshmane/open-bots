@@ -66,8 +66,17 @@ export const computerOn = (state) => state?.computer?.enabled === true;
  * (`entry`: its `.mcp.json` `computer` server as found, null when none or unreadable).
  */
 export function computerBots(paths) {
+  const steps = computerBotSteps(paths);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** computerBots' one pass: it pauses (yields) before each folder, for a caller that gives its thread back. */
+export function* computerBotSteps(paths) {
   const bots = [];
   for (const folder of botFolderPaths(paths)) {
+    yield;
     const botId = path.basename(folder);
     let state = null;
     try {

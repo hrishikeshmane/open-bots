@@ -122,6 +122,16 @@ describe("what a server's answer does to what this browser kept", () => {
     expect(mayKeep(env.environmentId)).toBe(true);
   });
 
+  it("a browser the launcher doesn't know any more is told nothing: what it kept goes after its week all the same", () => {
+    const env = server(connected);
+    stop = watchKeptData();
+    // Its page sends nothing without a yes, so its connection never gets further than this.
+    env.set({ ...down!, phase: "connecting", error: null });
+    env.set(down);
+    expect(mayKeep(env.environmentId)).toBe(true);
+    expect(mayKeep(env.environmentId, Date.now() + 7.1 * 24 * 3_600_000)).toBe(false);
+  });
+
   it("connected again after a sign-out: the browser may keep again, and a later sign-out deletes again", () => {
     const env = server(refused);
     stop = watchKeptData();

@@ -17,8 +17,9 @@ const ASK_AGAIN_MS = 1_000;
 /**
  * Resolves when `url`'s server may be sent something now; rejects (nothing is sent) with why not.
  * `unanswered: true` on what it rejects with: nobody answered the question, rather than a no.
+ * `pairing`: a request of a pairing's own, which carries no sign-in (`isPairing`).
  */
-export type AskFirst = (url: string, since?: Asked) => Promise<Asked>;
+export type AskFirst = (url: string, since?: Asked, pairing?: boolean) => Promise<Asked>;
 /** One yes. `still`: asked with an earlier one (`since`), and the server has been the same process since then. */
 export interface Asked {
   readonly still: boolean;
@@ -57,6 +58,10 @@ export function onIpv4(address: string): string {
   return url.toString();
 }
 
+/** What a pairing sends: it finds the server, then swaps the code. A request with a sign-in in its headers is never one. */
+const PAIRING_PATHS: ReadonlySet<string> = new Set(["/.well-known/t3/environment", "/oauth/token"]);
+const isPairing = (url: string, headers: Headers) => PAIRING_PATHS.has(new URL(url).pathname) && !headers.has("authorization") && !headers.has("dpop");
+
 export interface ServerGate {
   /** The address to use for `url` once its server may be sent something; rejects otherwise. */
   readonly before: (url: string) => Promise<string>;
@@ -75,19 +80,20 @@ export function makeServerGate(options: {
   const asking = new Map<string, Promise<Asked>>();
   const hostOf = (url: string) => new URL(url).host;
 
-  const ask = (url: string): Promise<Asked> => {
-    const host = hostOf(url);
-    const under = asking.get(host);
+  const ask = (url: string, pairing = false): Promise<Asked> => {
+    // A pairing's yes may be another launcher's: no other request goes by it.
+    const about = `${pairing ? "pairing " : ""}${hostOf(url)}`;
+    const under = asking.get(about);
     if (under !== undefined) return under;
-    const question = options.askFirst(url).finally(() => asking.delete(host));
-    asking.set(host, question);
+    const question = options.askFirst(url, undefined, pairing).finally(() => asking.delete(about));
+    asking.set(about, question);
     return question;
   };
   const isKnown = (url: string) => [...(known.get(hostOf(url)) ?? [])].some((socket) => socket.readyState === 1);
 
-  const before = async (address: string): Promise<string> => {
+  const before = async (address: string, pairing = false): Promise<string> => {
     const url = onIpv4(address);
-    if (!isKnown(url)) await ask(url);
+    if (!isKnown(url)) await ask(url, pairing);
     return url;
   };
 
@@ -172,10 +178,11 @@ export function makeServerGate(options: {
   };
 
   return {
-    before,
+    before: (url) => before(url),
     fetch: async (input, init) => {
       const address = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const url = await before(address);
+      const headers = new Headers(init?.headers ?? (typeof input === "object" && "headers" in input ? input.headers : undefined));
+      const url = await before(address, isPairing(address, headers));
       init?.signal?.throwIfAborted();
       return options.fetch(typeof input === "object" && "url" in input ? new Request(url, input) : url, init);
     },

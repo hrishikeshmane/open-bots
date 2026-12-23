@@ -35,6 +35,10 @@ version with rough edges.
   same command again to carry on.", and the same command carries on. Once setup has started
   OpenBots, the Ctrl-C stops only setup, and it says so: OpenBots keeps running, the same command
   finishes setting it up, and `openbots stop` stops it. Two setups started at once both finish.
+- **OpenBots answers while it writes your Bots' safety settings.** With hundreds of Bot folders the
+  app and `openbots pair` got no answer for seconds after a start, and after each Bot you made or
+  deleted. When OpenBots is up but busy, or still starting, `pair`, `restart` and `status` now say
+  that and wait, instead of telling you to start it.
 - **From a clone, every next step names a command that works.** `npm run setup` ends with
   `openbots setup`, setup ends with `openbots open`, and `npm run install-cli` names your own
   shell's startup file (`~/.zshrc` for zsh, a Mac's own shell).
@@ -358,6 +362,9 @@ version with rough edges.
   before the update. The same goes for the port
   OpenBots itself answers on while it is stopped. This doesn't cover everything: an instant between that
   check and the send, and reloading a page while OpenBots is stopped.
+- **A browser OpenBots no longer knows says so and connects again.** One unused for 60 days, for
+  example, now says "OpenBots doesn't recognize this browser" and offers **Connect this browser**.
+  `openbots status` also says when another program answers where OpenBots' own service belongs.
 - **A pairing code alone no longer connects a browser on the computer itself.** Use the link
   `openbots pair` prints, or **Connect this browser**. The code still connects another device.
 - **"Sign out others" really signs other browsers out**: each browser now has its own key. A

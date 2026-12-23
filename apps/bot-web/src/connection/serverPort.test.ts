@@ -12,6 +12,10 @@ const state = vi.hoisted(() => ({
   answers: {} as Record<string, string>,
   asked: [] as Array<{ launcherUrl: string; token: string; origin: string; serverPort: number; since?: unknown }>,
   upgraded: [] as Array<string>,
+  /** The saved servers' addresses, by environment. */
+  servers: {} as Record<string, string>,
+  /** The keys this page's own sign-ins came with, where another tab saved a newer one since. */
+  pageKeys: null as Record<string, string> | null,
 }));
 vi.mock("@open-bots/bot-kit/control", () => ({
   isOwnBrowserToken: (token: string) => token.startsWith("obb_"),
@@ -20,8 +24,15 @@ vi.mock("@open-bots/bot-kit/control", () => ({
     return { answer: state.answers[question.token] ?? (question.since ? "still" : "yes"), since: { nonce: "n", mark: `mark ${state.asked.length}` } };
   },
 }));
+vi.mock("@open-bots/t3-adapter", async (original) => ({
+  ...(await original<object>()),
+  savedServers: () => Object.entries(state.servers).map(([environmentId, httpBaseUrl]) => ({ environmentId, httpBaseUrl })),
+}));
 vi.mock("./control", () => ({
-  allLauncherControls: () => Object.entries(state.controls).map(([environmentId, control]) => ({ environmentId, ...control })),
+  launcherKeyOfThisPage: (environmentId: string) => {
+    const token = state.pageKeys?.[environmentId] ?? state.controls[environmentId]?.token;
+    return token === undefined ? null : { url: "http://127.0.0.1:4779", token };
+  },
   readLauncherControl: (environmentId: string) => (state.controls[environmentId] ? { environmentId, ...state.controls[environmentId] } : null),
   upgradeLauncherToken: async (control: { environmentId: string; token: string }) => {
     state.upgraded.push(control.token);
@@ -30,6 +41,7 @@ vi.mock("./control", () => ({
 }));
 
 const { askAgain, askServer, lacksKey, needsKey, onEnded, ServerNotProved, whilePairing } = await import("./serverPort");
+const OTHER = `obb_brw_${"b".repeat(16)}.${"t".repeat(43)}`;
 const SERVER = "http://127.0.0.1:4773/api/x";
 const saved = (token = OWN, device = false) => ({ url: "http://127.0.0.1:4779", token, device });
 const refusal = async (url = SERVER) => {
@@ -41,7 +53,7 @@ const refusal = async (url = SERVER) => {
   }
 };
 
-beforeEach(() => void Object.assign(state, { controls: { env: saved() }, answers: {}, asked: [], upgraded: [] }));
+beforeEach(() => void Object.assign(state, { controls: { env: saved() }, answers: {}, asked: [], upgraded: [], servers: { env: "http://127.0.0.1:4773" }, pageKeys: null }));
 afterEach(() => vi.restoreAllMocks());
 
 describe("before anything goes to the server on this computer", () => {
@@ -122,10 +134,77 @@ describe("before anything goes to the server on this computer", () => {
 
   it("while a link pairs, the key it brought is what asks", async () => {
     state.controls = {};
-    const key = { url: "http://127.0.0.1:4779", token: `obb_brw_${"b".repeat(16)}.${"t".repeat(43)}` };
-    expect(await whilePairing(key, () => refusal())).toBe("sent");
+    const key = { url: "http://127.0.0.1:4779", token: OTHER };
+    const pairs = async () => {
+      await askServer(SERVER, undefined, true);
+      return "sent";
+    };
+    expect(await whilePairing(key, pairs)).toBe("sent");
     expect(state.asked[0]?.token).toBe(key.token);
     expect(await refusal()).toBe("no-key");
+  });
+});
+
+describe("a yes counts only for the server whose key it was proved with", () => {
+  it("not one of another server's launcher: whoever gave this browser that key may be the program that has the port", async () => {
+    Object.assign(state, { servers: { env: "http://127.0.0.1:4773", other: "http://127.0.0.1:4999" }, controls: { env: saved(), other: saved(OTHER) }, answers: { [OWN]: "unproved", [OTHER]: "yes" } });
+    expect(await refusal()).toBe("unproved");
+    expect(state.asked.map(({ token }) => token)).toEqual([OWN]);
+    expect(await refusal("http://127.0.0.1:4999/api/x")).toBe("sent");
+  });
+
+  it("two servers saved at one address: nothing goes until each has its yes, and connecting again is what helps", async () => {
+    Object.assign(state, { servers: { env: "http://127.0.0.1:4773", other: "http://localhost:4773" }, controls: { env: saved(), other: saved(OTHER) } });
+    expect(await refusal()).toBe("sent");
+    for (const [answer, said] of [["unproved", "unproved"], ["ended", "unproved"], ["busy", "busy"], ["taken", "taken"]] as const) {
+      state.answers = { [OWN]: answer };
+      expect(await refusal(), answer).toBe(said);
+    }
+    delete state.controls.env;
+    expect(await refusal()).toBe("unproved");
+  });
+
+  it("a request that waited for a pairing is not sent once that saved another key: it may carry the sign-in it replaced", async () => {
+    const retry = await whilePairing({ url: "http://127.0.0.1:4779", token: OTHER }, async () => {
+      const waiting = refusal();
+      state.controls = { env: saved(OTHER) };
+      return { waiting };
+    });
+    expect(await retry.waiting).toBe("busy");
+    expect(state.asked).toEqual([]);
+  });
+
+  it("not the key a pairing under way was given: only the pairing's own requests go by it, and the rest wait for its end", async () => {
+    state.answers = { [OWN]: "unproved", [OTHER]: "yes" };
+    let end: () => void = () => {};
+    const pairing = whilePairing({ url: "http://127.0.0.1:4779", token: OTHER }, () => new Promise<void>((resolve) => (end = resolve)));
+    const retry = refusal();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(state.asked).toEqual([]);
+    end();
+    await pairing;
+    expect(await retry).toBe("unproved");
+    expect(state.asked.map(({ token }) => token)).toEqual([OWN]);
+  });
+
+  it("not a key another tab saved since: this page asks with the one its own sign-in came with, and loads the new one once that is good for nothing", async () => {
+    Object.assign(state, { controls: { env: saved(OTHER) }, pageKeys: { env: OWN } });
+    const reload = vi.fn();
+    vi.stubGlobal("location", { origin: window.location.origin, hostname: "127.0.0.1", reload });
+    const ended: Array<string> = [];
+    const off = onEnded((id) => ended.push(id));
+    expect(await refusal()).toBe("sent");
+    state.answers = { [OWN]: "no" };
+    expect(await refusal()).toBe("no");
+    expect(reload).not.toHaveBeenCalled();
+    state.answers = { [OWN]: "ended" };
+    for (let times = 0; times < 2; times += 1) expect(await refusal()).toBe("ended");
+    off();
+    expect(new Set(state.asked.map(({ token }) => token))).toEqual(new Set([OWN]));
+    expect(reload).toHaveBeenCalledTimes(1);
+    // The sign-in that ended is the old one: what is kept is the new one's by now.
+    expect(ended).toEqual([]);
+    vi.unstubAllGlobals();
   });
 });
 
@@ -148,8 +227,20 @@ describe("a browser on this computer with no key", () => {
     expect(lacksKey({ environmentId: "env", httpBaseUrl: "https://box.tail1234.ts.net" })).toBe(false);
   });
 
+  it("nor can one whose key the launcher doesn't know any more, or ended", async () => {
+    for (const answer of ["unproved", "ended"]) {
+      state.answers = { [OWN]: answer };
+      await refusal();
+      expect(needsKey("http://localhost:4773"), answer).toBe(true);
+    }
+    state.answers = {};
+    await refusal();
+    expect(needsKey("http://localhost:4773")).toBe(false);
+  });
+
   it("can't pair with a code alone; a link's key, a key it has, or another computer's server is fine", () => {
     expect(needsKey("http://127.0.0.1:4773")).toBe(false);
+    expect(needsKey("http://127.0.0.1:4999")).toBe(true);
     state.controls = {};
     expect(needsKey("http://127.0.0.1:4773")).toBe(true);
     expect(needsKey("http://localhost:4773")).toBe(true);

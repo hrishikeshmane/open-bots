@@ -26,6 +26,8 @@
 //   launcher   OpenBots is stopped with two tabs open, and other programs take the launcher's port, then both ports,
 //              for `--launcher-seconds` each, and answer each question with a made-up proof: none gets a credential.
 //              OpenBots started again, the tabs come back by themselves;
+//   forgotten  the launcher's record of the browser goes: Home and a chat say it isn't recognized and send
+//              nothing, and **Connect this browser** on Home connects both, with a new key;
 //   restart    `--restarts` ordinary ends of the server (killed after a minute's health, or the launcher
 //              waits longer each time): how long until the page is back, and what its questions took.
 //
@@ -576,6 +578,32 @@ try {
     check("launcher: OpenBots started again, both tabs come back by themselves", backAgain, { ms: Date.now() - started });
   }
   await partner.page.close();
+
+  // The launcher's record of this browser goes, as one unseen for 60 days does: each tab says so, and one connects them all again.
+  const record = path.join(scratch, "control", "browsers.json");
+  const known = () => (JSON.parse(fs.readFileSync(record, "utf8")) as { browsers: Array<{ id: string }> }).browsers.map(({ id }) => id);
+  const savedKey = () => first.page.evaluate("Object.values(JSON.parse(localStorage.getItem('openbots:launcher-control:v2') ?? '{}')).map((entry) => entry.token.split('.')[0].slice(4)).join()") as Promise<string>;
+  await until("the tab to be connected", () => first.page.evaluate(CONNECTED), 60_000, 100);
+  const forgotten = await savedKey();
+  fs.writeFileSync(record, JSON.stringify({ ...(JSON.parse(fs.readFileSync(record, "utf8")) as object), browsers: [], ended: [] }));
+  // New tabs: what one of them opened before would count among its sockets.
+  const home = await newTab(`${web}/`);
+  const beside = await newTab(`${web}/bots/${SLUG}`);
+  const UNKNOWN = "document.body.innerText.includes(\"OpenBots doesn't recognize this browser\")";
+  const told = await until("both tabs to say they aren't recognized", async () => (await home.page.evaluate(UNKNOWN)) && (await beside.page.evaluate(`${UNKNOWN} && document.querySelector('[data-testid=connect-again]') !== null`)), 30_000, 100).catch(() => false);
+  await home.page.screenshot(path.join(out, "forgotten-home.png"));
+  await beside.page.screenshot(path.join(out, "forgotten-chat.png"));
+  check("forgotten: a browser the launcher has no record of sends the server nothing and says so, on Home and in a chat", told === true && home.sockets.count() + beside.sockets.count() === 0, { sockets: [home.sockets.count(), beside.sockets.count()], said: String(await home.page.evaluate("document.body.innerText.slice(0, 500)")) });
+  const code = await until("the code to connect with", async () => String((await home.page.evaluate("document.querySelector('[data-testid=connect-browser-code]')?.textContent ?? ''")) ?? "").trim() || null, 20_000, 100).catch(() => null);
+  const approved = code === null ? null : await fetch(`http://127.0.0.1:${ports.control}/v1/pairing/browser-requests/approve`, { method: "POST", headers: { authorization: `Bearer ${fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim()}`, "content-type": "application/json" }, body: JSON.stringify({ code }) });
+  const typed = Date.now();
+  const again = await until("both tabs to be connected again", async () => home.sockets.count() > 0 && beside.sockets.count() > 0 && (await beside.page.evaluate(CONNECTED)) && !(await home.page.evaluate(UNKNOWN)), 60_000, 50).then(() => Date.now() - typed, () => null);
+  const now = await savedKey().catch(() => "");
+  check("forgotten: Connect this browser connects it and its other tab, with a new key in the old one's place", again !== null && now !== forgotten && known().join() === now, { approved: approved?.status ?? null, again, forgotten, now, known: known(), said: String(await home.page.evaluate("document.body.innerText.slice(0, 500)").catch(() => "")) });
+  say(`forgotten: both tabs connected ${again} ms after the code was typed`);
+  await home.page.close();
+  await beside.page.close();
+  await first.page.goto(plainUrl);
 
   const times: Array<{ readonly up: number; readonly back: number; readonly asked: number }> = [];
   for (let restart = 1; restart <= Number(values.restarts); restart += 1) {

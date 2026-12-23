@@ -31,9 +31,9 @@ describe("who has the server's port (connection/serverPort.ts)", () => {
     expect(reachState({ ...down, port: "taken", online: false })).toBe("phone-offline");
   });
 
-  it("a launcher this page can't reach, though its own address answers, reads as that; one that said no is a server that is down", () => {
-    for (const port of ["silent", "unproved"] as const) {
-      expect(reachState({ ...down, port }), port).toBe("launcher-silent");
+  it("a launcher that doesn't answer here, or answers without a proof, though its own address answers, reads as that; one that said no is a server that is down", () => {
+    for (const [port, state] of [["silent", "launcher-silent"], ["unproved", "launcher-unproved"]] as const) {
+      expect(reachState({ ...down, port }), port).toBe(state);
       expect(reachState({ ...down, port, appReachable: false }), port).toBe("computer-unreachable");
       expect(reachState({ ...down, port, appReachable: null }), port).toBe("server-down");
     }
@@ -49,7 +49,13 @@ describe("who has the server's port (connection/serverPort.ts)", () => {
     expect(silent.body).toContain("Its port 4779 doesn't answer here");
     expect(silent.body).toContain("`-L 4779:127.0.0.1:4779`");
     expect(silent.command).toBeUndefined();
-    for (const state of ["port-taken", "launcher-silent"] as const) expect(reachCopy(state, { local: true, waiting: "Ops" }).title).toMatch(/^Ops is waiting, but /);
+    // Not known any more, or another program's port: it says both, how to tell, and never that the port is silent.
+    const unproved = reachCopy("launcher-unproved", { local: true, waiting: null, ports });
+    expect(unproved).toMatchObject({ title: "OpenBots doesn't recognize this browser", command: "openbots status" });
+    expect(unproved.body).toContain("another program answers on its port 4779");
+    expect(unproved.body).toContain("connect this browser again");
+    expect(unproved.body).not.toMatch(/tunnel|tabs/);
+    for (const state of ["port-taken", "launcher-silent", "launcher-unproved"] as const) expect(reachCopy(state, { local: true, waiting: "Ops" }).title).toMatch(/^Ops is waiting, but /);
   });
 });
 

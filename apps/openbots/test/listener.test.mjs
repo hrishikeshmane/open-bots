@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { checkListener, connectionPeer, loopbackListeners, netstatListeners, processesHolding, processGroup, processInfo, socketHolders } from "../src/listener.mjs";
+import { checkListener, checkListenerAway, connectionPeer, loopbackListeners, netstatListeners, processesHolding, processGroup, processInfo, socketHolders } from "../src/listener.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 /** An address as /proc/net/tcp{,6} prints it: 32-bit words in host byte order. */
@@ -154,6 +154,17 @@ describe("who listens on a loopback port (/proc; security review of FI-03)", () 
     // A table whose columns it doesn't know: it can't tell, so it refuses instead of reading "nothing listens".
     const unknown = netstat.replace("    pid   epid state", "  owner  other state");
     assert.equal(checkListener(4861, { pids: [700], uid: me, platform: "darwin", run: (command) => (command === "/usr/sbin/netstat" ? { status: 0, stdout: unknown } : { status: 1, stdout: "" }) }).supported, false);
+  });
+
+  it("on macOS the check off the thread takes netstat's table from the asynchronous run, and only the owners from the other", async () => {
+    const header = "Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)          rxbytes      txbytes  rhiwat  shiwat          process:pid    state  options";
+    const table = { status: 0, stdout: `${header}\ntcp4       0      0  127.0.0.1.4861         *.*                    LISTEN                 0            0  131072  131072               t3:700  00100 00000106` };
+    const ran = [];
+    const run = (command) => (ran.push(command), { status: 0, stdout: "700 501" });
+    const at = (pids) => checkListenerAway(4861, { pids, uid: 501, platform: "darwin", netstat: async () => table, run });
+    assert.equal((await at([700])).ok, true);
+    assert.equal((await at([701])).ok, false);
+    assert.deepEqual([...new Set(ran)], ["/bin/ps"]);
   });
 
   it("says who holds the far end of one connection on Linux: ours, another's, nobody yet, or a process that is ending", async () => {

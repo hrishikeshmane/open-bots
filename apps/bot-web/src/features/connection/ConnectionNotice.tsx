@@ -7,9 +7,11 @@ import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { t3 } from "../../connection/client";
+import { useShell } from "../../app/shell/ShellContext";
 import { useServerPort } from "../../connection/serverPort";
 import { runCommand } from "../../lib/commands";
-import { appSavedHere, launcherUnheard, reachCause, reachCopy, reachPorts, useAppReach, useOutageHealth, useServerRestarting, useServerStopping, useSteadyReason } from "../../lib/reach";
+import { appSavedHere, launcherTrouble, reachCause, reachCopy, reachPorts, useAppReach, useOutageHealth, useServerRestarting, useServerStopping, useSteadyReason } from "../../lib/reach";
+import { ConnectAgain } from "./ConnectAgain";
 import { ConnectBrowser } from "./ConnectBrowser";
 import { onMac, startFromDesktop } from "./desktopStart";
 import { dropHeldWords } from "../../connection/heldWords";
@@ -37,6 +39,7 @@ interface Notice {
  */
 export function ConnectionNotice(props: { readonly className?: string; readonly showNone?: boolean; readonly variant?: "card" | "page" }) {
   const { environment, health: current } = useActiveServer();
+  const { pathname } = useShell();
   // An outage reads as one, through the reconnect attempts inside it (calm-ui §6).
   const health = useOutageHealth(current);
   const { cli, pairCommand } = launcherCli();
@@ -57,9 +60,7 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
         ? "restarting"
         : health.state === "server-down" && (appReachable === false || stopped)
           ? "computer-unreachable"
-          : health.state === "server-down" && launcherUnheard({ appReachable, port })
-            ? "launcher-silent"
-            : health.state;
+          : ((health.state === "server-down" ? launcherTrouble({ appReachable, port }) : null) ?? health.state);
   // One reason at a time, held long enough to read; "unreachable" waits for the probe that can tell
   // it from "OpenBots isn't running" (calm-ui §6).
   const reason = useSteadyReason(now, !(now === "server-down" && appReachable === null));
@@ -69,6 +70,17 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
     if (reason === "restarting") {
       const copy = reachCopy("restarting", { local: loopback, waiting: null });
       return { state: "restarting", icon: <RotateCwIcon />, title: copy.title, body: copy.body, line: copy.body, action: null };
+    }
+    if (reason === "launcher-unproved") {
+      const copy = reachCopy(reason, { local: loopback, waiting: null, cli, ports: reachPorts(environment) });
+      const text = <CodeText text={copy.body} />;
+      const action = (
+        <>
+          <CommandLine className="w-full max-w-md" command={copy.command!} />
+          {props.variant === "page" ? <ConnectBrowser command={pairCommand} /> : pathname === "/connect" ? null : <ConnectAgain />}
+        </>
+      );
+      return { state: reason, icon: <KeyRoundIcon />, title: copy.title, body: text, line: text, action };
     }
     if (reason === "port-taken" || reason === "launcher-silent") {
       const copy = reachCopy(reason, { local: loopback, waiting: null, cli, ports: reachPorts(environment) });

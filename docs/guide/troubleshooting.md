@@ -85,7 +85,7 @@ private-word scan, so only people building OpenBots from source meet them. The w
 | `RATE_LIMITED` | There were too many tries in a short time. | Wait a minute, then try again. |
 | `UPSTREAM_FAILED` | Something OpenBots asked on your behalf (Slack or Telegram, a Bot's browser, the model writing a draft, the server's download during setup) didn't answer, or answered with an error. | A service OpenBots needs didn't answer: check the network, then try again. |
 | `UNAVAILABLE` | The part of OpenBots that answers this isn't running right now. | That part of OpenBots isn't running: `openbots status` says why. |
-| `TIMEOUT` | It took too long: an answer didn't come, or another `openbots` command held a file it needed. | It took too long: try again; `openbots logs` says more. |
+| `TIMEOUT` | It took too long: an answer didn't come (OpenBots was busy or still starting, and the message says so), or another `openbots` command held a file it needed. | It took too long: try again; `openbots logs` says more. |
 | `INTERNAL` | Something went wrong that OpenBots didn't expect: a bug. | Something unexpected broke: run it again with `--verbose` and open an issue with what it prints. |
 
 ## Common problems
@@ -295,6 +295,12 @@ The page loads, but the port it checks the server through doesn't answer. OpenBo
 before the last update can be in its way: close or reload them, and the page goes on by itself. Through your own SSH
 tunnel, forward all three ports with the same numbers (`openbots connect` does): the page names the
 one that is missing. On the computer itself, run `openbots stop`, then `openbots start`.
+
+**The app says "OpenBots doesn't recognize this browser".**
+Either OpenBots no longer knows this browser (one you haven't used for 60 days is forgotten), or
+another program answers on OpenBots' port. The page can't tell which, so it sends nothing. Run
+`openbots status`: if it names another program, stop that program. If it says OpenBots is running and
+names none, choose **Connect this browser** or **Connect again**.
 
 **The signed-in link doesn't work.**
 It works once, within a minute, in a browser on the same computer. Run `openbots open` for a new one

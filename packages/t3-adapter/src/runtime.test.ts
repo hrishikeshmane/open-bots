@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveVersionSkew, stripPairingSecretsFromUrl } from "./servers.ts";
-import { CONNECTION_CATALOG_KEY, makeCatalogStore, memoryStorage } from "./storage.ts";
+import { CONNECTION_CATALOG_KEY, makeCatalogStore, memoryStorage, savedServers } from "./storage.ts";
 
 describe("resolveVersionSkew", () => {
   const pinned = "0.0.46-nightly.20261012.3021";
@@ -59,6 +59,16 @@ describe("catalog store", () => {
     const document = await Effect.runPromise(program);
     expect(document.targets).toEqual([]);
     expect(storage.getItem(CONNECTION_CATALOG_KEY)).toContain("targets");
+  });
+
+  it("names the saved servers in use to whoever asks before it is loaded", () => {
+    const storage = memoryStorage();
+    expect(savedServers(storage)).toEqual([]);
+    const profile = (environmentId: string, port: number) => ({ _tag: "BearerConnectionProfile", connectionId: environmentId, environmentId, label: "x", httpBaseUrl: `http://127.0.0.1:${port}/`, wsBaseUrl: `ws://127.0.0.1:${port}/` });
+    storage.setItem(CONNECTION_CATALOG_KEY, JSON.stringify({ schemaVersion: 1, profiles: [profile("a", 4773), profile("off", 4774), { environmentId: "ssh" }, null], disabledEnvironmentIds: ["off"] }));
+    expect(savedServers(storage)).toEqual([{ environmentId: "a", httpBaseUrl: "http://127.0.0.1:4773/" }]);
+    storage.setItem(CONNECTION_CATALOG_KEY, "{not json");
+    expect(savedServers(storage)).toEqual([]);
   });
 
   it("discards a corrupt catalog instead of failing", async () => {
