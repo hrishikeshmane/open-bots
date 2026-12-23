@@ -4,9 +4,8 @@
 // The exit checks run a child that stands for the launcher on a network whose DNS never answers:
 // its DNS servers are a socket here that reads every query and answers none, and its system lookup
 // (`dns.lookup`, getaddrinfo in the thread pool) is a thread pool job that does not end, as a
-// getaddrinfo does until the resolver gives up. The child starts an icon fetch, then exits.
+// getaddrinfo does until the resolver gives up. The child starts an icon fetch, then exits (stubDns.mjs exitHeld).
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
 import * as dgram from "node:dgram";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -15,6 +14,7 @@ import { after, before, describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 
 import { boundedLookup } from "../src/boundedLookup.mjs";
+import { exitHeld } from "./stubDns.mjs";
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 
@@ -116,48 +116,22 @@ describe("the app icon fetch can't hold the launcher's exit", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  /**
-   * Runs the child with `fetchImpl` (null: readIcon's own) and says how long its process.exit took:
-   * `{ exitMs, held }`, `held` when it was still there 2.5 s after it called process.exit.
-   */
-  async function exitAfterIconFetch(name, fetchImpl) {
-    const fifo = path.join(root, `${name}.fifo`);
-    const made = spawnSync("mkfifo", [fifo]);
-    assert.equal(made.status, 0, `mkfifo: ${made.stderr}`);
+  /** Runs readIcon with `fetchImpl` (null: its own) in a child that exits once it asks for the name (stubDns.mjs). */
+  const exitAfterIconFetch = (name, fetchImpl) => {
     const state = path.join(root, name);
     fs.mkdirSync(state);
-    const script = path.join(root, `${name}.mjs`);
-    fs.writeFileSync(
-      script,
-      `import { createRequire, syncBuiltinESMExports } from "node:module";
-const require = createRequire(import.meta.url);
-const dns = require("node:dns");
-const fs = require("node:fs");
-dns.setServers([${JSON.stringify(dns.server)}]);
-dns.lookup = () => void fs.open(${JSON.stringify(fifo)}, "r", () => {});
-syncBuiltinESMExports();
-const { readIcon } = await import(${JSON.stringify(pathToFileURL(path.join(here, "../src/control/executorIcons.mjs")).href)});
-const { controlPaths } = await import(${JSON.stringify(pathToFileURL(path.join(here, "../src/control/config.mjs")).href)});
-const { resolveLayout } = await import(${JSON.stringify(pathToFileURL(path.join(here, "../src/paths.mjs")).href)});
+    const src = (file) => JSON.stringify(pathToFileURL(path.join(here, "../src", file)).href);
+    return exitHeld(root, name, {
+      dnsServerAddress: dns.server,
+      asked: () => dns.asked.includes("A catalog.executor.sh"),
+      env: { OPEN_BOTS_DEV_APP_ICONS_URL: undefined },
+      start: `const { readIcon } = await import(${src("control/executorIcons.mjs")});
+const { controlPaths } = await import(${src("control/config.mjs")});
+const { resolveLayout } = await import(${src("paths.mjs")});
 const paths = controlPaths(resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: ${JSON.stringify(state)} } }), { home: ${JSON.stringify(root)} });
-readIcon(paths, "4a255e631f5e08a0.svg"${fetchImpl === null ? "" : `, { fetchImpl: ${fetchImpl} }`}).catch(() => {});
-setTimeout(() => { process.stdout.write("exiting\\n"); process.exit(0); }, 300);
-`,
-    );
-    const env = { ...process.env };
-    delete env.OPEN_BOTS_DEV_APP_ICONS_URL;
-    const child = spawn(process.execPath, [script], { env, stdio: ["ignore", "pipe", "inherit"] });
-    const exited = new Promise((resolve) => child.on("exit", () => resolve(Date.now())));
-    const exiting = new Promise((resolve) => child.stdout.on("data", (chunk) => chunk.toString().includes("exiting") && resolve(Date.now())));
-    const saidAt = await Promise.race([exiting, exited]);
-    const first = await Promise.race([exited, new Promise((resolve) => setTimeout(() => resolve(null), 2500))]);
-    if (first === null) {
-      // Held: let its thread pool job end (a reader is waiting on the fifo), then it exits.
-      fs.closeSync(fs.openSync(fifo, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK));
-    }
-    const at = await exited;
-    return { exitMs: at - saidAt, held: first === null };
-  }
+readIcon(paths, "4a255e631f5e08a0.svg"${fetchImpl === null ? "" : `, { fetchImpl: ${fetchImpl} }`}).catch(() => {});`,
+    });
+  };
 
   it("control: the same fetch with the system's lookup (the global fetch) holds the exit", { timeout: 20_000 }, async () => {
     const run = await exitAfterIconFetch("global-fetch", "globalThis.fetch");

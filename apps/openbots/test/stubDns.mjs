@@ -3,12 +3,14 @@
 //     ({ name: address }, read at each query, so a test may change it), NXDOMAIN for other names,
 //     no AAAA; with `drop`, it never answers (a network whose DNS packets are dropped);
 //   - `systemStyle(answers)`: the shape of `dns.promises.lookup(host, { all: true })` over the same map;
-//   - `exitHeld(...)`: runs a child that starts a lookup, then calls process.exit, and says whether
+//   - `exitHeld(...)`: runs a child that starts a lookup, calls process.exit once it is under way, and says whether
 //     the exit was held (the child still there 2.5 s after it said it was exiting).
 import { spawn, spawnSync } from "node:child_process";
 import * as dgram from "node:dgram";
 import * as fs from "node:fs";
 import * as path from "node:path";
+
+import { until } from "./until.mjs";
 
 export async function dnsServer(answers = {}, { drop = false } = {}) {
   const socket = dgram.createSocket("udp4");
@@ -51,11 +53,14 @@ export const noSystemLookup = (host, _options, callback) => callback(Object.assi
  * A child on a network whose DNS never answers (`dnsServerAddress`: a server that drops every
  * query) and whose system lookup never ends (dns.lookup and dns.promises.lookup open a fifo nobody
  * writes: a thread pool job, as getaddrinfo is). The child runs `start` (module code; `systemLookup`
- * is the old default's shape, `dnsPromises.lookup(host, { all: true, verbatim: true })`), then calls
- * process.exit 300 ms later. `held`: still there 2.5 s after that. A held child is let go by
- * writing the fifo. `env`: extra variables for the child (a NODE_OPTIONS preload reaches its own children).
+ * is the old default's shape, `dnsPromises.lookup(host, { all: true, verbatim: true })`) and calls
+ * process.exit once its lookup is under way, not after a fixed wait a busy machine outruns: `asked()`
+ * says one left the process (the DNS server saw the query, a lookup child started), and the child
+ * itself says when the system's took a thread. Neither within 10 s, or a child that ends first,
+ * throws. `held`: still there 2.5 s after its process.exit; it is then let go by writing the fifo.
+ * `env`: extra variables for the child (a NODE_OPTIONS preload reaches its own children).
  */
-export async function exitHeld(root, name, { dnsServerAddress, start, env = {} }) {
+export async function exitHeld(root, name, { dnsServerAddress, start, asked, env = {} }) {
   const fifo = path.join(root, `${name}.fifo`);
   if (spawnSync("mkfifo", [fifo]).status !== 0) throw new Error(`mkfifo ${fifo} failed`);
   const script = path.join(root, `${name}.mjs`);
@@ -69,19 +74,37 @@ const dns = require("node:dns");
 const dnsPromises = require("node:dns/promises");
 const fs = require("node:fs");
 dns.setServers([${JSON.stringify(dnsServerAddress)}]);
-const hang = () => void fs.open(${JSON.stringify(fifo)}, "r", () => {});
+// The pool takes its jobs in order: the second one done, the first (the lookup) has its thread.
+const { open, stat } = fs;
+const hang = () => {
+  open(${JSON.stringify(fifo)}, "r", () => {});
+  stat(${JSON.stringify(root)}, () => process.stdout.write("looking\\n"));
+};
 dns.lookup = hang;
 dnsPromises.lookup = () => new Promise(() => hang());
 dns.promises.lookup = dnsPromises.lookup;
 syncBuiltinESMExports();
 const systemLookup = (host) => dnsPromises.lookup(host, { all: true, verbatim: true });
+process.stdin.once("data", () => { process.stdout.write("exiting\\n"); process.exit(0); });
 ${start}
-setTimeout(() => { process.stdout.write("exiting\\n"); process.exit(0); }, 300);
 `,
   );
-  const child = spawn(process.execPath, [script], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, ...env } });
-  const exited = new Promise((resolve) => child.on("exit", () => resolve(Date.now())));
-  const saidAt = await Promise.race([new Promise((resolve) => child.stdout.on("data", (chunk) => chunk.toString().includes("exiting") && resolve(Date.now()))), exited]);
+  const child = spawn(process.execPath, [script], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, ...env } });
+  let said = "";
+  let ended = null;
+  const exited = new Promise((resolve) => child.once("exit", () => resolve((ended = Date.now()))));
+  const exiting = new Promise((resolve) => child.stdout.setEncoding("utf8").on("data", (chunk) => (said += chunk).includes("exiting") && resolve(Date.now())));
+  try {
+    await until("the child's lookup starts", () => {
+      if (ended !== null) throw new Error("the child ended before it looked anything up");
+      return said.includes("looking") || asked();
+    });
+  } catch (error) {
+    child.kill("SIGKILL");
+    throw error;
+  }
+  child.stdin.write("exit\n");
+  const saidAt = await Promise.race([exiting, exited]);
   const first = await Promise.race([exited, new Promise((resolve) => setTimeout(() => resolve(null), 2500))]);
   if (first === null) fs.closeSync(fs.openSync(fifo, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK));
   const at = await exited;

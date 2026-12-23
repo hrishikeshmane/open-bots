@@ -8,6 +8,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { until } from "../../lib/until.testing";
 import type { PermissionSource, PushPermission } from "../../lib/webpush";
 import { howToAllow, PushBanner, pushBannerKind, PUSH_BANNER_COPY } from "./PushBanner";
 import { usePushStatus } from "./pushAttention";
@@ -76,7 +77,7 @@ describe("the Notifications banner", () => {
     // It leaves (a fade and its height), then is gone.
     expect(banner()?.dataset.leaving).toBe("true");
     expect(host.querySelector("[data-testid=mark]")?.textContent).toBe("none");
-    await act(() => new Promise((resolve) => setTimeout(resolve, 450)));
+    await until("the banner has gone", () => banner() === null);
     expect(banner()).toBeNull();
   });
 

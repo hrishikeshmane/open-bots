@@ -238,12 +238,12 @@ checkRemoteUrl("https://api.example.test/spec.json"${lookup ? `, { lookup: ${loo
   let n = 0;
   for (const [caller, start] of Object.entries(CALLERS)) {
     it(`control: ${caller} with the system's lookup in the process holds the exit`, { timeout: 20_000 }, async () => {
-      const run = await exitHeld(root, `xc${(n += 1)}`, { dnsServerAddress: dns.server, start: start("systemLookup") });
+      const run = await exitHeld(root, `xc${(n += 1)}`, { dnsServerAddress: dns.server, start: start("systemLookup"), asked: () => false });
       assert.equal(run.held, true, `exited ${run.exitMs} ms after process.exit: this check can't see a held exit`);
     });
     it(`${caller}: the process exits as soon as it asks, and its lookup child is killed`, { timeout: 20_000 }, async () => {
       // The lookup child's getaddrinfo never ends either (a fifo): only the exit's kill ends it.
-      const run = await exitHeld(root, `xd${(n += 1)}`, { dnsServerAddress: dns.server, start: start(null), env: { NODE_OPTIONS: `--import ${preload(`xh${n}`, { hang: true })}` } });
+      const run = await exitHeld(root, `xd${(n += 1)}`, { dnsServerAddress: dns.server, start: start(null), asked: () => fs.readdirSync(path.join(root, "pids")).length > 0, env: { NODE_OPTIONS: `--import ${preload(`xh${n}`, { hang: true })}` } });
       assert.equal(run.held, false, "process.exit waited for the lookup");
       const pids = fs.readdirSync(path.join(root, "pids"));
       assert.equal(pids.length, 1, "the lookup ran in a child");

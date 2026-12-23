@@ -18,6 +18,7 @@ import { addAllowedOrigins, ensureControlToken } from "../src/control/token.mjs"
 import { updateRemote } from "../src/remote/config.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { scratchDir } from "./scratch.mjs";
+import { until } from "./until.mjs";
 
 const HOST = "box.tail1234.ts.net";
 const OWNER = "you@example.com";
@@ -335,8 +336,10 @@ describe("computer routes", () => {
     const own = await startControlServer({ port: 0, paths: box.paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, ensureOnStart: false, computerHost: host });
     const ownPort = own.address().port;
     host.next = "never";
+    const polls = () => host.calls.filter(([name]) => name === "wait").length;
+    const before = polls();
     const polling = request(ownPort, { url: "/v1/bots/scout/computer/frame?after=3", headers: { ...auth(), connection: "close" } });
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await until("the long-poll waits at the host", () => polls() > before);
     const closed = new Promise((resolve) => own.close(resolve));
     const answer = await polling;
     assert.equal(answer.status, 204);
