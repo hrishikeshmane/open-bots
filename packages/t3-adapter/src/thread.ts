@@ -709,7 +709,6 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
         input: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId; readonly requestId: string; readonly attended?: boolean },
       ): Promise<CommandResult<{ readonly answered: boolean; readonly reason: string | null }>> => {
         const no = (reason: string) => ({ ok: true as const, value: { answered: false, reason } });
-        await firstConnection.run(registry, input.environmentId);
         const key = keyOf(input.environmentId, input.threadId);
         const grant = liveGrant(registry, input.environmentId, input.threadId);
         if (grant === null) return no("no edit grant for this session");
