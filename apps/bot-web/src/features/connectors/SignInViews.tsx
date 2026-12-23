@@ -47,10 +47,16 @@ function Field(props: { readonly label: string; readonly hint?: ReactNode; reado
   );
 }
 
-/** The app a view is about, from the catalog (null while it loads). */
+/**
+ * The app a view is about, from the catalog (null while it loads). Apps that stop or start again
+ * are listed as none for a moment: the app last seen stays, and with it the form being filled in.
+ */
 function useApp(appId: string | null): CatalogApp | null {
   const catalog = useConnectorCatalog();
-  return "value" in catalog ? (catalog.value?.apps.find((app) => app.id === appId) ?? null) : null;
+  const listed = "value" in catalog ? (catalog.value?.apps.find((app) => app.id === appId) ?? null) : null;
+  const [seen, setSeen] = useState<CatalogApp | null>(null);
+  if (listed !== null && listed !== seen) setSeen(listed);
+  return listed ?? (seen?.id === appId ? seen : null);
 }
 
 export function KeyFormView(props: { readonly appId: string }) {

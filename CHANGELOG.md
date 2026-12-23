@@ -261,6 +261,14 @@ version with rough edges.
 - **A Bot folder you named like a page** (`new`, `settings`) is listed as a Bot, and the desktop
   app's tray and `openbots://` links open it.
 - An existing Bot no longer opens as "There's no Bot called …" after a page load.
+- **Connect apps keeps what you typed.** A search, or an address, name or key in Add your own API,
+  stayed only until your apps were ready: then the page was drawn anew and it was gone. It stays
+  now, also while apps stop and start again, and so do a Bot's app choices you haven't saved. A key
+  is still kept only in its field until you add the app.
+- **Connect apps no longer changes under your pointer.** The apps and their categories come once,
+  together, so the More menu no longer closes by itself just after you open it.
+- **Connecting Telegram goes on to pairing** from Telegram's own page in Settings, too: after the
+  bot's token was saved there, the window went back to its first step.
 - **Up to 400 Bots.** A new Bot past that is refused before anything is made: "You have as many
   Bots as OpenBots can keep safely apart on this computer. Delete a Bot you no longer use, then
   try again." Near the limit, the app warns "No room for another Bot". Bots you already have are

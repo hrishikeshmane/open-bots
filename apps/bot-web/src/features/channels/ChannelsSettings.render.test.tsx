@@ -38,6 +38,8 @@ const world = {
   pairings: 0,
   /** The primary Bot's slug (the sheet's default pick), or none. */
   primary: null as string | null,
+  /** What saving the token turns Telegram's view into (null: it stays as it is). */
+  savesTo: null as TelegramView | null,
 };
 const list = (): ChannelsList => ({ surfaces: world.slackOnly ? [normalizeSlackView({ surface: "slack" })] : [normalizeSlackView({ surface: "slack" }), world.telegram], whatsapp: { available: false, reason: "WhatsApp doesn't allow personal AI assistants." } });
 
@@ -55,7 +57,7 @@ const client = {
     arm: async () => ({ ok: true, value: { armed: true, released: world.held.length, discarded: 0, remaining: 0 } }),
     startPairing: async () => (world.pairings++, { ok: true, value: { code: "482913", expiresAt: new Date(Date.now() + 600_000).toISOString(), startLink: "https://t.me/ana_helper_bot?start=482913" } }),
     pairing: async () => ({ ok: true, value: { ...world.telegram.pairing, code: null } }),
-    saveTokens: async () => ({ ok: true, value: world.telegram }),
+    saveTokens: async () => ({ ok: true, value: (world.telegram = world.savesTo ?? world.telegram) }),
     confirmPairing: async () => ({ ok: true, value: world.telegram }),
     cancelPairing: async () => ({ ok: true, value: world.telegram }),
     takeover: async () => ({ ok: true, value: world.telegram }),
@@ -121,6 +123,7 @@ afterEach(async () => {
   world.held = [];
   world.pairings = 0;
   world.primary = null;
+  world.savesTo = null;
 });
 const $ = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 const $$ = (testId: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`)];
@@ -318,6 +321,21 @@ describe("the connect sheet across md, and its Bot pick (QA M2 P3-6, design note
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
     expect($("channels-pair-code")?.textContent).toBe("482913");
     // No second code for the same opening.
+    expect(world.pairings).toBe(1);
+  });
+
+  it("goes on to pairing, with its code, when saving the token opens the channel's own page under the sheet", async () => {
+    world.hash = "telegram";
+    world.telegram = normalizeTelegramView({ surface: "telegram" });
+    world.savesTo = normalizeTelegramView({ ...TELEGRAM, principal: null });
+    world.primary = "ana";
+    await render();
+    await click($("channels-telegram-connect"));
+    await type($("channels-telegram-token"), "7000000001:AAabc");
+    await click($("channels-telegram-transit"));
+    await click($("channels-save-tokens"));
+    expect($("channels-section")).toBeNull();
+    expect($("channels-pair-code")?.textContent).toBe("482913");
     expect(world.pairings).toBe(1);
   });
 
