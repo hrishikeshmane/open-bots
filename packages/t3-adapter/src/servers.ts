@@ -70,7 +70,7 @@ const NO_CONNECTION = Atom.make<ServerConnectionView | null>(null);
 const NO_INFO = Atom.make<ServerInfo | null>(null);
 
 export function makeServers(rt: T3Runtime) {
-  const { atomRuntime, catalog, server } = rt.core;
+  const { atomRuntime, catalog, firstConnection, server } = rt.core;
 
   const listAtom = Atom.make((get): ServersState => {
     const value = get(catalog.catalogValueAtom);
@@ -147,6 +147,8 @@ export function makeServers(rt: T3Runtime) {
       }),
       () => undefined,
     ),
+    /** Waits for the first connection, as every command does: for a check of the app's own that must be fresh when the command goes. */
+    firstConnection: wrapCommand(firstConnection, (environmentId: EnvironmentId) => ({ environmentId, input: null }), () => undefined),
     setEnabled: wrapCommand(
       catalog.setEnabled,
       (input: { readonly environmentId: EnvironmentId; readonly enabled: boolean }) => input,

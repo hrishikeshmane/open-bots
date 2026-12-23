@@ -37,13 +37,13 @@ vi.mock("../../connection/client", async () => {
   const unknown = A.make(undefined);
   const routines = A.make({ status: "ready", routines: [], error: null });
   const noneAllowed = {};
-  return { t3: { thread: { ...commands, chatAtom: () => chatAtom.current, summaryAtom: () => shellRow.summary ?? none, visitMarkAtom: () => shellRow.mark ?? unknown, folderAtom: () => none, editGrants: { subscribe: () => () => undefined, peek: () => null, autoAllowed: () => noneAllowed, revoke: () => false } }, routines: { listAtom: () => routines }, servers: { infoAtom: () => none } } };
+  return { t3: { thread: { ...commands, chatAtom: () => chatAtom.current, summaryAtom: () => shellRow.summary ?? none, visitMarkAtom: () => shellRow.mark ?? unknown, folderAtom: () => none, editGrants: { subscribe: () => () => undefined, peek: () => null, autoAllowed: () => noneAllowed, revoke: () => false } }, routines: { listAtom: () => routines }, servers: { infoAtom: () => none, firstConnection: { label: "first-connection" } } } };
 });
 vi.mock("../../lib/commands", () => ({ runCommand }));
 vi.mock("../../lib/toast", () => ({ toast }));
 
 const { appAtomRegistry } = await import("../../lib/atomRegistry");
-const { useChat } = await import("./useChat");
+const { forgetOnTheirWay, useChat } = await import("./useChat");
 const { resetLeftOpenClaims } = await import("./leftOpen");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -642,12 +642,74 @@ describe("a failed message's words after a reload", () => {
     expect(givenBack).toEqual([]);
   });
 
+  it("a reload while a new message is on its way brings its words back, unless the chat has it", async () => {
+    runCommand.mockImplementationOnce(() => new Promise(() => undefined) as never);
+    await act(async () => void controller!.send("Plan the offsite"));
+    const { messageId } = runCommand.mock.calls.at(-1)![1] as { messageId: string };
+    // This page still sends it: another look at the chat (a switch of Bots and back) gives nothing to the field.
+    await open();
+    expect(givenBack).toEqual([]);
+    // A new page: nothing in memory.
+    forgetOnTheirWay();
+    await open(loading);
+    expect(givenBack).toEqual([]);
+    await act(async () => appAtomRegistry.set(chatAtom.current as never, idle));
+    await flush();
+    expect(givenBack).toEqual(["Plan the offsite"]);
+    // One the chat has by then was sent.
+    sessionStorage.clear();
+    givenBack.length = 0;
+    runCommand.mockImplementationOnce(() => new Promise(() => undefined) as never);
+    await act(async () => void controller!.send("Plan the offsite"));
+    const second = runCommand.mock.calls.at(-1)![1] as { messageId: string };
+    expect(second.messageId).not.toBe(messageId);
+    forgetOnTheirWay();
+    await open(withMessage(second.messageId));
+    expect(givenBack).toEqual([]);
+  });
+
+  it("a message that was sent leaves nothing behind for a reload", async () => {
+    await act(async () => void (await controller!.send("Plan the offsite")));
+    forgetOnTheirWay();
+    await open();
+    expect(givenBack).toEqual([]);
+  });
+
   it("a steer or queue that failed isn't held: the composer gave its words back already", async () => {
     appAtomRegistry.set(chatAtom.current as never, working("run-1"));
     runCommand.mockResolvedValueOnce(offline);
     await act(async () => void (await controller!.send("Also check Porto")));
     await open();
     expect(givenBack).toEqual([]);
+  });
+});
+
+describe("a Codex Bot's message", () => {
+  it("is checked after the wait for the first connection: what stops the Bot by then stops the message", async () => {
+    runCommand.mockReset();
+    toast.mockClear();
+    chatAtom.current = Atom.make<ThreadChatView | null>({ ...idle, model: { instanceId: "codex-bots", model: "gpt" } });
+    let controller: ReturnType<typeof useChat> | null = null;
+    let blocker: unknown = null;
+    function Probe() {
+      controller = useChat("env-1" as never, "thread-1" as never, { isBot: true, codexRunBlocker: blocker as never });
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    const render = () => act(async () => root.render(createElement(RegistryContext.Provider, { value: appAtomRegistry }, createElement(Probe))));
+    await render();
+    let connected: () => void = () => undefined;
+    runCommand.mockImplementation(((command: { label: string }) => (command.label === "first-connection" ? new Promise((resolve) => void (connected = () => resolve({ ok: true, value: undefined }))) : Promise.resolve({ ok: true, value: undefined }))) as never);
+    let sent: Promise<boolean> | null = null;
+    await act(async () => void (sent = controller!.send("Plan the offsite")));
+    blocker = { checkId: "codex-sandbox", title: "t", message: "no sandbox", action: null, since: null };
+    await render();
+    connected();
+    await act(async () => void (await sent));
+    expect(await sent).toBe(false);
+    expect(toast).toHaveBeenCalledWith({ type: "error", title: "Not sent: no sandbox" });
+    expect(runCommand).not.toHaveBeenCalledWith(commands.send, expect.anything());
+    await act(async () => root.unmount());
   });
 });
 

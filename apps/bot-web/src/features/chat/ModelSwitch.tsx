@@ -54,7 +54,7 @@ export interface ModelSwitchAction {
   readonly onStartFresh?: ((slug: string) => Promise<string | null>) | null;
 }
 
-export function ModelUnavailableCard(props: { readonly row: ErrorRow; readonly action: ModelSwitchAction | null | undefined; readonly onRetry: () => void }) {
+export function ModelUnavailableCard(props: { readonly row: ErrorRow; readonly action: ModelSwitchAction | null | undefined; readonly onRetry: () => void; readonly trying?: boolean }) {
   const { row, action } = props;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -130,8 +130,8 @@ export function ModelUnavailableCard(props: { readonly row: ErrorRow; readonly a
       }`;
   const actions = switched ? (
     row.canRetry ? (
-      <ChatCardButton data-testid="model-retry" onClick={props.onRetry}>
-        <RotateCcwIcon className="size-3.5" />
+      <ChatCardButton busy={props.trying === true} data-testid="model-retry" onClick={props.onRetry}>
+        {props.trying === true ? <Spinner className="size-3.5" /> : <RotateCcwIcon className="size-3.5" />}
         Try again
       </ChatCardButton>
     ) : null

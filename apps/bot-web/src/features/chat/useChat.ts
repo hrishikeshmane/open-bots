@@ -140,6 +140,11 @@ function sameFields(left: object, right: object): boolean {
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && a[key] === b[key]);
 }
+
+/** New messages this page is sending now, also from a chat it no longer shows: their words are not given back. */
+const onTheirWay = new Set<string>();
+/** Tests only: what a reload does. */
+export const forgetOnTheirWay = () => onTheirWay.clear();
 const NO_LINKS: ReadonlyArray<ChatLink> = [];
 
 export function useChat(
@@ -458,7 +463,7 @@ export function useChat(
     if (giveBack === undefined) return;
     // This page's own failed bubbles keep their words (no second copy beside them).
     const shown = new Set(localRef.current.map((message) => message.messageId));
-    const earlier = readUnsent(unsent).filter((message) => !shown.has(message.messageId) && !failedSends.current.has(message.messageId));
+    const earlier = readUnsent(unsent).filter((message) => !shown.has(message.messageId) && !failedSends.current.has(message.messageId) && !onTheirWay.has(message.messageId));
     if (earlier.length === 0) return;
     const current = latestChat();
     const inChat = new Set(current === null ? [] : [...current.items.flatMap((item) => (item.kind === "user" ? [item.messageId] : [])), ...current.queue.messages.map((message) => message.messageId)]);
@@ -472,6 +477,8 @@ export function useChat(
     async (text: string, options: SendOptions = {}): Promise<boolean> => {
       const trimmed = text.trim();
       if (!trimmed && !options.images?.length && !options.files?.length) return false;
+      // Before the checks below: the send would wait for the first connection, and they'd be old by then.
+      if (isBot && latestChat()?.model.instanceId === CODEX_BOTS_INSTANCE_ID) await runCommand(t3.servers.firstConnection, environmentId);
       const current = latestChat();
       // A Codex Bot's folder must not hold what Codex would load by itself (.codex/ and the like):
       // checked right before the send, not only at the launcher's last scan.
@@ -526,6 +533,11 @@ export function useChat(
       // from the launcher's count; without it when that can't be read. Never on a slash command
       // (Tidy up's `/compact`, the fake agent's `/script`): the line would change what it is.
       const budgeted = isBot && botSlug !== null && !trimmed.startsWith("/") && !isMaintenanceCommand(trimmed);
+      // Kept from now: the send can wait for the page's first connection, and a reload then would lose the words.
+      if (optimistic) {
+        onTheirWay.add(messageId);
+        holdUnsent(unsent, { messageId, text: trimmed, sure: false });
+      }
       // What T3 gets (and a Retry sends again); the bubble keeps the owner's words.
       const sent = budgeted ? appendBudgetLine(trimmed, await currentBudgetLine(botSlug)) : trimmed;
       // Every dispatch names its command: a Retry of a new message sends the same one again.
@@ -543,7 +555,11 @@ export function useChat(
         });
       const commandId = options.ids?.commandId ?? newId();
       const result = await dispatchAs(dispatch, messageId, commandId);
-      if (result.ok) return true;
+      onTheirWay.delete(messageId);
+      if (result.ok) {
+        if (optimistic) dropUnsent(unsent, [messageId]);
+        return true;
+      }
       if (optimistic) {
         const failure = sendFailure(result) ?? "unknown";
         failedSends.current.set(messageId, { text: sent, images: options.images ?? [], files: options.files ?? [], commandId, dispatch, failure, freshContext: fresh });
