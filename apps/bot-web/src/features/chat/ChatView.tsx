@@ -423,7 +423,7 @@ export function ChatView(props: {
   // OpenBot's first run ends when the owner writes to it (set once the script's hook is below).
   const endFirstRun = useRef<() => void>(() => undefined);
   // The composer is memoized: its callbacks and `above` keep their identity across streamed frames.
-  const { editDraft, redirect, send, setModel, setRuntimeMode, cancelQueued, resumeQueue, steerQueued, routineTitles, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule } = controller;
+  const { editDraft, redirect, send, setModel, setRuntimeMode, cancelQueued, resumeQueue, steerQueued, routineTitles, editsAllowed, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule } = controller;
   const onSend = useCallback(
     async (text: string, options: { readonly alternate: boolean; readonly images: ReadonlyArray<{ name: string; mimeType: string; sizeBytes: number; dataUrl: string }> }) => {
       if (modelBlocked) return false;
@@ -867,7 +867,7 @@ export function ChatView(props: {
           </button>
         </div>,
       );
-    if (editGrant !== null)
+    if (editsAllowed)
       // "Allow edits this session" holds for this Claude session (RC3-08): said, and revocable at once.
       add(
         "edit-grant",
@@ -889,11 +889,11 @@ export function ChatView(props: {
         </p>,
       );
     return <StatusSlot entries={entries} />;
-  }, [providerProblem, botInstance, botSlug, environmentId, providers, queue, serverStartedAt, cancelQueued, focusComposer, resumeQueue, steerQueued, routineTitles, editing, props.isBot, codexRunBlocker, introAttempt, introRecord, driver, introFailure, archived, handoffNote, phone, decisions.dock.length, unarchiving, unarchive, modelBlocked, modelSwitch, bot.name, blockedName, blocking, cardLink, messageLink, handoffHolding, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule, sentWhileWaiting, helpers, threadId]);
+  }, [providerProblem, botInstance, botSlug, environmentId, providers, queue, serverStartedAt, cancelQueued, focusComposer, resumeQueue, steerQueued, routineTitles, editing, props.isBot, codexRunBlocker, introAttempt, introRecord, driver, introFailure, archived, handoffNote, phone, decisions.dock.length, unarchiving, unarchive, modelBlocked, modelSwitch, bot.name, blockedName, blocking, cardLink, messageLink, handoffHolding, editsAllowed, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule, sentWhileWaiting, helpers, threadId]);
 
   // "Asks first" (simplify-v04 change 3): a Bot's chat says it at the panel's foot and in Bot
   // settings › Rules (shell design §5); a raw chat, which has no panel, states its mode in the header.
-  const editsThisSession = editGrant !== null;
+  const editsThisSession = editsAllowed;
   const safety = useMemo(
     () => chatSafetyLine({ runtimeMode, bot: props.isBot, access: props.isBot ? access : null, rules: activeRules, editsThisSession, level }),
     [props.isBot, runtimeMode, access, activeRules, editsThisSession, level],

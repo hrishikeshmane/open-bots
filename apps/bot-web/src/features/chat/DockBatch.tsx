@@ -14,6 +14,7 @@ import { useCallback, useRef, useState } from "react";
 
 import { visibleText } from "@open-bots/bot-kit/bots";
 import { assessDraft, respondToApproval, respondToDraft, type DraftDestinationContext, type RowController } from "./FeedRow";
+import { TAKEN_BACK } from "./heldCards";
 import type { ChatController } from "./useChat";
 
 /** A batch being answered, or answered and still on screen with its results. */
@@ -44,6 +45,8 @@ export function useBatchAnswers(controller: Pick<ChatController, "chat"> & Pick<
         const decision = included?.has(row.key) === true ? "accept" : "decline";
         const result = await answerOne(row, decision);
         update(batch.key, (entry) => ({ ...entry, results: { ...entry.results, [row.key]: result } }));
+        // Taken back: the rest isn't answered either (each is back as its own card after Done).
+        if (result.status === "open") break;
       }
     } finally {
       running.current.delete(batch.key);
@@ -58,6 +61,7 @@ export function useBatchAnswers(controller: Pick<ChatController, "chat"> & Pick<
     if (pending === undefined || !pending.live) return { status: "failed", reason: ANSWERED_ELSEWHERE };
     try {
       const failure = row.kind === "draft" ? await respondToDraft(current, context, row, assessDraft(row, context).keys, decision) : await respondToApproval(current, row, decision);
+      if (failure === TAKEN_BACK) return { status: "open" };
       return failure === null ? { status: decision === "accept" ? "allowed" : "denied" } : { status: "failed", reason: failure };
     } catch (cause) {
       return { status: "failed", reason: cause instanceof Error ? cause.message : String(cause) };

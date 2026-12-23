@@ -52,9 +52,9 @@ reason to answer:
 
 ### An edit a person allows while a command runs
 
-The launcher can send that Allow itself, in the folder's turn (`handAllows.mjs`,
-`POST /v1/bots/:bot/allow-edit`). `openbots answer` does. **The app and the phone don't yet**: their
-Allow goes straight to the server, as an older page's always will.
+The launcher sends that Allow, in the folder's turn (`handAllows.mjs`,
+`POST /v1/bots/:bot/allow-edit`): for the app, the phone and `openbots answer`. A page from before
+an update still sends its own straight to the server, until it is reloaded.
 
 - The caller says where its card said the file goes (`place`). The launcher waits until no command
   runs in the folder, reads the card and the path again, and sends Allow once only if both still hold.
@@ -68,12 +68,19 @@ Allow goes straight to the server, as an older page's always will.
 - When it was sent and no answer came back, it isn't known whether the edit was allowed. The caller
   says that, and the folder's turn is kept as if it was.
 - "Always allow" takes the turn when the page says `place`; without it the card is answered at once.
-- A group chat's edit takes the turn in that chat's own folder.
+- A group chat's edit takes the turn in that chat's own folder. Its card can't say beforehand where a
+  link leads: such an edit isn't sent, the card then shows the place, and it is allowed again.
+- The card says it waits, names the command, and offers Take it back and Stop the Bot's work. Deny
+  works meanwhile. The page asks again every two seconds (`t3-adapter/src/heldEdits.ts`), so an Allow
+  ends with its page; the next load says so.
+- With no launcher, or one from before the update, nothing is allowed and the card says why.
 
-"Allow edits this session" can be kept by the launcher as well: Allow once for the card, and a grant
+"Allow edits this session" is kept by the launcher as well: Allow once for the card, and a grant
 in its memory. It is for one chat, one Claude session, edits only, each file checked inside the Bot's
-folder in its turn. Claude's own grant writes the turn's later edits with no turn taken. The
-launcher's ends with the session, on a Stop, when the chat's model or provider changes, when it is
+folder in its turn. Claude's own answer to "this session" is never used: it turned Claude's asking off
+until its process ended, whatever Revoke said, and for some calls it allowed the whole tool. So no
+other card of a Claude Bot offers the session, and a session an older page allowed that way is ended
+once its chat is quiet (`control/sessionAllows.mjs`). The launcher's grant ends with the session, on a Stop, when the chat's model or provider changes, when it is
 taken back, when the browser or phone that gave it is signed out, and when the launcher ends. A group
 chat has none.
 

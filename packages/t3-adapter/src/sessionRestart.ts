@@ -13,11 +13,13 @@
  * releases the whole process), and it would also end an approval that waits on the session and
  * any background work the agent left running. So a thread is restarted only when it is quiet:
  * no run preparing, starting, running or waiting, no queued run about to start (a held queue
- * waits for the owner, so it doesn't count), and no pending background task. Pure (contracts
- * types only) so Node scripts can use it.
+ * waits for the owner, so it doesn't count), and no pending background task. Pure, so Node scripts
+ * can use it.
  */
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 
+import { BOTS_PROVIDER_INSTANCE_ID } from "./botsInstance.ts";
 import type { SessionRestartOutcome } from "./types.ts";
 
 export type { SessionRestartOutcome };
@@ -52,6 +54,39 @@ export function sessionRestartPlan(
   if (background) return { kind: "busy", reason: "background" };
   return { kind: "detach", sessionIds };
 }
+
+/**
+ * What to do about a chat of a Claude Bot whose live session was told "Allow this session". This
+ * version never sends that (policy.ts CLAUDE_SESSION_WIDE), but a page still open from before the
+ * update sends it straight to the server, and Claude then goes on without asking until its process
+ * ends. "none": no live session. "asks": none of the live ones was told so. "busy": one was, and
+ * works. "detach": end these.
+ *
+ * Told so: a request answered `acceptForSession` since the session's record began (T3 keeps a
+ * session's id across a restart and starts a new record), so a new process is never ended for what
+ * an earlier one was told, and one that did not end is still found.
+ */
+export function sessionAllowsPlan(
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "providerSessions" | "runtimeRequests"> & Partial<Pick<OrchestrationV2ThreadProjection, "providerThreads">>,
+): SessionRestartPlan | { readonly kind: "asks" } {
+  const live = projection.providerSessions.filter((session) => session.status !== "stopped" && session.status !== "error");
+  if (live.length === 0) return { kind: "none" };
+  const told = live.filter(
+    (session) =>
+      session.providerInstanceId === BOTS_PROVIDER_INSTANCE_ID &&
+      projection.runtimeRequests.some(
+        (request) =>
+          request.decision === "acceptForSession" &&
+          // Another session's card, when the server says whose it was; with no time on it, it counts.
+          (request.responseCapability.type !== "live" || request.responseCapability.providerSessionId === session.id) &&
+          (request.resolvedAt === null || DateTime.toEpochMillis(request.resolvedAt) >= DateTime.toEpochMillis(session.createdAt)),
+      ),
+  );
+  return told.length === 0 ? { kind: "asks" } : sessionRestartPlan({ ...projection, providerSessions: told });
+}
+
+/** The detach reason for one of those. */
+export const SESSION_ALLOWS_REASON = "OpenBots: a card was answered for the whole session; the next turn starts a new session that asks again.";
 
 /** The detach reason T3 records (provider logs): why OpenBots restarted the session. */
 export const SESSION_RESTART_REASON = "OpenBots: the Bot's instructions or memory changed; the next turn starts a new session that reads them.";

@@ -1,24 +1,24 @@
 /**
  * "Allow edits this session" for a Claude Bot (real-Claude QA RC3-08; FOUNDATION §11k): a grant
  * kept in memory per thread and per Claude provider session, so the user's choice lasts the
- * session and not just the turn.
+ * session and not just the turn. The launcher keeps it (handAllows.mjs), so each edit it allows
+ * waits for a command of the Bot to end, and every page shows the same one.
  *
- * Why it is needed: for a file edit Claude's only session suggestion is `setMode acceptEdits`, T3
- * forwards it as is, and T3 puts the live process back in the thread's mode before every prompt
- * (ClaudeAdapterV2.ts "Put the live process back in the thread's mode"), so the next turn's write
- * asked again. With a grant, the adapter answers that session's later file-change cards itself,
- * each with Allow once (`accept`): never acceptForSession, which T3 turns into Claude's
- * suggestions or, when there are none (a sensitive file in an acceptEdits turn), a bare session
- * `Write` allow that let later writes outside every folder through (security review of 4168f94).
+ * Why it is needed: for a file edit Claude's only session suggestion is `setMode acceptEdits`. T3
+ * forwards it as is, and Claude then saves every later edit in the folder with no card until its
+ * process ends, so no Revoke of ours could take it back. With a grant, the launcher answers that
+ * session's later file-change cards itself, each with Allow once (`accept`): never acceptForSession,
+ * which T3 turns into Claude's suggestions or, when there are none (a sensitive file in an acceptEdits
+ * turn), a bare session `Write` allow that let later writes outside every folder through (security
+ * review of 4168f94; policy.ts CLAUDE_SESSION_WIDE).
  * So the grant changes no mode and adds no rule or dir, every edit is checked, and Revoke binds at
  * once. Only these cards:
  *   - a Claude Bot's (the `claude-bots` instance; never Codex, never another instance);
  *   - a live `file-change` request asked by the grant's own provider session, linked by its
  *     native id to a file-change call naming its files;
  *   - files the launcher resolves inside that Bot's folder and that are no persona or protected
- *     path (`editCheck`: POST /v1/bots/edit-check, links followed); anything else asks;
- *   - each card once, never one the user is answering (the adapter's in-flight set, and the
- *     caller's cross-tab claim).
+ *     path (its editGrant.mjs, links followed); anything else asks;
+ *   - each card once, never one the user is answering (the launcher's claims).
  * A grant ends when its session ends or another starts (a restart, a persona save), when the
  * thread's instance changes, on Stop, and on Revoke. It is never written anywhere and never
  * crosses threads. Pure: plain types only (verify:bots-offline (h) imports it as is).
@@ -82,6 +82,12 @@ export function editGrantStart(input: { readonly decision: string; readonly requ
   return typeof files === "string" ? files : { providerSessionId: approval.providerSessionId, sessionCreatedAt: session.createdAt ?? null, files };
 }
 
+/** The grant the launcher says holds for the chat now (since `grantedAt`), as the checks here read one: for the session the chat is in. Null: none. */
+export function heldGrant(chat: Chat | null, grantedAt: string | null): EditGrant | null {
+  const session = chat?.providerSession ?? null;
+  return grantedAt === null || session === null ? null : { providerSessionId: session.id, sessionCreatedAt: session.createdAt ?? null, instanceId: EDIT_GRANT_INSTANCE_ID, grantedAt, answered: [] };
+}
+
 /** Why `grant` no longer holds for `chat`, or null while it does. */
 export function editGrantEnded(grant: EditGrant, chat: Chat | null): string | null {
   if (chat === null) return "the chat isn't loaded";
@@ -118,7 +124,7 @@ const NONE_ALLOWED: Readonly<Record<string, ReadonlyArray<string>>> = Object.fre
 export const editGrantKey = (environmentId: string, threadId: string): string => JSON.stringify([environmentId, threadId]);
 
 /**
- * The grants of one client (one tab), in memory only, with a listener per change (the chat's
+ * The grants of one launcher, in memory only, with a listener per change (the chat's
  * "Edits allowed this session · Revoke" chip). Never persisted.
  */
 export class EditGrants {

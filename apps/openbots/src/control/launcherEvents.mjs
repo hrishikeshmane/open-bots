@@ -58,6 +58,9 @@ export const WATCHABLE = Object.freeze({
   // one); the backstop is for a hand edit of the limits files.
   "GET /v1/bots/:bot/limits": BACKSTOP_MS,
   "GET /v1/bots/:bot/events": 15_000,
+  // Memory (handAllows.mjs marks each change, and a run that begins or ends); the read is for whoever
+  // allowed it being signed out by `openbots browsers` in its own process.
+  "GET /v1/bots/:bot/edit-grant": 15_000,
   // Executor's app catalog (Executor is its own process).
   "GET /v1/events/sources": 60_000,
   // A sign-in finishes or lapses inside Executor.

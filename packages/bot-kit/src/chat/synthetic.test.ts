@@ -333,7 +333,7 @@ describe("real-provider shapes", () => {
     const real = item("command", { title: "Ran command", command: "rm -rf ./tmp/exports", program: "rm", exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false, status: "running", nativeId: "c6" });
     const realCard = only(derive(waiting(chat([OWNER_MESSAGE, real]), { approvals: [approval({ requestId: "r2", nativeId: "c6", prompt: "rm -rf ./tmp/exports" })] })), "approval")[0]!;
     expect(realCard).toMatchObject({ detail: "rm -rf ./tmp/exports", detailIsCommand: true });
-    expect(realCard.actions.map((action) => action.label)).toEqual(["Allow once", "Allow this command this session", "Deny"]);
+    expect(realCard.actions.map((action) => action.label)).toEqual(["Allow once", "Deny"]);
   });
 
   it("a tool's log duration leaves out the wait for its approval", () => {
@@ -386,16 +386,24 @@ describe("real-provider shapes", () => {
     expect(card.actions.map((action) => action.decision)).toEqual(["accept", "decline"]);
   });
 
+  it("a Claude Bot's card can be allowed for the session only for an edit, which the launcher keeps: a command, a web page and a file read are one at a time", () => {
+    const actions = (call: ChatItem, requestKind: string) => only(derive(waiting(chat([OWNER_MESSAGE, call]), { approvals: [approval({ requestKind, nativeId: "c40", prompt: "Do it" })] })), "approval")[0]!.actions.map((action) => action.decision);
+    const running = { status: "running", nativeId: "c40" };
+    expect(actions(item("command", { ...running, title: "npm test", command: "npm test", program: "npm", exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false }), "command")).toEqual(["accept", "decline"]);
+    for (const [name, kind] of [["WebFetch", "command"], ["Read", "file-read"]] as const) expect(actions(tool(name, { ...running, input: { kind: "object", value: { url: "https://a.test/", file_path: "/a" } } }), kind), name).toEqual(["accept", "decline"]);
+    expect(actions(item("file_change", { ...running, fileName: "a.md", paths: ["/bots/a.md"] }), "file-change")).toEqual(["accept", "acceptForSession", "decline"]);
+  });
+
   it("a command that equals its title is still the command", () => {
     const tests = item("command", { title: "npm test", command: "npm test", program: "npm", exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false, status: "running", nativeId: "c13" });
     const card = only(derive(waiting(chat([OWNER_MESSAGE, tests]), { approvals: [approval({ nativeId: "c13", prompt: "npm test" })] })), "approval")[0]!;
     expect(card).toMatchObject({ detail: "npm test", detailIsCommand: true });
-    expect(card.actions.map((action) => action.decision)).toEqual(["accept", "acceptForSession", "decline"]);
+    expect(card.actions.map((action) => action.decision)).toEqual(["accept", "decline"]);
   });
 
   it("codex-bots: the gate can withhold Allow this session (Allow once only) on a command it allows", () => {
     const tests = item("command", { title: "npm test", command: "npm test", program: "npm", exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false, status: "running", nativeId: "c13" });
-    const view = waiting(chat([OWNER_MESSAGE, tests]), { approvals: [approval({ requestId: "r13", nativeId: "c13", prompt: "npm test" })] });
+    const view = waiting({ ...chat([OWNER_MESSAGE, tests]), model: { instanceId: "codex-bots", model: "gpt" } }, { approvals: [approval({ requestId: "r13", nativeId: "c13", prompt: "npm test" })] });
     const requestId = view.pending.approvals[0]!.requestId;
     const card = (sessionRefused: ReadonlySet<string> | undefined) =>
       only(derive(view, { approvalGate: { verdicts: new Map([[requestId, null]]), ...(sessionRefused ? { sessionRefused } : {}) } }), "approval")[0]!;
@@ -406,7 +414,7 @@ describe("real-provider shapes", () => {
   it("codex-bots: a command that would write says the shell is read-only, and still offers Allow and Deny (FI-11)", () => {
     const write = item("command", { title: "printf", command: "/bin/zsh -c 'printf hi > hello.txt'", program: "zsh", exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false, status: "running", nativeId: "c21" });
     const read = item("command", { title: "cat", command: "/bin/zsh -c 'cat USER.md 2>/dev/null'", program: "zsh", exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false, status: "running", nativeId: "c22" });
-    const view = waiting(chat([OWNER_MESSAGE, write, read]), { approvals: [approval({ requestId: "r21", nativeId: "c21", prompt: "printf" }), approval({ requestId: "r22", nativeId: "c22", prompt: "cat" })] });
+    const view = waiting({ ...chat([OWNER_MESSAGE, write, read]), model: { instanceId: "codex-bots", model: "gpt" } }, { approvals: [approval({ requestId: "r21", nativeId: "c21", prompt: "printf" }), approval({ requestId: "r22", nativeId: "c22", prompt: "cat" })] });
     const ids = view.pending.approvals.map((pending) => pending.requestId);
     const cards = only(derive(view, { approvalGate: { verdicts: new Map(ids.map((id) => [id, null])) } }), "approval");
     expect(cards.map((card) => card.note)).toEqual([CODEX_READ_ONLY_SHELL_NOTE, null]);

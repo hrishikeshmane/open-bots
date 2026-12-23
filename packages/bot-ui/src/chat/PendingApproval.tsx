@@ -22,6 +22,7 @@ import { AlwaysAllowItem, ApprovalReason, LeadsTo, CardError, FullAccessWhy, mas
 import { ChatCardButton } from "./ChatCard";
 import { ComposerBanner } from "./ComposerBanner";
 import { DiffText, DraftEditFields, EditedLine, editedInputText, useDraftEdit } from "./DraftEditor";
+import { HeldEditLine, type HeldOnCard } from "./HeldEditLine";
 
 const PHONE_QUERY = "(max-width: 767px)";
 const subscribePhone = (listener: () => void) => {
@@ -45,6 +46,8 @@ export const PendingApproval = memo(function PendingApproval(props: {
   readonly alwaysAllow?: AlwaysAllowOffer | null | undefined;
   /** An edit's real place, when a link leads its path there (LeadsTo). */
   readonly leadsTo?: string | null | undefined;
+  /** An edit's Allow that waits for a command to end, or didn't go through. */
+  readonly held?: HeldOnCard | null | undefined;
   /** "Waiting since 9:14 AM", under the card. */
   readonly waiting?: ReactNode;
   /** The chat it is in (`<environment>|<thread>`), for what it remembers across remounts (DraftCard's `memoryScope`). */
@@ -54,7 +57,12 @@ export const PendingApproval = memo(function PendingApproval(props: {
 }) {
   const { row } = props;
   const { request } = row;
-  const { busy, error, run } = useRunner();
+  // An Allow that waits is still running: Deny goes through a runner of its own.
+  const allowing = useRunner();
+  const meanwhile = useRunner();
+  const held = props.held ?? null;
+  const waits = held?.note.kind === "waiting";
+  const { busy, error, run } = waits ? meanwhile : allowing;
   const [full, setFull] = useCardMemory(props.memoryScope ? `${props.memoryScope}|approval:${row.approval.requestId}:full` : null, false);
   const titleId = useId();
   const requestId = useId();
@@ -69,8 +77,8 @@ export const PendingApproval = memo(function PendingApproval(props: {
   // Editing or edited, the text shows below at full width (the editor, or your words against the Bot's), not as the target.
   const editShown = editable !== null && (edit.editing || changed);
   const answer = (decision: ApprovalDecision) => (changed && decision === "accept" && props.onAllowEdited ? props.onAllowEdited(edit.changed) : props.onRespond(decision));
-  const { visible, more } = splitApprovalActions(row.ended ? [] : row.actions);
-  const offer = props.alwaysAllow && !props.alwaysAllow.next && !row.ended ? props.alwaysAllow : null;
+  const { visible, more } = splitApprovalActions(row.ended ? [] : waits ? row.actions.filter((action) => action.decision === "decline") : row.actions);
+  const offer = !waits && props.alwaysAllow && !props.alwaysAllow.next && !row.ended ? props.alwaysAllow : null;
   // "Allow for this site" is a button beside Allow once; any other rule is a "⋯" item.
   const always = offer?.button ? null : offer;
   const sideButton = offer?.button ? offer : null;
@@ -212,6 +220,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
               </span>
             ) : null}
             {props.leadsTo && row.detail ? <LeadsTo place={props.leadsTo} /> : null}
+            {held !== null ? <HeldEditLine className="w-full text-xs text-muted-foreground max-md:text-13" held={held} /> : null}
             {row.reason ? <ApprovalReason className="line-clamp-2" reason={row.reason} /> : null}
             {row.fullAccess ? <FullAccessWhy fullAccess={row.fullAccess} /> : null}
           </span>
@@ -237,6 +246,11 @@ export const PendingApproval = memo(function PendingApproval(props: {
             </ChatCardButton>
           ) : null}
           {visible.filter((action) => action.decision === primary).map(decisionButton)}
+          {waits && held?.takeBack ? (
+            <ChatCardButton data-testid="held-edit-take-back" onClick={held.takeBack} tone="secondary">
+              Take it back
+            </ChatCardButton>
+          ) : null}
         </ComposerBanner.Actions>
       </ComposerBanner.Row>
       <ComposerBanner.Body className="grid gap-1 pe-1 text-xs text-muted-foreground max-md:ps-1 max-md:text-13">

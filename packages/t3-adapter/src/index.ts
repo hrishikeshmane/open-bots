@@ -49,8 +49,9 @@ export { rankModelPickerSearch, type ModelPickerSearchableModel } from "./client
 export { sortAccessClients, toAccessClient, type AccessClientView, type AccessDeviceKind, type AccessView, type OpenLinkView, type SignedInNow } from "./access.ts";
 export { TERMINAL_RUN_STATUSES, type ThreadItemView, type ThreadQuestionView, type ThreadView } from "./threadView.ts";
 export { withCodexRunFailure, type CodexRunFailure } from "./codexTurnFailure.ts";
-export { botRuntimeModeRefusal, checkApprovalDecision, checkCodexApproval, checkQuestionAnswers, redirectPlan, type ApprovalResponseInput, type EditCheck, type RedirectPlan } from "./thread.ts";
-export { EDIT_GRANT_INSTANCE_ID, EditGrants, editGrantCandidate, editGrantEnded, editGrantKey, editGrantStart, type EditGrant } from "./editGrant.ts";
+export { heldEditText, type AllowEdit, type AllowEditAsk } from "./heldEdits.ts";
+export { botRuntimeModeRefusal, checkApprovalDecision, checkCodexApproval, checkQuestionAnswers, redirectPlan, type ApprovalResponseInput, type RedirectPlan } from "./thread.ts";
+export { EDIT_GRANT_INSTANCE_ID, EditGrants, editGrantCandidate, editGrantEnded, editGrantKey, editGrantStart, heldGrant, type EditGrant } from "./editGrant.ts";
 export {
   CODEX_BOTS_INSTANCE_ID,
   CODEX_LAUNCH_ARGS,

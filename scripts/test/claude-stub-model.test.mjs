@@ -55,6 +55,19 @@ describe("the Claude stub model", () => {
     assert.equal(stub.results.at(-1).isError, true);
   });
 
+  it("keeps a call's result though Claude puts a note after it, once, and says which tagged turns the conversation holds", async () => {
+    stub.next({ kind: "calls", tag: "first-tag", rounds: [[{ name: "Bash", input: { command: "a" } }]] }, { kind: "calls", tag: "second-tag", rounds: [[{ name: "Bash", input: { command: "b" } }]] });
+    const result = (id, text) => ({ role: "user", content: [{ type: "tool_result", tool_use_id: id, content: text }] });
+    const said = { role: "assistant", content: [] };
+    const from = stub.results.length;
+    await read(await ask({ tools: TOOLS, messages: [user("first-tag")] }));
+    await read(await ask({ tools: TOOLS, messages: [user("first-tag"), said, result("t1", "one"), user("a note")] }));
+    await read(await ask({ tools: TOOLS, messages: [user("first-tag"), said, result("t1", "one"), user("a note"), said, user("second-tag")] }));
+    assert.deepEqual(stub.results.slice(from).map((entry) => entry.text), ["one"]);
+    assert.deepEqual(stub.turns.at(-2).results.map((entry) => entry.text), ["one"]);
+    assert.deepEqual([stub.turns.at(-2).carries, stub.turns.at(-1).carries], [["first-tag"], ["first-tag", "second-tag"]]);
+  });
+
   it("asks for a forced command even when Claude offers no tool, but never in a side request", async () => {
     stub.next({ kind: "run", command: "true", force: true });
     const title = await read(await ask({ system: "Write a short title for this conversation", messages: [user("x")] }));

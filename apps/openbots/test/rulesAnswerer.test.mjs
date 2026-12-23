@@ -953,6 +953,48 @@ describe("a helper's card (B2): answered as the run of the parent that started t
   });
 });
 
+describe("a Claude session an older page allowed for the session", () => {
+  it("is looked for when the server's list is read and after a turn, not in a chat that was deleted or once it stopped", async () => {
+    const m = machine();
+    const asked = [];
+    const at = new Date().toISOString();
+    let list = () => {};
+    const row = (id, over = {}) => ({ id, projectId: "project-1", providerInstanceId: "claude-bots", activeRunId: null, pendingRuntimeRequest: null, latestRunCompletedAt: null, ...over });
+    const card = (id) => ({ kind: "thread", thread: row(id, { activeRunId: "r", pendingRuntimeRequest: { id: `q-${id}`, kind: "command" } }) });
+    const over = (id) => ({ kind: "thread", thread: row(id) });
+    const watch = async (_options, { signal, onOpen, onItem }) => {
+      onOpen({ threadChat: async () => ({ items: [], pending: { approvals: [], questions: [] } }), endSessionAllows: async (id) => (asked.push(id), "asks"), respond: async () => {}, pendingPreview: async () => null, runRoutineId: async () => null, routines: async () => [] });
+      onItem({ kind: "snapshot", projects: [{ id: "project-1", title: "Scout", workspaceRoot: m.folder }], threads: [row("just-ended", { latestRunCompletedAt: at }), row("never-ran"), row("long-quiet", { latestRunCompletedAt: "2026-10-16T12:00:00Z" })] });
+      list = onItem;
+      await new Promise((resolve) => signal.addEventListener("abort", resolve));
+    };
+    const answerer = createRulesAnswerer({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t", invalidate: () => {} }, claims: createClaims(), watch });
+    answerer.start();
+    await settle();
+    assert.deepEqual(asked, ["just-ended"]);
+    // Afterwards a change that is no turn has none looked at; a turn has, its card listed or not.
+    list({ kind: "thread", thread: row("just-ended", { latestRunCompletedAt: at, title: "Renamed" }) });
+    await settle();
+    assert.deepEqual(asked, ["just-ended"]);
+    list({ kind: "thread", thread: row("just-ended", { activeRunId: "r" }) });
+    list(over("just-ended"));
+    list(card("carded"));
+    list(over("carded"));
+    list(card("deleted"));
+    list({ kind: "thread-removed", threadId: "deleted" });
+    list(over("deleted"));
+    // A new chat, listed before its first turn.
+    list(over("new"));
+    await settle();
+    assert.deepEqual(asked, ["just-ended", "just-ended", "carded"]);
+    list(card("stopped"));
+    answerer.stop();
+    list(over("stopped"));
+    await settle();
+    assert.deepEqual(asked, ["just-ended", "just-ended", "carded"]);
+  });
+});
+
 describe("an edit allowed by hand, in a group chat", () => {
   it("takes the turn in that chat's own folder, for the Bot whose seat it is and no other", async () => {
     const m = machine();
@@ -966,8 +1008,8 @@ describe("an edit allowed by hand, in a group chat", () => {
       onOpen({ threadChat: async (id) => (id === "s1" ? card : { items: runs ? [{ kind: "command", status: "running", command: "make", nativeId: "c" }] : [], pending: { approvals: [] } }), respond: async (...args) => answers.push(args), pendingPreview: async () => null, runRoutineId: async () => null, routines: async () => [] });
       onItem({
         kind: "snapshot",
-        projects: [{ id: "p1", title: "Team", workspaceRoot: seat }, { id: "p2", title: "Team", workspaceRoot: beside }, { id: "p3", title: "Scout", workspaceRoot: m.folder }],
-        threads: [{ id: "s1", projectId: "p1", activeRunId: "r", pendingRuntimeRequest: null }, { id: "s2", projectId: "p1", activeRunId: "r2", pendingRuntimeRequest: null }],
+        projects: [{ id: "p1", title: "Team", workspaceRoot: seat }, { id: "p2", title: "Team", workspaceRoot: beside }, { id: "p3", title: "Scout", workspaceRoot: m.folder }, { id: "p4", title: "Inside", workspaceRoot: path.join(m.folder, "notes") }, { id: "p5", title: "Mine", workspaceRoot: "/srv/scout" }],
+        threads: [{ id: "s1", projectId: "p1", activeRunId: "r", pendingRuntimeRequest: null }, { id: "s2", projectId: "p1", activeRunId: "r2", pendingRuntimeRequest: null }, { id: "in", projectId: "p4", pendingRuntimeRequest: null }, { id: "mine", projectId: "p5", pendingRuntimeRequest: null }],
       });
       await new Promise((resolve) => signal.addEventListener("abort", resolve));
     };
@@ -976,6 +1018,9 @@ describe("an edit allowed by hand, in a group chat", () => {
     await settle();
     try {
       assert.equal((await answerer.handAllows.allow("ana", "s1", "req-1")).state, "gone");
+      // A chat in a folder of no Bot's is the caller's to answer; one opened inside a Bot's folder isn't.
+      assert.equal((await answerer.handAllows.allow("scout", "mine", "req-1")).state, "direct");
+      assert.equal((await answerer.handAllows.allow("notes", "in", "req-1")).state, "gone");
       runs = true;
       assert.deepEqual(await answerer.handAllows.allow("scout", "s1", "req-1"), { state: "waiting", command: { command: "make", threadId: "s2" } });
       runs = false;

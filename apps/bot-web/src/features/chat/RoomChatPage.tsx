@@ -48,6 +48,7 @@ import { MessageActionsProvider, type MessageActions } from "./MessageRows";
 import { typingSwapMs } from "./PendingRow";
 import { RoomBotMessage, RoomOwnerMessage } from "./RoomMessages";
 import { RoomDock, type RoomDecision, type SeatCardRow } from "./RoomDock";
+import { useHeldCards } from "./heldCards";
 import { roomSendLine, roomWaitLine } from "./roomSendLine";
 import { readRowMotion } from "./rowMotion";
 import { UnreadLine } from "./UnreadLine";
@@ -110,6 +111,7 @@ function SeatWatcher(props: { readonly environmentId: EnvironmentId; readonly me
     });
     return feed.filter((row): row is SeatCardRow => (row.kind === "approval" && row.ended === null && row.approval.live) || (row.kind === "question" && row.answerable && row.request.live));
   }, [chat, derive, props.roomName]);
+  const held = useHeldCards(environmentId, threadId);
   const { onDecisions } = props;
   const { name, shape, color, description } = props.bot;
   const slug = props.member.slug;
@@ -123,15 +125,18 @@ function SeatWatcher(props: { readonly environmentId: EnvironmentId; readonly me
           if (row.kind !== "approval") return null;
           // Never "Allow this session" in a room: the card offers Allow once and Deny only, and the adapter refuses the rest (attended: false).
           const result = await runCommand(t3.thread.respondToApproval, { environmentId, threadId, requestId: row.approval.requestId, decision, toolName: row.toolName, connector: row.connector, attended: false });
-          return result.ok ? null : result.error;
+          // Not sent, and the card says why: not said twice.
+          return result.ok || held.of(row.approval.requestId) !== null ? null : result.error;
         },
         answer: async (answers) => {
           if (row.kind !== "question") return null;
           const result = await runCommand(t3.thread.answerQuestion, { environmentId, threadId, requestId: row.request.requestId, answers });
           return result.ok ? null : result.error;
         },
+        held: row.kind === "approval" ? held.of(row.approval.requestId) : null,
+        place: row.kind === "approval" ? held.place(row.approval.requestId) : null,
       })),
-    [rows, slug, name, shape, color, description, environmentId, threadId],
+    [rows, slug, name, shape, color, description, environmentId, threadId, held],
   );
   useEffect(() => onDecisions(slug, decisions), [onDecisions, slug, decisions]);
   useEffect(() => () => onDecisions(slug, []), [onDecisions, slug]);

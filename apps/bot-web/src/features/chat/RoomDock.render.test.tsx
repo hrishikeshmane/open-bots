@@ -72,6 +72,8 @@ async function render(count: number, after?: string, phone = false) {
     row: row(`r${index}`),
     respond,
     answer: async () => null,
+    held: null,
+    place: null,
   }));
   await act(async () => root!.render(createElement(RoomDock, { decisions, phone, roomSlug: "launch-crew", after: after ? createElement("p", { "data-testid": "after" }, after) : undefined })));
   return { host: host!, respond };

@@ -1,10 +1,9 @@
 /**
- * Who answers an approval card, across this browser's tabs (RC3-08). A session edit grant answers
- * a Claude Bot's later file-change cards by itself; it must answer each card once and never one the
- * user is answering. Both the user's click and the grant claim the card here first (localStorage,
- * with a short expiry, plus this tab's set): the grant answers only a card it claimed, and a click
- * marks the card as the user's so no tab's grant takes it. The adapter keeps it to one answer at a
- * time within a tab (`answering`), and T3 takes only the first answer of a request.
+ * Who answers an approval card, across this browser's tabs (RC3-08). The launcher answers a Claude
+ * Bot's later edits under "Allow edits this session" and by saved rules, never a card the user is
+ * answering: a click claims the card there first. A tab from before that still answers such edits
+ * itself, and shares its claims in localStorage (with a short expiry): a click is written there too,
+ * and a card such a tab holds is left alone.
  */
 import type { SharedClaim } from "@open-bots/bot-kit/chat";
 
@@ -12,9 +11,6 @@ const CLAIM_PREFIX = "openbots.approvalClaim.";
 const CLAIM_MS = 2 * 60_000;
 
 type ClaimStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
-
-/** Requests this tab claimed, and by whom. */
-const claimed = new Map<string, "grant" | "user">();
 
 function browserStorage(): ClaimStorage | null {
   try {
@@ -30,69 +26,31 @@ const fresh = (value: string | null, nowMs: number): boolean => {
   return Number.isFinite(at) && at > 0 && at <= nowMs && nowMs - at < CLAIM_MS;
 };
 
-function sweep(storage: ClaimStorage, nowMs: number): void {
-  for (let index = storage.length - 1; index >= 0; index -= 1) {
-    const key = storage.key(index);
-    if (key?.startsWith(CLAIM_PREFIX) && !fresh(storage.getItem(key), nowMs)) storage.removeItem(key);
-  }
-}
-
-/**
- * True when this tab's grant may answer the card now (and records that it does): false when this
- * tab or another already claimed it (the user's click or a grant) in the last two minutes.
- */
-export function claimForGrant(environmentId: string, requestId: string, nowMs: number = Date.now(), storage: ClaimStorage | null = browserStorage()): boolean {
-  const key = `${environmentId}:${requestId}`;
-  if (claimed.has(key)) return false;
-  if (storage !== null) {
-    try {
-      if (fresh(storage.getItem(`${CLAIM_PREFIX}${key}`), nowMs)) return false;
-      sweep(storage, nowMs);
-      storage.setItem(`${CLAIM_PREFIX}${key}`, `${nowMs} grant`);
-    } catch {
-      // Storage full or blocked: this tab's map still keeps it to one answer here.
-    }
-  }
-  claimed.set(key, "grant");
-  return true;
-}
-
 /** The user is answering the card (a click on it): no grant, in this tab or another, takes it. Never refuses the click. */
 export function claimForUser(environmentId: string, requestId: string, nowMs: number = Date.now(), storage: ClaimStorage | null = browserStorage()): void {
-  const key = `${environmentId}:${requestId}`;
-  if (!claimed.has(key)) claimed.set(key, "user");
   try {
-    storage?.setItem(`${CLAIM_PREFIX}${key}`, `${nowMs} user`);
+    if (storage === null) return;
+    for (let index = storage.length - 1; index >= 0; index -= 1) {
+      const key = storage.key(index);
+      if (key?.startsWith(CLAIM_PREFIX) && !fresh(storage.getItem(key), nowMs)) storage.removeItem(key);
+    }
+    storage.setItem(`${CLAIM_PREFIX}${environmentId}:${requestId}`, `${nowMs} user`);
   } catch {
     // Best effort: the adapter still refuses a second answer at once in this tab.
   }
 }
 
 /**
- * A grant (this tab's or another's) claimed the card in the last two minutes: it is answering it,
+ * Another tab's own grant claimed the card in the last two minutes: it is answering it,
  * so "Deny and send" leaves it alone. Read only; a user claim is not a grant's.
  */
 export function heldByGrant(environmentId: string, requestId: string, nowMs: number = Date.now(), storage: ClaimStorage | null = browserStorage()): boolean {
-  const key = `${environmentId}:${requestId}`;
-  if (claimed.get(key) === "grant") return true;
   try {
-    const value = storage?.getItem(`${CLAIM_PREFIX}${key}`) ?? null;
+    const value = storage?.getItem(`${CLAIM_PREFIX}${environmentId}:${requestId}`) ?? null;
     return fresh(value, nowMs) && value!.endsWith(" grant");
   } catch {
     return false;
   }
-}
-
-/** Tests only: forget this tab's claims. */
-export function resetApprovalClaims(): void {
-  claimed.clear();
-}
-
-/** This browser's claim, then the launcher's: true only when both give the card to this tab's grant. */
-export async function claimForGrantEverywhere(environmentId: string, threadId: string, requestId: string, shared: SharedClaim | null): Promise<boolean> {
-  if (!claimForGrant(environmentId, requestId)) return false;
-  if (shared === null) return true;
-  return shared({ threadId, requestId }, "grant").catch(() => false);
 }
 
 /** The user is answering the card: here and at the launcher (never waited for, never refused). */

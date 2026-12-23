@@ -18,9 +18,7 @@ vi.mock("../../lib/bots", () => ({ useBotRecord: () => ({ directory: { environme
 vi.mock("../../lib/connectors", () => ({ useBotAccess: () => ({ state: "none", compact: "No apps", line: "No apps" }) }));
 vi.mock("../../lib/savedRules", () => ({ useBotRules: () => ({ status: "ok", view: { status: "ok", rules: [] } }) }));
 vi.mock("../../lib/atomRegistry", () => ({ appAtomRegistry: {} }));
-vi.mock("../../connection/client", () => ({
-  t3: { thread: { editGrants: { subscribe: () => () => {}, peek: (_registry: unknown, _env: string, thread: string) => (thread === grantedThread ? GRANT : null) } } },
-}));
+vi.mock("../chat/useEditGrant", () => ({ useEditGrantOf: (_slug: string | null, thread: string | null) => ({ grantedAt: thread !== null && thread === grantedThread ? "2026-10-16T12:00:00Z" : null, allowed: {}, waiting: {} }) }));
 
 const { useBotSafetyLine } = await import("./settingsPages");
 

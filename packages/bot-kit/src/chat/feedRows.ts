@@ -492,7 +492,7 @@ export interface FeedOptions {
   readonly ownerEdits?: ReadonlyMap<string, Readonly<Record<string, string>>>;
   /**
    * File-change cards this tab's edit grant answered by itself (request id -> files: the adapter's
-   * `editGrants.autoAllowed`, RC3-08): their line reads "Allowed (this session) · Edited X".
+   * the launcher's edit grant, RC3-08): their line reads "Allowed (this session) · Edited X".
    */
   readonly autoAllowedEdits?: Readonly<Record<string, ReadonlyArray<string>>>;
   /**

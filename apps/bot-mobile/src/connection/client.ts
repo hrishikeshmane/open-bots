@@ -55,6 +55,13 @@ export const t3 = makeT3Client(nativeHost, {
     if (!result.ok) throw new Error(result.error);
     return result.value;
   },
+  // A Claude Bot's edit is allowed by the launcher, once no command of the Bot runs, exactly as
+  // bot-web: no launcher, no Allow.
+  allowEdit: async ({ bot, threadId, requestId, place, session, waitMs, signal }) => {
+    const control = activeControlClient();
+    if (control === null) return { state: "refused", why: "Pair with your computer again to allow a Bot's edits." };
+    return control.allowEdit(bot, { threadId, requestId }, { place, session, waitMs }, signal);
+  },
 });
 
 /** Runs an adapter command: `{ ok: true, value }` or `{ ok: false, error }` (bot-web's lib/commands.ts). */

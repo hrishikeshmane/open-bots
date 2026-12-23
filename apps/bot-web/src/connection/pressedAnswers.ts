@@ -33,6 +33,8 @@ export interface Press {
   /** `fingerprint` of what the card asked when it was pressed. */
   readonly what: string;
   readonly at: number;
+  /** An edit's Allow that waited for a command to end: it did reach the computer, and ended with the page. */
+  readonly waited?: boolean;
 }
 
 function storage(): Storage | null {
@@ -77,6 +79,13 @@ export function rememberPress(press: Press): void {
   write([...read().filter((entry) => fresh(entry, press.at) && !(entry.environmentId === press.environmentId && entry.requestId === press.requestId)), press]);
 }
 
+/** The press waits for a command to end (the card says so). */
+export function pressWaits(environmentId: string, requestId: string): void {
+  const presses = read();
+  if (presses.some((entry) => entry.environmentId === environmentId && entry.requestId === requestId && entry.waited !== true))
+    write(presses.map((entry) => (entry.environmentId === environmentId && entry.requestId === requestId ? { ...entry, waited: true } : entry)));
+}
+
 /**
  * Sends an answer with its press remembered until `send` settles: the one way to answer a card, so
  * a page that goes away mid-send leaves the press behind for the dock to say on the next load.
@@ -87,7 +96,8 @@ export async function sendRemembered(press: Press, send: () => Promise<string | 
   try {
     return await send();
   } finally {
-    forgetPress(press.environmentId, press.requestId);
+    // Only this press: a Deny that took an Allow's place is still on its way.
+    write(read().filter((entry) => !(entry.environmentId === press.environmentId && entry.requestId === press.requestId && entry.at === press.at && entry.choice === press.choice)));
   }
 }
 

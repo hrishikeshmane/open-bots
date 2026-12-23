@@ -21,6 +21,7 @@ import { AppChip, type AppTileApp } from "./AppTile";
 import { refuseEnter } from "./Cards";
 import { ChatCardButton } from "./ChatCard";
 import { ComposerBanner } from "./ComposerBanner";
+import { HeldEditLine, type HeldOnCard } from "./HeldEditLine";
 
 /** One item of the batch as the card shows it. */
 export interface BatchItemView {
@@ -60,6 +61,8 @@ export const BatchApproval = memo(function BatchApproval(props: {
   readonly onDone: () => void;
   readonly position?: { readonly index: number; readonly count: number } | undefined;
   readonly waiting?: ReactNode;
+  /** The row being answered, when its Allow waits for a command to end (the rows after it wait too). */
+  readonly held?: HeldOnCard | null | undefined;
   readonly error?: string | null | undefined;
   /** The chat (`<environment>|<thread>`), for what it remembers across remounts. */
   readonly memoryScope?: string | null | undefined;
@@ -200,6 +203,16 @@ export const BatchApproval = memo(function BatchApproval(props: {
                           </span>
                         ))}
                       </span>
+                    ) : null}
+                    {current && props.held ? (
+                      <div className="grid justify-items-start gap-1">
+                        <HeldEditLine held={props.held} />
+                        {props.held.takeBack ? (
+                          <button className="font-medium text-foreground underline underline-offset-2 touch:min-h-11" data-testid="held-edit-take-back" onClick={props.held.takeBack} type="button">
+                            Take it back
+                          </button>
+                        ) : null}
+                      </div>
                     ) : null}
                     {open ? (
                       <div className="pt-1 pb-1.5" data-testid="batch-row-detail">

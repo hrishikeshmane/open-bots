@@ -12,6 +12,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createChatViewMapper, itemEndedUnreported, onlyStreamingTextChanged, providerReportedAt, requestEndedWithRun, requestInterruption, runWorkStartedAt, toChatItem, toThreadChatView, toToolInput, toChatQuestions } from "./chatView.ts";
 import { UNREPORTED_STATUS } from "./types.ts";
 import { chatReplayMapper, replayThreadChat, replayThreadChatSteps } from "./fixtures.ts";
+import { CLAUDE_SESSION_WIDE } from "./policy.ts";
 import { approvalsStopLeavesOpen, checkApprovalDecision, leftOpenRefusal, stopPlan } from "./thread.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -187,7 +188,7 @@ describe("approval decisions (the adapter gate)", () => {
     runId: "r1",
     live: true,
   });
-  const chat = (items: unknown[], approvals: unknown[]) => ({ items, pending: { approvals, questions: [] } }) as never;
+  const chat = (items: unknown[], approvals: unknown[]) => ({ items, pending: { approvals, questions: [] }, model: { instanceId: "another", model: "m" } }) as never;
 
   it("never sends acceptAlways; Allow once and Deny always pass", () => {
     expect(checkApprovalDecision({ decision: "acceptAlways" as never, requestId: "q" }, null)).toMatch(/not an approval/);
@@ -210,6 +211,13 @@ describe("approval decisions (the adapter gate)", () => {
     // A bare name T3 marks as coming from the connectors server.
     const sourced = tool("call-3", { toolName: "acme_widgets_delete", toolSource: { key: "mcp:connectors", name: "connectors", kind: "integration" } });
     expect(checkApprovalDecision({ decision: "acceptForSession", requestId: "c" }, chat([sourced], [approval("c", "call-3")]))).not.toBeNull();
+  });
+
+  it("a Claude Bot's: an edit only (the launcher keeps it), never a command, a web page, a file read, an app or an MCP elicitation", () => {
+    const refusal = (call: unknown, requestKind: string) => checkApprovalDecision({ decision: "acceptForSession", requestId: "a", attended: true }, { ...(chat([call], [approval("a", "call-1", requestKind)]) as object), model: { instanceId: "claude-bots", model: "m" } } as never);
+    const input = { kind: "object", value: { command: "ls", url: "https://a.test/", file_path: "/a" } };
+    for (const [toolName, kind] of [["Bash", "command"], ["WebFetch", "command"], ["Read", "file-read"], ["mcp__t3-code__schedule_task", "permission"], ["Bash", "mcp-elicitation"]] as const) expect(refusal(tool("call-1", { toolName, input }), kind), `${toolName} ${kind}`).toBe(CLAUDE_SESSION_WIDE);
+    expect(refusal({ id: "f1", kind: "file_change", status: "pending", runId: "r1", nativeId: "call-1", paths: ["/bots/scout/a.md"] }, "file-change")).toBeNull();
   });
 
   it("fails closed: unknown thread or request, unlinked, guessed link, MCP elicitation, UI says connector", () => {

@@ -9,6 +9,8 @@ import {
   normalizeChannelsList,
   normalizeComputerInfo,
   normalizeControlHealth,
+  editGrantPath,
+  normalizeEditGrant,
   type ChannelSurface,
   type ConnectionState,
   type BrowserRequest,
@@ -49,4 +51,6 @@ export const computerTopic = topicFamily({ path: (bot: string) => `/v1/bots/${se
 export const botLimitsTopic = topicFamily<string, BotLimitsResponse>({ path: (bot) => `/v1/bots/${segment(bot)}/limits`, normalize: asIs });
 export const eventSourcesTopic = topicFamily<true, EventSources>({ path: () => "/v1/events/sources", normalize: asIs });
 export const botEventsTopic = topicFamily<string, BotEvents>({ path: (bot) => `/v1/bots/${segment(bot)}/events`, normalize: asIs });
+/** "Allow edits this session" in one chat (the launcher keeps it). */
+export const editGrantTopic = topicFamily({ path: ({ bot, thread }: { readonly bot: string; readonly thread: string }) => editGrantPath(bot, thread), normalize: normalizeEditGrant });
 export const connectionTopic = topicFamily<string, ConnectionState>({ path: (id) => `/v1/executor/connections/${segment(id)}`, normalize: asIs });

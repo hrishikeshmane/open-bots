@@ -10,7 +10,7 @@
  * (`notifyRulesChanged`). Nothing works without a paired launcher, and nothing is offered then.
  */
 import type { SharedClaim } from "@open-bots/bot-kit/chat";
-import type { BotRulesView, CardCloser, ControlClient, RuleOffer, RuleUse } from "@open-bots/bot-kit/control";
+import { OLDER_LAUNCHER, type BotRulesView, type CardCloser, type ControlClient, type RuleOffer, type RuleUse } from "@open-bots/bot-kit/control";
 import { isLevelRuleId } from "@open-bots/bot-kit/permissions";
 import type { ThreadChatView } from "@open-bots/t3-adapter";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -179,6 +179,35 @@ export async function suspendRuleThatBeatDeny(
   return { use: suspended.ok ? use : null, uses: result.value };
 }
 
+/** An edit's Allow, for the card its rule comes from: `place` as the card says it, and what goes on with the Allow while it waits. */
+export interface EditAllow {
+  readonly place: string | null;
+  readonly allow: () => Promise<string | null>;
+}
+
+/**
+ * Saves a card's rule ("Always allow", "Allow next time") and allows its card. An edit's card is
+ * allowed as `edit` says, by the launcher once no command runs: while one does, `edit.allow` goes
+ * on with it. `failure`: what to say when the card wasn't allowed (its rule is saved all the same).
+ */
+export async function saveCardRule(control: Pick<ControlClient, "editGrant"> & { readonly rules: Pick<ControlClient["rules"], "create"> }, botSlug: string, card: { readonly threadId: string; readonly requestId: string }, offer: RuleOffer & { readonly exact: string }, edit: EditAllow): Promise<{ readonly saved: false; readonly failure: string } | { readonly saved: true; readonly paused: boolean; readonly allow: () => Promise<string | null> }> {
+  const editing = !offer.next && offer.kind === "edit";
+  // A launcher from before it held an edit's Allow would send this one at once: it makes no rule then either.
+  if (editing) {
+    const holds = await control.editGrant(botSlug, card.threadId);
+    if (!holds.ok) return { saved: false, failure: holds.status === 404 ? OLDER_LAUNCHER : holds.error };
+  }
+  const result = await control.rules.create(botSlug, card, offer.exact, { nextTime: offer.next, ...(editing ? { place: edit.place } : {}) });
+  if (!result.ok) return { saved: false, failure: result.error };
+  const allowed = result.value.allowed?.state ?? "sent";
+  return {
+    saved: true,
+    // The same rule existed already, paused (a Deny that lost to it): nothing answers by it until it's resumed.
+    paused: (result.value.rule?.suspended ?? null) !== null,
+    allow: async () => (allowed === "sent" || allowed === "gone" ? null : edit.allow()),
+  };
+}
+
 export interface ThreadRules {
   /** Request id → the launcher's offer (`offered`: yes; `next`: the card's session ended, "Allow next time"). */
   readonly offers: ReadonlyMap<string, RuleOffer>;
@@ -193,7 +222,7 @@ export interface ThreadRules {
   /** Request ids whose user Deny lost to a rule (the rule is suspended now). */
   readonly denyLost: ReadonlySet<string>;
   /** "Always allow" (or "Allow next time") on a card, for exactly the bytes its offer showed: null when done, else why not. */
-  readonly alwaysAllow: (requestId: string) => Promise<string | null>;
+  readonly alwaysAllow: (requestId: string, edit: EditAllow) => Promise<string | null>;
   /** After the user answered a card: a Deny a rule beat suspends that rule. */
   readonly afterUserAnswer: (requestId: string, decision: string) => Promise<void>;
   /** Rules of this Bot that a lost Deny suspended, for the chat's chip. */
@@ -346,24 +375,26 @@ export function useThreadRules(threadId: string, chat: ThreadChatView | null, bo
   }, [offers]);
 
   const alwaysAllow = useCallback(
-    async (requestId: string) => {
+    async (requestId: string, edit: EditAllow) => {
       if (!active) return "Connect this browser again to save rules";
       // The bytes the card showed go back: the launcher refuses unless the rule is for exactly them.
       const offer = offers.get(requestId);
       const exact = offer?.exact ?? null;
       if (exact === null) return "This card has no rule to save";
-      const result = await control.rules.create(botSlug, { threadId, requestId }, exact, { nextTime: offer?.next === true });
-      if (!result.ok) return result.error;
-      // The same rule existed already, paused (a Deny that lost to it): nothing answers by it until it's resumed.
-      const paused = (result.value.rule?.suspended ?? null) !== null;
+      const made = await saveCardRule(control, botSlug, { threadId, requestId }, { ...offer!, exact }, edit);
+      if (!made.saved) return made.failure;
+      const { paused } = made;
       setOffers((current) => {
         const next = new Map(current);
-        if (offer?.next !== true) next.delete(requestId);
+        // Its card may wait for a command to end yet, and still says where the file is.
+        if (offer?.next !== true) next.set(requestId, { ...offer!, offered: false });
         // A card that can't be answered stays on screen: it says its rule is saved (and so does every other card for exactly that).
         else if (!paused) for (const [id, other] of current) if (other.next && other.kind === offer.kind && other.exact === offer.exact) next.set(id, { ...other, saved: true });
         return next;
       });
       notifyRulesChanged(botSlug);
+      const failure = await made.allow();
+      if (failure !== null) return failure;
       await refreshUses();
       return paused ? "A rule for exactly this is saved but paused: resume it in the Bot's Rules" : null;
     },
