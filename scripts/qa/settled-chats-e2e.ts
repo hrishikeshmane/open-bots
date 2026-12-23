@@ -92,8 +92,8 @@ const paletteState = (label: string) =>
      const groups = [...(popup?.querySelectorAll('[data-slot=command-group]') ?? [])].map((group) => ({ label: group.querySelector('[data-slot=command-group-label]')?.textContent ?? '', items: [...group.querySelectorAll('[data-slot=command-item]')].map((item) => item.textContent) }));
      return { groups, empty: popup?.querySelector('[data-testid=palette-empty]')?.textContent ?? null, status: popup?.querySelector('[data-testid=palette-status]')?.textContent ?? null };`,
   );
-/** A side chat with its message: its title shows a while before it, over "Loading the conversation". */
-const sideChatOpens = until("document.querySelector('[data-testid=user-message]') || document.querySelector('[data-testid=chat-missing]')");
+/** A side chat with its message: its title shows a while before it, over "Loading the conversation" (and a chat being left still shows its own message). */
+const sideChatOpens = until("(document.querySelector('[data-testid=side-chat-title]') && document.querySelector('[data-testid=user-message]')) || document.querySelector('[data-testid=chat-missing]')");
 /** Waits for the palette's search to finish (a result naming `text`, an empty state, or the timeout). */
 const paletteSettles = (text: string, ms = 15_000) => until(`(() => { const p = document.querySelector('[data-testid=command-palette]'); return !!p && (p.textContent.includes(${JSON.stringify(text)}) && !p.querySelector('[data-testid=palette-status]')?.textContent?.match(/Searching/i)); })()`, ms);
 /**
