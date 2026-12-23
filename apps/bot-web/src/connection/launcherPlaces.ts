@@ -220,14 +220,18 @@ export function wantPlace(key: { readonly url: string; readonly device?: boolean
     listen();
     look();
   };
-  const listening = new AbortController();
-  page.addEventListener("visibilitychange", look, { signal: listening.signal });
-  frame.addEventListener("pagehide", onHide, { signal: listening.signal });
-  frame.addEventListener("pageshow", onShow, { signal: listening.signal });
+  page.addEventListener("visibilitychange", look);
+  frame.addEventListener("pagehide", onHide);
+  frame.addEventListener("pageshow", onShow);
+  // Taken now, while the page is here: a place can be given back on a timer after a test's page is gone.
+  const pageOff = page.removeEventListener.bind(page);
+  const frameOff = frame.removeEventListener.bind(frame);
   listen();
   look();
   return () => {
-    listening.abort();
+    pageOff("visibilitychange", look);
+    frameOff("pagehide", onHide);
+    frameOff("pageshow", onShow);
     // Nobody hears of it any more.
     state = "away";
     letGo("away");
