@@ -337,6 +337,14 @@ version with rough edges.
   another program on this computer took its port at that moment, it could be sent OpenBots' own key
   to the server, which worked for up to a day. Now each connection is checked before the key is
   sent, and the old key is withdrawn before the server starts again.
+- **An open page no longer hands its sign-in to another program.** While the chat server was down,
+  a program that took its port got this browser's sign-in from the page's own retries. The page now
+  asks OpenBots first and sends nothing unless it proves that its own server is there. If another
+  program has the port, the page says so and which command names it. Reload pages you had open
+  before the update. This doesn't cover everything: an instant between that check and the send,
+  OpenBots' other ports while it is stopped, and reloading a page while it is stopped.
+- **A pairing code alone no longer connects a browser on the computer itself.** Use the link
+  `openbots pair` prints, or **Connect this browser**. The code still connects another device.
 - **"Sign out others" really signs other browsers out**: each browser now has its own key. A
   browser or phone unseen for 60 days is signed out, and its key opens nothing.
 - **Calls to OpenBots on your computer never go through a proxy**, even with Node's own proxy

@@ -155,6 +155,14 @@ describe("an open socket stands for the server", () => {
     expect(kit.sent).toEqual([`${SERVER}/api/x`]);
   });
 
+  it("not once it is closing: the server may be gone before the browser says it closed", async () => {
+    const kit = setup(yes);
+    const socket = await open(kit);
+    socket.readyState = 2;
+    kit.state.answer = no;
+    await expect(kit.gate.fetch(`${SERVER}/api/y`)).rejects.toThrow("another program");
+  });
+
   it("not for another server", async () => {
     const kit = setup(yes);
     await open(kit);

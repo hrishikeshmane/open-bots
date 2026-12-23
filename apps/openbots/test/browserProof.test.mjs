@@ -9,12 +9,13 @@ import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
 import { askServerPort } from "../../../packages/bot-kit/src/control/serverProof.ts";
-import { ANSWERS, PROOF_PATH, PROOFS_PER_MINUTE, proofKey, proofOf, serverAnswer } from "../src/control/browserProof.mjs";
+import { ANSWERS, answerProof, PROOF_PATH, PROOFS_PER_MINUTE, proofKey, proofOf, serverAnswer } from "../src/control/browserProof.mjs";
 import { BROWSERS_FILE, createBrowsers, ENDED_MS } from "../src/control/browsers.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { addAllowedOrigins, ensureControlToken } from "../src/control/token.mjs";
 import { resolveLayout } from "../src/paths.mjs";
+import { turnRemoteOff, updateRemote } from "../src/remote/config.mjs";
 import { createServerGuard } from "../src/serverGuard.mjs";
 import { scratchDir } from "./scratch.mjs";
 
@@ -157,6 +158,12 @@ describe("a page asks who holds the server's port, and gets an answer only its o
     assert.notEqual(answers[0], answers[1]);
   });
 
+  it("an unknown id's proof is made with this launcher's own token, so nobody else can work it out", () => {
+    const made = (token) => answerProof({ id: mine.id, origin: WEB, nonce: NONCE, launcherPort: 1, serverPort: 2, token, known: () => null, look: () => "yes" });
+    assert.equal(made("one"), made("one"));
+    assert.notEqual(made("one"), made("two"));
+  });
+
   it("a browser signed out is told so, whatever the port, for 30 days; its key opens nothing meanwhile", async () => {
     const issued = browsers.issue({ agent: "Firefox/140 Linux", origin: WEB });
     assert.equal(await ask(issued.token), "yes");
@@ -193,6 +200,20 @@ describe("a page asks who holds the server's port, and gets an answer only its o
     assert.equal((await raw({ id: mine.id, nonce: NONCE }, { host: "evil.example" })).status, 421);
     assert.equal((await raw("", {}, "GET")).status, 405);
     for (const body of [{}, { id: mine.id }, { id: "brw_x", nonce: NONCE }, { id: mine.id, nonce: "short" }, { id: mine.id, nonce: `${"n".repeat(42)}\n` }]) assert.equal((await raw(body)).status, 400, JSON.stringify(body));
+  });
+
+  it("a phone's page, through remote access, gets no proof and starts no look", async () => {
+    const host = "box.tail1234.ts.net";
+    const now = new Date().toISOString();
+    updateRemote(paths.controlDir, () => ({ version: 1, state: "on", provider: "tailscale-serve", host, ports: { web: 443, server: 8443, launcher: 9443 }, targets: { web: 5174, server: SERVER_PORT, launcher: port }, owner: { login: "me@example.com" }, hostHeader: "preserved", enabledAt: now, verifiedAt: now }));
+    try {
+      const from = looks;
+      const phone = await raw({ id: mine.id, nonce: NONCE }, { host: `${host}:9443`, origin: `https://${host}`, "tailscale-user-login": "me@example.com" });
+      assert.deepEqual([phone.status, phone.body.code], [403, "local_only"]);
+      assert.equal(looks, from);
+    } finally {
+      turnRemoteOff(paths.controlDir, "test");
+    }
   });
 
   it("questions about one id are limited, known or not, and no other id's are", async () => {

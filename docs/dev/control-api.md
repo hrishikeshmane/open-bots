@@ -18,8 +18,8 @@ field and a wrong type, each the 502).
 ### Auth
 
 `Authorization: Bearer <token>` on every request (bar CORS preflights, the challenge,
-a phone's claim, a ticket's redeem, a browser's request to connect and its collect, and the
-upgrade below). Three kinds of bearer:
+a phone's claim, a ticket's redeem, a browser's request to connect and its collect, its question
+about the server's port, and the upgrade below). Three kinds of bearer:
 
 - **The master token**, minted by the first `openbots start` into `<state>/control/token` (0600)
   and reused across restarts: the computer's own, for the CLI and scripts that read the file. No
@@ -66,6 +66,29 @@ before the swap answered come back 401: the stream hubs then use the token saved
 (`lib/bots/directory.ts` `rereadAfterTokenChange`), so the first visit after an update shows the
 Bots without a reload. The window ends at `until` or at the first Sign out others; then 401
 `upgrade_refused`.
+
+#### Does OpenBots' own server hold its port?
+
+`POST /v1/browsers/proof {id, nonce}` → `{ proof }` (`control/browserProof.mjs`; the page's side is
+bot-kit `control/serverProof.ts`). A page on this computer asks before it sends the server anything
+([rules.md](rules.md#the-page-on-this-computer-asks-first)). No bearer, because the launcher's port could be another
+program's too: `id` is the browser's (`brw_…`, no secret), `nonce` 32 random bytes in base64url. A
+local request, JSON, from an allowed Origin; a phone's gets 403 `local_only`, one without an Origin
+403 `browser_only`.
+
+- **The key** is HKDF-SHA256 (no salt, info `openbots-browser-proof/v1`) of the SHA-256 of the
+  browser's own secret, which both sides have. The stored hash is never itself a key.
+- **The proof** is base64url HMAC-SHA256 over seven lines: that label, the Origin, the id, the
+  launcher's port, the server's port, the nonce and the answer. The answer is not sent beside it: the
+  page tries each of `yes`, `no` (nobody holds the port: the server is down or starting), `taken`
+  (another program does) and `ended` (this browser was signed out). A proof that fits none is no yes.
+- **Nothing else is told**, to anyone: no pid and no program's name. An id nobody has, or one asked
+  about from another Origin, gets a proof made with a key of the launcher's own, in the same shape and
+  time.
+- 600 questions a minute about one id, known or not, then 429 `rate_limited`. The page reads that as
+  no answer, and keeps what it knew.
+
+A browser signed out is remembered for 30 days (its hash only), so its page can be told `ended`.
 
 **Wrong bearers are rate-limited** (`control/bearerLimit.mjs`): each wrong bearer counts against
 the browser or phone it names when that one exists, else one shared bucket (the master, the T3

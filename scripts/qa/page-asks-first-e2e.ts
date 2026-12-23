@@ -98,7 +98,10 @@ for (const port of Object.values(ports)) if (!(await portFree(port))) throw new 
 
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "page-asks-first-")));
 const isolated = hostFreeEnv(scratch);
-const env: Record<string, string | undefined> = { ...isolated.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: String(ports.t3), OPEN_BOTS_CONTROL_PORT: String(ports.control), OPEN_BOTS_WEB_PORT: String(ports.web) };
+// A server killed mid-run leaves its temp folders: they go with the scratch.
+const tmp = path.join(scratch, "tmp");
+fs.mkdirSync(tmp);
+const env: Record<string, string | undefined> = { ...isolated.env, TMPDIR: tmp, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: String(ports.t3), OPEN_BOTS_CONTROL_PORT: String(ports.control), OPEN_BOTS_WEB_PORT: String(ports.web) };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const t3Url = `http://127.0.0.1:${ports.t3}`;
 const web = `http://127.0.0.1:${ports.web}`;

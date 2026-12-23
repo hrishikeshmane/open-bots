@@ -286,11 +286,19 @@ this install uses … (remembered)"). Pick free ones:
 `OPEN_BOTS_WEB_PORT` and `OPEN_BOTS_CONTROL_PORT`). OpenBots remembers them. If a program takes a
 port while OpenBots starts, `start` stops everything it started and says which port.
 
+**The app says "Another program is using OpenBots' port".**
+OpenBots' server stopped and another program took its port. The page sends nothing there.
+`openbots status` names the program: stop it, and OpenBots comes back by itself.
+
+**The app says "This page can't reach all of OpenBots".**
+The page loads, but the port it checks the server through doesn't answer. Through your own SSH
+tunnel, forward all three ports with the same numbers (`openbots connect` does): the page names the
+one that is missing. On the computer itself, run `openbots stop`, then `openbots start`.
+
 **The signed-in link doesn't work.**
 It works once, within a minute, in a browser on the same computer. Run `openbots open` for a new one
-(`openbots open --print` prints it). The pairing code printed beside it lasts 15 minutes: type it on
-the app's Connect page. A code connects your chats only, so **Set up** then says **Finish
-connecting this browser** with `openbots pair`: open the link it prints, or use a code as below. Or skip the link: a browser
+(`openbots open --print` prints it). The pairing code printed beside it is for another device's
+Connect page and lasts 15 minutes; it can't connect a browser on this computer. Or skip the link: a browser
 that isn't connected shows a code; type it where
 OpenBots is already signed in on this computer. From your laptop, use `openbots connect`
 ([From your laptop](install.md#from-your-laptop)). To use another device, set up
