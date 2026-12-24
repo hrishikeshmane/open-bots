@@ -775,6 +775,7 @@ export function createRoomHost({
           return;
         }
         const fresh = await connect((t3) => t3.launchThread({ projectId: member.memberProjectId, title: `Room · ${spec.name} · ${name}`.slice(0, 120), model: modelChoiceOf(model) }));
+        if (process.env.QA_HOLD_FILE) await new Promise((resolve) => setTimeout(resolve, Number(fs.readFileSync(process.env.QA_HOLD_FILE, "utf8"))));
         const previous = into;
         await update(slug, ({ state: current }) => ({ state: { ...current, members: current.members.map((candidate) => (candidate.slug === turn.slug ? { ...candidate, memberThreadId: fresh, earlierThreads: [...candidate.earlierThreads, previous].slice(-200) } : candidate)) } }));
         await connect((t3) => t3.deleteThread(previous)).catch((error) => log(`rooms: ${slug}: ${turn.slug}'s previous chat stays (${error?.message ?? error})`));

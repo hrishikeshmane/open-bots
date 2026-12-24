@@ -24,7 +24,7 @@ import { loadScriptClient } from "../limits/kit.mjs";
 import { launcherLoopbackPorts, readNotificationsConfig, readNotificationsToken, STATUS_FILE } from "./config.mjs";
 import { publishNtfy } from "./ntfy.mjs";
 import { checkedConnection, createServerGuard, isUnauthorized } from "../serverGuard.mjs";
-import { createPushPipeline } from "./pipeline.mjs";
+const { createPushPipeline } = await import(process.env.QA_OLD_NOTIFIER === "1" ? "./pipelineOld.mjs" : "./pipeline.mjs");
 import { readSubscriptions, removeSubscription } from "./subscriptions.mjs";
 import { pushTopic, readVapidKeys, sendWebPush, topicSecret, vapidSigner } from "./webpush.mjs";
 
