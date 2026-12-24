@@ -18,13 +18,13 @@ const BIN = path.resolve(import.meta.dirname, "..", "bin", "openbots.mjs");
 const read = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 
 /** An install with the stand-in server as a program of its own name, as the real one is; `end()` stops what is left of it. */
-async function install() {
+async function install({ first = "" } = {}) {
   const state = path.join(fs.realpathSync(scratchDir("openbots-leftover-")), "state");
   plantStandInServer(state);
   const [runtime] = fs.readdirSync(path.join(state, "runtime")).filter((name) => name.startsWith("t3-"));
   const program = path.join(state, "runtime", runtime, "t3");
   fs.chmodSync(program, 0o755);
-  fs.writeFileSync(program, `#!/usr/bin/env node\nrequire(${JSON.stringify(path.join(path.dirname(state), "server-package", "stand-in.cjs"))});\n`);
+  fs.writeFileSync(program, `#!/usr/bin/env node\n${first}\nrequire(${JSON.stringify(path.join(path.dirname(state), "server-package", "stand-in.cjs"))});\n`);
   const ports = await freePorts(3);
   const env = { ...baseEnv(), OPEN_BOTS_HOME: state, OPEN_BOTS_DEV_DIR: path.join(path.dirname(state), "dev"), OPEN_BOTS_GLIBC_COMPAT: "0", OPEN_BOTS_TEST_DEFAULT_PORTS: ports.join(",") };
   const run = path.join(state, "run");
@@ -114,6 +114,21 @@ describe("a server whose supervisor died", { concurrency: 3 }, () => {
 
   it("with an older version's record, without starts, it is stopped all the same (an update's first start)", async () => {
     const it = await install();
+    try {
+      const server = await it.start();
+      await it.crash();
+      const { supervisorStarted: _supervisor, t3Started: _server, ...older } = read(it.stateFile);
+      fs.writeFileSync(it.stateFile, JSON.stringify(older));
+      const again = await it.cli("start", "--no-web");
+      assert.equal(again.status, 0, again.stdout + again.stderr);
+      assert.ok(ended(server));
+    } finally {
+      await it.end();
+    }
+  });
+
+  it("one that takes a while to end is waited for, also once its command line is gone: the start finds its port free", async () => {
+    const it = await install({ first: "process.on('SIGTERM', () => { process.title = 'x'; setTimeout(() => process.exit(0), 1500); });" });
     try {
       const server = await it.start();
       await it.crash();

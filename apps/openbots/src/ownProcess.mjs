@@ -27,10 +27,13 @@ function bootId(procRoot) {
   }
 }
 
-/** `/proc/<pid>/stat`: "pid (comm) state ppid pgrp session … starttime …"; comm may hold spaces and brackets. */
+/**
+ * `/proc/<pid>/stat`: "pid (comm) state ppid pgrp session … num_threads … starttime …"; comm may hold
+ * spaces and brackets. One whose first thread has ended while others still run has not: it still holds its files.
+ */
 function fromStat(stat) {
   const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-  return { pid: Number(stat.slice(0, stat.indexOf(" "))), ppid: Number(fields[1]), pgid: Number(fields[2]), session: Number(fields[3]), start: fields[19], ended: fields[0] === "Z" || fields[0] === "X" };
+  return { pid: Number(stat.slice(0, stat.indexOf(" "))), ppid: Number(fields[1]), pgid: Number(fields[2]), session: Number(fields[3]), start: fields[19], ended: fields[0] === "X" || (fields[0] === "Z" && Number(fields[17]) <= 1) };
 }
 
 /** The processes in `ps` output of PS_COLUMNS (LC_ALL=C, TZ=UTC). It can't tell a session: null. */

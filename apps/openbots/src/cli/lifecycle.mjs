@@ -429,13 +429,16 @@ export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
     const orphan = orphanedT3(cli);
     if (orphan) {
       // The supervisor is gone but its server survived: the group it led, when all of it is ours, else the server alone.
+      // Waited for as that process, not as a server found again: one that is ending has no command
+      // line left while it still holds its port, and the next start would find that port taken.
+      const runs = () => isRecorded(lookAt(orphan.pid), orphan.start);
       for (const name of ["SIGTERM", "SIGKILL"]) {
         signalOurs(orphan, name, { leader: orphan.leader });
         const deadline = Date.now() + 10_000;
-        while (Date.now() < deadline && orphanedT3(cli)) await sleep(250);
-        if (!orphanedT3(cli)) break;
+        while (Date.now() < deadline && runs()) await sleep(250);
+        if (!runs()) break;
       }
-      cli.say(orphanedT3(cli) ? leftWords([orphan.pid], orphan.pgid) : `stopped an orphaned server (pid ${orphan.pid})`);
+      cli.say(runs() ? leftWords([orphan.pid], orphan.pgid) : `stopped an orphaned server (pid ${orphan.pid})`);
     } else if (!quietIfStopped) {
       cli.say("not running");
     }
