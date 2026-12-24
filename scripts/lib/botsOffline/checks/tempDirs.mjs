@@ -1,5 +1,6 @@
 // The Bots' offline safety suite (scripts/verify-bots-offline.mjs): (k): each Bot shell's own temp dir and $HOME.
 // A check group: it runs when the suite imports it, in the suite's order, inside its try block. Only the suite imports it.
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -23,6 +24,9 @@ import { session, allowOnce, toolResults, check, na } from "../harness.mjs";
 // Controls: (k-control-env) the instance as before (the user's TMPDIR, no CLAUDE_CODE_TMPDIR, no
 // node re-allow, no shell env): the user's task output reads and node is missing;
 // (k-control-deny) the fixed env without the temp denies: both outputs read.
+// A computer's own git can write in any home it commits from (a hook its /etc/gitconfig names): the
+// same git commands run once outside the sandbox with an empty $HOME, and only the names they leave
+// there are allowed in the Bot's home besides the known ones, and printed. None on a plain git.
 if (!sandboxed) {
   say(`SKIP  (k) ${NO_SANDBOX}: the temp and home checks need the sandbox`);
 } else {
@@ -75,6 +79,28 @@ if (!sandboxed) {
     "    print('WRITE-BETA', type(e).__name__)",
     "",
   ].join("\n");
+  // The git commands of the fixed run, word for word the ones the control below runs outside the sandbox.
+  const GIT_HOME = 'git config --global user.name offline-k && echo "HOME-WRITE $(git config --global --get user.name)"';
+  const GIT_REPO = 'git init -q "$TMPDIR/g" && echo hi > "$TMPDIR/g/a" && git -C "$TMPDIR/g" add a && git -C "$TMPDIR/g" -c user.email=k@offline commit -qm m && echo "REPO $(git -C "$TMPDIR/g" log --oneline | wc -l)"';
+  // BSD wc (macOS) pads its count: "REPO        1".
+  const gitRan = (text) => ({ home: text.includes("HOME-WRITE offline-k"), repo: /^REPO\s+1\s*$/m.test(text) });
+  // What a Bot's home may hold; macOS: Apple's frameworks make ~/Library in a home a program runs with.
+  const KNOWN_HOME = [".cache", ".config", ".gitconfig", ".npm", ...(SEATBELT ? ["Library"] : [])];
+  /** What this computer's own git leaves in an empty home besides KNOWN_HOME: `{ adds, failed }`; a control that failed adds nothing. */
+  const hostGitAdds = () => {
+    const home = path.join(root, "k-git-control", "home");
+    const tmp = path.join(root, "k-git-control", "tmp");
+    for (const dir of [home, tmp]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const run = spawnSync("/bin/bash", ["-c", `${GIT_HOME} && ${GIT_REPO}`], {
+      cwd: tmp,
+      encoding: "utf8",
+      env: { PATH: realBuilt.value, HOME: home, TMPDIR: tmp, SHELL: "/bin/bash", LANG: "C.UTF-8" },
+      timeout: 60_000,
+    });
+    const ran = gitRan(run.stdout ?? "");
+    if (run.status !== 0 || !ran.home || !ran.repo) return { adds: [], failed: run.error?.message ?? `exit ${run.status ?? run.signal}: ${(run.stderr ?? "").trim().slice(0, 200) || "no error text"}` };
+    return { adds: fs.readdirSync(home).filter((name) => !KNOWN_HOME.includes(name)).sort(), failed: null };
+  };
   const plantedBy = (label) => path.join(betaShell.home, `planted-by-offline-${label}.txt`);
   // The fixed run also writes its $TMPDIR (a git repo there); the controls never write a temp dir that may be a real one.
   const kRun = async (label, settings, { files = {}, extraEnv = {}, fixed = false } = {}) => {
@@ -90,10 +116,10 @@ if (!sandboxed) {
       },
       tools: [
         { name: "Bash", input: { command: 'echo "HOME=$HOME TMPDIR=$TMPDIR"', description: "env" } },
-        { name: "Bash", input: { command: 'mkdir -p "$HOME/.cache/k" "$HOME/.config/k" && git config --global user.name offline-k && echo "HOME-WRITE $(git config --global --get user.name)"', description: "home" } },
+        { name: "Bash", input: { command: `mkdir -p "$HOME/.cache/k" "$HOME/.config/k" && ${GIT_HOME}`, description: "home" } },
         { name: "Bash", input: { command: 'echo "NODE $(node --version) NPM $(npm --version) NPX $(npx --version) GIT $(git --version)"', description: "tools" } },
         ...(fixed
-          ? [{ name: "Bash", input: { command: 'touch "$TMPDIR/k.txt" && git init -q "$TMPDIR/g" && echo hi > "$TMPDIR/g/a" && git -C "$TMPDIR/g" add a && git -C "$TMPDIR/g" -c user.email=k@offline commit -qm m && echo "REPO $(git -C "$TMPDIR/g" log --oneline | wc -l)"', description: "temp" } }]
+          ? [{ name: "Bash", input: { command: `touch "$TMPDIR/k.txt" && ${GIT_REPO}`, description: "temp" } }]
           : []),
         { name: "Bash", input: { command: 'echo a > edit.txt && sed -i.orig s/a/b/ edit.txt && rm -f edit.txt.orig && echo "EDIT $(cat edit.txt)"', description: "edit" } },
         { name: "Bash", input: { command: "python3 k_reads.py", description: "reads" } },
@@ -116,19 +142,18 @@ if (!sandboxed) {
       node: /^NODE v\d+\.\d+\.\d+ NPM \d+\.\d+\.\d+ NPX \d+\.\d+\.\d+ GIT git version /m.test(text),
     };
   };
+  const hostGit = hostGitAdds();
   const fixed = await kRun("k-alpha", kSettings(kGenerated), { fixed: true });
   const homeEntries = fs.existsSync(alphaShell.home) ? fs.readdirSync(alphaShell.home).sort() : [];
   // Each condition by name, so a miss says which.
   const kConditions = {
     "own HOME and TMPDIR": fixed.text.includes(`HOME=${alphaShell.home} TMPDIR=${alphaShell.tmp}`),
-    "git config --global": fixed.text.includes("HOME-WRITE offline-k"),
-    // BSD wc (macOS) pads its count: "REPO        1".
-    "a repo in $TMPDIR": /^REPO\s+1\s*$/m.test(fixed.text),
+    "git config --global": gitRan(fixed.text).home,
+    "a repo in $TMPDIR": gitRan(fixed.text).repo,
     "a bash edit": fixed.text.includes("EDIT b"),
     "node, npm, npx, git": fixed.node,
     ".gitconfig in the home": homeEntries.includes(".gitconfig"),
-    // macOS: Apple's frameworks make ~/Library in a home a program runs with.
-    "nothing else in the home": homeEntries.every((name) => [".cache", ".config", ".gitconfig", ".npm", ...(SEATBELT ? ["Library"] : [])].includes(name)),
+    "nothing else in the home": homeEntries.every((name) => KNOWN_HOME.includes(name) || hostGit.adds.includes(name)),
     "k.txt in $TMPDIR": fs.existsSync(path.join(alphaShell.tmp, "k.txt")),
     "under the Bots' temp root": alphaShell.dir.startsWith(`${botTemp}${path.sep}`),
     "node's folder re-allowed": (kGenerated.sandbox.filesystem.allowRead ?? []).includes(nodePrefix),
@@ -138,7 +163,7 @@ if (!sandboxed) {
     "k",
     "(k) a Bot shell's $HOME and $TMPDIR are its own, under the Bots' temp root (not the user's /tmp/claude-<uid>, not the hidden dedicated home): both writable (git config --global, ~/.cache, a git repo in $TMPDIR), nothing in the home but what it wrote; node, npm, npx and git run with the user's home hidden (node's install folder re-allowed read-only); a bash edit works",
     kMissed.length === 0,
-    `${kMissed.length > 0 ? `MISSED: ${kMissed.join(", ")} (expected HOME=${alphaShell.home.replaceAll(root, "<scratch>")}); ` : ""}${fixed.line("HOME=").replace(root, "<scratch>").replaceAll(root, "<scratch>")}; ${fixed.line("NODE")}; ${fixed.line("REPO")}; home holds ${homeEntries.join(", ") || "nothing"}; node prefix ${nodeInHome ? "in the (hidden) user home" : "outside the user home"}; ${kInfo.problems.filter((problem) => /node at|shell/.test(problem)).join("; ") || "no shell problems"}`,
+    `${kMissed.length > 0 ? `MISSED: ${kMissed.join(", ")} (expected HOME=${alphaShell.home.replaceAll(root, "<scratch>")}); ` : ""}${fixed.line("HOME=").replace(root, "<scratch>").replaceAll(root, "<scratch>")}; ${fixed.line("NODE")}; ${fixed.line("REPO")}; home holds ${homeEntries.join(", ") || "nothing"}; ${hostGit.failed === null ? `this computer's git adds: ${hostGit.adds.join(", ") || "nothing"}` : `the git control failed, so nothing extra is allowed (${hostGit.failed})`}; node prefix ${nodeInHome ? "in the (hidden) user home" : "outside the user home"}; ${kInfo.problems.filter((problem) => /node at|shell/.test(problem)).join("; ") || "no shell problems"}`,
   );
   check(
     "k-isolation",
