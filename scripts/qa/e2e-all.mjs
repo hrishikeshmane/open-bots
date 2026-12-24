@@ -78,13 +78,17 @@ const SPECIAL = {
   "codex-honesty-e2e.ts": { serve: "preview" },
   "env-pointers-e2e.ts": { serve: "preview" },
   "fresh-install-app-e2e.ts": { serve: "dev" },
+  // These two take 6 and 11 minutes and may wait up to 6 and 7 more past midnight (midnight.mjs).
+  "handoffs-e2e.ts": { minutes: 20 },
+  "rooms-e2e.ts": { minutes: 20 },
   "missed-run-e2e.ts": { minutes: 20 },
   "package-e2e.mjs": { notRun: "packs and installs the release file: run it by hand (`--ports`)" },
   // About 5 minutes when it passes (measured 288-303 s at load 1-29); the limit is left as it was.
   "quiet-e2e.ts": { minutes: 35 },
   "remote-e2e.ts": { notRun: "takes seven ports (its fake Serve two more than a lane has): run it by hand (`--serve-port`, `--user-serve-port`)" },
   "restart-mid-reply-e2e.ts": { notRun: "restarts a stack that is already up (`--root`, `--port`): run it by hand" },
-  "routine-calendar-e2e.ts": { minutes: 20 },
+  // 17 minutes, and up to 5 more past midnight (midnight.mjs).
+  "routine-calendar-e2e.ts": { minutes: 25 },
   "server-offline-e2e.ts": { ports: [], minutes: 20 },
   "server-primitives-e2e.ts": { notRun: "runs against a stack that is already up: `--t3-port` of yours, by hand" },
   // Six ports in a row from --port-base (a lane of `--lanes` has them), but it reads the real home

@@ -37,7 +37,9 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { costLine, costShort, weekLine } from "../../packages/bot-kit/src/limits/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { serverScheduleFor, t3NextRun } from "../../packages/bot-kit/src/routines/clock.ts";
+import { sinceAt } from "../../packages/bot-kit/src/routines/markers.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { pastMidnight } from "./midnight.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -187,6 +189,8 @@ try {
   openbots("stop");
   say(`stopped before the ${slot} slot; starting again 10.5 minutes after it`);
   await sleep(Math.max(0, slotMs + 10.5 * 60_000 - Date.now()));
+  // From the start to the browser's reads is one day: today's count, the week's seven days, "Missed …".
+  await pastMidnight(5 * 60_000);
   // Before the call: the worker's first look (5 s in) can catch up before `start` returns.
   const startedMs = Date.now();
   openbots("start", ...startArgs);
@@ -496,7 +500,8 @@ try {
   );
   fs.writeFileSync(path.join(out, "seen.json"), JSON.stringify(Object.fromEntries(seen), null, 2));
 
-  const clockText = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: ZONE }).format(slotMs);
+  // "Missed 9:17 PM" the same day, "Missed yesterday at 11:50 PM" when midnight came after the slot.
+  const missedText = `Missed ${sinceAt(iso(slotMs), { nowMs: Date.now(), timeZone: ZONE, locale: "en-US" })}`;
   type Chip = { id: string; quiet: boolean; text: string; inside: boolean; fits: boolean; nameCut: boolean };
   const shown = (seen.get("chips") as Array<Chip> | undefined) ?? [];
   const phoneChip = ((seen.get("chips-390") as Array<Chip> | undefined) ?? []).find((chip) => chip.id === wrapId);
@@ -504,7 +509,7 @@ try {
   const wrapChip = shown.find((chip) => chip.id === wrapId);
   check('1440: Evening wrap (catch-up off) shows a quiet "Evening wrap · Missed · Run now" chip, its name in full, Run now in the pane', wrapChip?.quiet === true && wrapChip.text.includes("Evening wrap· Missed") && wrapChip.text.includes("Run now") && wrapChip.inside && wrapChip.fits && !wrapChip.nameCut, shown);
   check("390: the same quiet chip, its name in full, Run now on screen", phoneChip?.quiet === true && phoneChip.text.includes("Evening wrap· Missed") && phoneChip.inside && phoneChip.fits && !phoneChip.nameCut, phoneChip);
-  check(`…and its row's "Missed ${clockText}" marker is muted (no warning dot)`, wrapMarker?.label === `Missed ${clockText}` && wrapMarker.dot === false && wrapMarker.warn === false, wrapMarker);
+  check(`…and its row's "${missedText}" marker is muted (no warning dot)`, wrapMarker?.label === missedText && wrapMarker.dot === false && wrapMarker.warn === false, wrapMarker);
   check("Morning brief (caught up) shows no missed chip", !shown.some((chip) => chip.id === briefId), shown);
   type PanelRead = { rows: number; ends: number; extras: Array<string>; wrapMarker: string | null } | null;
   for (const width of ["1440", "390"]) {
@@ -512,7 +517,7 @@ try {
     check(`${width}: the panel's Routines are compact rows (each with its when or marker; no week button, zone, week total, limits or cost line)`, read !== null && read !== undefined && read.rows === 20 && read.ends === 20 && read.extras.length === 0, read);
   }
   const panelWide = seen.get("panel-1440") as PanelRead | undefined;
-  check(`…and the panel's Evening wrap row says "Missed ${clockText}" after its when`, panelWide?.wrapMarker === `Missed ${clockText}`, panelWide?.wrapMarker);
+  check(`…and the panel's Evening wrap row says "${missedText}" after its when`, panelWide?.wrapMarker === missedText, panelWide?.wrapMarker);
 
   type Week = { cutPeriods: number; total: number; columns: number; days: Array<string>; runs: Array<{ id: string; at: string }>; repeats: Array<string>; outside: number; overflowX: number; minFont: number; minHeight: number; off: string | null };
   const wide = seen.get("week-1440") as Week | undefined;

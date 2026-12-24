@@ -62,6 +62,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import type { HandoffRecord } from "../../packages/bot-kit/src/handoffs/record.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { pastMidnight } from "./midnight.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -446,6 +447,8 @@ try {
   type Card = { state: string; title: string | null; status: string | null; task: string | null; note: string | null; removed: boolean; trust: boolean; answer: string | null; actions: Array<string>; more: boolean };
   type Peer = { role: string; label: string | null; text: string | null; consent: string | null };
 
+  // The pair's daily cap (4) counts the handoffs from here on, and 9 counts their runs: one day's.
+  await pastMidnight(6 * 60_000);
   // ---- 1. a handoff waits for the owner, then goes once ------------------------------------------
   await ownerSend(B, "/persona");
   const before = await projection(B);

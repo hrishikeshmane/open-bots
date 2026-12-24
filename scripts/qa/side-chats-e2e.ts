@@ -40,6 +40,7 @@ import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { chatPathSegment } from "../../packages/bot-kit/src/bots/chats.ts";
 import { composeWebPush, isPushPath } from "../../packages/bot-kit/src/notify/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { pastMidnight } from "./midnight.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -225,6 +226,8 @@ try {
   await idle(homeId, "Good morning");
 
   // A routine that runs in a fresh chat each time (as the routine dialog saves it: no thread), run now.
+  // Its runs are read as "Today 9:17 PM" at the end: this first one and that read in one day.
+  await pastMidnight(6 * 60_000);
   const routine = await withT3Script(t3(), (client) => client.upsertScheduledTask({ title: "Morning brief", prompt: "Brief me on today.", enabled: false, schedule: { type: "daily", timeOfDay: "07:30" }, projectId: projectId as never, threadId: null, model: FAKE }));
   check("a fresh-chat routine is a task without a thread", routine.threadId === null, routine);
   await withT3Script(t3(), (client) => client.runScheduledTaskNow(routine.id));

@@ -48,6 +48,7 @@ import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { formatFileSize } from "../../packages/bot-kit/src/files/index.ts";
 import { stripBudgetLine } from "../../packages/bot-kit/src/limits/budgetLine.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { pastMidnight } from "./midnight.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -639,6 +640,8 @@ try {
 
   // Part 4: the Library (research 25 §5 #13). A second turn: the Bot updates the summary and writes a
   // brief (the chart only in a code block: not a link); a file nobody linked; files on other days.
+  // From here to the page is one day: its captions are read against the times set below.
+  await pastMidnight(3 * 60_000);
   fs.writeFileSync(path.join(workspaceRoot, "out", "brief-v2.md"), "# Brief v2\n");
   fs.writeFileSync(path.join(workspaceRoot, "out", "unlinked.txt"), "no reply links me\n");
   const secondReply = { steps: [{ say: ["Updated [the summary](out/q3-summary.md) and wrote [the brief](out/brief-v2.md).", "", "```", "[old chart](out/chart.png)", "```"].join("\n") }] };
@@ -656,6 +659,9 @@ try {
   touch("out/chart.png", noonBack(1));
   touch("out/charts/sales by region.csv", noonBack(3));
   touch("out/notes.txt", noonBack(40));
+  // What was made at the start of the run is today's, under the brief, whenever the run began (it can cross midnight).
+  const earlierToday = new Date(Math.max(new Date().setHours(0, 0, 0, 0), Date.now() - 5 * 60_000));
+  for (const rel of ["out/page.html", "out/q3-summary.md", ...fs.readdirSync(path.join(workspaceRoot, "inbox")).map((name) => `inbox/${name}`)]) touch(rel, earlierToday);
   const chatView = await withT3Script(t3(), (client) => client.threadChat(threadId));
   const assistantIds = new Set(chatView.items.flatMap((item) => (item.kind === "assistant" ? [item.messageId] : [])));
   const replyId = (needle: string) => chatView.items.flatMap((item) => (item.kind === "assistant" && item.text.includes(needle) ? [item.messageId] : [])).at(-1) ?? null;
