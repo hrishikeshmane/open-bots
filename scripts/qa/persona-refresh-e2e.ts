@@ -27,6 +27,8 @@
 //   node scripts/qa/persona-refresh-e2e.ts [--t3-port 4787 --control-port 4788 --web-port 5187] [--shots DIR] [--keep]
 //
 // About 3 minutes (the first private start copies T3's runtime into the scratch dir).
+import "../lib/privateHome.mjs";
+
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";

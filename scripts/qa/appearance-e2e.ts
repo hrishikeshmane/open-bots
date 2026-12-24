@@ -14,6 +14,8 @@
 //
 //   node scripts/qa/appearance-e2e.ts [--t3-port 5645 --control-port 5651 --web-port 5656] [--out DIR] [--keep]
 //     [--themes black,warm]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

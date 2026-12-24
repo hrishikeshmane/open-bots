@@ -23,6 +23,8 @@
 // it changes. The old bubblewrap is this computer's own /usr/bin/bwrap where that is older than
 // 0.12.0 (Ubuntu's 0.9.0 on a 24.04 runner), copied to the namespace's /usr/local/bin; else a
 // stand-in that says 0.9.0 and runs OpenBots' build. About 3 minutes.
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

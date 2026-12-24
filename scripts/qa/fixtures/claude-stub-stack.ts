@@ -12,6 +12,7 @@ import * as path from "node:path";
 import { makeControlClient } from "../../../packages/bot-kit/src/control/index.ts";
 import { cacheDir } from "../../../apps/openbots/src/compatFetch.mjs";
 import { resolveLayout } from "../../../apps/openbots/src/paths.mjs";
+import { realHome } from "../../lib/ownHome.mjs";
 import { seedSandboxTools } from "../../lib/privateStack.mjs";
 import { findNativeClaude } from "../../lib/nativeClaude.mjs";
 import { launchChrome } from "../cdp.mjs";
@@ -50,7 +51,7 @@ export function enterStubStack(script: string, claudeFlag: string | undefined): 
 
 /** What the server needs from outside the namespace, where nothing can be fetched: the cache, and on an old host its glibc and patchelf. */
 export function serverEnvironment(): Record<string, string> {
-  const real = resolveLayout({ dev: true }) as { compatDir: string; toolsDir: string };
+  const real = resolveLayout({ dev: true, home: realHome() }) as { compatDir: string; toolsDir: string };
   const glibc = path.join(real.compatDir, "glibc-bookworm-x64");
   const patchelfDir = fs.existsSync(real.toolsDir) ? fs.readdirSync(real.toolsDir).find((name) => name.startsWith("patchelf-")) : undefined;
   const patchelf = patchelfDir === undefined ? null : path.join(real.toolsDir, patchelfDir, "bin", "patchelf");

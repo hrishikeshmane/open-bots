@@ -19,6 +19,8 @@
 //
 // --not-wsl-ok runs steps 2, 3 and 5 on plain Linux (to try the script itself); its WSL checks are
 // then skipped and said so. Never a real service, never ports 3773/3774, never ~/.openbots.
+import "../lib/privateHome.mjs";
+
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

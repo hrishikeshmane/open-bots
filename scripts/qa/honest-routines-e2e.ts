@@ -28,6 +28,8 @@
 //   7. stops the private stack and deletes its state (--keep keeps the state dir).
 //
 // About 4 minutes, mostly waiting for two scheduled fires.
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

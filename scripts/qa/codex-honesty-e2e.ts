@@ -21,6 +21,8 @@
 //   OPEN_BOTS_WEB_PORT=5241 npm run preview:web &
 //   node scripts/qa/codex-honesty-e2e.ts --web-port 5241 [--t3-port 4841 --control-port 4842] [--shots DIR] [--dump DIR] [--keep]
 //   node scripts/qa/codex-honesty-e2e.ts --real --skip-u --bad-model openai.gpt-9-nope --web-port 5241   # two model calls
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -32,6 +34,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { lightestModel } from "../../packages/bot-kit/src/prefs/index.ts";
 import { CODEX_BOTS_INSTANCE_ID } from "../../packages/t3-adapter/src/codexBots.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { devRoot } from "../lib/ownHome.mjs";
 import { findNativeCodex, freePort, oldCodexGap, startResponsesStub } from "../lib/codexOffline.mjs";
 import { ownFolder, reapOwnProcesses } from "../lib/ownProcesses.mjs";
 import { runBrowser } from "../lib/browserRun.mjs";
@@ -63,7 +66,7 @@ if (native === null) {
   process.exit(2);
 }
 const web = `http://127.0.0.1:${values["web-port"]}`;
-const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
+const scratchRoot = path.join(devRoot(), "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = ownFolder(path.join(scratchRoot, "codex-honesty-"));
 fs.chmodSync(scratch, 0o700);

@@ -27,8 +27,8 @@ export const KEPT_SETTINGS = Object.freeze(["OPEN_BOTS_CACHE_DIR"]);
 /**
  * This host's protections, which only ever tighten what a Bot may do (docs/dev/environment.md): its
  * own secret dirs read-denied to Bots, other live T3 installs the launcher refuses and Bots never
- * write, MCP servers the host slips into every session denied by name. The private launcher runs
- * in the caller's real $HOME, so it keeps each, from the caller's environment or else from the
+ * write, MCP servers the host slips into every session denied by name. The private launcher has a
+ * home of its own (ownHome.mjs); it keeps each all the same, from the caller's environment or else from the
  * caller's host.env (where a host usually keeps them; the run's own state dir has none).
  */
 export const KEPT_PROTECTIONS = Object.freeze(["OPEN_BOTS_SECRET_DIRS", "OPEN_BOTS_LIVE_T3_DIRS", "OPEN_BOTS_DENY_MCP"]);

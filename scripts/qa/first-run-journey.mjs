@@ -53,6 +53,8 @@
 // never the dev stack's); `crontab`, `sudo`, `systemctl`, `loginctl`, `launchctl` and `xdg-open` are stand-ins
 // first on PATH, so no service, package or browser of this machine is touched. No model is called:
 // Claude Code talks to a local stub that answers every turn with one line.
+import "../lib/privateHome.mjs";
+
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
@@ -66,6 +68,7 @@ import { launchChrome } from "./cdp.mjs";
 import { PHONE, phoneHand } from "./phoneHand.mjs";
 import { enterOfflineNamespace, insideOfflineNamespace, sealOfflineNamespace } from "./fixtures/offline-namespace.mjs";
 import { removeState } from "./removeState.mjs";
+import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -157,7 +160,7 @@ if (withClaude) {
   say(`Claude Code ${native.version} stands in for the newcomer's own (its model is a local stub)`);
 }
 if (values["seed-cache"]) {
-  const real = path.join(os.homedir(), ".cache", "openbots");
+  const real = cacheDir();
   const cache = path.join(home, ".cache", "openbots");
   fs.mkdirSync(cache, { recursive: true, mode: 0o700 });
   fs.chmodSync(path.join(home, ".cache"), 0o700);

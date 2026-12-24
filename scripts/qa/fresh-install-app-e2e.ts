@@ -29,6 +29,8 @@
 // with screenshots at 1440x900 and 390x844, then stops the private server and deletes its state.
 //
 //   node scripts/qa/fresh-install-app-e2e.ts --web-port 5195 [--t3-port 4811 --control-port 4812] --out /tmp/fi-app-shots
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

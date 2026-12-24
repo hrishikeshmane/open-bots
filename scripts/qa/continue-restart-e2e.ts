@@ -15,6 +15,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/continue-restart-e2e.ts [--t3-port 4965 --control-port 4966 --web-port 5365] [--only tab,busy] [--dist DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

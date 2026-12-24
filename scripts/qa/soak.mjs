@@ -43,6 +43,8 @@
 // --state must not exist yet (or be empty) and be short (a Bot's temp root must fit a Unix socket
 // path). Build the web app first (`node scripts/ws.mjs build @open-bots/bot-web`). The soak is one
 // stack and one Chrome: a few percent of a core. docs/dev/qa.md "A soak: what grows over hours".
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -63,6 +65,7 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { launchChrome } from "./cdp.mjs";
 import { atMinutes, descendants, diskSummary, grows, latencyStats, parentMap, parseNetTcp, parseNetUnix, processSample, roleOf, socketSummary, summarize } from "./soak-lib.mjs";
 import { startTelegramStub } from "./stubs/telegram.mjs";
+import { realHome } from "../lib/ownHome.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -89,7 +92,7 @@ for (const port of Object.values(ports)) if (new RegExp(`:${port}\\s`).test(busy
 const dist = path.join(repo, "apps/bot-web/dist");
 if (!fs.existsSync(path.join(dist, "index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
 const state = path.resolve(values.state);
-const home = os.homedir();
+const home = realHome();
 for (const live of [path.join(home, ".t3")]) if (state === live || state.startsWith(`${live}${path.sep}`) || live.startsWith(`${state}${path.sep}`)) throw new Error(`--state ${state} is inside or holds ${live}`);
 if (fs.existsSync(state) && fs.readdirSync(state).length > 0) throw new Error(`--state ${state} is not empty: a soak starts from a fresh state folder`);
 if (state.length > 60) throw new Error(`--state ${state} is too long (a Bot's temp root must fit a Unix socket path): use a short one`);

@@ -51,6 +51,8 @@
 //                 every run with a touch size runs it first and stops if the probe names the wrong controls
 // Its parts: calm-shots-seed.ts (the seeded stack), calm-shots-surfaces.ts (every shot and how its screen is set
 // up) and calm-shots-audit.ts (what each page is measured for, the probe's self-check, the taste rules).
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -60,6 +62,7 @@ import { parseArgs } from "node:util";
 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { devRoot } from "../lib/ownHome.mjs";
 import { CALM_SHOTS_OPTIONS, calmShotsEnv } from "../lib/calmShots.mjs";
 import { launchChrome } from "./cdp.mjs";
 import { IPHONE_INSETS, phoneAudit } from "./phoneAudit.mjs";
@@ -156,7 +159,7 @@ const bin = path.join(scratch, "bin");
 fs.mkdirSync(bin);
 fs.writeFileSync(path.join(bin, "hostnamectl"), "#!/bin/sh\necho openbots-demo\n", { mode: 0o755 });
 // The dev stack's recorded sandbox tools (read only), so the sandbox is green as on a set-up machine.
-const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
+const devTools = path.join(devRoot(), "tools");
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(state, "tools"), { recursive: true });
 // Never another install's state or port, and no model routing: Bots run on the fake agent only. The
 // caller's download cache is kept, and so are this host's protections (secret dirs, live installs,

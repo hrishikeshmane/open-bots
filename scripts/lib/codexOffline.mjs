@@ -15,6 +15,7 @@ import { CODEX_BOTS_MIN_VERSION, codexOlderThan } from "../../apps/openbots/src/
 import { codexNativeNote, codexNativeResolution } from "../../apps/openbots/src/control/codexVerify.mjs";
 import { canonicalPath, isShebangScript, wrappedNativeBinary } from "../../apps/openbots/src/paths.mjs";
 import { hostSetting } from "./hostSettings.mjs";
+import { realPath } from "./ownHome.mjs";
 
 /**
  * Where verify:codex-bots-offline puts its scratch host: `scratch` as named (--scratch), else
@@ -83,7 +84,7 @@ export function codexVersion(bin) {
  * was passed over is said). `--codex` and the setting are the caller's choice, whatever their age. `{ bin, version, wrapper }`: `wrapper` is the `codex` on
  * PATH when it is not that binary (a wrapper in front of it), else null. `version`: a test's stand-in.
  */
-export function findNativeCodex({ explicit, env = process.env, pathValue = process.env.PATH ?? "", version: versionOf = codexVersion, say = (line) => process.stderr.write(`${line}\n`) } = {}) {
+export function findNativeCodex({ explicit, env = process.env, pathValue = realPath(), version: versionOf = codexVersion, say = (line) => process.stderr.write(`${line}\n`) } = {}) {
   const candidates = [];
   if (explicit) candidates.push(path.resolve(explicit));
   const named = hostSetting("OPEN_BOTS_CODEX_NATIVE", env);

@@ -18,12 +18,18 @@
 // and "off" not to have). `--paint` also traces each window (`devtools.timeline`) and sums the
 // main thread's Paint events (`paintMs`) and the raster workers' RasterTask events (`rasterMs`);
 // tracing has a small cost of its own, so compare `--paint` runs only with `--paint` runs.
+import "../lib/privateHome.mjs";
+
 import * as fs from "node:fs";
 import * as os from "node:os";
 import { parseArgs } from "node:util";
 
 import { launchChrome } from "./cdp.mjs";
 import { assertPort, pairingLink } from "./roster-lib.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
+
+// The stack that is already up: the dev root's, unless one is named.
+process.env.OPEN_BOTS_DEV_DIR ||= devRoot();
 
 const { values } = parseArgs({
   options: {

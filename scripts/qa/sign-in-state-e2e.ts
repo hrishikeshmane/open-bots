@@ -27,6 +27,8 @@
 //            over it. A's own launcher key (each browser has its own) is refused on every launcher
 //            route it tries, from its page and from a loopback client; B's keeps working.
 //   cli      `openbots sessions --revoke <id>` on a browser's session ends its launcher key too.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

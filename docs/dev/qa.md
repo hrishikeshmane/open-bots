@@ -1317,6 +1317,15 @@ Each script gets its own `TMPDIR`; a stack it leaves up (a timeout, a crash) is 
 log and stopped with `openbots stop` on that state dir, and only one recorded on that lane's ports. A
 lane whose ports stay busy is retired, never freed by stopping what listens there. A script that runs
 past its timeout is stopped with its own children, one PID at a time, never as a process group.
+Every script runs with a home of its own: `HOME`, `CODEX_HOME` and `CLAUDE_CONFIG_DIR` in a new temp
+folder, removed after it (`scripts/lib/ownHome.mjs`), because a wrapper `codex` or `claude` on PATH may
+write in the home it is run with, `--version` included. A script started by hand gets the same from
+`import "../lib/privateHome.mjs";`, which must be its first import. What a script needs from your own
+home is read by path: the download cache, Playwright's browsers, the dev root's tools and `host.env`, a
+native Claude Code or Codex. Use `realHome()` and `devRoot()` there, never `os.homedir()`. e2e-all does
+not start a script whose home would be yours, and `scripts/test/ownHome.test.mjs` fails on a script
+that starts the launcher, Claude Code or Codex without one (it names the few that must not have one,
+such as the real-turn scripts, with why).
 Every script removes the scratch it made with `removeState` (`scripts/qa/removeState.mjs`), so its
 `TMPDIR` is empty once it exits and its stack is stopped: anything still in it is a leftover, and so
 is a `state left:` line of its own (a folder elsewhere it could not remove). Node's compile cache

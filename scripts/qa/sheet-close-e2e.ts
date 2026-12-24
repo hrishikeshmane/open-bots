@@ -19,6 +19,8 @@
 // No model call. Build first (`node scripts/ws.mjs build @open-bots/bot-web`), then:
 //
 //   node scripts/qa/sheet-close-e2e.ts [--web-port 5055 --t3-port 4655 --control-port 4656] [--out DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

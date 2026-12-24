@@ -22,6 +22,8 @@
 //     a fake turn answers again.
 //
 //   node scripts/qa/full-disk-e2e.ts --t3-port 4751 --control-port 4752 --web-port 5151 [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

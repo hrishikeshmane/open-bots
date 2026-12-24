@@ -31,6 +31,8 @@
 // shared dev state's sandbox tools are copied in (without them the required sandbox keeps
 // claude-bots from starting, and T3 cannot verify its login). `--fake-only` is the default's old
 // name. --skip-control: no 7.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -43,6 +45,7 @@ import { readinessReport, settingsWarnings } from "../../packages/bot-kit/src/re
 import { BOTS_PROVIDER_INSTANCE_ID, botsProviderInstanceConfig, botsProviderStatus } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ProviderView } from "../../packages/t3-adapter/src/types.ts";
+import { realHome, realPath } from "../lib/ownHome.mjs";
 import { diffHomeCanary, plantHomeCanary, snapshotHomeCanary } from "../lib/homeCanary.mjs";
 import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
@@ -85,7 +88,7 @@ const builtInHome = (id: string) => path.join(t3Home, "builtin-homes", id);
 
 // The compat glibc and patchelf the shared dev state already has (read only), since the launcher
 // would look for them under the scratch $HOME.
-const realLayout = resolveLayout({ dev: true }) as { compatDir: string; toolsDir: string };
+const realLayout = resolveLayout({ dev: true, home: realHome() }) as { compatDir: string; toolsDir: string };
 const glibc = path.join(realLayout.compatDir, "glibc-bookworm-x64");
 const patchelfDir = fs.existsSync(realLayout.toolsDir) ? fs.readdirSync(realLayout.toolsDir).find((name) => name.startsWith("patchelf-")) : undefined;
 const patchelf = patchelfDir === undefined ? null : path.join(realLayout.toolsDir, patchelfDir, "bin", "patchelf");
@@ -111,7 +114,8 @@ if (fakeOnly) {
   }
 }
 const env: Record<string, string> = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
-if (fakeOnly) env.PATH = `${standIns}:${env.PATH ?? "/usr/bin:/bin"}`;
+// --real-cli: the ones on the caller's own PATH, asked for by hand, with this run's home.
+env.PATH = fakeOnly ? `${standIns}:${env.PATH ?? "/usr/bin:/bin"}` : realPath();
 for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_PORT", "OPEN_BOTS_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) delete env[name];
 Object.assign(env, {
   HOME: home,

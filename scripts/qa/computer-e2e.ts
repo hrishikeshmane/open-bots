@@ -46,6 +46,8 @@
 //
 // About 4 minutes. Stops the private launcher (its browsers with it), the stub, the fixture server
 // and Chrome; deletes the state unless --keep.
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
@@ -61,6 +63,7 @@ import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsIn
 import { maskGateTokens } from "../../apps/openbots/src/computer/gates.mjs";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
+import { devRoot } from "../lib/ownHome.mjs";
 import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
@@ -265,16 +268,16 @@ const STUB_ENV: Record<string, string> = {
 };
 
 // ---- a private launcher, T3 and web app ----------------------------------------------------------
-const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
+const scratchRoot = path.join(devRoot(), "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "computer-e2e-")));
 fs.chmodSync(scratch, 0o700);
-const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
+const devTools = path.join(devRoot(), "tools");
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
 // The Bots' browser `openbots --dev tools install` put in the dev root's server home (a CI runner
 // has no other): linked into this stack's, where the launcher looks first (computer/box.mjs
 // findHeadlessShell), so the run never depends on a Playwright cache the host happens to have.
-const devBrowser = path.join(os.homedir(), "opne-bots-dev", "t3home", "tools", "chrome-headless-shell");
+const devBrowser = path.join(devRoot(), "t3home", "tools", "chrome-headless-shell");
 if (fs.existsSync(devBrowser)) {
   fs.mkdirSync(path.join(scratch, "t3home", "tools"), { recursive: true });
   fs.symlinkSync(devBrowser, path.join(scratch, "t3home", "tools", "chrome-headless-shell"));

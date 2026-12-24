@@ -24,6 +24,8 @@
 // shots of a linked message (1440 and 390, dark and light) and of a failed send (1440 dark).
 //
 //   node scripts/qa/chat-polish-e2e.ts --web-port 5301 [--t3-port 4901 --control-port 4902] --out /tmp/chat-polish-shots
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

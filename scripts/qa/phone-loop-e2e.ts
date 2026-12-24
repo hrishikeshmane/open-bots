@@ -36,6 +36,8 @@
 //           (input) after its push gets no reminder; a card that waited a minute says "Waiting since …";
 //   update  a new worker waits with "Update ready", Reload switches to it;
 //   kill    --no-service-worker: the worker removes itself and every OpenBots cache.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";

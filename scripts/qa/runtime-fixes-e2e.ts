@@ -21,6 +21,8 @@
 //
 //   node scripts/qa/runtime-fixes-e2e.ts [--t3-port 4893 --control-port 4894 --web-port 5293] [--claude <native binary>] [--out DIR] [--keep] [--only b2,b3,b4]
 //   node scripts/qa/runtime-fixes-e2e.ts --real    B2 with ONE real turn on the host's own Haiku (only when asked)
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";

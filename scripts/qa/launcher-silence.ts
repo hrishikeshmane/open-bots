@@ -14,6 +14,8 @@
 // made or deleted runs one). `--max-silence`: exit 1 when any silence is longer. Beside it, asked the
 // same way at the same time, a server that does nothing else: its longest answer is the computer's own share.
 // Fake agent, stand-in `claude` and `codex` (`--version` only), a scratch HOME: no model, no sign-in.
+import "../lib/privateHome.mjs";
+
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -25,6 +27,7 @@ import { Worker } from "node:worker_threads";
 import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { removeState } from "./removeState.mjs";
+import { realHome } from "../lib/ownHome.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -89,7 +92,7 @@ for (const dir of [state, home, standIns, path.join(root, "tmp")]) fs.mkdirSync(
 for (const [name, version] of [["claude", "2.1.296 (Claude Code)"], ["codex", "codex-cli 0.200.0"]] as const) {
   fs.writeFileSync(path.join(standIns, name), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo ${JSON.stringify(version)}; exit 0; fi\nexit 1\n`, { mode: 0o755 });
 }
-const real = resolveLayout({ dev: true });
+const real = resolveLayout({ dev: true, home: realHome() });
 const glibc = path.join(real.compatDir, "glibc-bookworm-x64");
 const patchelfDir = fs.existsSync(real.toolsDir) ? fs.readdirSync(real.toolsDir).find((name) => name.startsWith("patchelf-")) : undefined;
 const env: NodeJS.ProcessEnv = {

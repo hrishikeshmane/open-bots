@@ -9,6 +9,7 @@ import * as path from "node:path";
 
 import { claudeNativeNote, claudeNativeResolution } from "../../apps/openbots/src/nativeHints.mjs";
 import { hostSetting } from "./hostSettings.mjs";
+import { realHome, realPath } from "./ownHome.mjs";
 
 /**
  * A wrapper: a file not named as Claude's own (`claude`, `cli.js`, the installer's `<version>`), e.g.
@@ -57,11 +58,11 @@ const onPath = (name, pathValue = process.env.PATH ?? "") => {
  * then Claude's installer's (~/.local/share/claude/versions/<v>), newest first, then the `claude`
  * on PATH unless it is a wrapper.
  */
-export function nativeCandidates({ env = process.env, home = os.homedir(), say = (line) => process.stderr.write(`${line}\n`) } = {}) {
+export function nativeCandidates({ env = process.env, home = realHome(env), say = (line) => process.stderr.write(`${line}\n`) } = {}) {
   const out = [];
   const named = hostSetting("OPEN_BOTS_CLAUDE_NATIVE", env);
   if (typeof named === "string") {
-    const resolution = claudeNativeResolution({ ...env, OPEN_BOTS_CLAUDE_NATIVE: named }, { home, pathValue: env.PATH ?? "" });
+    const resolution = claudeNativeResolution({ ...env, OPEN_BOTS_CLAUDE_NATIVE: named }, { home, pathValue: realPath(env) });
     // Say it: a host.env pin to a binary an update removed silently fell back to an older Claude
     // (QA 2026-10-19: 2.1.296 gone, 2.1.282 found, and verify:rooms-offline failed on it).
     const note = claudeNativeNote(resolution);
@@ -81,7 +82,7 @@ export function nativeCandidates({ env = process.env, home = os.homedir(), say =
       if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) out.push(candidate);
     }
   }
-  const fromPath = onPath("claude", env.PATH ?? "");
+  const fromPath = onPath("claude", realPath(env));
   if (fromPath && !isWrapper(fromPath)) out.push(fromPath);
   return [...new Set(out)];
 }
@@ -93,7 +94,8 @@ export function findNativeClaude(flag) {
   const resolved = realOf(claude) ?? onPath(claude);
   if (resolved === null) return { error: `no Claude Code at ${claude} (pass --claude <path>)` };
   if (isWrapper(resolved)) return { error: `${claude} resolves to a wrapper (${resolved}), which may route to a real provider; pass --claude <the native binary>` };
-  const version = spawnSync(resolved, ["--version"], { encoding: "utf8" });
+  // Never with the person's own home: only the version is asked.
+  const version = spawnSync(resolved, ["--version"], { encoding: "utf8", env: { PATH: [path.dirname(process.execPath), "/usr/bin", "/bin"].join(path.delimiter), HOME: "/nonexistent", CLAUDE_CONFIG_DIR: "/nonexistent" } });
   if (version.status !== 0) return { error: `no Claude Code at ${resolved} (pass --claude <path>)` };
   return { path: resolved, version: version.stdout.trim() };
 }

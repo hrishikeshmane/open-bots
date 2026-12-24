@@ -20,6 +20,8 @@
 //   node scripts/qa/tabs-let-go-e2e.ts [--t3-port 4961 --control-port 4962 --web-port 5361] [--cost 0] [--only-cost] [--break HOW] [--out DIR] [--keep]
 //
 // It needs a full Chrome (fullChrome.mjs); with none it exits 2 (skip).
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
