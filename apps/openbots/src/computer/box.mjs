@@ -15,6 +15,7 @@ import * as path from "node:path";
 
 import { childrenOf, processTree } from "../control/bwrapTrialRunner.mjs";
 import { checkToolsBin, sandboxToolsBin } from "../control/sandbox.mjs";
+import { signalOurs } from "../ownProcess.mjs";
 import { REPO_ROOT } from "../paths.mjs";
 import { writeWhole } from "../pidFile.mjs";
 import { bundledToolsDir, PREBUILT_SANDBOX_TOOLS } from "../prebuiltTools.mjs";
@@ -360,14 +361,7 @@ export async function seccompTrial(rootPid, { waitMs = 3000, procRoot = "/proc",
   }
 }
 
-/** SIGKILL the box's process group by the PID captured at launch (never by name). */
-export function killBox(pid) {
-  if (!Number.isInteger(pid) || pid <= 1) return;
-  for (const target of [-pid, pid]) {
-    try {
-      process.kill(target, "SIGKILL");
-    } catch {
-      // gone
-    }
-  }
+/** SIGKILL the box and the group it leads, `box` as lookAt saw it at launch: never another process that has its pid by now. */
+export function killBox(box) {
+  if (box !== null) signalOurs(box, "SIGKILL", { leader: box.pid });
 }

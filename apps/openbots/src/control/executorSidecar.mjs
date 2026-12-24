@@ -22,7 +22,8 @@ import * as path from "node:path";
 import { APP_DIR } from "../paths.mjs";
 import { cleanEnv } from "../env.mjs";
 import { withLock } from "../lock.mjs";
-import { ourLivePid, readPidFile, writeWhole } from "../pidFile.mjs";
+import { signalOurs } from "../ownProcess.mjs";
+import { ourLivePid, ourProcess, readPidFile, writeWhole } from "../pidFile.mjs";
 import { DEFAULT_CATALOG_URL, executorDirs, probeExecutor, readAppsOff, readExecutorConfig, removeExecutorConfig, validateLocalOrigin, writeAppsOff, writeExecutorConfig } from "./executor.mjs";
 import { GuardError } from "./fsguard.mjs";
 import { readAllowedOrigins } from "./token.mjs";
@@ -52,7 +53,7 @@ function runFiles(paths) {
   return { ...dirs, pidFile: path.join(dirs.runDir, "sidecar.pid"), stateFile: path.join(dirs.runDir, "state.json"), configFile: path.join(dirs.runDir, "sidecar.json") };
 }
 
-/** The sidecar's pid when it is alive and provably ours (its argv names our sidecar config). */
+/** The sidecar's pid when it is alive and provably ours (pidFile.mjs). */
 function livePid(files) {
   return ourLivePid(readPidFile(files.pidFile), files.configFile);
 }
@@ -252,16 +253,10 @@ async function stopUnlocked(files) {
     fs.rmSync(files.pidFile, { force: true });
     return { stopped: false };
   }
+  // It leads a group of its own. Looked at again right before each signal: only ever our sidecar.
   const signal = (name) => {
-    try {
-      process.kill(-pid, name);
-    } catch {
-      try {
-        process.kill(pid, name);
-      } catch {
-        // gone
-      }
-    }
+    const seen = ourProcess(pid, files.configFile);
+    if (seen !== null) signalOurs(seen, name, { leader: pid });
   };
   signal("SIGTERM");
   const deadline = Date.now() + 15_000;

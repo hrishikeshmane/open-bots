@@ -14,7 +14,8 @@ import { keepAwakeWorks } from "../keepAwake.mjs";
 import { DEFAULT_WEB_ROOT, PACKAGED } from "../kit.mjs";
 import { checkListener, processGroup } from "../listener.mjs";
 import { APP_DIR, ensureDirs, hardenStateTree, homeShort } from "../paths.mjs";
-import { setAsideCut, writeWhole } from "../pidFile.mjs";
+import { endsWithArgs, isRecorded, lookAt, signalOurs } from "../ownProcess.mjs";
+import { ourProcess, setAsideCut, writeWhole } from "../pidFile.mjs";
 import { busyPorts, busyPortsMessage, listenersSettled, portHolder, sharedPorts, sharedPortsMessage, startupProblem, writeRecordedPorts } from "../ports.mjs";
 import { tailscaleBin } from "../remote/tailscale.mjs";
 import { clearRestartIntent, markRestartIntent } from "../restartIntent.mjs";
@@ -324,17 +325,8 @@ export async function runForeground(cli) {
   let stopping = false;
   let child = null;
   const supervisorGroup = (signal) => {
-    const pid = child?.pid ?? readPid(cli);
-    if (!pid) return;
-    try {
-      process.kill(-pid, signal);
-    } catch {
-      try {
-        process.kill(pid, signal);
-      } catch {
-        // gone
-      }
-    }
+    const reached = signalSupervisor(cli, child?.pid ?? readPid(cli), signal);
+    if (reached === null) child?.kill(signal); // its own child, by its handle: nothing once it has exited
   };
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
     process.on(signal, () => {
@@ -370,29 +362,43 @@ export async function runForeground(cli) {
 }
 
 /**
- * The T3 process recorded in state.json, if it is still alive and provably
- * ours (its argv names our T3 home). Used to clean up after a supervisor that
- * died without stopping T3 (e.g. SIGKILL).
+ * Signals this install's supervisor `pid` and the group it leads (ownProcess.mjs signalOurs), after
+ * looking again that it is ours (pidFile.mjs): never another program that has the pid by now.
+ */
+export function signalSupervisor(cli, pid, signal) {
+  const seen = pid === null ? null : ourProcess(pid, path.join(cli.layout.runDir, "supervisor.json"));
+  return seen === null ? null : signalOurs(seen, signal, { leader: pid });
+}
+
+const readJson = (file) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The server recorded in state.json, if that very process still runs: `{ pid, start, leader }`, else
+ * null. Used to clean up after a supervisor that died without stopping it (e.g. SIGKILL). A record
+ * says when the server began; one an older version wrote doesn't, and then its command line must end
+ * in the program and the arguments that supervisor was given (supervisor.json), the server's own
+ * folder among them, so an editor or a `tail` in that folder is never taken for it. `leader`: the
+ * supervisor that ran it, whose pid is its group's number.
  */
 export function orphanedT3(cli) {
-  let state;
-  try {
-    state = JSON.parse(fs.readFileSync(cli.statePath, "utf8"));
-  } catch {
-    return null;
+  const state = readJson(cli.statePath);
+  const seen = lookAt(state?.t3Pid);
+  if (seen === null) return null;
+  if (typeof state.t3Started === "string") {
+    if (!isRecorded(seen, state.t3Started)) return null;
+  } else {
+    const config = readJson(path.join(cli.layout.runDir, "supervisor.json"));
+    const args = Array.isArray(config?.args) ? config.args : [];
+    const at = args.indexOf("--base-dir");
+    if (at === -1 || args[at + 1] !== cli.layout.t3Home || !endsWithArgs(seen, [config.command, ...args])) return null;
   }
-  const pid = Number(state?.t3Pid);
-  if (!Number.isInteger(pid) || pid <= 0) return null;
-  try {
-    const cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8");
-    if (!cmdline.includes(cli.layout.t3Home)) return null;
-    // Field 5 of /proc/<pid>/stat is the process group (the supervisor's pid).
-    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
-    const pgrp = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[2]);
-    return { pid, pgrp: Number.isInteger(pgrp) && pgrp > 1 ? pgrp : null };
-  } catch {
-    return null;
-  }
+  return { ...seen, leader: Number.isInteger(state.supervisorPid) ? state.supervisorPid : null };
 }
 
 const seconds = (ms) => `${(ms / 1000).toFixed(2)} s`;
@@ -422,19 +428,14 @@ export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
   if (!supervisorAlive(cli, pid)) {
     const orphan = orphanedT3(cli);
     if (orphan) {
-      // The supervisor is gone but its T3 survived: signal T3's process group.
-      const target = orphan.pgrp ?? orphan.pid;
+      // The supervisor is gone but its server survived: the group it led, when all of it is ours, else the server alone.
       for (const name of ["SIGTERM", "SIGKILL"]) {
-        try {
-          process.kill(orphan.pgrp ? -target : target, name);
-        } catch {
-          break;
-        }
+        signalOurs(orphan, name, { leader: orphan.leader });
         const deadline = Date.now() + 10_000;
         while (Date.now() < deadline && orphanedT3(cli)) await sleep(250);
         if (!orphanedT3(cli)) break;
       }
-      cli.say(`stopped an orphaned server (pid ${orphan.pid})`);
+      cli.say(orphanedT3(cli) ? leftWords([orphan.pid], orphan.pgid) : `stopped an orphaned server (pid ${orphan.pid})`);
     } else if (!quietIfStopped) {
       cli.say("not running");
     }
@@ -442,17 +443,7 @@ export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
     return;
   }
   // The supervisor leads its own process group; signal the whole group.
-  const signal = (name) => {
-    try {
-      process.kill(-pid, name);
-    } catch {
-      try {
-        process.kill(pid, name);
-      } catch {
-        // already gone
-      }
-    }
-  };
+  const signal = (name) => signalSupervisor(cli, pid, name);
   const began = Date.now();
   cli.live("stopping OpenBots …");
   signal("SIGTERM");
@@ -462,17 +453,17 @@ export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
   if (supervisorKilled) {
     signal("SIGKILL");
     await sleep(500);
+    if (supervisorAlive(cli, pid)) {
+      // Said, never "stopped"; its run files stay, so the next command still finds it.
+      cli.clearLive();
+      cli.say(leftWords([pid], pid));
+      return;
+    }
   }
   const exited = Date.now();
   // The group signal reaches T3 too; check anyway in case it left the group.
   const orphan = orphanedT3(cli);
-  if (orphan) {
-    try {
-      process.kill(orphan.pid, "SIGKILL");
-    } catch {
-      // gone
-    }
-  }
+  if (orphan) signalOurs(orphan, "SIGKILL");
   // What the supervisor started stays in its group after it exits (a run of the server's CLI it
   // began as it stopped writes the server's database): stopped means that is gone too. Only once
   // this stop has seen the supervisor exit: its group's id is that pid (processGroup.mjs). A second
