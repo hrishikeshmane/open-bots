@@ -318,7 +318,7 @@ describe("a store following a topic", () => {
 
 describe("a tab that isn't seen, or has no place", () => {
   /** A page's window and document (the hub listens on them when it starts), and what the hub says of itself. */
-  const page = async (stream: Parameters<typeof launcher>[0] = undefined) => {
+  const page = async (stream: Parameters<typeof launcher>[0] = undefined, token = "t") => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const win = Object.assign(new EventTarget(), { location: { hostname: "127.0.0.1" } });
     const doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
@@ -328,7 +328,7 @@ describe("a tab that isn't seen, or has no place", () => {
     const events = await import("./launcherEvents");
     const { healthTopic } = await import("./launcherTopics");
     const registry = AtomRegistry.make();
-    const record = control();
+    const record = { ...control(), token };
     const open = () => registry.subscribe(healthTopic.atom(record, true), () => {}, { immediate: true });
     const signal = (index: number) => (stub.fetchStub.mock.calls.filter(([input]) => String(input).includes("/v1/stream"))[index]![1] as RequestInit).signal!;
     const turn = (next: "visible" | "hidden") => {
@@ -489,6 +489,20 @@ describe("a tab that isn't seen, or has no place", () => {
     expect(tab.standing().trouble).toBe("stuck");
     answer!(new Response("busy", { status: 503 }));
     await landed(() => expect(tab.standing().trouble).toBeNull());
+    off();
+  });
+
+  it("a launcher that doesn't even prove itself is said to be in the way after five seconds, as long as the question had once", async () => {
+    const tab = await page(undefined, `obb_brw_${"a".repeat(16)}.${"s".repeat(43)}`);
+    const asked: Array<string> = [];
+    tab.stub.fetchStub.mockImplementation((input) => (asked.push(new URL(String(input)).pathname), new Promise<Response>(() => {})));
+    const off = tab.open();
+    await landed(() => expect(asked).toEqual(["/v1/browsers/proof"]));
+    await tab.pass(4_800);
+    expect(tab.standing().trouble).toBeNull();
+    await tab.pass(300);
+    expect(tab.standing().trouble).toBe("stuck");
+    expect(asked).toHaveLength(1);
     off();
   });
 

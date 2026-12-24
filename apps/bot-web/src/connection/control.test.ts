@@ -18,7 +18,7 @@ Object.assign(globalThis, {
   },
 });
 
-const { launcherKeyOfThisPage, readLauncherControl, setLauncherControl, upgradeLauncherToken } = await import("./control");
+const { controlFromLink, launcherKeyOfThisPage, readLauncherControl, redeemLinkControl, setLauncherControl, upgradeLauncherToken } = await import("./control");
 
 const URL = "http://127.0.0.1:4779";
 const OWN = "obb_brw_0123456789abcdef.secret";
@@ -54,6 +54,24 @@ describe("a launcher token from before per-browser tokens", () => {
       return { ok: true as const, token: OWN };
     });
     expect(readLauncherControl("env")?.token).toBe("obb_brw_fedcba9876543210.other-tab");
+  });
+});
+
+describe("a launcher behind a tunnel, whose clock is another computer's", () => {
+  beforeEach(() => store.clear());
+
+  it("is known by its link, and stays known: once saved, for this page's own key, and with a new token", async () => {
+    const link = (away: string) => new globalThis.URL(`http://127.0.0.1:5174/pair?host=h&control=${encodeURIComponent(URL)}${away}#token=x&controlTicket=obt_1`);
+    expect(controlFromLink(link(""))).toEqual({ url: URL, ticket: "obt_1" });
+    const redeemed = await redeemLinkControl(controlFromLink(link("&away=1"))!, "pair", async () => ({ ok: true, token: "old-shared" }));
+    if (!redeemed.ok) throw new Error(redeemed.error);
+    setLauncherControl("env", redeemed.control);
+    expect(readLauncherControl("env")).toMatchObject({ token: "old-shared", away: true });
+    expect(launcherKeyOfThisPage("env")).toMatchObject({ away: true });
+    await upgradeLauncherToken(readLauncherControl("env")!, async () => ({ ok: true, token: OWN }));
+    expect(readLauncherControl("env")).toMatchObject({ token: OWN, away: true });
+    setLauncherControl("env", { url: URL, token: OWN });
+    expect(readLauncherControl("env")?.away).toBeUndefined();
   });
 });
 
