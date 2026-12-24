@@ -59,7 +59,12 @@ try {
   check("the launcher says the wrapper can't start, in its own words", found && answer.ok && answer.value.sandbox.wrapperStuck === true && /corp-tool: no install/.test(answer.value.sandbox.problem ?? ""), answer.ok ? answer.value.sandbox : answer.error);
 
   const page = await stack.open({ name: "1440-light", width: 1440, height: 900, dark: false });
-  await connectFirstBot(stack, page);
+  try {
+    await connectFirstBot(stack, page);
+  } catch (error) {
+    await page.screenshot(path.join(out, "failed-first-steps.png"));
+    throw new Error(`the first steps stopped at ${await page.evaluate("location.href")}: ${await textIn(page, "body")}`, { cause: error });
+  }
   const claudeBot = (await page.evaluate("location.pathname")) as string;
   // A Bot on Codex, as one made before the wrapper was there.
   const model = { instanceId: "codex-bots", model: "gpt-5.5" };
@@ -70,7 +75,7 @@ try {
   const environmentId = ((await (await fetch(`${stack.t3Url}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
   const spec = { specVersion: 1, id: slug, version: "1.0.0", name: "On Codex", description: "A Bot on Codex.", avatar: { shape: "squircle", color: "#e5484d" }, persona: { soul: "", rules: "Be brief." }, provenance: { createdWith: "open-bots qa codex wrapper" } };
   const projectId = await withT3Script(t3, (client) => client.ensureProject({ workspaceRoot: made.value.path, title: spec.name }));
-  await withT3Script(t3, (client) => client.writeFile(made.value.path, "bot.json", `${JSON.stringify(spec, null, 2)}\n`));
+  fs.writeFileSync(path.join(made.value.path, "bot.json"), `${JSON.stringify(spec, null, 2)}\n`);
   const homeThreadId = await withT3Script(t3, (client) => client.launchThread({ projectId, title: spec.name, model, runtimeMode: "approval-required" }));
   const saved = await stack.control.putBotState(slug, botStateJson(adoptBotState({ slug, environmentId, projectId, workspaceRoot: made.value.path, homeThreadId, spec: spec as never, model, now: new Date().toISOString() })), { create: true });
   if (!saved.ok) throw new Error(saved.error);
