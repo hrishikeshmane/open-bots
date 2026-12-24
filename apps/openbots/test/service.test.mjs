@@ -241,7 +241,7 @@ describe("service.mjs probes (T3's linger and user-manager problems)", () => {
 });
 
 describe("serviceCli.mjs: install, stop that sticks, uninstall (fake manager)", () => {
-  const cliFor = (layout, manager, { running = false, values = {}, stuck = false } = {}) => {
+  const cliFor = (layout, manager, { running = false, values = {}, stuck = false, left = false } = {}) => {
     const events = [];
     let up = running;
     const home = path.join(layout.root, "home");
@@ -271,6 +271,9 @@ describe("serviceCli.mjs: install, stop that sticks, uninstall (fake manager)", 
           up = false;
           return true;
         },
+        endLeftovers: async () => {
+          if (left) throw new Error("it stays");
+        },
         startDetached: async () => {
           events.push("startDetached");
           up = true;
@@ -293,6 +296,15 @@ describe("serviceCli.mjs: install, stop that sticks, uninstall (fake manager)", 
     await assert.rejects(cli.install(), /OpenBots \(pid 4242\) could not be stopped, so the service openbots is written but not turned on/);
     await assert.rejects(cli.through("restart"), /OpenBots \(pid 4242\) could not be stopped, so the service did not start another/);
     assert.deepEqual(manager.state.calls.filter((call) => /--user (restart|start|enable) /.test(call)), []);
+  });
+
+  it("`start` beside a server that stays refuses before the manager is asked", async () => {
+    const layout = layoutFor();
+    const manager = fakeManager({ active: false });
+    const { cli } = cliFor(layout, manager, { left: true });
+    writeInstall(layout, { service: { kind: "systemd-user", name: "openbots", file: "/none" } });
+    await assert.rejects(cli.through("start"), /it stays/);
+    assert.deepEqual(manager.state.calls.filter((call) => /--user start /.test(call)), []);
   });
 
   it("installs the systemd user unit, turns lingering on, hands a detached supervisor over, and is idempotent", async () => {

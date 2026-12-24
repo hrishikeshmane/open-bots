@@ -13,10 +13,11 @@ import { runFiles } from "../src/cli/context.mjs";
 import { startSidecar, stopSidecar } from "../src/control/executorSidecar.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { setUpExecutor } from "../src/executorCli.mjs";
-import { appPaths, writeInstall, writeShim } from "../src/install.mjs";
+import { appPaths, COMPLETE_FILE, currentVersion, switchCurrent, writeInstall, writeShim } from "../src/install.mjs";
 import { lookAt, signalOurs } from "../src/ownProcess.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { ourProcess } from "../src/pidFile.mjs";
+import { runUpdate } from "../src/update.mjs";
 import { freePorts } from "./freePorts.mjs";
 import { scratchDir } from "./scratch.mjs";
 import { baseEnv, cli, plantStandInServer } from "./standInServer.mjs";
@@ -52,6 +53,7 @@ async function install() {
   const { versionsDir, launcher } = appPaths(layout);
   const put = (file, text) => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, text));
   put(path.join(versionsDir, "1.0.0", "bin", "openbots.mjs"), "// the installed launcher\n");
+  put(path.join(versionsDir, "1.0.0", COMPLETE_FILE), "1.0.0\n");
   put(path.join(state, "node-runtime", "v1", "bin", "node"), "node\n");
   put(path.join(state, "projects", "chief", "notes.md"), "the Bot's own file\n");
   put(path.join(cache, "openbots", "server.tar.gz"), "a download\n");
@@ -84,8 +86,8 @@ async function install() {
       assert.equal(signalOurs(ourProcess(pid, path.join(made.run, "supervisor.json")), "SIGKILL"), "process");
       await until("the supervisor is gone", () => lookAt(pid) === null);
     },
-    /** All of it but what a stop itself may write: the stop marker, locks and `except`. */
-    files: (...except) => Object.fromEntries(Object.entries(filesOf(state, bin, cache)).filter(([file]) => !/\/run\/(?:stopped[^/]*|[^/]*\.lock)$/.test(file) && !except.some((each) => file.startsWith(path.join(state, each))))),
+    /** All of it but what a stop itself may write: the stop marker, its record of what is left, locks and `except`. */
+    files: (...except) => Object.fromEntries(Object.entries(filesOf(state, bin, cache)).filter(([file]) => !/\/run\/(?:stopped[^/]*|left\.json|[^/]*\.lock)$/.test(file) && !except.some((each) => file.startsWith(path.join(state, each))))),
     async end() {
       if (fs.existsSync(made.run)) await cli(["stop"], env);
       for (const seen of ours) signalOurs(seen, "SIGKILL");
@@ -139,7 +141,7 @@ describe("a stop that failed deletes nothing", { concurrency: 3 }, () => {
         const before = kept();
         const refused = await it.stuck(...args(it));
         assert.equal(refused.status, 1, refused.stdout + refused.stderr);
-        assert.match(refused.stderr, new RegExp(`OpenBots \\(pid ${pid}\\) could not be stopped: it still runs[^\\n]*, so ${not}[^\\n]*`));
+        assert.match(refused.stderr, new RegExp(`OpenBots \\(pid ${pid}, ${server.pid}\\) could not be stopped: they still run and hold port ${it.port}, so ${not}`));
         assert.deepEqual(kept(), before);
         assert.ok(runs(server));
       } finally {
@@ -165,6 +167,8 @@ describe("a stop that failed deletes nothing", { concurrency: 3 }, () => {
       assert.equal(refused.status, 1, refused.stdout + refused.stderr);
       assert.match(refused.stderr, new RegExp(`OpenBots \\(pid ${last.pid}\\) could not be stopped: it still runs, so nothing was deleted`));
       assert.doesNotMatch(refused.stdout, /OpenBots stopped/);
+      const status = JSON.parse((await it.cli("status", "--json")).stdout);
+      assert.deepEqual([status.running, status.left], [false, [last.pid]], "`status` finds it");
       const start = await it.stuck("start", "--no-web");
       assert.match(start.stderr, new RegExp(`from before \\(pid ${last.pid}\\) could not be stopped: it still runs, so no second one was started`), start.stdout + start.stderr);
       assert.ok(fs.existsSync(path.join(it.t3Home, "userdata", "statev2.sqlite")));
@@ -184,7 +188,7 @@ describe("a stop that failed deletes nothing", { concurrency: 3 }, () => {
       const pid = Number(fs.readFileSync(path.join(it.run, "supervisor.pid"), "utf8"));
       const again = await it.stuck("restart", "--no-web");
       assert.equal(again.status, 1, again.stdout + again.stderr);
-      assert.match(again.stderr, new RegExp(`OpenBots \\(pid ${pid}\\) could not be stopped: it still runs[^\\n]*, so no second one was started`));
+      assert.match(again.stderr, new RegExp(`OpenBots \\(pid ${pid}, ${server.pid}\\) could not be stopped: they still run and hold port ${it.port}, so no second one was started`));
       assert.doesNotMatch(again.stdout, /already running/);
       assert.ok(runs(server));
     } finally {
@@ -219,12 +223,77 @@ describe("a stop that failed deletes nothing", { concurrency: 3 }, () => {
       const server = await it.start();
       const here = { layout: it.layout, ...runFiles(it.layout) };
       const pid = Number(fs.readFileSync(here.pidFile, "utf8"));
-      assert.equal(stillRunsAfter(here, () => {}), pid, "the supervisor that stays");
-      await it.crash();
-      assert.equal(stillRunsAfter(here, () => {}), server.pid, "the server that stays");
+      assert.equal(await stillRunsAfter(here, () => {}), pid, "the supervisor that stays");
+      assert.equal(await stillRunsAfter(here, () => it.crash()), server.pid, "the server that stays when its supervisor goes during the restart");
+      assert.equal(await stillRunsAfter(here, () => {}), server.pid, "the server that stays");
       assert.equal(signalOurs(server, "SIGKILL"), "process");
       await until("it is gone", () => !runs(server));
-      assert.equal(stillRunsAfter(here, () => {}), null);
+      assert.equal(await stillRunsAfter(here, () => {}), null);
+    } finally {
+      await it.end();
+    }
+  });
+
+  it("an update sees the last of the old group too, and not what another start left", async () => {
+    const it = await install();
+    try {
+      await it.start();
+      const here = { layout: it.layout, ...runFiles(it.layout) };
+      const { supervisorPid } = read(here.statePath);
+      const other = spawn("sleep", ["120"], { stdio: "ignore", detached: true });
+      const seen = it.keep(lookAt(other.pid));
+      const left = (each) => fs.writeFileSync(path.join(it.run, "left.json"), JSON.stringify([{ pid: each.pid, start: each.start }]));
+      assert.equal(await stillRunsAfter(here, async () => (await it.cli("stop"), left(seen))), null, "another group's");
+      signalOurs(seen, "SIGKILL");
+      // One more in the old supervisor's group, as its last run of the server's program is.
+      const code = `const last = require("node:child_process").spawn("sleep", ["120"], { stdio: "ignore" }); last.unref(); process.on("SIGTERM", () => process.exit(0)); require("node:fs").writeFileSync(process.argv[2] + ".last", String(last.pid)); setInterval(() => {}, 1000);`;
+      const marker = path.join(it.run, "supervisor.json");
+      const supervisor = spawnStandIn(marker, code, { stdio: "ignore", detached: true });
+      it.keep(lookAt(supervisor.pid));
+      await until("it runs", () => fs.existsSync(`${marker}.last`) && fs.readFileSync(`${marker}.last`, "utf8") !== "");
+      const last = it.keep(lookAt(Number(fs.readFileSync(`${marker}.last`, "utf8"))));
+      fs.writeFileSync(here.pidFile, `${supervisor.pid}\n`);
+      assert.notEqual(supervisor.pid, supervisorPid);
+      assert.equal(await stillRunsAfter(here, () => it.keeps(last.pid, "stop")), last.pid);
+      assert.equal((await it.cli("stop")).status, 0);
+    } finally {
+      await it.end();
+    }
+  });
+
+  it("an update whose restart ends the supervisor but not its server: the version that runs stays current, nothing is pruned, and it says so", async () => {
+    const it = await install();
+    try {
+      const server = await it.start();
+      const { versionsDir } = appPaths(it.layout);
+      for (const version of ["0.9.0", "1.1.0"]) fs.cpSync(path.join(versionsDir, "1.0.0"), path.join(versionsDir, version), { recursive: true });
+      switchCurrent(it.layout, "1.0.0");
+      const here = { layout: it.layout, ...runFiles(it.layout) };
+      process.kill(read(here.statePath).supervisorPid, "SIGSTOP"); // so it is killed, and its server outlives it
+      const said = [];
+      let restarts = 0;
+      const updating = runUpdate({
+        layout: it.layout,
+        say: (line) => said.push(line),
+        fetch: () => ({ version: "1.1.0", dir: null, cleanup() {} }),
+        install: () => {},
+        check: () => true,
+        confirm: async () => true,
+        running: () => true,
+        runningVersion: () => runningVersion(here),
+        healthy: () => assert.fail("nothing to wait for"),
+        restart: () => stillRunsAfter(here, async () => {
+          restarts += 1;
+          const restarted = await it.keeps(server.pid, "restart", "--quiet", "--no-web");
+          assert.match(restarted.stderr, /no second one was started/, restarted.stdout + restarted.stderr);
+        }),
+      });
+      await assert.rejects(updating, (error) => error.word === "SERVER_NOT_STOPPED" && error.message === `OpenBots 1.0.0 (pid ${server.pid}) did not stop: it still runs, so it was not updated. 1.0.0 stays current; 1.1.0 is installed beside it`);
+      assert.equal(restarts, 1, "it doesn't roll back what never came up");
+      assert.ok(runs(server));
+      assert.equal(currentVersion(it.layout), "1.0.0");
+      assert.deepEqual(fs.readdirSync(versionsDir).sort(), ["0.9.0", "1.0.0", "1.1.0"]);
+      assert.doesNotMatch(said.join("\n"), /didn't come up|is up|going back/);
     } finally {
       await it.end();
     }
@@ -264,6 +333,35 @@ describe("the vault for connected apps", { concurrency: 3 }, () => {
     const child = await until("it runs", () => fs.existsSync(stateFile) && lookAt(read(stateFile).childPid));
     return { paths, runtime, sidecar: it.keep(lookAt(pid)), child: it.keep(child) };
   }
+
+  it("`stop` with a server and a vault that can't be ended: tries both, then exits 1 once, naming both", async () => {
+    const it = await install();
+    try {
+      const server = await it.start();
+      const { sidecar, child } = await vault(it);
+      await it.crash();
+      const stopped = await it.stuck("stop");
+      assert.equal(stopped.status, 1, stopped.stdout + stopped.stderr);
+      assert.match(stopped.stderr, new RegExp(`^\\[openbots\\] error: OpenBots \\(pid ${server.pid}\\) and the vault for connected apps \\(pid ${sidecar.pid}\\) could not be stopped: they still run and hold port ${it.port}\n`));
+      assert.equal(stopped.stderr.match(/error:/g).length, 1);
+      assert.doesNotMatch(stopped.stdout, /stopped|not running/);
+      const only = await it.stuck("executor", "stop");
+      assert.equal(only.status, 1, only.stdout + only.stderr);
+      assert.match(only.stderr, new RegExp(`Executor \\(pid ${sidecar.pid}\\) could not be stopped: it still runs[^]*\\(SERVER_NOT_STOPPED\\)`));
+      const off = await it.stuck("executor", "off");
+      assert.equal(off.status, 0, off.stdout + off.stderr);
+      assert.match(off.stdout, new RegExp(`did not stop \\(pid ${sidecar.pid}\\)`), "off holds, and it names what runs");
+      assert.ok(runs(server) && runs(sidecar) && runs(child));
+      const done = await it.cli("stop");
+      assert.equal(done.status, 0, done.stdout + done.stderr);
+      assert.ok(!runs(server) && !runs(sidecar) && !runs(child));
+      const again = await it.cli("stop");
+      assert.deepEqual([again.status, again.stdout], [0, "[openbots] not running\n"]);
+      assert.equal((await it.cli("executor", "stop")).status, 0);
+    } finally {
+      await it.end();
+    }
+  });
 
   it("can't be ended: `uninstall --purge` removes nothing, and its record stays", async () => {
     const it = await install();

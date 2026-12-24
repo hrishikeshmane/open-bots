@@ -327,7 +327,7 @@ export async function runUpdate({ layout, say, fetch, install, check, restart, h
     prune(layout, [to, from], runningVersion);
     return { outcome: "switched", from, to };
   }
-  const stuck = restart(to) ?? null;
+  const stuck = await restart(to);
   if (stuck !== null) {
     switchCurrent(layout, from);
     writeInstall(layout, { version: from, previous: to });
@@ -341,7 +341,8 @@ export async function runUpdate({ layout, say, fetch, install, check, restart, h
   say(`OpenBots ${to} didn't come up within ${UPDATE_HEALTHY_MS / 60_000} minutes: going back to ${from}`);
   switchCurrent(layout, from);
   writeInstall(layout, { version: from, previous: to, rolledBackAt: new Date().toISOString() });
-  restart(from);
+  const stays = await restart(from);
+  if (stays !== null) throw Object.assign(new Error(`OpenBots ${to} (pid ${stays}) did not stop: it still runs, so ${from} was not started again. ${from} is the current version`), { word: "SERVER_NOT_STOPPED" });
   const back = await healthy(from, UPDATE_HEALTHY_MS);
   say(back ? `OpenBots ${from} is running again (${to} didn't come up)` : `OpenBots ${from} didn't come back either (nor did ${to}): see \`openbots logs --service\``);
   return { outcome: "rolled-back", from, to };

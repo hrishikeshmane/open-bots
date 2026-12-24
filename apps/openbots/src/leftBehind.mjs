@@ -31,15 +31,18 @@ export function noteLeft(runDir, processes) {
 
 /**
  * After the leader of group `pgid` was seen to exit: waits for the rest of its group and ends it
- * (processGroup.mjs settleGroup). Resolves the pids that still run, recorded in `runDir`: [] when
- * none does (one that ended and isn't collected yet is none), null when this computer can't tell.
+ * (processGroup.mjs settleGroup). Resolves the pids that still run, recorded in `runDir` beside what
+ * an earlier stop left there: [] when none does (one that ended and isn't collected yet is none),
+ * null when this computer can't tell.
  */
 export async function settleAndNote(runDir, pgid, options) {
   const left = await settleGroup(pgid, options);
-  const processes = left !== null && left.length === 0 ? [] : groupProcesses(pgid);
-  if (processes === null) return null;
+  const members = left !== null && left.length === 0 ? [] : groupProcesses(pgid);
+  if (members === null) return null;
+  const earlier = stillLeft(runDir).filter((each) => !members.some((member) => member.pid === each.pid));
+  const processes = [...earlier, ...members];
   // Recorded to be ended later only where the group is known to be ours; else only named.
-  if (processes.length === 0 || groupIsOurs(pgid, null) === true) noteLeft(runDir, processes);
+  noteLeft(runDir, members.length === 0 || groupIsOurs(pgid, null) === true ? processes : earlier);
   return processes.map(({ pid }) => pid);
 }
 

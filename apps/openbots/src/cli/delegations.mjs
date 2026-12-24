@@ -110,7 +110,7 @@ export async function runDelegations(cli, command) {
       await locked(cli, async () => {
         const stopped = await stopUnlocked(cli);
         // What still runs has the chats' database open.
-        if (!stopped.gone) dieNotStopped(cli, stopped.pids, "nothing was deleted", { done: phone === null ? "" : `Already done: its phone URL is off${phone.back ? " until `openbots start`" : ""}` });
+        if (!stopped.gone) dieNotStopped(cli, stopped, "nothing was deleted", { done: phone === null ? "" : `Already done: its phone URL is off${phone.back ? " until `openbots start`" : ""}` });
         fs.rmSync(cli.layout.t3Home, { recursive: true, force: true });
         clearCachedSession(cli.scriptTokenFile);
         cli.say(`deleted ${cli.layout.t3Home}. Start it again with \`openbots start\`: it signs your browser in again.`);

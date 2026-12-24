@@ -76,6 +76,8 @@ describe("npm run install-cli (fresh-install QA FI-08)", () => {
     const running = uninstallShim({ ...base, remove, status: () => ({ running: true, supervisorPid: 42, root: "/s" }) });
     assert.equal(running.ok, false);
     assert.match(running.why, /still running \(supervisor pid 42\): run `openbots stop` first/);
+    const left = uninstallShim({ ...base, remove, status: () => ({ running: false, supervisorPid: null, left: [43], root: "/s" }) });
+    assert.deepEqual([left.ok, left.why], [false, "something of OpenBots still runs (pid 43): run `openbots stop` first, then this again"]);
     const service = uninstallShim({ ...base, remove, status: () => ({ running: false, service: { kind: "cron", name: "openbots", installed: true }, root: "/s" }) });
     assert.match(service.why, /cron service \(openbots\) would start it again at boot: run `openbots service uninstall` first/);
     assert.equal(removed, 0);

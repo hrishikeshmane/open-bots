@@ -64,7 +64,7 @@ export function serviceNodeProblem({ electron = Boolean(process.versions.electro
 
 /**
  * `ops` (from the launcher's CLI): `running()`, `waitRunning(ms)`, `waitStopped(ms)`,
- * `startDetached()`, `stopDetached()` (`{ gone, pids }`, lifecycle.mjs stopUnlocked); `ask(question, yes)` for a sudo step. `lockFile`: the
+ * `startDetached()`, `endLeftovers()` (dies when one stays), `stopDetached()` (`{ gone, pids }`, lifecycle.mjs stopUnlocked); `ask(question, yes)` for a sudo step. `lockFile`: the
  * crontab lock (per user by default).
  */
 export function createServiceCli({ layout, values = {}, say, die, ops, run = defaultRun, home = os.homedir(), platform = process.platform, uid = process.getuid?.(), lockFile = crontabLockFile(), runtime = {} }) {
@@ -331,6 +331,8 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
     const commands = managerCommands(recorded.kind, recorded.name, { uid, file: recorded.file });
     if (action !== "stop") markStopped(layout.runDir, false);
     if (action === "start" && ops.running()) return true;
+    // Said here at once: the manager would start `openbots run` again and again, which refuses beside a server that stays.
+    if (action === "start") await ops.endLeftovers?.();
     // A supervisor the manager doesn't run (started before the service, or by `start` while the
     // unit was off): a stop stops it directly (the manager has nothing to stop, and waiting on it
     // would time out); a restart stops it first, as it would hold the ports, then the manager starts.

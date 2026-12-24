@@ -125,7 +125,8 @@ describe("a server whose supervisor died", { concurrency: 3 }, () => {
       await it.crash();
       const record = fs.readFileSync(it.stateFile, "utf8");
       const stopped = await it.stuck("stop");
-      assert.match(stopped.stdout, new RegExp(`One of its processes did not stop \\(pid ${server.pid}\\)`), stopped.stdout + stopped.stderr);
+      assert.equal(stopped.status, 1, stopped.stdout + stopped.stderr);
+      assert.match(stopped.stderr, new RegExp(`OpenBots \\(pid ${server.pid}\\) could not be stopped: it still runs[^]*\\(SERVER_NOT_STOPPED\\)`));
       assert.doesNotMatch(stopped.stdout, /stopped an orphaned|OpenBots stopped|not running/);
       assert.equal(fs.readFileSync(it.stateFile, "utf8"), record);
       const [other] = await freePorts(1);
@@ -153,7 +154,8 @@ describe("a server whose supervisor died", { concurrency: 3 }, () => {
       // The supervisor is held, so it is killed; nothing ends the server.
       process.kill(supervisorPid, "SIGSTOP");
       const stopped = await it.keeps(server.pid, "stop");
-      assert.match(stopped.stdout, new RegExp(`One of its processes did not stop \\(pid ${server.pid}\\)`), stopped.stdout + stopped.stderr);
+      assert.equal(stopped.status, 1, stopped.stdout + stopped.stderr);
+      assert.match(stopped.stderr, new RegExp(`OpenBots \\(pid ${server.pid}\\) could not be stopped: it still runs[^]*\\(SERVER_NOT_STOPPED\\)`));
       assert.doesNotMatch(stopped.stdout, /OpenBots stopped/);
       assert.equal(lookAt(supervisorPid), null);
       assert.equal(read(it.stateFile).t3Pid, server.pid);

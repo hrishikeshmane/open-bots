@@ -238,6 +238,7 @@ function stateDirsUnder(root, depth = 3) {
  * dir: each one (a directory with the launcher's `.openbots-state` marker) is
  * stopped with `openbots stop`, which stops the supervisor that state dir recorded. Never a
  * process found by its port or its name: a port something else holds retires the lane instead.
+ * `{ dirs, notStopped }`: the dirs it asked, and a line for each stop that failed.
  */
 async function stopStacksOf(logFile, env, lane, scriptTmp) {
   let text = "";
@@ -259,14 +260,15 @@ async function stopStacksOf(logFile, env, lane, scriptTmp) {
   };
   const named = [...text.matchAll(/\/[^\s"'()]+/g)].map((match) => match[0].replace(/[.,;:]+$/, ""));
   const dirs = [...new Set([...named, ...stateDirsUnder(scriptTmp)])].filter(onThisLane);
+  const notStopped = [];
   for (const dir of dirs) {
     try {
-      execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", "stop"], { env: { ...env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: dir }, stdio: "ignore", timeout: 60_000 });
-    } catch {
-      // already stopped
+      execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", "stop"], { env: { ...env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: dir }, stdio: ["ignore", "ignore", "pipe"], encoding: "utf8", timeout: 180_000 });
+    } catch (error) {
+      notStopped.push(`${dir}: ${String(error?.stderr || error?.message).trim().split("\n")[0]}`);
     }
   }
-  return dirs;
+  return { dirs, notStopped };
 }
 
 /** The lane's ports that are still busy after up to `ms`. */
@@ -335,11 +337,14 @@ async function runOne(script, lane) {
   const { code, timedOut } = await run(process.execPath, [path.join(here, script), ...argsFor(script, lane, shots)], { cwd: repo, env }, logFile, special.minutes ?? Number(values["timeout-min"]));
   if (server) stopTree(server);
   let stopped = [];
-  if ((await busyPorts(lane)).length > 0) stopped = await stopStacksOf(logFile, env, lane, scriptTmp);
+  let notStopped = [];
+  if ((await busyPorts(lane)).length > 0) ({ dirs: stopped, notStopped } = await stopStacksOf(logFile, env, lane, scriptTmp));
   const left = await settled(lane);
   const text = fs.readFileSync(logFile, "utf8");
   const scratchLeft = scratchLeftOf(scriptTmp, text);
-  if (left.length === 0) removeTree(scriptTmp);
+  // A stack that would not stop still has its files open.
+  for (const line of notStopped) process.stdout.write(`${script}: its OpenBots did not stop: ${line}\n`);
+  if (left.length === 0 && notStopped.length === 0) removeTree(scriptTmp);
   const fails = text.split("\n").filter((line) => /^\s*FAIL\b/.test(line));
   const summary = [...text.matchAll(/\{"checks":\s*(\d+),\s*"failed":\s*(\d+)\}/g)].at(-1);
   const status = timedOut ? "timeout" : code === 0 ? "pass" : code === 2 ? "skip" : "fail";

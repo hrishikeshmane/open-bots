@@ -589,13 +589,15 @@ try {
   removeState(scratch);
   if (vite !== null) signalGroup(vite);
   if (privateState !== null) {
+    let stopped = true;
     try {
       execFileSync(process.execPath, [openbots, "--dev", "stop"], { encoding: "utf8", env });
     } catch {
-      // already stopped
+      stopped = false; // its own words are on stderr
+      process.exitCode = 1;
     }
-    if (!values.keep) removeState(privateState);
+    if (stopped && !values.keep) removeState(privateState);
   }
   process.stdout.write(`\n${passes.length} passed, ${failures.length} failed, ${sessions} browser sessions\n`);
-  process.exitCode = failures.length === 0 ? 0 : 1;
+  if (failures.length > 0) process.exitCode = 1;
 }

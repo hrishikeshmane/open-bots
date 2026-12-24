@@ -6,6 +6,7 @@ import { findOnPath } from "../control/sandbox.mjs";
 import { stopManagedExecutor } from "../executorCli.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion } from "../install.mjs";
 import { DEFAULT_WEB_ROOT, PACKAGED } from "../kit.mjs";
+import { stillLeft } from "../leftBehind.mjs";
 import { isRecorded, lookAt } from "../ownProcess.mjs";
 import { ourProcess } from "../pidFile.mjs";
 import { busyPorts, busyPortsMessage } from "../ports.mjs";
@@ -20,7 +21,7 @@ import { runUninstall, uninstallPlan } from "../uninstall.mjs";
 import { fetchRelease, nothingToUpdateWords, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionLauncher, versionSpec } from "../update.mjs";
 import { wslInfo, wslRefusal } from "../wsl.mjs";
 import { askYes, chooseFirstStartPorts, locked, managedService, ownEnvironmentId, readPid, refuseConflictingPorts, remoteCli, runningNow, serviceRecord, sleep, supervisorAlive, t3Cli, t3Connection } from "./context.mjs";
-import { dieNotStopped, orphanedT3, serviceCli, startUnlocked, stopUnlocked } from "./lifecycle.mjs";
+import { dieNotStopped, orphanedT3, serviceCli, startUnlocked, stopThrough, VAULT } from "./lifecycle.mjs";
 import { setupPairing, verifyPairTargets } from "./pairing.mjs";
 
 /** The installed version that runs, a server left by a supervisor that died included (its files are never pruned from under it), or null. */
@@ -30,11 +31,18 @@ export function runningVersion(cli) {
   return leader === null ? null : supervisorVersion(cli.layout, leader);
 }
 
-/** Runs `restart()`; the pid of the supervisor or server that ran before when that very process still runs after it, else null. */
-export function stillRunsAfter(cli, restart) {
-  const before = [ourProcess(readPid(cli), path.join(cli.layout.runDir, "supervisor.json")), orphanedT3(cli)].filter((seen) => seen !== null);
-  restart();
-  return before.find((seen) => isRecorded(lookAt(seen.pid), seen.start))?.pid ?? null;
+/**
+ * Runs `restart()`; the pid of something that ran before and still runs after it, else null: the
+ * supervisor, its server, or any of the group that supervisor led which the restart left on record
+ * (what a new version's own start left has another leader, and isn't what ran before).
+ */
+export async function stillRunsAfter(cli, restart) {
+  const supervisor = ourProcess(readPid(cli), path.join(cli.layout.runDir, "supervisor.json"));
+  const server = orphanedT3(cli);
+  const leader = supervisor?.pid ?? server?.leader ?? null;
+  await restart();
+  const recorded = [orphanedT3(cli), ...stillLeft(cli.layout.runDir)].filter((seen) => seen !== null && (leader === null || seen.pgid === leader));
+  return [supervisor, server, ...recorded].find((seen) => seen !== null && isRecorded(lookAt(seen.pid), seen.start))?.pid ?? null;
 }
 
 export async function runInstall(cli, command) {
@@ -254,19 +262,12 @@ export async function runInstall(cli, command) {
           const phone = await remoteCli(cli).releaseForStop();
           // Nothing is removed while anything of ours runs: it has these files open, and the command and the record are what finds it again.
           const until = `until \`openbots start\`${serviceRecord(cli) === null ? "" : " or the next boot"}`;
-          const refuse = (pids, who) => dieNotStopped(cli, pids, "nothing was removed", { who, done: `Already done: OpenBots is marked as stopped, so nothing starts it again ${until}${phone === null ? "" : `; its phone URL is off${phone.back ? " until then" : ""}`}` });
-          // Through the service manager when one runs it, and said as `openbots stop` says it: it read "not running" right after.
-          let stopped = false;
-          if (managedService(cli)) {
-            const before = supervisorAlive(cli, readPid(cli)) ? readPid(cli) : null;
-            await serviceCli(cli, { throwing: true }).through("stop").catch(() => {});
-            stopped = before !== null && !supervisorAlive(cli, before);
-            if (stopped && cli.saidStopped !== before) cli.say("OpenBots stopped");
-          }
-          const server = await locked(cli, () => stopUnlocked(cli, { quietIfStopped: stopped }));
-          if (!server.gone) refuse(server.pids);
+          const refuse = (stopped, who) => dieNotStopped(cli, stopped, "nothing was removed", { who, done: `Already done: OpenBots is marked as stopped, so nothing starts it again ${until}${phone === null ? "" : `; its phone URL is off${phone.back ? " until then" : ""}`}` });
+          // The manager's own trouble is no reason to stay: its unit goes next.
+          const server = await stopThrough(cli);
+          if (!server.gone) refuse(server);
           const apps = await stopManagedExecutor(cli.layout, cli.verbose ? cli.say : () => {});
-          if (!apps.gone) refuse(apps.pids, "the vault for connected apps");
+          if (!apps.gone) refuse(apps, VAULT);
         },
         removeService: () => serviceCli(cli).uninstall(),
       });

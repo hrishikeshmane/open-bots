@@ -187,12 +187,12 @@ export function managedAppsLine(layout, { compat = executorCompat(), hostProblem
   return `apps: ${sidecarStatus(paths, config).running ? compatWords(compat) : `stopped; they run with OpenBots' own system libraries here (glibc ${compat.glibc})`}`;
 }
 
-/** Stops a managed Executor. Resolves `{ gone, pids, pid }` (`pid`: its group), as the launcher's own stop does (cli/lifecycle.mjs stopUnlocked). */
+/** Stops a managed Executor. Resolves `{ gone, pids, group }`, as the launcher's own stop does (cli/lifecycle.mjs stopUnlocked). */
 export async function stopManagedExecutor(layout, say) {
   const paths = controlPaths(layout);
   const result = await stopSidecar(paths);
   if (result.stopped) say(`stopped Executor (sidecar pid ${result.pid})`);
-  return { gone: result.gone, pids: result.pids, pid: result.pid ?? null };
+  return { gone: result.gone, pids: result.pids, group: result.pid ?? null };
 }
 
 /**
@@ -402,7 +402,8 @@ export async function executorCommand(sub, values, layout, { say, die, bindError
     }
     case "stop": {
       const result = await stopSidecar(paths);
-      say(result.stopped ? `stopped (sidecar pid ${result.pid})` : result.gone ? "not running" : leftWords(result.pids, result.pid));
+      if (!result.gone) die(result.pids === null ? leftWords(null, result.pid) : `Executor (pid ${result.pids.join(", ")}) could not be stopped: ${result.pids.length === 1 ? "it still runs" : "they still run"}`, "SERVER_NOT_STOPPED");
+      say(result.stopped ? `stopped (sidecar pid ${result.pid})` : "not running");
       return;
     }
     case "status": {

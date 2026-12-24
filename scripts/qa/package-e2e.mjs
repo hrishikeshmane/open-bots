@@ -813,7 +813,10 @@ if (only.has("installer") && openbots && serverArchive !== null) {
 
 // Whatever is still running from this scratch home goes (by the pid it recorded).
 const leftover = supervisorPid();
-if (leftover !== null && alive(leftover) && openbots) openbots(["stop"]);
+if (leftover !== null && alive(leftover) && openbots) {
+  const stopped = openbots(["stop"]);
+  if (stopped.status !== 0) check("what still runs is stopped at the end", false, stopped.stderr.trim().split("\n")[0]);
+}
 say(`${results.filter((result) => result.ok).length}/${results.length} checks passed`);
 if (failed || values.keep) say(`scratch kept: ${scratch}`);
 else {

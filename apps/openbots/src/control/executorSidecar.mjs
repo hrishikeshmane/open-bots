@@ -262,6 +262,12 @@ function leftRunning(files) {
   return isRecorded(child, state?.childStarted) && !left.some((each) => each.pid === child.pid) ? [...left, child] : left;
 }
 
+/** What still runs of a vault whose sidecar is gone (lookAt's), for `openbots status`: [] while its sidecar lives. */
+export function vaultLeft(paths) {
+  const files = runFiles(paths);
+  return livePid(files) === null ? leftRunning(files) : [];
+}
+
 /** Why no Executor is started: the one before still has the vault open. */
 const notStopped = (pids) => Object.assign(new GuardError(503, `Apps were not started again: they still run from before${pids === null ? "" : ` (pid ${pids.join(", ")})`}`, "executor_not_stopped"), { word: "SERVER_NOT_STOPPED" });
 

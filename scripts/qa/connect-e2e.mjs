@@ -96,7 +96,7 @@ function cleanup() {
   const stopped = remote(["stop"]);
   if (stopped.status !== 0) say(`remote stop: ${stopped.stderr.trim()}`);
   signalGroup(relay);
-  if (values.keep) say(`kept ${scratch}`);
+  if (values.keep || stopped.status !== 0) say(`kept ${scratch}`);
   else removeState(scratch);
 }
 
