@@ -768,7 +768,7 @@ export { ALWAYS_ALLOWED_MCP_SERVERS, mcpServerLabel, parseMcpServerNames, review
 export { botRunBlocker, firstSentence, isRefusedBwrapSummary, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_NESTED_USERNS_SUMMARY, SANDBOX_OLD_BWRAP_SUMMARY, SANDBOX_TOOLS_STATUS, SANDBOX_UNREAD_BWRAP_SUMMARY } from "./runBlocker.ts";
 export { SAFETY_CHECK_IDS } from "./safetyChecks.ts";
 export { explainRunFailure, matchesBlocker, trackBlockerSince, type RunBlocker } from "./runFailure.ts";
-export { CODEX_VERIFY_COMMAND, codexBotBlocker, codexReadinessChecks, codexReadinessWarnings, codexRunBlocker, codexWarningsOf, type CodexReadinessInput } from "./codex.ts";
+export { CODEX_VERIFY_COMMAND, CODEX_WRAPPER_GUIDE, codexBotBlocker, codexReadinessChecks, codexReadinessWarnings, codexRunBlocker, codexWarningsOf, type CodexReadinessInput } from "./codex.ts";
 export { builtinProviderChecks, claudeLoginLabel, codexLoginLabel, isProviderCheck, providerRows, providersLine, USAGE_NOT_REPORTED, type ProviderDot, type ProviderRow, type ProviderRowAction, type ProviderRowId } from "./providers.ts";
 export { botsClaudeNeed, openBotStartBlock, OPENBOT_START_LINES, type BotsClaudeNeed, type OpenBotStartBlock, type OpenBotStartInput } from "./openBotStart.ts";
 export { setupWizard, wizardTitle, SETUP_STEP_LINES, SETUP_STEP_TITLES, type SetupStep, type SetupStepId, type SetupStepState, type SetupWizard } from "./wizard.ts";
