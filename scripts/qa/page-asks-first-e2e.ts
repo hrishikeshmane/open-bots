@@ -182,7 +182,8 @@ process.send("ready");
 type Asked = { readonly at: number; readonly kind: "request" | "socket"; readonly method: string; readonly path: string; readonly credential: string | null };
 const children = new Set<ChildProcess>();
 async function otherProgram(descriptor: string, port = ports.t3) {
-  const script = path.join(scratch, "other.cjs");
+  // Its own file: two start at once, and one that is read while it is written again is empty, and ends without a word.
+  const script = path.join(scratch, `other-${port}.cjs`);
   const log = path.join(scratch, `other-${port}.jsonl`);
   fs.writeFileSync(script, OTHER);
   fs.writeFileSync(log, "");
