@@ -444,6 +444,8 @@ try {
   );
   check("9: the room's log and state are in the control dir (denied to every Bot), not beside the seats", fs.existsSync(path.join(scratch, "control", "rooms", slug, "state.json")) && fs.readdirSync(seatRoot).every((name) => ["chief", "writer", "editor"].includes(name)));
 
+  // The room's spend is a day's, and the budgets of step 7 are set around what steps 1 to 6 spent: one day's.
+  await pastMidnight(7 * 60_000);
   // ---- 1. the lead answers ---------------------------------------------------------------------------
   const m1 = await post(slug, "What should we ship first?");
   check("1: the owner's message is taken", m1.result.ok, m1.result);
@@ -564,8 +566,6 @@ try {
   const outside = await waitFor("the outside event", async () => (await lines(slug)).find((line) => line.event?.code === "outside" && line.event.slug === "editor"));
   check("6: a message typed straight into a seat is logged as outside the room and never routed", outside !== null && !(await lines(slug)).some((line) => line.kind === "reply" && line.text.includes("psst")), outside);
 
-  // The room's spend is a day's: the budgets set over and under it, and the turns between, are one day's.
-  await pastMidnight(4 * 60_000);
   // ---- 7. the budget ------------------------------------------------------------------------------------------
   await waitFor("the editor's outside run to finish", async () => {
     const runs = (await projection(editorChat)).runs;
