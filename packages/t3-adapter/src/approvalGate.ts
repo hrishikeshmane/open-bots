@@ -112,10 +112,12 @@ export async function checkCodexApproval(
 /**
  * The script client's respond (script.ts): an accept passes `checkCodexApproval` first (its
  * reason is the failure, from `refused`, and nothing is sent); a send that fails is no longer
- * counted as accepted. `chat` and `folder` are read only for an accept (`folder` only on a
- * codex-bots chat). Exported for tests.
+ * counted as accepted. All the gate asks of an Allow once outside codex-bots is whose chat it is:
+ * `instance`, the thread's own record, read then. Anything else it may let through is checked
+ * against the whole `chat` (and `folder` on a codex-bots one). Exported for tests.
  */
 export function gatedRespond<E>(io: {
+  readonly instance: (threadId: string) => Effect.Effect<string, E>;
   readonly chat: (threadId: string) => Effect.Effect<Pick<ThreadChatView, "items" | "pending" | "requests" | "model">, E>;
   readonly folder: (threadId: string) => Effect.Effect<string | null, E>;
   readonly send: (threadId: string, requestId: string, decision: ApprovalDecision) => Effect.Effect<void, E>;
@@ -125,7 +127,7 @@ export function gatedRespond<E>(io: {
 }) {
   return (threadId: string, requestId: string, decision: ApprovalDecision): Effect.Effect<void, E> =>
     Effect.gen(function* () {
-      if (decision === "accept" || decision === "acceptForSession") {
+      if (decision === "acceptForSession" || (decision === "accept" && (yield* io.instance(threadId)) === CODEX_BOTS_INSTANCE_ID)) {
         const chat = yield* io.chat(threadId);
         const folder = chat.model.instanceId === CODEX_BOTS_INSTANCE_ID ? yield* io.folder(threadId) : null;
         const refusal = yield* Effect.promise(() => checkCodexApproval({ requestId, decision }, chat, io.check, io.accepted, folder));
