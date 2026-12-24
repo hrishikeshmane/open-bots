@@ -43,6 +43,7 @@ import { BOT_COLORS, botStateJson, draftFromTemplate, newBotState, planNewBot } 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { launchChrome } from "./cdp.mjs";
+import { signalGroup } from "../lib/ownProcesses.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const openbots = path.join(repo, "apps/openbots/bin/openbots.mjs");
@@ -86,12 +87,8 @@ if (!fs.existsSync(path.join(stateRoot, "control", "token"))) missing(`${stateRo
 /** The dev Vite this run started, stopped (by its own process group) when the run ends. */
 let vite: ReturnType<typeof spawn> | null = null;
 const stopVite = () => {
-  if (vite?.pid === undefined) return;
-  try {
-    process.kill(-vite.pid, "SIGTERM");
-  } catch {
-    // gone already
-  }
+  if (vite === null) return;
+  signalGroup(vite);
   vite = null;
 };
 const serveDev = `OPEN_BOTS_WEB_PORT=${values["web-port"]} OPEN_BOTS_DEFAULT_SERVER_URL=${serverUrl} OPEN_BOTS_VITE_WATCH=0 npm run dev:web`;
@@ -108,6 +105,8 @@ if (parts.has("dev") || parts.has("real")) {
       stdio: ["ignore", log, log],
     });
     process.on("exit", stopVite);
+    // An interrupted run stops it too: a signal ends Node without its exit hooks.
+    for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]] as const) process.once(signal, () => process.exit(code));
     for (const started = Date.now(); identity === null; await new Promise((resolve) => setTimeout(resolve, 500))) {
       if (Date.now() - started > 180_000) {
         stopVite();

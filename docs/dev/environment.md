@@ -124,13 +124,14 @@ Scripts and tests:
 
 - `OPEN_BOTS_CALLER_PROXY_RERUN` (internal): set on the second run of an offline safety suite (`verify:bots-offline`, `verify:codex-bots-offline`, `verify:computer-offline`, `verify:rooms-offline`) that was started with a proxy variable or Node's proxy switch: the first run says in its header which it removed and runs the suite again without them; the second never runs again (`scripts/lib/callerProxy.mjs`).
 - `OPEN_BOTS_PRIVATE_SCAN=skip`: the private-word scan says SKIPPED and passes; `--release` refuses it ([Commands](commands.md)).
-- `OPEN_BOTS_CHROME`: the Chrome `scripts/qa/browser.mjs` runs. `OPEN_BOTS_QA_USERNS=1`: browser.mjs as root inside a user namespace (server-offline-e2e sets it). `OPEN_BOTS_QA_BROWSER` (internal): the marker browser.mjs puts on each Chrome it starts, for `scripts/qa/dbus-reaper.mjs`.
+- `OPEN_BOTS_CHROME`: the Chrome `scripts/qa/browser.mjs` runs. `OPEN_BOTS_QA_USERNS=1`: browser.mjs as root inside a user namespace (server-offline-e2e sets it).
 - `OPEN_BOTS_QA_CHROME_START_MS`: how long browser.mjs waits for Chrome to print its DevTools address (default 60000; a busy runner has taken more than 15 s).
 - `OPEN_BOTS_QA_FOCUS_PULSE=1`: browser.mjs and `scripts/qa/cdp.mjs` send every page a window `focus` event every 2.5 s, as a person switching back to the tab does (`e2e-all.mjs --focus-pulse` sets it). Off by default, so a read that only a refocus retries still shows as a failure.
 - `OPEN_BOTS_QA_CLAUDE_VERSION`: the version the stand-in `claude` (`scripts/qa/fixtures/claude-stand-in.cjs`, connect-claude-e2e's) reports (default 2.1.332).
 - `OPEN_BOTS_QA_OFFLINE_INSIDE=1`, `OPEN_BOTS_QA_REAL_HOME`, `OPEN_BOTS_QA_NATIVE_CLAUDE` (internal): set by `scripts/qa/fixtures/offline-namespace.mjs` and `claude-stub-stack.ts` on the copy of a real-Claude browser script they run inside its own network namespace: that it is the copy inside, the home whose agent files it covers, and the Claude Code binary it runs ([Testing and QA](qa.md)).
 - `OPENBOTS_PHONE_PARSERS` (internal): `scripts/lib/phoneParsers.mjs` hands the phone library's copy step the files it already checked, by address (`scripts/phone-parsers/pinned-fetch.mjs`).
 - `OPEN_BOTS_QA_NATIVE_CODEX` (internal): the same for `scripts/qa/refused-codex-bwrap-e2e.ts`: the native Codex binary its copy inside the namespace runs.
+- `OPEN_BOTS_QA_RUN` (internal): a folder a QA script made for its run, set for what it starts, so what outlives it can be found by that folder and stopped (`scripts/lib/ownProcesses.mjs`).
 - `OPEN_BOTS_QA_SLACK_APP_TOKEN`, `OPEN_BOTS_QA_SLACK_BOT_TOKEN`, `OPEN_BOTS_QA_TELEGRAM_BOT_TOKEN`: `scripts/qa/channels-real.ts` ([Testing and QA](qa.md)).
 - `OPEN_BOTS_QA_MAX_TURNS`: `scripts/qa/handoff-session-allow-real.ts`'s real turns (default 6).
 - `OPEN_BOTS_SMOKE_TOKEN`, `OPEN_BOTS_SMOKE_MANAGE_TOKEN`: the bearers `npm run smoke:fake` mints for `packages/fake-agent/src/smoke.ts`.
