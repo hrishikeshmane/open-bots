@@ -6,8 +6,10 @@
 // answer is there, or be pushed down by what is drawn above it. At 1440 and 390, each link must end
 // with its row in view and focused, once everything has answered. By default the rows that wait for
 // an answer or sit under one that does; `--rows all` walks every row.
+// The page asks the launcher who it is before anything else, and an answer to that counts for 5 s, so the
+// hold is longer than that on purpose. Each width's first link must also end with the page connected.
 //
-//   node scripts/qa/settings-links-e2e.ts [--t3-port 6751 --control-port 6752 --web-port 6753] [--hold 4000] [--rows all|a,b] [--out DIR]
+//   node scripts/qa/settings-links-e2e.ts [--t3-port 6751 --control-port 6752 --web-port 6753] [--hold 6000] [--rows all|a,b] [--out DIR]
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -25,7 +27,7 @@ const { values } = parseArgs({
     "t3-port": { type: "string", default: "6751" },
     "control-port": { type: "string", default: "6752" },
     "web-port": { type: "string", default: "6753" },
-    hold: { type: "string", default: "4000" },
+    hold: { type: "string", default: "6000" },
     rows: { type: "string" },
     out: { type: "string", default: path.join(os.tmpdir(), "settings-links-shots") },
   },
@@ -87,6 +89,7 @@ try {
     await page.send("Fetch.enable", { patterns: [{ urlPattern: `http://127.0.0.1:${ports.control}/v1/*`, requestStage: "Request" }] });
     const wrong: Array<unknown> = [];
     let before = 0;
+    let connected = false;
     const here = rows.filter((entry) => width >= 768 || !NOT_ON_A_PHONE.has(entry.id));
     for (const entry of here) {
       before = held;
@@ -100,6 +103,8 @@ try {
       const opened = Date.now();
       await page.waitFor(new Function(`return document.getElementById(${JSON.stringify(entry.id)}) !== null;`) as () => boolean, { timeout: HOLD_MS * 4 + 10_000 }).catch(() => undefined);
       const drawnMs = Date.now() - opened;
+      // Its three questions, one after the other and each held, take about as long as the row.
+      if (entry === here[0]) connected = await page.waitFor(() => document.querySelector("[data-testid=connection-notice]") === null, { timeout: HOLD_MS * 2 + 10_000 }).then(() => true, () => false);
       await sleep(Math.max(0, HOLD_MS - drawnMs) + 3000);
       const seen = (await page.evaluate(`(() => {
         const row = document.getElementById(${JSON.stringify(entry.id)});
@@ -118,6 +123,7 @@ try {
       }
     }
     check(`${width}: ${here.length} links each end on their row, the launcher's answers held ${HOLD_MS} ms`, wrong.length === 0 && held > 0, { held, wrong });
+    check(`${width}: the page connects to the server though the launcher takes ${HOLD_MS} ms to answer`, connected);
     await page.close();
   }
 } catch (error) {

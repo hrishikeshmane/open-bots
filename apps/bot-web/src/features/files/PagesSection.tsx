@@ -10,6 +10,7 @@ import { LayoutDashboardIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { launcherControlClient } from "../../connection/control";
+import { useLauncherBack } from "../../connection/launcherGate";
 import { toast } from "../../lib/toast";
 import { browserZone, useMinuteNow } from "../details/ui";
 
@@ -30,6 +31,7 @@ export function useBotPages(slug: string, options: { readonly enabled?: boolean 
   const enabled = options.enabled !== false;
   const [list, setList] = useState<PagesList>({ status: "loading" });
   const [version, setVersion] = useState(0);
+  const back = useLauncherBack(list.status === "error");
   useEffect(() => {
     if (!enabled) return;
     let live = true;
@@ -46,7 +48,7 @@ export function useBotPages(slug: string, options: { readonly enabled?: boolean 
     return () => {
       live = false;
     };
-  }, [enabled, slug, version]);
+  }, [enabled, slug, version, back]);
   const refresh = useCallback(() => setVersion((value) => value + 1), []);
   return { list, refresh };
 }

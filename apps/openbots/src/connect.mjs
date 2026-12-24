@@ -203,9 +203,12 @@ export function pairingFromRemote(line) {
   };
 }
 
-/** The link for this computer's browser: the launcher's own shape (bin/openbots.mjs mintPairingLink). */
+/**
+ * The link for this computer's browser: the launcher's own shape (bin/openbots.mjs mintPairingLink), and
+ * `away`: OpenBots' clock is another computer's, so the page goes by none of its times (bot-kit serverProof.ts).
+ */
 export function localLink(pairing) {
-  const control = pairing.controlUrl === null ? { query: "", fragment: "" } : { query: `&control=${encodeURIComponent(pairing.controlUrl)}`, fragment: `&controlTicket=${pairing.controlTicket}` };
+  const control = pairing.controlUrl === null ? { query: "", fragment: "" } : { query: `&control=${encodeURIComponent(pairing.controlUrl)}&away=1`, fragment: `&controlTicket=${pairing.controlTicket}` };
   return `http://127.0.0.1:${pairing.ports.web}/pair?host=${encodeURIComponent(pairing.serverUrl)}${control.query}#token=${pairing.token}${control.fragment}`;
 }
 

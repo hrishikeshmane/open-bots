@@ -8,6 +8,7 @@ import type { BotRulesView, ControlClient } from "@open-bots/bot-kit/control";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { launcherControlClient } from "../../connection/control";
+import { useLauncherBack } from "../../connection/launcherGate";
 import { useBotDirectory } from "../../lib/bots/directory";
 import { botName } from "../../lib/bots/knownNames";
 import { notifyRulesChanged, onRulesChanged } from "../../lib/savedRules";
@@ -27,6 +28,7 @@ export function useAllBotRules(control: ControlClient | null, bots: ReadonlyArra
   // The rows with the Bots they were read for: another set of Bots is still being read.
   const [read, setRead] = useState<{ readonly key: string; readonly rows: ReadonlyArray<BotRules> } | null>(null);
   const [tick, setTick] = useState(0);
+  const back = useLauncherBack(read?.rows.some((row) => row.error !== null) === true);
   const key = bots.map((bot) => `${bot.slug}\u0000${bot.name}`).join("\n");
   useEffect(() => {
     if (control === null) return;
@@ -45,7 +47,7 @@ export function useAllBotRules(control: ControlClient | null, bots: ReadonlyArra
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [control, key, tick]);
+  }, [control, key, tick, back]);
   const refresh = useCallback(() => setTick((value) => value + 1), []);
   // A rule made, used, revoked or suspended in this tab (a chat, a Bot's Rules section): read again.
   useEffect(() => onRulesChanged((slug) => bots.some((bot) => bot.slug === slug) && refresh()), [bots, refresh]);

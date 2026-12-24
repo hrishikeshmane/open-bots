@@ -17,6 +17,7 @@ import { ExpandedImageDialog } from "@open-bots/bot-ui/media/ExpandedImageDialog
 import { DownloadIcon, ExternalLinkIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
+import { useLauncherBack } from "../../connection/launcherGate";
 import { downloadBotFile, fetchBotFile, openPdfTab, previewOf, releasePreview, saveBytes, type Preview } from "../../lib/files";
 
 export interface FileTarget {
@@ -74,6 +75,7 @@ type Loaded = { readonly status: "loading" } | { readonly status: "error"; reado
 
 function useLoaded(target: FileTarget | null): Loaded {
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
+  const back = useLauncherBack(loaded.status === "error");
   useEffect(() => {
     if (target === null) return;
     let cancelled = false;
@@ -92,7 +94,7 @@ function useLoaded(target: FileTarget | null): Loaded {
       cancelled = true;
       releasePreview(preview);
     };
-  }, [target]);
+  }, [target, back]);
   return loaded;
 }
 

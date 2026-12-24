@@ -1114,8 +1114,10 @@ export async function startControlServer({
         if (wait > 0) return send(response, 429, { error: "too many questions; wait a minute", code: "rate_limited" }, { ...cors, "retry-after": String(Math.ceil(wait / 1000)) });
         proofLimiter.fail(bucket);
         allProofs.fail("all");
+        // Before the look: an answer is as old as the oldest thing it says.
+        const at = Date.now();
         const about = itself ? { serverPort: ABOUT_LAUNCHER, seen: "yes", run: launcherRun } : { serverPort: serverPort.port, ...(await lookAtServer()) };
-        return send(response, 200, answerProof({ id: asked.id, origin, nonce: asked.nonce, since: asked.since, launcherPort: boundPort, token, known: browserRegistry.secretOf, ...about }), cors);
+        return send(response, 200, answerProof({ id: asked.id, origin, nonce: asked.nonce, since: asked.since, launcherPort: boundPort, token, known: browserRegistry.secretOf, at, ...about }), cors);
       }
       // A browser on this computer asks to connect (pairingRequests.mjs). No bearer, so it grants
       // nothing by itself: only the code typed on the computer approves it. A local request from an

@@ -10,6 +10,7 @@ import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, type EnvironmentId, 
 import { useEffect, useSyncExternalStore } from "react";
 
 import { launcherControlClient, readLauncherControl } from "../connection/control";
+import { onLauncherBack } from "../connection/launcherGate";
 import { t3 } from "../connection/client";
 import { runCommand } from "./commands";
 
@@ -48,6 +49,11 @@ export function refreshCodexBots(options: { readonly fresh?: boolean; readonly r
   });
   return inflight;
 }
+
+// A read that failed comes back with the launcher.
+onLauncherBack(() => {
+  if (listeners.size > 0 && probe.state === "error") void refreshCodexBots();
+});
 
 /** The launcher's codex-bots report as last read (outside React). */
 export const codexBotsProbe = (): Probe => probe;

@@ -21,6 +21,8 @@ const TOKEN = "KA4TZEYL23NP";
 // A pairing link carries a one-time launcher ticket (control/tickets.mjs), never the master token.
 const CONTROL_TICKET = "obt_ticket-for-the-test-0123456789abcdefghijklm";
 
+/** What this computer's browser opens for it. `away`: the page then goes by none of that launcher's times. */
+const opens = (ports) => remoteLine(ports).link.replace("#", "&away=1#");
 function remoteLine(ports, overrides = {}) {
   const link = `http://127.0.0.1:${ports.web}/pair?host=${encodeURIComponent(`http://127.0.0.1:${ports.server}`)}&control=${encodeURIComponent(`http://127.0.0.1:${ports.control}`)}#token=${TOKEN}&controlTicket=${CONTROL_TICKET}`;
   return { openbots: "0.5.0", serverVersion: "0.0.0", environmentId: "env-remote", home: "/home/u/.openbots", ports, expiresIn: "15m", link, ...overrides };
@@ -104,7 +106,7 @@ describe("what the remote sends back", () => {
   it("rebuilds the loopback link from checked parts", () => {
     const pairing = pairingFromRemote(remoteLine(ports));
     assert.equal(pairing.token, TOKEN);
-    assert.equal(localLink(pairing), remoteLine(ports).link);
+    assert.equal(localLink(pairing), opens(ports));
     const bare = remoteLine(ports, { link: `http://127.0.0.1:5284/pair?host=${encodeURIComponent("http://127.0.0.1:4883")}#token=${TOKEN}` });
     assert.equal(localLink(pairingFromRemote(bare)), bare.link);
   });
@@ -244,7 +246,7 @@ describe("connect, whole, on a stand-in ssh", () => {
     const signals = new EventEmitter();
     const done = connectMain(["me@box"], { spawnImpl: ssh.spawnImpl, platform: "linux", env: { DISPLAY: ":0", PATH: process.env.PATH }, out: out.stream, err: err.stream, signals, sleep: () => Promise.resolve() });
     await until(() => ssh.opened.length === 1, "the browser opened");
-    assert.equal(ssh.opened[0], remoteLine(ports).link);
+    assert.equal(ssh.opened[0], opens(ports));
     // The browser opener's argv (readable by any local user) carries the one-time ticket only.
     const opener = ssh.calls.find(([command]) => command === "xdg-open");
     assert.ok(opener[1].includes(`controlTicket=${CONTROL_TICKET}`));
@@ -272,7 +274,7 @@ describe("connect, whole, on a stand-in ssh", () => {
     const signals = new EventEmitter();
     const done = connectMain(["me@box", "--print"], { spawnImpl: ssh.spawnImpl, platform: "linux", env: {}, out: out.stream, err: sink().stream, signals, qr: async () => "[qr]" });
     await until(() => /connected\./.test(out.text()), "connected");
-    assert.ok(out.text().includes(`${remoteLine(ports).link}\n[qr]\n`));
+    assert.ok(out.text().includes(`${opens(ports)}\n[qr]\n`));
     assert.equal(ssh.opened.length, 0);
     signals.emit("SIGINT");
     assert.equal(await done, 0);

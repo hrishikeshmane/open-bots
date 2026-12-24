@@ -12,14 +12,18 @@
  */
 import type { WebSocketLike } from "effect/socket/Socket";
 
+import type { QuestionsOut } from "./askingClock.ts";
+
 const ASK_AGAIN_MS = 1_000;
 
 /**
  * Resolves when `url`'s server may be sent something now; rejects (nothing is sent) with why not.
  * `unanswered: true` on what it rejects with: nobody answered the question, rather than a no.
  * `pairing`: a request of a pairing's own, which carries no sign-in (`isPairing`).
+ * `asking`: given each question the app sends out for it, and nothing else it waits for: the connection's limits
+ * stand still meanwhile (askingClock.ts). Around a wait for a pairing they would hold up the pairing's own.
  */
-export type AskFirst = (url: string, since?: Asked, pairing?: boolean) => Promise<Asked>;
+export type AskFirst = (url: string, since?: Asked, pairing?: boolean, asking?: QuestionsOut["during"]) => Promise<Asked>;
 /** One yes. `still`: asked with an earlier one (`since`), and the server has been the same process since then. */
 export interface Asked {
   readonly still: boolean;
@@ -73,6 +77,8 @@ export function makeServerGate(options: {
   readonly askFirst: AskFirst;
   readonly fetch: typeof globalThis.fetch;
   readonly openSocket: (url: string, protocols?: string | Array<string>) => WebSocket;
+  /** `asking` for each question something waits for before it is sent. */
+  readonly during?: QuestionsOut["during"];
 }): ServerGate {
   /** The open sockets whose far end is known to be the server, by its host and port. */
   const known = new Map<string, Set<WebSocket>>();
@@ -85,7 +91,7 @@ export function makeServerGate(options: {
     const about = `${pairing ? "pairing " : ""}${hostOf(url)}`;
     const under = asking.get(about);
     if (under !== undefined) return under;
-    const question = options.askFirst(url, undefined, pairing).finally(() => asking.delete(about));
+    const question = options.askFirst(url, undefined, pairing, options.during).finally(() => asking.delete(about));
     asking.set(about, question);
     return question;
   };

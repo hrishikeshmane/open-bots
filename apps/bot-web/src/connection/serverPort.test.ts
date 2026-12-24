@@ -4,6 +4,8 @@
  * (serverPort.ts). bot-kit's question is stubbed: serverProof is run against the real launcher in
  * apps/openbots/test/browserProof.test.mjs.
  */
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const OWN = `obb_brw_${"a".repeat(16)}.${"s".repeat(43)}`;
@@ -16,11 +18,15 @@ const state = vi.hoisted(() => ({
   servers: {} as Record<string, string>,
   /** The keys this page's own sign-ins came with, where another tab saved a newer one since. */
   pageKeys: null as Record<string, string> | null,
+  /** How long the launcher takes. */
+  waitMs: 0,
 }));
 vi.mock("@open-bots/bot-kit/control", () => ({
+  PROOF_FRESH_MS: 5_000,
   isOwnBrowserToken: (token: string) => token.startsWith("obb_"),
   askServerPort: async (question: (typeof state.asked)[number]) => {
     state.asked.push(question);
+    if (state.waitMs > 0) await new Promise((resolve) => setTimeout(resolve, state.waitMs));
     return { answer: state.answers[question.token] ?? (question.since ? "still" : "yes"), since: { nonce: "n", mark: `mark ${state.asked.length}` } };
   },
 }));
@@ -40,7 +46,7 @@ vi.mock("./control", () => ({
   },
 }));
 
-const { askAgain, askServer, lacksKey, needsKey, onEnded, ServerNotProved, whilePairing } = await import("./serverPort");
+const { askAgain, askServer, lacksKey, needsKey, onEnded, ServerNotProved, useServerPort, useSlowAnswer, whilePairing } = await import("./serverPort");
 const OTHER = `obb_brw_${"b".repeat(16)}.${"t".repeat(43)}`;
 const SERVER = "http://127.0.0.1:4773/api/x";
 const saved = (token = OWN, device = false) => ({ url: "http://127.0.0.1:4779", token, device });
@@ -53,13 +59,13 @@ const refusal = async (url = SERVER) => {
   }
 };
 
-beforeEach(() => void Object.assign(state, { controls: { env: saved() }, answers: {}, asked: [], upgraded: [], servers: { env: "http://127.0.0.1:4773" }, pageKeys: null }));
+beforeEach(() => void Object.assign(state, { controls: { env: saved() }, answers: {}, asked: [], upgraded: [], servers: { env: "http://127.0.0.1:4773" }, pageKeys: null, waitMs: 0 }));
 afterEach(() => vi.restoreAllMocks());
 
 describe("before anything goes to the server on this computer", () => {
   it("asks its launcher about that server's port, and only a yes lets it go", async () => {
     expect(await refusal()).toBe("sent");
-    expect(state.asked).toEqual([{ launcherUrl: "http://127.0.0.1:4779", token: OWN, origin: window.location.origin, serverPort: 4773 }]);
+    expect(state.asked).toEqual([{ launcherUrl: "http://127.0.0.1:4779", token: OWN, origin: window.location.origin, serverPort: 4773, since: undefined, away: undefined }]);
     for (const answer of ["no", "taken", "ended", "unproved", "silent", "busy"]) {
       state.answers = { [OWN]: answer };
       expect(await refusal()).toBe(answer);
@@ -82,7 +88,7 @@ describe("before anything goes to the server on this computer", () => {
   });
 
   it("says when nobody answered, which is not a no", async () => {
-    for (const [answer, unanswered] of [["silent", true], ["busy", true], ["no", false], ["taken", false], ["unproved", false]] as const) {
+    for (const [answer, unanswered] of [["silent", true], ["late", true], ["busy", true], ["no", false], ["taken", false], ["unproved", false]] as const) {
       state.answers = { [OWN]: answer };
       await expect(askServer(SERVER)).rejects.toMatchObject({ unanswered });
     }
@@ -247,5 +253,70 @@ describe("a browser on this computer with no key", () => {
     expect(needsKey("http://127.0.0.1:4773", { url: "http://127.0.0.1:4779", token: OWN })).toBe(false);
     expect(needsKey("https://box.tail1234.ts.net")).toBe(false);
     expect(needsKey("not an address")).toBe(false);
+  });
+});
+
+describe("a launcher that takes long to say who has the port", () => {
+  const shown = async (run: (read: () => string, pass: (ms: number) => Promise<void>) => Promise<void>) => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let now = "";
+    const root = createRoot(document.createElement("div"));
+    const Reader = () => ((now = `${useServerPort(SERVER)} ${useSlowAnswer(SERVER)}`), null);
+    try {
+      await act(async () => root.render(createElement(Reader)));
+      await run(
+        () => now,
+        (ms) => act(async () => void (await vi.advanceTimersByTimeAsync(ms))),
+      );
+    } finally {
+      await act(async () => root.unmount());
+      vi.useRealTimers();
+    }
+  };
+
+  it("shows after 3 s and reads as silent after 5, between its yeses too, until one comes quickly", () =>
+    shown(async (read, pass) => {
+      await act(async () => void (await askServer(SERVER)));
+      expect(read()).toBe("yes false");
+      state.waitMs = 6_000;
+      void askServer(SERVER);
+      await pass(2_999);
+      expect(read()).toBe("yes false");
+      await pass(1);
+      expect(read()).toBe("yes true");
+      await pass(2_000);
+      expect(read()).toBe("silent true");
+      await pass(1_000);
+      void askServer(SERVER);
+      await pass(100);
+      expect(read()).toBe("silent true");
+      state.waitMs = 10;
+      await pass(6_000);
+      void askServer(SERVER);
+      await pass(10);
+      expect(read()).toBe("yes false");
+    }));
+
+  it("a slow no says no: that is more than how long it took", () =>
+    shown(async (read, pass) => {
+      Object.assign(state, { waitMs: 6_000, answers: { [OWN]: "taken" } });
+      askServer(SERVER).catch(() => undefined);
+      await pass(6_000);
+      expect(read()).toBe("taken false");
+    }));
+
+  it("only the question itself is told as one: what waits for a pairing's end would hold up that pairing's own limits", async () => {
+    let out = 0;
+    const asking = <A,>(question: Promise<A>) => ((out += 1), question);
+    let end: () => void = () => {};
+    const pairing = whilePairing({ url: "http://127.0.0.1:4779", token: OTHER }, () => new Promise<void>((resolve) => (end = resolve)));
+    const waiting = askServer(SERVER, undefined, false, asking);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(out).toBe(0);
+    end();
+    await pairing;
+    await waiting;
+    expect(out).toBe(1);
   });
 });

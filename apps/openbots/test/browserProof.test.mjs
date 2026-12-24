@@ -267,6 +267,42 @@ describe("a page asks who holds the server's port, and gets an answer only its o
   });
 });
 
+describe("a page that waits says how old an answer may be, so each says when it was made", () => {
+  it("at the time before the look at the port, signed with everything else the answer says", async () => {
+    let began = 0;
+    const slow = await startControlServer({ port: 0, paths, launcherVersion: "test", t3Version: "test", dev: true, ensureOnStart: false, browsers, serverPort: { port: SERVER_PORT, look: async () => ((began = Date.now()), await new Promise((resolve) => setTimeout(resolve, 60)), { seen: "yes", run: "run 1" }) } });
+    try {
+      const launcherPort = slow.address().port;
+      let said;
+      assert.equal(await ask(mine.token, { launcherPort, answer: async (url, init) => ((said = { nonce: JSON.parse(init.body).nonce, ...(await (await fetch(url, { ...init, headers: { ...init.headers, origin: WEB } })).json()) }), new Response(JSON.stringify(said))) }), "yes");
+      assert.ok(said.at <= began, `${said.at} ${began}`);
+      const fields = { origin: WEB, id: mine.id, launcherPort, serverPort: SERVER_PORT, nonce: said.nonce, answer: "yes", at: said.at };
+      const key = proofKey(crypto.createHash("sha256").update(mine.token.split(".")[1]).digest());
+      assert.equal(said.dated, proofOf(key, fields));
+      for (const other of [{ origin: OTHER_WEB }, { id: "x" }, { launcherPort: 1 }, { serverPort: "launcher" }, { nonce: NONCE }, { answer: "still" }, { at: said.at + 1 }]) assert.notEqual(said.dated, proofOf(key, { ...fields, ...other }), JSON.stringify(other));
+    } finally {
+      slow.close();
+      slow.closeAllConnections();
+    }
+  });
+
+  it("a slow launcher's late yes counts; one kept for six seconds doesn't, nor the key goes by it", { timeout: 30_000 }, async () => {
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const real = async (url, init) => new Response(await (await fetch(url, { ...init, signal: undefined, headers: { ...init.headers, origin: WEB } })).text());
+    const [slow, kept] = await Promise.all([
+      ask(mine.token, { answer: async (url, init) => (await wait(6_000), real(url, init)) }),
+      ask(mine.token, {
+        answer: async (url, init) => {
+          const yes = await real(url, init);
+          await wait(6_000);
+          return yes;
+        },
+      }),
+    ]);
+    assert.deepEqual([slow, kept], ["yes", "late"]);
+  });
+});
+
 describe("a page asks the same about the launcher itself, before it sends its key there", () => {
   const about = (token, options = {}) => askFully(token, { serverPort: "launcher", ...options });
   it("yes from its own launcher, whatever the server's port holds, with no look and no key in the question", async () => {

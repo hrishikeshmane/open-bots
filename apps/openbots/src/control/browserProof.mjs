@@ -27,6 +27,11 @@
 // launcher key to the launcher's port: while OpenBots is stopped another program can be there. The
 // answer is `yes`, `still` (the same launcher process) or `ended`. ABOUT_LAUNCHER is signed where the
 // server's port is, and is part of the mark, so neither proof nor mark is ever good for the other.
+//
+// A page waits as long as the launcher needs, so an answer can come late. A program that had the port
+// when the page asked could then pass the question on once OpenBots runs, keep the yes, and hand it over
+// after OpenBots has ended. So each answer says how old it is: `at`, this computer's clock before the
+// launcher looked at the port, signed with all the rest (`dated`). A page takes a late answer on that alone.
 import * as crypto from "node:crypto";
 
 export const PROOF_PATH = "/v1/browsers/proof";
@@ -49,26 +54,28 @@ const MARK = "openbots-browser-proof-mark/v1";
 /** The HMAC key from `hash`, the SHA-256 (32 bytes) of a browser's secret. */
 export const proofKey = (hash) => Buffer.from(crypto.hkdfSync("sha256", hash, Buffer.alloc(0), LABEL, 32));
 
-/** The proof of `answer`: base64url HMAC-SHA256, one field a line (none can hold a line break). */
-export const proofOf = (key, { origin, id, launcherPort, serverPort, nonce, answer }) =>
-  crypto.createHmac("sha256", key).update([LABEL, origin, id, launcherPort, serverPort, nonce, answer].join("\n")).digest("base64url");
+/** The proof of `answer`: base64url HMAC-SHA256, one field a line (none can hold a line break). With `at`, that is one more. */
+export const proofOf = (key, { origin, id, launcherPort, serverPort, nonce, answer, at }) =>
+  crypto.createHmac("sha256", key).update([LABEL, origin, id, launcherPort, serverPort, nonce, answer, ...(at === undefined ? [] : [at])].join("\n")).digest("base64url");
 
 /** `since`, as a page sends it: the first question's nonce and the mark that came with its answer. */
 export const isSince = (since) => since === undefined || (typeof since?.nonce === "string" && PROOF_NONCE.test(since.nonce) && typeof since.mark === "string" && PROOF_NONCE.test(since.mark));
 
 /**
- * `{ proof, mark }` for browser `id`, asking from `origin`. `known(id, origin)`: `{ hash, ended }` for a
+ * `{ proof, mark, at, dated }` for browser `id`, asking from `origin`. `known(id, origin)`: `{ hash, ended }` for a
  * browser that may ask from there (browsers.mjs `secretOf`), or null; `seen`: `yes`, `no` or `taken`,
- * looked at after the question came; `run`: names the server process that runs now, or null. A known
+ * looked at after the question came; `run`: names the server process that runs now, or null; `at`: when that look began (ms). A known
  * id does the same work as an unknown one.
  */
-export function answerProof({ id, origin, nonce, since, launcherPort, serverPort, token, known, seen, run }) {
+export function answerProof({ id, origin, nonce, since, launcherPort, serverPort, token, known, seen, run, at }) {
   const decoy = crypto.createHmac("sha256", token).update(`${DECOY}\n${id}\n${origin}`).digest();
   const markOf = (one) => crypto.createHmac("sha256", token).update([MARK, id, origin, one, serverPort, run ?? ""].join("\n")).digest();
   const browser = known(id, origin);
   const same = crypto.timingSafeEqual(markOf(since?.nonce ?? nonce), since === undefined ? Buffer.alloc(32) : Buffer.from(since.mark, "base64url"));
   const answer = browser?.ended === true ? "ended" : seen === "yes" && same && run !== null ? "still" : seen;
-  return { proof: proofOf(proofKey(browser?.hash ?? decoy), { origin, id, launcherPort, serverPort, nonce, answer }), mark: markOf(nonce).toString("base64url") };
+  const key = proofKey(browser?.hash ?? decoy);
+  const said = { origin, id, launcherPort, serverPort, nonce, answer };
+  return { proof: proofOf(key, said), mark: markOf(nonce).toString("base64url"), at, dated: proofOf(key, { ...said, at }) };
 }
 
 /**
