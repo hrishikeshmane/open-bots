@@ -79,7 +79,9 @@ async function install() {
       const result = await cli(["start", "--no-web"], env);
       assert.equal(result.status, 0, result.stdout + result.stderr);
       put(path.join(layout.t3Home, "userdata", "statev2.sqlite"), "every chat");
-      return made.keep(lookAt(read(path.join(made.run, "state.json")).t3Pid));
+      const state = read(path.join(made.run, "state.json"));
+      made.keep(lookAt(state.supervisorPid)); // ended below as that process, also when a test that failed left it held
+      return made.keep(lookAt(state.t3Pid));
     },
     async crash() {
       const pid = Number(fs.readFileSync(path.join(made.run, "supervisor.pid"), "utf8"));
