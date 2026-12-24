@@ -46,6 +46,7 @@ import { startAndEnd } from "../lib/startAndEnd.mjs";
 import { makePairing } from "./pairing.mjs";
 import { removeState } from "./removeState.mjs";
 import { signalGroup } from "../lib/ownProcesses.mjs";
+import { onInterrupt } from "../lib/onInterrupt.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values: parsed } = parseArgs({
@@ -87,6 +88,10 @@ const openbots = path.join(repo, "apps/openbots/bin/openbots.mjs");
 const env = { ...process.env, OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
 
 let vite: ReturnType<typeof spawn> | null = null;
+onInterrupt(() => {
+  if (vite !== null) signalGroup(vite);
+  if (privateState !== null) execFileSync(process.execPath, [openbots, "--dev", "stop"], { encoding: "utf8", env });
+});
 if (privateState !== null) {
   execFileSync(process.execPath, [openbots, "--dev", "start", "--no-web", "--port", values.port, "--control-port", values["control-port"]], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
   // Its own process group, so the end stops Vite and its children by the PID started here.

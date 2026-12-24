@@ -26,6 +26,7 @@ import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
 import { signalEach, signalGroup, treeOf } from "../lib/ownProcesses.mjs";
+import { onInterrupt } from "../lib/onInterrupt.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -98,6 +99,8 @@ function cleanup() {
   if (values.keep) say(`kept ${scratch}`);
   else removeState(scratch);
 }
+
+onInterrupt(cleanup);
 
 /** `connect` as a child: its output, a promise of its exit, and waiting for a line. */
 function connect(command, args) {

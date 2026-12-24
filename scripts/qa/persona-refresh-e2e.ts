@@ -40,6 +40,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { removeState } from "./removeState.mjs";
 import { signalGroup } from "../lib/ownProcesses.mjs";
+import { onInterrupt } from "../lib/onInterrupt.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -180,6 +181,10 @@ const saveRules = (slug: string, rules: string, label: string): ReadonlyArray<St
 
 let vite: ChildProcess | null = null;
 let started = false;
+onInterrupt(() => {
+  if (vite !== null) signalGroup(vite);
+  if (started) openbots("stop");
+});
 let exitCode = 0;
 try {
   // ---- setup -------------------------------------------------------------------------------------

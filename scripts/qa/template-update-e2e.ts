@@ -35,6 +35,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { removeState } from "./removeState.mjs";
 import { stopTree } from "../lib/ownProcesses.mjs";
+import { onInterrupt } from "../lib/onInterrupt.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -158,6 +159,10 @@ const paired = (): ReadonlyArray<Step> => [{ goto: pairLink() }, { waitFor: "[da
 
 let vite: ChildProcess | null = null;
 let started = false;
+onInterrupt(() => {
+  if (vite !== null) stopTree(vite);
+  if (started) openbots("stop");
+});
 let exitCode = 0;
 try {
   // ---- setup: a Chief of Staff as an older OpenBots made it ----------------------------------------
