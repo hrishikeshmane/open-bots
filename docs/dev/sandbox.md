@@ -311,8 +311,8 @@ those folders are looked at every 2 s and the launcher's log says so once. There
 by a command of that Bot before the next look is not noticed: each command makes something in `.claude`,
 and the two times are equal again.
 
-**Cost** (Node 26.12, load 9): a quiet look holds the launcher's thread 0.4 ms at 1 Bot, 1.1 ms at 30
-with 8 group chat seats, 3.8 ms at 300 (5.2 ms with 200 seats; the longest seen 5.8 ms).
+**Cost** (Node 26.12, load 5): a quiet look holds the launcher's thread 0.4 ms at 1 Bot, 1.2 ms at 30
+with 8 group chat seats, 3.8 ms at 300 (5.5 ms with 200 seats; the longest seen 6.8 ms).
 
 What the launcher makes or removes itself is no move (`control/freshFolders.mjs`): code that adds
 another place where a Bot's or a seat's folder is made or removed marks it there.
