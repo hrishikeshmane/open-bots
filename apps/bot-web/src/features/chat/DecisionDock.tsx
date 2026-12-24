@@ -212,7 +212,7 @@ export function lostPressNote(press: Pick<Press, "choice" | "edited" | "waited">
  * (pressedAnswers.ts) and forgotten once the answer has left or failed here; one still remembered
  * on the next load is a lost press, said on its card (`lost`). Never sent again on its own.
  */
-function useAnsweredOnPress(controller: ChatController, rows: ReadonlyArray<DockedRow>, environmentId: string) {
+function useAnsweredOnPress(controller: DockController, rows: ReadonlyArray<DockedRow>, environmentId: string) {
   const [answered, setAnswered] = useState(NO_ANSWERS);
   // Denied ones leave on the press whatever an Allow of them waits for, and a Deny that fails is said in a toast.
   const denied = useRef(new Set<string>());
@@ -317,12 +317,15 @@ function useAnsweredOnPress(controller: ChatController, rows: ReadonlyArray<Dock
   return { shown, lost, ...handlers };
 }
 
+/** What the dock reads of the chat's controller (a dev page's stand-in gives exactly this). */
+export type DockController = RowController & Pick<ChatController, "chat" | "fullFetch" | "ruleOffers" | "dropEdit" | "held">;
+
 export function DecisionDock(props: {
   readonly rows: ReadonlyArray<DockedRow>;
   readonly environmentId: EnvironmentId;
   readonly threadId: string;
   readonly bot: BotIdentity;
-  readonly controller: ChatController;
+  readonly controller: DockController;
   readonly actions: FeedActions;
   readonly drafts: DraftDestinationContext | null;
   readonly phone: boolean;

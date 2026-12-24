@@ -305,11 +305,18 @@ async function devPart(page: any, env: Env) {
     const prefix = `dev-${env.id}-${mode}`;
     for (const surface of SURFACES) shots.push(await shoot(page, `[data-surface=${surface}]`, `${prefix}-${surface}.png`));
     if (mode === "worst") {
-      // The dock's second card: the 25-question form ("Also waiting … · Show").
-      if (await page.evaluate(`(() => { const show = document.querySelector("[data-surface=dock] [data-testid=dock-also-waiting-show]"); show?.click(); return !!show; })()`)) {
+      // The dock's other cards ("Also waiting … · Show"), each named by what it is: the 25-question form, an edit that waits for a command, one that didn't go through.
+      const seen = new Set<string>();
+      for (let step = 0; step < 8; step += 1) {
+        const shown = await page.evaluate(`(() => { const show = document.querySelector("[data-surface=dock] [data-testid=dock-also-waiting-show]"); show?.click(); return !!show; })()`);
+        if (!shown) break;
         await sleep(600);
-        shots.push(await shoot(page, "[data-surface=dock]", `${prefix}-dock-question.png`));
-        report.pages.push({ part: "dev", env: env.id, mode, surface: "dock-question", audit: await page.evaluate(AUDIT) });
+        const card = (await page.evaluate(`(() => { const dock = document.querySelector("[data-surface=dock]"); const held = dock.querySelector("[data-testid=held-edit]"); return held ? "edit-" + held.getAttribute("data-held") : dock.querySelector("[data-decision=accept]") ? "command" : "question"; })()`)) as string;
+        if (seen.has(card)) break;
+        seen.add(card);
+        if (card === "command") continue;
+        shots.push(await shoot(page, "[data-surface=dock]", `${prefix}-dock-${card}.png`));
+        report.pages.push({ part: "dev", env: env.id, mode, surface: `dock-${card}`, audit: await page.evaluate(AUDIT) });
       }
       for (const [spot, text] of CHAT_SPOTS) {
         const found = await page.evaluate(`(() => { const surface = document.querySelector("[data-surface=chat]"); const walker = document.createTreeWalker(surface, NodeFilter.SHOW_TEXT); for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.textContent.includes(${JSON.stringify(text)})) { node.parentElement.scrollIntoView({ block: "start" }); return true; } return false; })()`);
