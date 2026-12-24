@@ -35,6 +35,7 @@ import { parseArgs } from "node:util";
 import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { removeState } from "./removeState.mjs";
+import { ownFolder, ownProcess, signalEach, type Seen } from "../lib/ownProcesses.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -100,7 +101,7 @@ for (const port of [t3Port, controlPort]) {
 }
 
 // ---- the scratch machine ------------------------------------------------------------------------------
-const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "start-guard-")));
+const root = ownFolder(path.join(os.tmpdir(), "start-guard-"));
 const home = path.join(root, "home");
 const tmp = path.join(root, "tmp");
 for (const dir of [home, tmp]) fs.mkdirSync(dir);
@@ -148,7 +149,8 @@ const openbots = (state: string, args: ReadonlyArray<string>, timeoutMs = 300_00
     // The supervisor outlives the `start` that spawned it, so its pid is noted while that is its parent.
     const look = setInterval(() => {
       for (const pid of readText(`/proc/${child.pid}/task/${child.pid}/children`).split(" ").filter(Boolean).map(Number)) {
-        if (isSupervisorOf(state, pid)) spawned.set(state, (spawned.get(state) ?? new Set()).add(pid));
+        const seen = isSupervisorOf(state, pid) ? ownProcess(root, pid) : null;
+        if (seen !== null) spawned.set(state, (spawned.get(state) ?? new Map()).set(pid, seen));
       }
     }, 25);
     child.once("close", (code) => {
@@ -162,13 +164,13 @@ const openbots = (state: string, args: ReadonlyArray<string>, timeoutMs = 300_00
 const isSupervisorOf = (state: string, pid: number): boolean => commandOf(pid).includes(path.join(state, "run", "supervisor.json"));
 const commandOf = (pid: number): ReadonlyArray<string> => readText(`/proc/${pid}/cmdline`).split("\0");
 /** The supervisors each state's own `start`s spawned, seen as their children while they ran (`openbots`). */
-const spawned = new Map<string, Set<number>>();
+const spawned = new Map<string, Map<number, Seen>>();
 /** The supervisors running for `state`, whoever started them: to count, never to signal. */
 const supervisorsOf = (state: string): ReadonlyArray<number> => fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name)).map(Number).filter((pid) => isSupervisorOf(state, pid));
 /** The server `state` recorded, when that pid still runs on this state's own folder. */
-const serverOf = (state: string): number | null => {
+const serverOf = (state: string): Seen | null => {
   const pid = readJson<{ readonly t3Pid?: number | null }>(path.join(state, "run", "state.json"))?.t3Pid ?? null;
-  return pid !== null && commandOf(pid).some((arg) => arg.startsWith(`${state}/`)) ? pid : null;
+  return pid !== null && commandOf(pid).some((arg) => arg.startsWith(`${state}/`)) ? ownProcess(root, pid) : null;
 };
 
 /**
@@ -223,18 +225,10 @@ async function squatter(dir: string) {
 
 /** Stops `state`'s OpenBots, then any supervisor its starts spawned that `stop` doesn't know (a lost race's). */
 async function stopState(state: string): Promise<void> {
-  const known = [...(spawned.get(state) ?? [])];
+  const known = [...(spawned.get(state)?.values() ?? [])];
   await openbots(state, ["stop", ...PORTS], 90_000);
   for (const signal of ["SIGTERM", "SIGKILL"] as const) {
-    const left = known.filter((pid) => isSupervisorOf(state, pid));
-    for (const pid of left) {
-      try {
-        process.kill(pid, signal);
-      } catch {
-        // gone between the look and the signal
-      }
-    }
-    if (left.length > 0) await sleep(10_000);
+    if (signalEach(known, signal).length > 0) await sleep(10_000);
   }
   const others = supervisorsOf(state);
   if (others.length > 0) throw new Error(`supervisors of ${state} this run never saw start are left running: ${others.join(", ")}`);
@@ -282,7 +276,7 @@ async function whileRunning(state: string, dir: string): Promise<void> {
     if (server === null) throw new Error("no server of this state is recorded");
     const before = log().length;
     other.take();
-    process.kill(server, "SIGKILL");
+    signalEach([server], "SIGKILL");
     await other.listening();
     // Dropped as the server ended: before any worker looks at the port, so whether or not one did.
     check("running: the session the other program might have seen is withdrawn", await until("the session to be dropped", () => session() !== first, 1_000).catch(() => false));
@@ -333,7 +327,7 @@ async function goneBeforeAnyoneLooks(state: string, dir: string): Promise<void> 
     if (server === null) throw new Error("no server of this state is recorded");
     const before = log().length;
     other.take();
-    process.kill(server, "SIGKILL");
+    signalEach([server], "SIGKILL");
     await other.listening();
     await sleep(300);
     await other.stop();
@@ -364,7 +358,7 @@ async function killedAtWork(state: string): Promise<void> {
   if (up.code !== 0) throw new Error(`OpenBots did not start: ${up.out}${up.err}`);
   // The run of the server's CLI that makes that session: a child of this state's supervisor.
   const making = () => {
-    const supervisor = [...(spawned.get(state) ?? [])].at(-1);
+    const supervisor = [...(spawned.get(state)?.keys() ?? [])].at(-1);
     return readText(`/proc/${supervisor}/task/${supervisor}/children`).split(" ").filter(Boolean).map(Number).find((pid) => commandOf(pid).includes("openbots-providers")) ?? null;
   };
   const cli = await until("the launcher to make its short session", making, 60_000);
@@ -372,7 +366,7 @@ async function killedAtWork(state: string): Promise<void> {
   const from = readText(path.join(state, "logs", "supervisor.log")).length;
   const server = serverOf(state);
   if (server === null) throw new Error("no server of this state is recorded");
-  process.kill(server, "SIGKILL");
+  signalEach([server], "SIGKILL");
   await until("the server to start again", () => saidSince(state, from).some((line) => line.startsWith("server started")) || null, 30_000);
   await sleep(8_000);
   const said = saidSince(state, from);
@@ -391,7 +385,7 @@ async function ordinaryRestart(state: string): Promise<void> {
     const from = readText(path.join(state, "logs", "supervisor.log")).length;
     const server = serverOf(state);
     if (server === null) throw new Error("no server of this state is recorded");
-    process.kill(server, signal);
+    signalEach([server], signal);
     await sleep(20_000);
     const said = saidSince(state, from);
     const { exit, watches } = RESTART_LINES[signal];
@@ -410,7 +404,7 @@ async function race(state: string): Promise<void> {
   check("race: one started it, five found it running", said(/ is up: /) === 1 && said(/already running: /) === 5, runs.map((run) => run.out.slice(-300)));
   const supervisors = supervisorsOf(state);
   check("race: one supervisor", supervisors.length === 1, supervisors);
-  check("race: this run saw it start", supervisors.every((pid) => spawned.get(state)?.has(pid) === true), [...(spawned.get(state) ?? [])]);
+  check("race: this run saw it start", supervisors.every((pid) => spawned.get(state)?.has(pid) === true), [...(spawned.get(state)?.keys() ?? [])]);
   check("race: it is the one the state names", readJson<{ readonly supervisorPid?: number }>(path.join(state, "run", "state.json"))?.supervisorPid === supervisors[0], supervisors);
 }
 

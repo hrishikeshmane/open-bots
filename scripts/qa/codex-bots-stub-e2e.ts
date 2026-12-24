@@ -31,7 +31,8 @@ import { CODEX_BOTS_INSTANCE_ID, CODEX_OUTSIDE_SANDBOX, CODEX_STDIN, type CodexA
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { checkCodexApproval } from "../../packages/t3-adapter/src/thread.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
-import { execCall, findNativeCodex, oldCodexGap, patchCall, reapProcessesUnder, startResponsesStub, freePort } from "../lib/codexOffline.mjs";
+import { execCall, findNativeCodex, oldCodexGap, patchCall, startResponsesStub, freePort } from "../lib/codexOffline.mjs";
+import { ownFolder, reapOwnProcesses } from "../lib/ownProcesses.mjs";
 import { runBrowser } from "../lib/browserRun.mjs";
 import { recordCarriedTools, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 // @ts-ignore: plain JS launcher modules
@@ -61,7 +62,7 @@ if (native === null) {
 const web = `http://127.0.0.1:${values["web-port"]}`;
 const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
-const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "codex-stub-e2e-")));
+const scratch = ownFolder(path.join(scratchRoot, "codex-stub-e2e-"));
 fs.chmodSync(scratch, 0o700);
 // OpenBots' own bwrap, as on an install: Codex Bots are stopped on Codex's bundled one.
 recordCarriedTools(path.join(scratch, "tools"));
@@ -474,7 +475,7 @@ try {
   }
   hostGap = failures > 0 ? oldCodexGap(native, scratch) : null;
   await sleep(1000);
-  const reaped = reapProcessesUnder(scratch) as Array<number>;
+  const reaped = reapOwnProcesses(scratch);
   if (reaped.length > 0) info("stopped this run's leftover processes", reaped);
   await stub.close();
   if (!values.keep) {

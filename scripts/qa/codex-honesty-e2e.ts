@@ -32,7 +32,8 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { lightestModel } from "../../packages/bot-kit/src/prefs/index.ts";
 import { CODEX_BOTS_INSTANCE_ID } from "../../packages/t3-adapter/src/codexBots.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-import { findNativeCodex, freePort, oldCodexGap, reapProcessesUnder, startResponsesStub } from "../lib/codexOffline.mjs";
+import { findNativeCodex, freePort, oldCodexGap, startResponsesStub } from "../lib/codexOffline.mjs";
+import { ownFolder, reapOwnProcesses } from "../lib/ownProcesses.mjs";
 import { runBrowser } from "../lib/browserRun.mjs";
 import { recordCarriedTools } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
@@ -64,7 +65,7 @@ if (native === null) {
 const web = `http://127.0.0.1:${values["web-port"]}`;
 const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
-const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "codex-honesty-")));
+const scratch = ownFolder(path.join(scratchRoot, "codex-honesty-"));
 fs.chmodSync(scratch, 0o700);
 // OpenBots' own bwrap, as on an install: Codex Bots are stopped on Codex's bundled one.
 recordCarriedTools(path.join(scratch, "tools"));
@@ -406,7 +407,7 @@ try {
   }
   hostGap = failures > 0 ? oldCodexGap(native, scratch, providerMessage) : null;
   await sleep(1000);
-  const reaped = reapProcessesUnder(scratch) as Array<number>;
+  const reaped = reapOwnProcesses(scratch);
   if (reaped.length > 0) info("stopped this run's leftover processes", reaped);
   await stub.close();
   if (!values.keep) removeState(scratch);

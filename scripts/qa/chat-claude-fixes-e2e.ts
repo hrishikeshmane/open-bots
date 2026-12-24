@@ -36,6 +36,7 @@ import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/pla
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { removeState } from "./removeState.mjs";
+import { signalGroup } from "../lib/ownProcesses.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -386,13 +387,7 @@ try {
   check("the run", false, String((error as Error)?.stack ?? error));
 } finally {
   // Only the dev server this run started, by its process group (never by name).
-  if (devServer?.pid !== undefined) {
-    try {
-      process.kill(-devServer.pid, "SIGTERM");
-    } catch {
-      // already gone
-    }
-  }
+  if (devServer !== null) signalGroup(devServer);
   try {
     openbots("stop");
   } catch {

@@ -29,7 +29,7 @@ import { CODEX_BOTS_INSTANCE_ID, type CodexApprovalCheck } from "../../packages/
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { checkCodexApproval } from "../../packages/t3-adapter/src/thread.ts";
 import type { ChatItem, ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
-import { reapProcessesUnder } from "../lib/codexOffline.mjs";
+import { ownFolder, reapOwnProcesses } from "../lib/ownProcesses.mjs";
 import { devRootHostEnv, recordCarriedTools, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -54,7 +54,7 @@ const web = `http://127.0.0.1:${values["web-port"]}`;
 const realHome = os.homedir();
 const scratchRoot = path.join(realHome, "opne-bots-dev", "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
-const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "codex-live-")));
+const scratch = ownFolder(path.join(scratchRoot, "codex-live-"));
 fs.chmodSync(scratch, 0o700);
 // OpenBots' own bwrap, as on an install: Codex Bots are stopped on Codex's bundled one.
 recordCarriedTools(path.join(scratch, "tools"));
@@ -491,7 +491,7 @@ try {
     // already stopped
   }
   await sleep(1000);
-  const reaped = reapProcessesUnder(scratch) as Array<number>;
+  const reaped = reapOwnProcesses(scratch);
   if (reaped.length > 0) info("stopped this run's leftover processes", reaped);
   check(`audit: every T3/codex/claude process of this run (${audited} samples) ran with the dedicated HOME and its own CODEX_HOME, and held nothing under ~/.codex, ~/.claude or ~/.mcp.json open`, auditFindings.size === 0 && audited > 0, [...auditFindings].slice(0, 10));
   if (expectedEnv !== null && expectedEnv.size > 0 && codexSamples > 0) check(`audit: every codex process (${codexSamples} samples) had the launcher's value for ${[...expectedEnv.keys()].join(", ")}`, pointerFindings.size === 0, [...pointerFindings].slice(0, 10));

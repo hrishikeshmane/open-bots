@@ -47,6 +47,7 @@ import { diffHomeCanary, plantHomeCanary, snapshotHomeCanary } from "../lib/home
 import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { removeState } from "./removeState.mjs";
+import { ownFolder, reapOwnProcesses } from "../lib/ownProcesses.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -74,7 +75,7 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 const note = (text: string) => say(`     ${text}`);
 
 // ---- the scratch machine: a canary $HOME and a state dir -------------------------------------------
-const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "t3-builtins-")));
+const root = ownFolder(path.join(os.tmpdir(), "t3-builtins-"));
 const home = plantHomeCanary(path.join(root, "home"));
 const state = path.join(root, "state");
 const canaryBefore = snapshotHomeCanary(home);
@@ -165,15 +166,7 @@ function sample(): void {
 /** Stops what is left of this run (a wrapper's detached collectors may outlive T3). */
 async function reap(): Promise<void> {
   for (const signal of ["SIGTERM", "SIGKILL"] as const) {
-    const left = ours();
-    if (left.length === 0) return;
-    for (const { pid } of left) {
-      try {
-        process.kill(Number(pid), signal);
-      } catch {
-        // gone
-      }
-    }
+    if (reapOwnProcesses(root, { signal }).length === 0) return;
     await sleep(2000);
   }
 }

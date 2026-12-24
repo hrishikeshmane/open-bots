@@ -26,7 +26,8 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { CODEX_BOTS_INSTANCE_ID, codexBotsProviderInstanceConfig } from "../../packages/t3-adapter/src/codexBots.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
-import { findNativeCodex, freePort, oldCodexGap, reapProcessesUnder, requestTools, startResponsesStub } from "../lib/codexOffline.mjs";
+import { findNativeCodex, freePort, oldCodexGap, requestTools, startResponsesStub } from "../lib/codexOffline.mjs";
+import { ownFolder, reapOwnProcesses } from "../lib/ownProcesses.mjs";
 import { recordCarriedTools } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -49,7 +50,7 @@ if (native === null) {
 // Not under /tmp: Codex refuses its helper aliases in a CODEX_HOME there (verify:codex-bots-offline).
 const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
-const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "codex-computer-e2e-")));
+const scratch = ownFolder(path.join(scratchRoot, "codex-computer-e2e-"));
 fs.chmodSync(scratch, 0o700);
 // OpenBots' own bwrap, as on an install: Codex Bots are stopped on Codex's bundled one.
 recordCarriedTools(path.join(scratch, "tools"));
@@ -164,7 +165,7 @@ try {
   }
   hostGap = failures > 0 ? oldCodexGap(native, scratch) : null;
   await stub.close();
-  const reaped = reapProcessesUnder(scratch) as Array<number>;
+  const reaped = reapOwnProcesses(scratch);
   if (reaped.length > 0) say(`stopped ${reaped.length} leftover process(es) of this run`);
   if (values.keep) say(`kept ${scratch}`);
   else removeState(scratch);
