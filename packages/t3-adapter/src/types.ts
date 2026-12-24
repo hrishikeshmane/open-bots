@@ -446,10 +446,11 @@ export interface ThreadPreview {
    */
   readonly pending?: ThreadPendingPreview | null;
   /**
-   * The thread's latest run when the launcher stopped it for a Codex failure T3 couldn't read
-   * (codexTurnFailure.ts): the shell says "interrupted", the roster says what failed.
+   * The thread's latest run when it failed and the shell can't say so: the launcher stopped it for a
+   * Codex failure T3 couldn't read (codexTurnFailure.ts; the shell: "interrupted"), or the Bots' gate
+   * stopped it (gateStop.ts, with its `code`; "completed"). The roster says what failed.
    */
-  readonly codexRunFailure?: { readonly runId: string; readonly message: string } | null;
+  readonly runFailure?: { readonly runId: string; readonly message: string; readonly code?: string } | null;
 }
 
 /** A pending request and the call it is about (policy `pendingApprovalTarget`). */

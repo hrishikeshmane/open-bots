@@ -61,7 +61,7 @@ export const BOT_RUNTIME_MODE = RUNTIME_MODES.supervised;
  * those variables is NOT removed: it stays on the instance as the user's own and is never flagged
  * (the launcher's start keeps it too). Only the fixed names above are always reconciled.
  */
-export const MANAGED_BOTS_ENVIRONMENT: ReadonlyArray<string> = ["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR", "CLAUDE_CODE_TMPDIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"];
+export const MANAGED_BOTS_ENVIRONMENT: ReadonlyArray<string> = ["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR", "CLAUDE_CODE_TMPDIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "OPEN_BOTS_SETTINGS_ID"];
 
 /**
  * Names no launcher list may set on a Bots instance, refused here again (sandbox.mjs
@@ -148,6 +148,16 @@ export function botsEnvironmentMatches(current: ReadonlyArray<InstanceEnvironmen
 export const BOTS_IDLE_COMPACTION = "beforeCacheExpires";
 
 /**
+ * claude-bots' launch args: the Bots' gate (the launcher's botsGate.mjs), a settings file of the
+ * launcher's beside `configDir` whose hook stops every turn while the Bots' own settings are missing or
+ * don't hold. The server starts no session without that file. The launcher's start writes the same.
+ */
+export function botsLaunchArgs(configDir: string): string {
+  const root = configDir.replace(/\/+$/u, "").replace(/\/[^/]*$/u, "");
+  return `--settings "${`${root}/control/bots-gate/gate.json`.replace(/["\\$`]/gu, "\\$&")}"`;
+}
+
+/**
  * The settings envelope for the bots instance (driver claudeAgent, its own CLAUDE_CONFIG_DIR),
  * with `environment` when there is any (see `botsInstanceEnvironment`). `enabled: false`: registered
  * off (a dev launcher without `--with-claude`).
@@ -158,7 +168,7 @@ export function botsProviderInstanceConfig(configDir: string, environment: Reado
     displayName: "Bots (Claude)",
     enabled,
     ...(environment.length > 0 ? { environment } : {}),
-    config: { homePath: configDir, idleCompaction: BOTS_IDLE_COMPACTION },
+    config: { homePath: configDir, idleCompaction: BOTS_IDLE_COMPACTION, launchArgs: botsLaunchArgs(configDir) },
   };
 }
 

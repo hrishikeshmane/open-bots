@@ -33,6 +33,7 @@ import { compactDynamicToolOutput, htmlRenderFromToolItem } from "@t3tools/share
 
 import { kindSaysNeverRan, resultSaysNeverRan, toolOutputText } from "./callOutcome.ts";
 import { createCodexTurnFailureOverlay } from "./codexTurnFailure.ts";
+import { createGateStopOverlay } from "./gateStop.ts";
 import { contextWindowView, latestProviderTurnTokenUsage } from "./contextWindow.ts";
 import { serverCopy, serverNote, serverSentence, withoutSenderNote } from "./copy.ts";
 import { presentResumeCompaction } from "./resumeCompaction.ts";
@@ -542,9 +543,10 @@ export function createChatViewMapper() {
   let previousChatRuns: ReadonlyArray<ChatRun> = [];
   // A Codex turn whose end T3 couldn't read, stopped by the launcher: read as the failure it was.
   const codexTurnFailures = createCodexTurnFailureOverlay();
+  const gateStops = createGateStopOverlay();
 
   return (raw: Projection, meta: ChatStateMeta = LIVE_META): ThreadChatView => {
-    const projection = codexTurnFailures(raw);
+    const projection = gateStops(codexTurnFailures(raw));
     const rows = projectQuestionHistory(projection);
     const items = rows.map((row) => {
       const cached = itemCache.get(row);

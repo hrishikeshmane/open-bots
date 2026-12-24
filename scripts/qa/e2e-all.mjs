@@ -79,6 +79,7 @@ const SPECIAL = {
   "env-pointers-e2e.ts": { serve: "preview" },
   "fresh-install-app-e2e.ts": { serve: "dev" },
   // These two take 6 and 11 minutes and may wait up to 6 and 7 more past midnight (midnight.mjs).
+  "denies-come-back-e2e.ts": { minutes: 20 },
   "handoffs-e2e.ts": { minutes: 20 },
   "rooms-e2e.ts": { minutes: 20 },
   "missed-run-e2e.ts": { minutes: 20 },

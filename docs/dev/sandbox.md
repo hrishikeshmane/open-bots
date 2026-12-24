@@ -95,6 +95,29 @@ naming a folder of the person's that sets it, 2.1.352 still ran `/usr/bin/bwrap`
 24.04 runner with Ubuntu's 0.9.0; that variable would also replace the machine's own policy folder).
 Only a root-owned copy ahead of it, or removing the distribution's package, does.
 
+## Without the settings, nothing starts
+
+The sandbox, the denies and the guard are all in one file, `claude-bots/settings.json`. Without it Claude
+Code runs all the same, in no sandbox and with none of our denies. So a check outside that file stops
+every turn while it is missing or doesn't hold (`botsGate.mjs`, "the gate"):
+
+- The `claude-bots` instance's launch args are `--settings "<state>/control/bots-gate/gate.json"`. That
+  file holds two hooks (`UserPromptSubmit`, and `PreToolUse` on `*`) that run `hook.cjs` beside it.
+- The hook lets a call go on only when `settings.json` holds every rule on the launcher's own record of its
+  last write (`bots-settings.state.json`, `managed`), is in the folder it was written to, and is the one
+  the session started with (`state.json`'s id). It asks the launcher nothing. Its own failure is a stop.
+- Settings written again reach new sessions only. So an ensure that finds none that hold takes a new id,
+  which is also the instance variable `OPEN_BOTS_SETTINGS_ID`: the pickup rewrites the instance, the
+  server ends the old sessions, and the next message in a chat starts one with the settings.
+- The pickup (every 30 seconds) writes the settings when they are missing. A file that is there but was
+  changed is a person's: it is left alone, the Bots stay stopped, and Set up writes it.
+- The server records such a turn as completed, with a notice. `t3-adapter` `gateStop.ts` reads it as the
+  failed run it is.
+- Codex Bots: `-c default_permissions="openbots"` in the launch args. A `config.toml` without that profile
+  starts no session.
+
+It costs about 75 ms a tool call (median, most of it Node starting), measured with a stub model.
+
 ## Codex Bots
 
 Codex (0.166.0, measured, and its public source) runs the first `bwrap` on its PATH, whoever owns it,

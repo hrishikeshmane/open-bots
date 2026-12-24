@@ -225,6 +225,13 @@ describe("buildTasks: Done today says each routine's own outcome", () => {
     ]);
   });
 
+  it("a routine whose run failed in the chat is failed, though the server says the routine succeeded once it was sent", () => {
+    const run = (status: string) =>
+      buildTasks({ now: NOW, timeZone: "UTC", bots, chats: [chat("home-ana", "p-ana", { status, lastError: status === "failed" ? "x" : null, latestRunStartedAt: iso(20), latestRunCompletedAt: iso(19), latestUserMessageAt: iso(20), lastVisitedAt: iso(1) })], routines: [routines[1]!] }).done.map((task) => [task.key, task.outcome]);
+    expect(run("failed")).toEqual([["routine:quiet", "failed"]]);
+    expect(run("completed")).toEqual([["routine:quiet", "ok"]]);
+  });
+
   it("claims the reply for no routine once someone wrote in the chat after it ran", () => {
     const tasks = buildTasks({
       now: NOW,

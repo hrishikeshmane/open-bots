@@ -2,8 +2,9 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { botsLaunchArgs, botsSettingsId, prepareGate } from "../control/botsGate.mjs";
 import { botsModelsInfo } from "../control/botsSettingsState.mjs";
-import { codexProviderEnvironment, syncCodexStop } from "../control/codexBotsConfig.mjs";
+import { CODEX_LAUNCH_ARGS, codexProviderEnvironment, syncCodexStop } from "../control/codexBotsConfig.mjs";
 import { controlPaths } from "../control/config.mjs";
 import { prepareControl } from "../control/launcher.mjs";
 import { botsLauncherPlan, sandboxToolsBin } from "../control/sandbox.mjs";
@@ -137,7 +138,8 @@ export function writeT3Settings(cli, { keepAwake = keepAwakeWorks, now = new Dat
   const builtInHomes = builtInInstanceHomes(paths.builtInHomesDir);
   for (const home of Object.values(builtInHomes)) fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   // The bots instance's managed environment for T3's own environment (the server's PATH, the dedicated $HOME).
-  const botsPlan = botsLauncherPlan({ env: process.env, toolsBin: sandboxToolsBin(paths), home: cli.layout.userHome, serverHome: cli.layout.serverHome, botTmp: cli.layout.botTmpDir });
+  prepareGate(paths);
+  const botsPlan = botsLauncherPlan({ env: process.env, toolsBin: sandboxToolsBin(paths), home: cli.layout.userHome, serverHome: cli.layout.serverHome, botTmp: cli.layout.botTmpDir, settingsId: botsSettingsId(paths) });
   const botsEnvironment = botsPlan.environment;
   // The owner's Claude settings unreadable just now (null): their variables on the instance stay as they are until the next look.
   const ownerProviderNames = botsPlan.owner === null ? null : readOwnerProviderNames(paths.controlDir);
@@ -146,7 +148,7 @@ export function writeT3Settings(cli, { keepAwake = keepAwakeWorks, now = new Dat
   syncCodexStop(paths, { env: process.env });
   const codexEnvironment = codexProviderEnvironment(paths, { env: process.env });
   // Keep-awake only where the server's sleep inhibitor works here: else it warns on every turn.
-  const next = launcherT3Settings(settings, { dev, models, builtInHomes, botsEnvironment, ownerProviderNames, codexEnvironment, keepAwake: keepAwake() });
+  const next = launcherT3Settings(settings, { dev, models, builtInHomes, botsEnvironment, ownerProviderNames, codexEnvironment, launchArgs: { claude: botsLaunchArgs(paths), codex: CODEX_LAUNCH_ARGS }, keepAwake: keepAwake() });
   // Whole, never in place: the server and the next start read it (a cut file stopped the next start).
   writeWhole(cli.settingsFile, `${JSON.stringify(next, null, 2)}\n`);
   if (botsPlan.owner !== null) writeOwnerProviderNames(paths.controlDir, botsPlan.owner);

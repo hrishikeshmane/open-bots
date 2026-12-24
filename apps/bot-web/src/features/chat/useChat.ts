@@ -63,6 +63,7 @@ import { useProactive } from "../../lib/proactive";
 import { chipsOnOwnClock } from "../../lib/routineChips";
 import { browserTimeZone, useRoutineClock } from "../../lib/routineClock";
 import { observeRoutines, useRoutineLog } from "../../lib/routineLog";
+import { claudeSendRefusal } from "../../lib/claudeBots";
 import { codexFolderProblem, codexSendRefusal } from "../../lib/codexBots";
 import { claimLeftOpen, leftOpenKey } from "./leftOpen";
 import { launcherClaims, useAwayDeclined, useThreadRules } from "~/lib/savedRules";
@@ -253,6 +254,8 @@ export function useChat(
   const runBlocker = onCodex ? codexBlocker : claudeRunBlocker;
   const codexBlockerRef = useRef(codexBlocker);
   codexBlockerRef.current = codexBlocker;
+  const claudeBlockerRef = useRef(claudeRunBlocker);
+  claudeBlockerRef.current = claudeRunBlocker;
   const routines = useAtomValue(t3.routines.listAtom(environmentId));
   // Who a sign-in error says to sign in to again: the thread's provider's login (Amazon Bedrock, Claude…).
   const serverProviders = useServerInfo(environmentId)?.providers;
@@ -498,18 +501,26 @@ export function useChat(
     const planted = await codexFolderProblem(botSlug);
     return planted === null ? null : `This Bot can't run on Codex right now: ${planted}`;
   }, [isBot, botSlug, environmentId]);
+  /** Why a message may not start a turn on the models it may run on; null with nothing to ask (it leaves at once). */
+  const refusalOn = useCallback(
+    (instances: ReadonlyArray<string | undefined>): Promise<string | null> | null => {
+      if (instances.includes(CODEX_BOTS_INSTANCE_ID)) return codexRefusal();
+      return isBot && instances.includes(BOTS_PROVIDER_INSTANCE_ID) ? claudeSendRefusal(claudeBlockerRef.current) : null;
+    },
+    [isBot, codexRefusal],
+  );
   /**
    * A message sent while the Bot's model is being saved leaves once it is, so it runs on the model
    * the pill names (or on the old one when the save failed: the pill says that again). Then the
-   * Codex checks, for the model it really runs on. Why it may not leave, or null.
+   * checks (`refusalOn`), for the model it really runs on. Why it may not leave, or null.
    */
   const afterPick = useCallback(
     async (picking: Promise<ModelRef | null>): Promise<string | null> => {
       const models = [await picking, latestChat()?.model];
       // Either one: the chat's copy can be behind the pick, or a change elsewhere ahead of it.
-      return models.some((model) => model?.instanceId === CODEX_BOTS_INSTANCE_ID) ? codexRefusal() : null;
+      return refusalOn(models.map((model) => model?.instanceId));
     },
-    [latestChat, codexRefusal],
+    [latestChat, refusalOn],
   );
 
   const send = useCallback(
@@ -518,8 +529,9 @@ export function useChat(
       if (!trimmed && !options.images?.length && !options.files?.length) return false;
       // A model pick on its way: the message waits for it below, and is checked for the model it lands on.
       const picking = pickLanding();
-      if (picking === null && latestChat()?.model.instanceId === CODEX_BOTS_INSTANCE_ID) {
-        const refusal = await codexRefusal();
+      if (picking === null) {
+        const asked = refusalOn([latestChat()?.model.instanceId]);
+        const refusal = asked === null ? null : await asked;
         if (refusal !== null) {
           toast({ type: "error", title: refusal });
           return false;
@@ -627,7 +639,7 @@ export function useChat(
       toast({ type: "error", title: `Couldn't ${dispatch === "queue" ? "queue" : "send"} it: ${reason}` });
       return false;
     },
-    [environmentId, threadId, latestChat, isBot, botSlug, unsent, pickLanding, codexRefusal, afterPick],
+    [environmentId, threadId, latestChat, isBot, botSlug, unsent, pickLanding, refusalOn, afterPick],
   );
 
   /**

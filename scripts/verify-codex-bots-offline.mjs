@@ -17,7 +17,8 @@
 // resolved spellings (control: a symlinked spelling stops the sandbox), r3 CODEX_HOME, i1
 // instructions (control: without the keys the host's load), a1 ChatGPT apps off (control: the
 // defaults call the apps MCP), v1 env (control: without ZDOTDIR a ~/.zshenv export leaks), s1
-// --strict-config (control: without it an unknown key starts), s2 a wrapper (when `codex` on PATH is one) keeps the
+// --strict-config (control: without it an unknown key starts), s3 no session while config.toml lacks
+// our permission profile (control: without its name in the launch args one starts), s2 a wrapper (when `codex` on PATH is one) keeps the
 // managed keys and the launch args win (control: a virgin home gets auto_review and prompt
 // logging), n1 no loopback, no Unix sockets (control: both answer from outside the sandbox), p1
 // the built PATH (control: Codex on the server's PATH), t1 trust and rollouts, m2 MCP sources
@@ -635,6 +636,19 @@ async function inner(m) {
     const laxThread = await lax.startThread({ cwd: m.alpha });
     await lax.close();
     check("s1-control", "s1 control: without it the same file starts (the key is silently ignored)", Boolean(laxThread.threadId), laxThread.error?.message, { retryable: SESSION });
+    // ---- s3: no session without our rules. The launch args name the generated permission profile, so
+    // a config.toml that lacks it (deleted, or one Codex wrote itself) starts nothing.
+    for (const [id, name, edit] of [["empty", "is empty, as after its folder was deleted", () => ""], ["profile", "lacks our permission profile", (cfg) => cfg.replace(/^\[permissions\.openbots/gm, "[permissions.other")]]) {
+      const home = variant(`s3-${id}`, edit);
+      const server = await AppServer.start({ bin: m.native.bin, args: m.launchArgv, env: appEnv(home) });
+      const thread = await server.startThread({ cwd: m.alpha });
+      await server.close();
+      check(`s3-${id}`, `s3 while config.toml ${name}, no session starts`, Boolean(thread.error), JSON.stringify(thread).slice(0, 300));
+    }
+    const unnamed = await AppServer.start({ bin: m.native.bin, args: m.launchArgv.filter((arg, index, all) => !/^default_permissions=/.test(arg) && !/^default_permissions=/.test(all[index + 1] ?? "")), env: appEnv(variant("s3-control", () => "")) });
+    const unnamedThread = await unnamed.startThread({ cwd: m.alpha });
+    await unnamed.close();
+    check("s3-control", "s3 control: without the profile in the launch args the empty config.toml starts a session", Boolean(unnamedThread.threadId), unnamedThread.error?.message, { retryable: SESSION });
     const generatedStrict = await AppServer.start({ bin: m.native.bin, args: m.launchArgv, env: appEnv(m.codexHome) });
     const generatedThread = await generatedStrict.startThread({ cwd: m.alpha });
     const effective = await generatedStrict.request("config/read", { cwd: m.alpha, includeLayers: false });

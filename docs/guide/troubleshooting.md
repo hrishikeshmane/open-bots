@@ -461,6 +461,19 @@ On Ubuntu with its user-namespace restriction on (the default), setup prints the
 [Ubuntu: AppArmor blocks the sandbox](#ubuntu-apparmor-blocks-the-sandbox) instead, which puts the
 same copies in the same folder (but see the next section: on that road every command still fails today).
 
+## A Bot says its safety settings are missing or changed
+
+What a Bot may do on your computer is written in `~/.openbots/claude-bots/settings.json`. If that file is
+gone, or a rule OpenBots wrote is missing from it, your Claude Bots start nothing: not from a chat, a
+routine, a group chat or a channel. The message stays in the chat, with **Try again**.
+
+- **The file or its folder was deleted.** OpenBots writes it again by itself, usually within a minute.
+  Then press **Try again**.
+- **The file was changed.** OpenBots leaves it as it is. Choose **Set up** in Settings › Models and
+  usage › Claude: it puts OpenBots' rules back and keeps what you added.
+
+A routine that came due meanwhile says it failed, and runs at its next time.
+
 ## Codex Bots are stopped
 
 **`openbots status` or the app says "Codex Bots are stopped: /usr/bin/bwrap is 0.9.0, older than

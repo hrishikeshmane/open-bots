@@ -11,6 +11,7 @@ import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
 
 import { latestRunCodexFailure } from "./codexTurnFailure.ts";
 import { withoutSenderNote } from "./copy.ts";
+import { latestRunGateStop } from "./gateStop.ts";
 import { isoOrNull } from "./time.ts";
 import type { ModelRef, ThreadPreview } from "./types.ts";
 import { modelRefOf } from "./modelSelection.ts";
@@ -191,8 +192,10 @@ export function latestRunCompletion(runs: ReadonlyArray<{ readonly completedAt?:
 export function toThreadPreview(
   projection: Pick<OrchestrationV2ThreadProjection, "messages"> & Partial<Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">>,
 ): ThreadPreview | null {
-  // The shell row says only "interrupted" for a Codex run the launcher stopped as failed (codexTurnFailure.ts).
-  const codexRunFailure = projection.runs && projection.turnItems ? latestRunCodexFailure({ runs: projection.runs, turnItems: projection.turnItems }) : null;
+  // The shell row says only "interrupted" for a Codex run the launcher stopped as failed (codexTurnFailure.ts),
+  // and "completed" for one the Bots' gate stopped (gateStop.ts).
+  const ran = projection.runs && projection.turnItems ? { runs: projection.runs, turnItems: projection.turnItems } : null;
+  const runFailure = ran === null ? null : (latestRunCodexFailure(ran) ?? latestRunGateStop(ran));
   const unsent = new Set((projection.runs ?? []).filter((run) => run.status === "queued").map((run) => run.userMessageId));
   for (let index = projection.messages.length - 1; index >= 0; index -= 1) {
     const message = projection.messages[index]!;
@@ -207,7 +210,7 @@ export function toThreadPreview(
       at: isoOrNull(message.updatedAt),
       fromUser: message.role === "user" && message.createdBy === "user",
       streaming: message.streaming,
-      ...(codexRunFailure === null ? {} : { codexRunFailure }),
+      ...(runFailure === null ? {} : { runFailure }),
     };
   }
   return null;
@@ -216,5 +219,5 @@ export function toThreadPreview(
 /** True when two previews read the same (so atoms can keep their last value). */
 export function samePreview(a: ThreadPreview | null, b: ThreadPreview | null): boolean {
   if (a === null || b === null) return a === b;
-  return a.messageId === b.messageId && a.role === b.role && a.text === b.text && a.at === b.at && a.fromUser === b.fromUser && a.streaming === b.streaming && (a.codexRunFailure?.runId ?? null) === (b.codexRunFailure?.runId ?? null);
+  return a.messageId === b.messageId && a.role === b.role && a.text === b.text && a.at === b.at && a.fromUser === b.fromUser && a.streaming === b.streaming && (a.runFailure?.runId ?? null) === (b.runFailure?.runId ?? null);
 }

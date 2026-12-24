@@ -9,7 +9,7 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import { buildTasks, type DoneTask, type Tasks, type WaitingTask, type WorkingTask } from "@open-bots/bot-kit/tasks";
-import type { ThreadId } from "@open-bots/t3-adapter";
+import { withRunFailure, type ThreadId } from "@open-bots/t3-adapter";
 import { SELF_ANSWER_GRACE_MS, signInName } from "@open-bots/bot-kit/chat";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
@@ -177,7 +177,8 @@ export function useTasks(): Tasks & { readonly ready: boolean; readonly settled:
       now: Date.now(),
       timeZone: zone,
       bots: directory.records.map((record) => ({ slug: record.slug, name: names.get(record.slug) ?? record.slug, projectId: record.project?.id ?? null, homeThreadId: record.homeThread?.id ?? null })),
-      chats: shell?.threads ?? [],
+      // A failure the shell can't say, as the sidebar reads it (the same chat back where there is none).
+      chats: (shell?.threads ?? []).map((thread) => withRunFailure(thread, environmentId === null ? null : cachedPreview(environmentId, thread.id)?.runFailure)),
       preview: (threadId) => (environmentId === null ? undefined : cachedPreview(environmentId, threadId)),
       handoffs: open.status === "ready" ? open.records : null,
       held,

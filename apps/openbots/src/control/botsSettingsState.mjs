@@ -86,12 +86,15 @@ export function botsModelsInfo(settings, { env = process.env } = {}) {
   return available.length > 0 ? { restricted: true, available, source: "modelOverrides", hostHaiku } : { restricted: false, available: [], source: null, hostHaiku };
 }
 
+/** The bots settings as they are now (readJson), for a report: `value: null` when the Bots aren't set up, and their config dir is never made by looking. */
+export const readBotsSettings = (paths) => (fs.existsSync(paths.claudeBotsDir) ? readJson(paths.claudeBotsDir, [SETTINGS_FILE], { makeRoot: false }) : { value: null, invalid: false });
+
 /**
  * `botsModelsInfo` of the bots settings as they are now (an unreadable or missing file: unrestricted),
  * for the limits worker's model guard (limits/models.mjs).
  */
 export function readBotsModels(paths, { env = process.env } = {}) {
-  const settings = fs.existsSync(paths.claudeBotsDir) ? readJson(paths.claudeBotsDir, [SETTINGS_FILE]).value : null;
+  const settings = readBotsSettings(paths).value;
   return botsModelsInfo(settings, { env });
 }
 
@@ -124,7 +127,7 @@ export const UNSANDBOXED_CONNECTORS_CONFIRM = "full-access-to-every-connected-ap
 export function connectorSandboxPolicy(paths, { env = process.env, options = readOptions(paths.controlDir) } = {}) {
   const sandbox = botsSandboxSupport(paths, { env });
   // Hand-kept settings that run commands outside the sandbox: with any, it does not count as on.
-  const settings = fs.existsSync(paths.claudeBotsDir) ? readJson(paths.claudeBotsDir, [SETTINGS_FILE]).value : null;
+  const settings = readBotsSettings(paths).value;
   const escapes = sandboxEscapes(settings);
   const sandboxed = sandbox.available && options.sandbox === "required" && escapes.length === 0;
   const unsandboxedOptIn = options.unsandboxedConnectors === true;
@@ -176,10 +179,10 @@ export function uncoveredBotFolders(paths) {
  * MAX_SETTINGS_BYTES) is reported as `problem` instead of thrown, so a Bot cannot brick
  * `ensure` (and with it the policy) by growing or replacing one of these files.
  */
-export function readJson(root, segments, { allowDot = false } = {}) {
+export function readJson(root, segments, { allowDot = false, makeRoot = true } = {}) {
   let raw;
   try {
-    raw = readManaged(root, segments, { maxBytes: MAX_SETTINGS_BYTES, allowDot });
+    raw = readManaged(root, segments, { maxBytes: MAX_SETTINGS_BYTES, allowDot, makeRoot });
   } catch (error) {
     if (!(error instanceof GuardError)) throw error;
     return { value: null, invalid: false, problem: `${segments.join("/")}: ${error.message}` };

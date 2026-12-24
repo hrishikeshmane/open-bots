@@ -854,7 +854,7 @@ export async function setUpBots(ctx, paths, { changes, refresh = false, probe = 
     const stored = Array.isArray(instance?.environment) ? instance.environment : [];
     // Less what the owner's Claude Code settings dropped (nothing is judged dropped while those can't be read).
     const kept = withoutStaleProviderEnvironment(stored, environment, owner === null ? new Set() : readOwnerProviderNames(paths.controlDir));
-    const inPlace = instance?.driver === "claudeAgent" && instance?.enabled !== false && instance?.config?.homePath === info.configDir;
+    const inPlace = instance?.driver === "claudeAgent" && instance?.enabled !== false && instance?.config?.homePath === info.configDir && instance?.config?.launchArgs === kit.botsLaunchArgs(info.configDir);
     const configured =
       inPlace &&
       kept.length === stored.length &&

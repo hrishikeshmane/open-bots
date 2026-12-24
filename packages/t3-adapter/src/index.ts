@@ -48,7 +48,7 @@ export { DEFAULT_EFFORT_ID, effortValue, withEffort } from "./modelSelection.ts"
 export { rankModelPickerSearch, type ModelPickerSearchableModel } from "./client-runtime/model-search.ts";
 export { sortAccessClients, toAccessClient, type AccessClientView, type AccessDeviceKind, type AccessView, type OpenLinkView, type SignedInNow } from "./access.ts";
 export { TERMINAL_RUN_STATUSES, type ThreadItemView, type ThreadQuestionView, type ThreadView } from "./threadView.ts";
-export { withCodexRunFailure, type CodexRunFailure } from "./codexTurnFailure.ts";
+export { withRunFailure, type RunFailure } from "./codexTurnFailure.ts";
 export { heldEditText, type AllowEdit, type AllowEditAsk } from "./heldEdits.ts";
 export { botRuntimeModeRefusal, checkApprovalDecision, checkCodexApproval, checkQuestionAnswers, redirectPlan, type ApprovalResponseInput, type RedirectPlan } from "./thread.ts";
 export { EDIT_GRANT_INSTANCE_ID, EditGrants, editGrantCandidate, editGrantEnded, editGrantKey, editGrantStart, heldGrant, type EditGrant } from "./editGrant.ts";

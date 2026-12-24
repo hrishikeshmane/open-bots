@@ -599,6 +599,7 @@ export function homePointers({ env = process.env, home, serverHome }) {
  * sandbox write only the resolved `claude-<uid>`, and through a symlinked home spelling
  * (`/home/u` -> `/local/home/u`) that file cannot be made: every Bash command then ends "Exit code 1
  * … no such file or directory: …/cwd-<id>" after it ran (fresh-install QA NEW-1, verify:bots-offline (a)).
+ * `settingsId`: the Bots' gate's id (botsGate.mjs), so that a new one makes the server start their sessions again.
  */
 export function botsProviderEnvironment(options = {}) {
   const { value } = botsPath(options);
@@ -606,7 +607,7 @@ export function botsProviderEnvironment(options = {}) {
   const tmp = botTmp === null ? [] : [{ name: "TMPDIR", value: botTmp }, { name: "CLAUDE_CODE_TMPDIR", value: botTmp }];
   const login = { name: OWNER_LOGIN_ENV, value: ownerLoginStore({ env: options.env, home: options.home, platform: options.platform }) };
   const scrub = (options.platform ?? process.platform) === "darwin" ? [{ name: SUBPROCESS_SCRUB_ENV, value: "1" }] : [];
-  return [...(value === "" ? [] : [{ name: "PATH", value }]), ...homePointers(options), ...providerExtraEnvironment(options.env), ...tmp, login, ...scrub];
+  return [...(value === "" ? [] : [{ name: "PATH", value }]), ...homePointers(options), ...providerExtraEnvironment(options.env), ...tmp, login, ...scrub, ...(typeof options.settingsId === "string" ? [{ name: "OPEN_BOTS_SETTINGS_ID", value: options.settingsId }] : [])];
 }
 
 /**
