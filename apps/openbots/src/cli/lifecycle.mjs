@@ -213,6 +213,13 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
   // A server of this install whose supervisor died still holds its port: stop it (stopUnlocked
   // finds it through state.json, which clearRunFiles would remove).
   if (orphanedT3(cli) !== null) await stopUnlocked(cli);
+  // One that could not be ended still has the chats' database open, whatever port this start would take.
+  const left = orphanedT3(cli);
+  if (left !== null) {
+    const port = Number(new URL(readState(cli)?.t3Url ?? cli.t3Url).port);
+    const holds = portHolder(port)?.startsWith(`pid ${left.pid},`) ? ` and holds port ${port}` : "";
+    cli.die(`this install's server from before (pid ${left.pid}) could not be stopped: it still runs${holds}, so no second one was started`, "SERVER_NOT_STOPPED");
+  }
   clearRunFiles(cli);
   const webRoot = cli.values["no-web"] ? null : path.resolve(cli.values["web-root"] ?? DEFAULT_WEB_ROOT);
   if (webRoot !== null && !fs.existsSync(path.join(webRoot, "index.html"))) {
@@ -438,7 +445,12 @@ export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
         while (Date.now() < deadline && runs()) await sleep(250);
         if (!runs()) break;
       }
-      cli.say(runs() ? leftWords([orphan.pid], orphan.pgid) : `stopped an orphaned server (pid ${orphan.pid})`);
+      if (runs()) {
+        // Said, never "stopped"; its record stays, so the next command still finds it.
+        cli.say(leftWords([orphan.pid], orphan.pgid));
+        return;
+      }
+      cli.say(`stopped an orphaned server (pid ${orphan.pid})`);
     } else if (!quietIfStopped) {
       cli.say("not running");
     }
@@ -485,8 +497,13 @@ export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
     termMs: signalled.SIGTERM === undefined ? null : (signalled.SIGKILL ?? settled) - signalled.SIGTERM,
     killMs: signalled.SIGKILL === undefined ? null : settled - signalled.SIGKILL,
   };
-  clearRunFiles(cli);
   cli.clearLive();
+  if (orphan && isRecorded(lookAt(orphan.pid), orphan.start)) {
+    // Its server could not be ended: as above.
+    cli.say(leftWords([orphan.pid], pid));
+    return;
+  }
+  clearRunFiles(cli);
   cli.say("OpenBots stopped");
   if (left === null || left.length > 0) cli.say(leftWords(left, pid));
   cli.saidStopped = pid;

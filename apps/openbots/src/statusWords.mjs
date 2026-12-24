@@ -20,6 +20,7 @@ export const STATUS_WORDS = Object.freeze({
   SERVER_NOT_RUNNING: "Start OpenBots: `openbots start` (`openbots status` says what is up).",
   NOTHING_TO_RESTART: "Start it first: `openbots start`.",
   SERVER_UNHEALTHY: "Read `openbots logs`, then `openbots restart`.",
+  SERVER_NOT_STOPPED: "Stop the process the message names (`kill -9 <pid>`; if it stays, restart the computer), then run `openbots start`.",
   SERVER_COMMAND_FAILED: "Run the command again with `--verbose`, and read `openbots logs`.",
   DISK_FULL: "Free up some space on the disk the message names, then run the command again (`openbots status` says how much is left).",
   SETTINGS_SET_ASIDE: "OpenBots kept the cut file beside it (`<name>.cut-<time>`, named in the message; `openbots status` and Settings › Advanced › Diagnostics name it until it's gone) and started on its defaults: set your Bots up again in the app, copy back anything else you need from that file, then delete it.",
