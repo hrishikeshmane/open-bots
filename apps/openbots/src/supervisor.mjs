@@ -244,7 +244,8 @@ function closeAll(exitCode) {
   void computerHost?.close().catch((error) => note(`could not close the computer host: ${error?.message ?? error}`));
   const done = () => {
     try {
-      fs.rmSync(statePath, { force: true });
+      // A server that is still there after SIGKILL keeps its record: the next command finds it by that.
+      if (child === null) fs.rmSync(statePath, { force: true });
       fs.rmSync(config.pidFile, { force: true });
     } finally {
       process.exit(exitCode);

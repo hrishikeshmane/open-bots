@@ -425,7 +425,7 @@ describe("update.mjs: switch, restart, roll back", () => {
         check: () => check,
         confirm: async () => confirm,
         running: () => running,
-        restart: (v) => log.push(`restart ${v}`),
+        restart: (v) => (log.push(`restart ${v}`), null),
         healthy: async (v) => healthy(v),
       },
     };
@@ -458,6 +458,19 @@ describe("update.mjs: switch, restart, roll back", () => {
     assert.match(log.join("\n"), /didn't come up within 2 minutes: going back to 1\.0\.0/);
     assert.equal(log.at(-1), "OpenBots 1.0.0 is running again (1.1.1 didn't come up)".replace("1.1.1", "1.1.0"));
     assert.deepEqual([readInstall(layout).version, readInstall(layout).previous], ["1.0.0", "1.1.0"]);
+  });
+
+  it("what ran could not be stopped: the version it is stays current, both stay installed, and it says so", async () => {
+    const layout = layoutFor();
+    install(layout, ["0.9.0", "1.0.0"]);
+    switchCurrent(layout, "1.0.0");
+    const { log, options } = steps(layout, "1.1.0");
+    const stuck = { ...options, restart: (v) => (log.push(`restart ${v}`), 4242), healthy: () => assert.fail("nothing to wait for") };
+    await assert.rejects(runUpdate(stuck), (error) => error.word === "SERVER_NOT_STOPPED" && /OpenBots 1\.0\.0 \(pid 4242\) did not stop: it still runs, so it was not updated\. 1\.0\.0 stays current/.test(error.message));
+    assert.equal(currentVersion(layout), "1.0.0");
+    assert.equal(readInstall(layout).version, "1.0.0");
+    assert.deepEqual(log.filter((line) => line.startsWith("restart")), ["restart 1.1.0"]);
+    assert.deepEqual(fs.readdirSync(appPaths(layout).versionsDir).sort(), ["0.9.0", "1.0.0", "1.1.0"], "nothing is pruned from under it");
   });
 
   it("a server that fails its checksum (an async install step) leaves the current version current and running", async () => {

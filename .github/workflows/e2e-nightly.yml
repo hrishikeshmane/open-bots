@@ -298,7 +298,7 @@ jobs:
       # Which process a recorded pid is comes from ps here: a leftover server is stopped, a bystander never.
       - name: Only its own processes are stopped
         if: matrix.suite == 'mcp-pins'
-        run: node --import ./apps/openbots/test/standInPath.mjs --test apps/openbots/test/ownProcess.test.mjs apps/openbots/test/leftoverServer.test.mjs apps/openbots/test/processGroup.test.mjs apps/openbots/test/pidFile.test.mjs
+        run: node --import ./apps/openbots/test/standInPath.mjs --test apps/openbots/test/ownProcess.test.mjs apps/openbots/test/leftoverServer.test.mjs apps/openbots/test/stopFailed.test.mjs apps/openbots/test/processGroup.test.mjs apps/openbots/test/pidFile.test.mjs
       # On PATH as a person has it: the server's PATH is where the launcher finds it (bots-offline's (p)).
       - name: Claude Code, checked
         run: |

@@ -290,6 +290,7 @@ function prune(layout, keep, runningVersion) {
  * The update itself, its steps injected (tests drive it): `fetch()`, `install(release)` (the
  * server's runtime and the release; it may be async),
  * `check(version)` (the new version's `setup --check`), `restart(version)`, `healthy(version, ms)`,
+ * (`restart` answers the pid of what ran before when it could not be stopped, else null: then `from` stays current and nothing is pruned.)
  * `confirm()`, `runningVersion()` (the installed version the running supervisor is, else null). Returns `{ outcome: "current" | "refused" | "switched" | "updated" | "rolled-back", from, to }` (`refused`: the same version with other files).
  */
 export async function runUpdate({ layout, say, fetch, install, check, restart, healthy, confirm, running, runningVersion = () => null }) {
@@ -326,7 +327,12 @@ export async function runUpdate({ layout, say, fetch, install, check, restart, h
     prune(layout, [to, from], runningVersion);
     return { outcome: "switched", from, to };
   }
-  restart(to);
+  const stuck = restart(to) ?? null;
+  if (stuck !== null) {
+    switchCurrent(layout, from);
+    writeInstall(layout, { version: from, previous: to });
+    throw Object.assign(new Error(`OpenBots ${from} (pid ${stuck}) did not stop: it still runs, so it was not updated. ${from} stays current; ${to} is installed beside it`), { word: "SERVER_NOT_STOPPED" });
+  }
   if (await healthy(to, UPDATE_HEALTHY_MS)) {
     prune(layout, [to, from], runningVersion);
     say(`OpenBots ${from} -> ${to}: ${to} is up (${from} is kept for a rollback)`);

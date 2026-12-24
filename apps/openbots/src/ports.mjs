@@ -261,14 +261,14 @@ const and = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -
  * another program. Pick free ports with --port, …". `during`: taken while it started, after which
  * everything it started was stopped.
  */
-export function busyPortsMessage(busy, { during = false } = {}) {
+export function busyPortsMessage(busy, { during = false, stopped = "everything this start began is stopped" } = {}) {
   const what = (entry) => `${entry.port} (the ${entry.label}${entry.holder ? `; ${entry.holder}` : ""})`;
   const inUse = busy.filter((entry) => entry.code === "EADDRINUSE");
   const parts = [];
   if (inUse.length === 1) parts.push(`Port ${what(inUse[0])} ${during ? "was taken by another program while OpenBots started" : "is in use by another program"}.`);
   if (inUse.length > 1) parts.push(`Ports ${and(inUse.map(what))} ${during ? "were taken by other programs while OpenBots started" : "are in use by other programs"}.`);
   for (const entry of busy.filter((each) => each.code !== "EADDRINUSE")) parts.push(`Port ${what(entry)} can't be opened here (${entry.code}).`);
-  if (during) parts.push("Everything this start began is stopped.");
+  if (during) parts.push(`${stopped[0].toUpperCase()}${stopped.slice(1)}.`);
   parts.push(`Pick free ports with ${PORT_CHOICES}.`);
   return parts.join(" ");
 }

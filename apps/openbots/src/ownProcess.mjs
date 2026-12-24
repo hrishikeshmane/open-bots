@@ -116,6 +116,16 @@ function everyProcess({ run = spawnSync, procRoot = "/proc" } = {}) {
     });
 }
 
+/** The processes in group `pgid` that still run (one that ended and isn't collected yet doesn't), as `lookAt` gives them; null when it can't be told. */
+export function groupProcesses(pgid, options = {}) {
+  const all = everyProcess(options);
+  if (all === null) return null;
+  return all
+    .filter((each) => each.pgid === pgid && !each.ended)
+    .map((each) => lookAt(each.pid, options))
+    .filter((seen) => seen !== null && seen.pgid === pgid);
+}
+
 /**
  * Whether the process group `leader` is the one our supervisor (or sidecar) made for itself (it is
  * started `detached`: a session and a group of its own) and everyone in it was started by it: true,

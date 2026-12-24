@@ -482,6 +482,10 @@ where the code holds it today.
   the record keeps when it began beside the pid, both are read again right before each signal, and a
   group is signalled only when everyone in it was started by ours. Never by a command line that merely
   names our folder: someone's editor or `tail` does too.
+- **A stop says whether all of ours is gone, and what deletes, switches versions or starts another one
+  goes on only then** (`cli/lifecycle.mjs` `stopUnlocked`, `control/executorSidecar.mjs`). Why:
+  `uninstall` and `reset` deleted files a server that would not end still had open. What is left keeps
+  a record (`leftBehind.mjs`), so the next command finds it.
 - **A file another process reads is replaced whole, by rename** (`pidFile.mjs` `writeWhole`, or
   `fsguard.mjs` `writeManaged` inside a managed root), and so is one the next start reads. Why: a file
   rewritten in place can be read empty, and a full disk mid-write left a cut server `settings.json`

@@ -6,6 +6,8 @@ import { findOnPath } from "../control/sandbox.mjs";
 import { stopManagedExecutor } from "../executorCli.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion } from "../install.mjs";
 import { DEFAULT_WEB_ROOT, PACKAGED } from "../kit.mjs";
+import { isRecorded, lookAt } from "../ownProcess.mjs";
+import { ourProcess } from "../pidFile.mjs";
 import { busyPorts, busyPortsMessage } from "../ports.mjs";
 import { phoneUrl } from "../remoteCli.mjs";
 import { installServerRuntime } from "../runtime.mjs";
@@ -17,9 +19,23 @@ import { wordOf } from "../statusWords.mjs";
 import { runUninstall, uninstallPlan } from "../uninstall.mjs";
 import { fetchRelease, nothingToUpdateWords, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionLauncher, versionSpec } from "../update.mjs";
 import { wslInfo, wslRefusal } from "../wsl.mjs";
-import { askYes, chooseFirstStartPorts, locked, managedService, ownEnvironmentId, readPid, refuseConflictingPorts, remoteCli, runningNow, sleep, supervisorAlive, t3Cli, t3Connection } from "./context.mjs";
-import { orphanedT3, serviceCli, startUnlocked, stopUnlocked } from "./lifecycle.mjs";
+import { askYes, chooseFirstStartPorts, locked, managedService, ownEnvironmentId, readPid, refuseConflictingPorts, remoteCli, runningNow, serviceRecord, sleep, supervisorAlive, t3Cli, t3Connection } from "./context.mjs";
+import { dieNotStopped, orphanedT3, serviceCli, startUnlocked, stopUnlocked } from "./lifecycle.mjs";
 import { setupPairing, verifyPairTargets } from "./pairing.mjs";
+
+/** The installed version that runs, a server left by a supervisor that died included (its files are never pruned from under it), or null. */
+export function runningVersion(cli) {
+  const pid = readPid(cli);
+  const leader = supervisorAlive(cli, pid) ? pid : (orphanedT3(cli)?.leader ?? null);
+  return leader === null ? null : supervisorVersion(cli.layout, leader);
+}
+
+/** Runs `restart()`; the pid of the supervisor or server that ran before when that very process still runs after it, else null. */
+export function stillRunsAfter(cli, restart) {
+  const before = [ourProcess(readPid(cli), path.join(cli.layout.runDir, "supervisor.json")), orphanedT3(cli)].filter((seen) => seen !== null);
+  restart();
+  return before.find((seen) => isRecorded(lookAt(seen.pid), seen.start))?.pid ?? null;
+}
 
 export async function runInstall(cli, command) {
   switch (command) {
@@ -163,10 +179,7 @@ export async function runInstall(cli, command) {
           say: cli.say,
           running: () => supervisorAlive(cli, readPid(cli)),
           // What runs, whatever `current` says: its version and runtime are never pruned from under it.
-          runningVersion: () => {
-            const pid = readPid(cli);
-            return supervisorAlive(cli, pid) ? supervisorVersion(cli.layout, pid) : null;
-          },
+          runningVersion: () => runningVersion(cli),
           // Checked (sha256, links, version, SHA256SUMS) before any of it or npm runs.
           fetch: () =>
             release === null
@@ -188,7 +201,7 @@ export async function runInstall(cli, command) {
             return askYes("  Restart now? [Y/n] ", true);
           },
           // The new launcher restarts it: its supervisor, its web app (through the service when there is one).
-          restart: (version) => void spawnSync(process.execPath, [launcherOf(version), "restart", "--quiet"], { stdio: "inherit", env: process.env }),
+          restart: (version) => stillRunsAfter(cli, () => spawnSync(process.execPath, [launcherOf(version), "restart", "--quiet"], { stdio: "inherit", env: process.env })),
           // Up, and the supervisor is that very version's (a supervisor of unknown version is not).
           // Ctrl-C while waiting counts as "didn't come up": the update rolls back instead of leaving it half-switched.
           healthy: async (version, timeoutMs) => {
@@ -238,17 +251,22 @@ export async function runInstall(cli, command) {
           // Stopped by hand first, so the cron watchdog can't start it again before its lines go.
           markStopped(cli.layout.runDir, true);
           // The Tailscale Serve mapping this install made goes too (as at a stop): nothing would answer it.
-          await remoteCli(cli).releaseForStop();
+          const phone = await remoteCli(cli).releaseForStop();
+          // Nothing is removed while anything of ours runs: it has these files open, and the command and the record are what finds it again.
+          const until = `until \`openbots start\`${serviceRecord(cli) === null ? "" : " or the next boot"}`;
+          const refuse = (pids, who) => dieNotStopped(cli, pids, "nothing was removed", { who, done: `Already done: OpenBots is marked as stopped, so nothing starts it again ${until}${phone === null ? "" : `; its phone URL is off${phone.back ? " until then" : ""}`}` });
           // Through the service manager when one runs it, and said as `openbots stop` says it: it read "not running" right after.
           let stopped = false;
           if (managedService(cli)) {
             const before = supervisorAlive(cli, readPid(cli)) ? readPid(cli) : null;
-            await serviceCli(cli).through("stop").catch(() => {});
+            await serviceCli(cli, { throwing: true }).through("stop").catch(() => {});
             stopped = before !== null && !supervisorAlive(cli, before);
             if (stopped && cli.saidStopped !== before) cli.say("OpenBots stopped");
           }
-          await locked(cli, () => stopUnlocked(cli, { quietIfStopped: stopped }));
-          await stopManagedExecutor(cli.layout, cli.verbose ? cli.say : () => {});
+          const server = await locked(cli, () => stopUnlocked(cli, { quietIfStopped: stopped }));
+          if (!server.gone) refuse(server.pids);
+          const apps = await stopManagedExecutor(cli.layout, cli.verbose ? cli.say : () => {});
+          if (!apps.gone) refuse(apps.pids, "the vault for connected apps");
         },
         removeService: () => serviceCli(cli).uninstall(),
       });

@@ -12,6 +12,7 @@ import { cleanEnv } from "../env.mjs";
 import { stopManagedExecutor } from "../executorCli.mjs";
 import { keepAwakeWorks } from "../keepAwake.mjs";
 import { DEFAULT_WEB_ROOT, PACKAGED } from "../kit.mjs";
+import { endLeft, settleAndNote, stillLeft } from "../leftBehind.mjs";
 import { checkListener, processGroup } from "../listener.mjs";
 import { APP_DIR, ensureDirs, hardenStateTree, homeShort } from "../paths.mjs";
 import { endsWithArgs, isRecorded, lookAt, signalOurs } from "../ownProcess.mjs";
@@ -22,7 +23,7 @@ import { clearRestartIntent, markRestartIntent } from "../restartIntent.mjs";
 import { pruneRuntimes } from "../runtime.mjs";
 import { createServerGuard } from "../serverGuard.mjs";
 import { markStopped, stopMarked } from "../service.mjs";
-import { leftWords, settleGroup } from "../processGroup.mjs";
+import { leftWords } from "../processGroup.mjs";
 import { createServiceCli } from "../serviceCli.mjs";
 import { stepLine } from "../statusWords.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../t3Settings.mjs";
@@ -212,13 +213,11 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
   }
   // A server of this install whose supervisor died still holds its port: stop it (stopUnlocked
   // finds it through state.json, which clearRunFiles would remove).
-  if (orphanedT3(cli) !== null) await stopUnlocked(cli);
-  // One that could not be ended still has the chats' database open, whatever port this start would take.
-  const left = orphanedT3(cli);
-  if (left !== null) {
-    const port = Number(new URL(readState(cli)?.t3Url ?? cli.t3Url).port);
-    const holds = portHolder(port)?.startsWith(`pid ${left.pid},`) ? ` and holds port ${port}` : "";
-    cli.die(`this install's server from before (pid ${left.pid}) could not be stopped: it still runs${holds}, so no second one was started`, "SERVER_NOT_STOPPED");
+  // The same for anything else a stop left.
+  if (orphanedT3(cli) !== null || stillLeft(cli.layout.runDir).length > 0) {
+    const stopped = await stopUnlocked(cli, { quietIfStopped: true });
+    // One that could not be ended still has the chats' database open, whatever port this start would take.
+    if (!stopped.gone) dieNotStopped(cli, stopped.pids, "no second one was started", { who: "this install's server from before" });
   }
   clearRunFiles(cli);
   const webRoot = cli.values["no-web"] ? null : path.resolve(cli.values["web-root"] ?? DEFAULT_WEB_ROOT);
@@ -296,16 +295,17 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
   if (!started.env) {
     // Never leave a half-started install behind (a supervisor on the web and launcher ports, a
     // server restarting on a taken one): stop all of it; die() puts back the ports it had before.
-    await stopUnlocked(cli);
+    const stopped = await stopUnlocked(cli);
+    const all = stopped.gone ? "everything this start began is stopped" : `what this start began could not all be stopped${stopped.pids === null ? "" : ` (pid ${stopped.pids.join(", ")} still runs)`}`;
     const { problem } = started;
     if (problem?.ports.length > 0) {
-      cli.die(busyPortsMessage(problem.ports.map((entry) => ({ ...entry, holder: portHolder(entry.port) })), { during: true }), "PORT_BUSY");
+      cli.die(busyPortsMessage(problem.ports.map((entry) => ({ ...entry, holder: portHolder(entry.port) })), { during: true, stopped: all }), "PORT_BUSY");
     }
     if (problem?.other.length > 0) {
-      cli.die(`the ${problem.other[0].label} did not start (${problem.other[0].message}); everything this start began is stopped. See ${cli.supervisorLog}`, "SERVER_UNHEALTHY");
+      cli.die(`the ${problem.other[0].label} did not start (${problem.other[0].message}); ${all}. See ${cli.supervisorLog}`, "SERVER_UNHEALTHY");
     }
     const why = started.timedOut ? `did not become healthy in ${START_TIMEOUT_MS / 60_000} minutes` : "stopped while starting";
-    cli.die(`the server ${why}; everything this start began is stopped. See ${cli.serverLog} and ${cli.supervisorLog}`, "SERVER_UNHEALTHY");
+    cli.die(`the server ${why}; ${all}. See ${cli.serverLog} and ${cli.supervisorLog}`, "SERVER_UNHEALTHY");
   }
   cli.beforeDie.splice(cli.beforeDie.indexOf(restorePorts), 1);
   // OpenBots' own version and the page a person opens (the web app; the server's address without
@@ -429,7 +429,25 @@ export function stopTimesLine({ totalMs, remoteMs, vaultMs, serviceMs = null, st
   return `stop took ${seconds(totalMs)}: ${parts.join(", ")}`;
 }
 
-/** `quietIfStopped`: say nothing when nothing runs (`stop` through a service manager says it itself). */
+/**
+ * Ends a command whose stop left something of ours running (stopUnlocked's `pids`): names it, the
+ * port it holds, and with `so` what was therefore not done. `done`: what the command had done already.
+ */
+export function dieNotStopped(cli, pids, so, { who = "OpenBots", done = "" } = {}) {
+  const rest = `so ${so}${done === "" ? "" : `. ${done}`}`;
+  if (pids === null) cli.die(`this computer would not list ${who}'s processes, and some may still run, ${rest}`, "SERVER_NOT_STOPPED");
+  const port = Number(new URL(readState(cli)?.t3Url ?? cli.t3Url).port);
+  const holder = portHolder(port);
+  const holds = pids.some((pid) => holder?.startsWith(`pid ${pid},`)) ? ` and holds port ${port}` : "";
+  cli.die(`${who} (pid ${pids.join(", ")}) could not be stopped: it still runs${holds}, ${rest}`, "SERVER_NOT_STOPPED");
+}
+
+/**
+ * Stops this install's supervisor, its server and what they started. Resolves `{ gone, pids }`:
+ * whether all of it is gone, else the pids that still run (null when this computer can't tell). A
+ * caller that deletes, or starts another one, goes on only when it is; what is left keeps its record.
+ * `quietIfStopped`: say nothing when nothing runs (`stop` through a service manager says it itself).
+ */
 export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
   const pid = readPid(cli);
   if (!supervisorAlive(cli, pid)) {
@@ -448,14 +466,17 @@ export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
       if (runs()) {
         // Said, never "stopped"; its record stays, so the next command still finds it.
         cli.say(leftWords([orphan.pid], orphan.pgid));
-        return;
+        return { gone: false, pids: [orphan.pid] };
       }
       cli.say(`stopped an orphaned server (pid ${orphan.pid})`);
-    } else if (!quietIfStopped) {
-      cli.say("not running");
     }
+    const before = stillLeft(cli.layout.runDir);
+    const left = await endLeft(cli.layout.runDir);
+    if (left.length > 0) cli.say(leftWords(left, pid));
+    else if (before.length > 0) cli.say(`stopped what was left of it (pid ${before.map((each) => each.pid).join(", ")})`);
+    else if (!orphan && !quietIfStopped) cli.say("not running");
     clearRunFiles(cli);
-    return;
+    return { gone: left.length === 0, pids: left };
   }
   // The supervisor leads its own process group; signal the whole group.
   const signal = (name) => signalSupervisor(cli, pid, name);
@@ -472,7 +493,7 @@ export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
       // Said, never "stopped"; its run files stay, so the next command still finds it.
       cli.clearLive();
       cli.say(leftWords([pid], pid));
-      return;
+      return { gone: false, pids: [pid] };
     }
   }
   const exited = Date.now();
@@ -488,7 +509,7 @@ export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
   // settles nothing, and neither signals.
   const settling = Date.now();
   const signalled = {};
-  const left = supervisorAlive(cli, pid) ? [] : await settleGroup(pid, { onSignal: (name) => (signalled[name] = Date.now()) });
+  const left = supervisorAlive(cli, pid) ? [] : await settleAndNote(cli.layout.runDir, pid, { onSignal: (name) => (signalled[name] = Date.now()) });
   const settled = Date.now();
   cli.stopTimes = {
     supervisorMs: exited - began,
@@ -501,12 +522,13 @@ export async function stopUnlocked(cli, { quietIfStopped = false } = {}) {
   if (orphan && isRecorded(lookAt(orphan.pid), orphan.start)) {
     // Its server could not be ended: as above.
     cli.say(leftWords([orphan.pid], pid));
-    return;
+    return { gone: false, pids: [orphan.pid] };
   }
   clearRunFiles(cli);
-  cli.say("OpenBots stopped");
-  if (left === null || left.length > 0) cli.say(leftWords(left, pid));
+  const gone = left !== null && left.length === 0;
+  cli.say(gone ? "OpenBots stopped" : leftWords(left, pid));
   cli.saidStopped = pid;
+  return { gone, pids: left };
 }
 
 /**
@@ -609,7 +631,8 @@ export async function runLifecycle(cli, command) {
       }
       // The connected-apps vault goes with it: "OpenBots stopped" said it (--verbose names it).
       const vaultFrom = Date.now();
-      await stopManagedExecutor(cli.layout, cli.verbose ? cli.say : () => {});
+      const apps = await stopManagedExecutor(cli.layout, cli.verbose ? cli.say : () => {});
+      if (!apps.gone) cli.say(leftWords(apps.pids, apps.pid));
       if (cli.verbose) cli.say(stopTimesLine({ totalMs: Date.now() - began, remoteMs, vaultMs: Date.now() - vaultFrom, serviceMs, stopped: cli.stopTimes }));
       break;
     }
@@ -641,7 +664,9 @@ export async function runLifecycle(cli, command) {
       await remoteCli(cli).releaseForStop();
       await locked(cli, async () => {
         const wasRunning = supervisorAlive(cli, readPid(cli));
-        await stopUnlocked(cli);
+        const stopped = await stopUnlocked(cli);
+        // A supervisor that stays would be taken for the one this restart started.
+        if (!stopped.gone) dieNotStopped(cli, stopped.pids, "no second one was started");
         // A restart that fails after the stop leaves the install stopped: its error says so.
         // Only for this start: once it is up, a later failure (another command's `stop` meanwhile) isn't the restart's.
         const stoppedByRestart = (message) => `${String(message).replace(/[\s.:;,]*$/, ".")} This install was stopped by the restart and is not running now: \`openbots start\` starts it again on the ports it had.`;

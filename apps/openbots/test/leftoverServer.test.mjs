@@ -7,22 +7,16 @@ import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { pathToFileURL } from "node:url";
 
 import { lookAt, signalOurs, startOf } from "../src/ownProcess.mjs";
 import { ourProcess } from "../src/pidFile.mjs";
 import { freePorts } from "./freePorts.mjs";
 import { scratchDir } from "./scratch.mjs";
 import { baseEnv, cli, plantStandInServer } from "./standInServer.mjs";
+import { keepsEnv, stuckEnv } from "./stuck.mjs";
 import { until } from "./until.mjs";
 
 const BIN = path.resolve(import.meta.dirname, "..", "bin", "openbots.mjs");
-const STUCK = path.join(scratchDir("openbots-stuck-"), "stuck.mjs");
-fs.writeFileSync(STUCK, `const { kill } = process; const { now } = Date; let from = null;
-const keeps = Number(process.env.TEST_KEEPS_PID ?? 0);
-process.kill = (pid, signal) => { if (signal === 0) return kill.call(process, pid, 0); from ??= now(); return keeps === 0 || Math.abs(pid) === keeps ? true : kill.call(process, Math.abs(pid), signal); };
-Date.now = () => (from === null ? now() : from + (now() - from) * 20);
-`);
 const read = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 
 /** An install with the stand-in server as a program of its own name, as the real one is; `end()` stops what is left of it. */
@@ -44,9 +38,9 @@ async function install({ first = "" } = {}) {
     port: ports[0],
     cli: (...args) => cli(args, env),
     /** The CLI on a system that ends no process (one stuck in the kernel stays after SIGKILL), its waits 20 times as fast. */
-    stuck: (...args) => cli(args, { ...env, NODE_OPTIONS: `--import=${JSON.stringify(pathToFileURL(STUCK).href)}` }),
+    stuck: (...args) => cli(args, stuckEnv(env)),
     /** The same, but only `pid` can't be ended (a group's signal reaches its leader alone). */
-    keeps: (pid, ...args) => cli(args, { ...env, TEST_KEEPS_PID: String(pid), NODE_OPTIONS: `--import=${JSON.stringify(pathToFileURL(STUCK).href)}` }),
+    keeps: (pid, ...args) => cli(args, keepsEnv(env, pid)),
     spawn: (...args) => spawn(process.execPath, [BIN, ...args], { env, stdio: ["ignore", "pipe", "ignore"] }),
     answers: () => fetch(`http://127.0.0.1:${ports[0]}/.well-known/t3/environment`, { signal: AbortSignal.timeout(2_000) }).then((response) => response.ok, () => false),
     /** Starts it; resolves the server's process. */
@@ -138,7 +132,7 @@ describe("a server whose supervisor died", { concurrency: 3 }, () => {
       for (const args of [["start", "--no-web"], ["restart", "--no-web"], ["start", "--no-web", "--port", String(other)]]) {
         const again = await it.stuck(...args);
         assert.equal(again.status, 1, again.stdout + again.stderr);
-        assert.match(again.stderr, new RegExp(`server from before \\(pid ${server.pid}\\) could not be stopped: it still runs and holds port ${it.port}, so no second one was started`), args.join(" "));
+        assert.match(again.stderr, new RegExp(`(?:server from before|OpenBots) \\(pid ${server.pid}\\) could not be stopped: it still runs and holds port ${it.port}, so no second one was started`), args.join(" "));
         assert.match(again.stderr, /\(SERVER_NOT_STOPPED\)/);
         assert.equal(fs.readFileSync(it.stateFile, "utf8"), record, `${args.join(" ")}: the record stays`);
         assert.ok(!ended(server));

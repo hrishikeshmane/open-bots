@@ -31,6 +31,7 @@ const MAX_QUICK_FAILURES = Number.isInteger(config.maxQuickFailures) && config.m
 let child = null;
 /** When this process began: beside its pid in state.json, it says which process that is (ownProcess.mjs). */
 const sidecarStarted = startOf(process.pid);
+let childStarted = null;
 let stopping = false;
 let backoffMs = MIN_BACKOFF_MS;
 let restarts = 0;
@@ -43,7 +44,7 @@ function note(message) {
 }
 
 function writeState(extra = {}) {
-  const state = { name: config.name, sidecarPid: process.pid, sidecarStarted, childPid: child?.pid ?? null, startedAt, restarts, quickFailures, lastExit, updatedAt: new Date().toISOString(), ...extra };
+  const state = { name: config.name, sidecarPid: process.pid, sidecarStarted, childPid: child?.pid ?? null, childStarted: child === null ? null : childStarted, startedAt, restarts, quickFailures, lastExit, updatedAt: new Date().toISOString(), ...extra };
   writeWhole(config.stateFile, `${JSON.stringify(state, null, 2)}\n`);
 }
 
@@ -73,6 +74,7 @@ function launch() {
   const launchedAt = Date.now();
   startedAt = new Date(launchedAt).toISOString();
   child = spawn(config.command, config.args, { cwd: config.cwd, env, stdio: ["ignore", log, log] });
+  childStarted = child.pid === undefined ? null : startOf(child.pid);
   fs.closeSync(log);
   writeState();
   note(`started (pid ${child.pid})`);

@@ -64,7 +64,7 @@ export function serviceNodeProblem({ electron = Boolean(process.versions.electro
 
 /**
  * `ops` (from the launcher's CLI): `running()`, `waitRunning(ms)`, `waitStopped(ms)`,
- * `startDetached()`, `stopDetached()`; `ask(question, yes)` for a sudo step. `lockFile`: the
+ * `startDetached()`, `stopDetached()` (`{ gone, pids }`, lifecycle.mjs stopUnlocked); `ask(question, yes)` for a sudo step. `lockFile`: the
  * crontab lock (per user by default).
  */
 export function createServiceCli({ layout, values = {}, say, die, ops, run = defaultRun, home = os.homedir(), platform = process.platform, uid = process.getuid?.(), lockFile = crontabLockFile(), runtime = {} }) {
@@ -74,6 +74,11 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
   const record = () => {
     const service = readInstall(layout)?.service;
     return service && typeof service === "object" ? service : null;
+  };
+  /** Stops a supervisor the manager doesn't run, before the manager starts one: never a second beside one that could not be stopped. */
+  const stopBeforeStart = async (so) => {
+    const { gone, pids } = await ops.stopDetached();
+    if (!gone) die(`OpenBots${pids === null ? "" : ` (pid ${pids.join(", ")})`} could not be stopped, so ${so}`, "SERVER_NOT_STOPPED");
   };
   const nameOf = () => {
     const name = values.name ?? record()?.name ?? SERVICE_NAME;
@@ -207,7 +212,7 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
       else {
         if (ops.running()) {
           say("handing the running OpenBots over to the service (a few seconds' pause)");
-          await ops.stopDetached();
+          await stopBeforeStart(`the service ${name} is written but not turned on`);
         }
         runSteps(planned.commands.activate, run);
       }
@@ -334,7 +339,7 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
       await ops.stopDetached();
       return true;
     }
-    if (detached) await ops.stopDetached();
+    if (detached) await stopBeforeStart("the service did not start another");
     // `kickstart -k` needs a loaded job: one that isn't loaded is bootstrapped.
     const steps = action === "restart" && recorded.kind === "launchd" && !managerActive(recorded, { run, uid }) ? commands.start : commands[action];
     runSteps(steps, run);
