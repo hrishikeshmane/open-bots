@@ -1024,11 +1024,12 @@ const { providerProcessEnv } = await importKit("t3-adapter/providerEnv");
  * What the server adds and this leaves out: the server's own settings (NODE_PATH to its modules and
  * T3CODE_*, which are for the server) and CODEX_INTERNAL_ORIGINATOR_OVERRIDE (the name `codex
  * app-server` gives for its client; `sandbox` and `--version` have none).
- * `pastStop: true`: while the stop stands (codexStopDir), PATH as it is without it, to read the version of a Codex that is stopped.
+ * `pastStop: true`: PATH without the stop's folder (codexStopDir), to read the version of a Codex
+ * that is stopped too. Always, not only while the stop stands: the folder is empty otherwise, and an
+ * ensure that puts the stop in place would change the environment, so the version is read again.
  */
 export function codexEnvironment(paths, { env = process.env, pastStop = false } = {}) {
-  const past = pastStop && codexStopped(paths);
-  const environment = codexProviderEnvironment(paths, { env }).map((entry) => (past && entry.name === "PATH" ? { ...entry, value: builtFor(paths, env).value } : entry));
+  const environment = codexProviderEnvironment(paths, { env }).map((entry) => (pastStop && entry.name === "PATH" ? { ...entry, value: builtFor(paths, env).value } : entry));
   const server = { ...serverEnv({}, env), HOME: paths.serverHome ?? paths.homes?.[0] };
   return { ...providerProcessEnv({ env: server, environment }), CODEX_HOME: paths.codexBotsDir };
 }

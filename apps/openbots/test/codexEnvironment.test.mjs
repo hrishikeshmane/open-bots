@@ -10,7 +10,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { codexBotsVerify, codexEnvironment, codexProviderEnvironment, codexSandboxTrial, codexSandboxTrialAsync, ensureCodexBotsConfig, ensureCodexBotsConfigAsync, ownWords, writeCodexStop } from "../src/control/codexBotsConfig.mjs";
+import { codexBotsVerify, codexEnvironment, codexProviderEnvironment, codexSandboxTrial, codexSandboxTrialAsync, codexStopDir, codexStopped, ensureCodexBotsConfig, ensureCodexBotsConfigAsync, ownWords, writeCodexStop } from "../src/control/codexBotsConfig.mjs";
 import { childAnswer } from "../src/control/childAnswer.mjs";
 import { codexVerifyStatus, codexVersionLine, codexVersionLineAsync, writeCodexVerifyStamp } from "../src/control/codexVerify.mjs";
 import { controlPaths } from "../src/control/config.mjs";
@@ -58,6 +58,8 @@ async function serverStarts(m) {
 }
 /** What only the server's own process gets, each for the reason codexEnvironment gives. */
 const ONLY_THE_SERVERS = ["NODE_PATH", "T3CODE_TELEMETRY_ENABLED", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE"];
+/** `value` (a PATH) without the stop's folder, which holds nothing unless a Codex is stopped. */
+const withoutStop = (m, value) => value.split(":").filter((dir) => dir !== codexStopDir(m.paths)).join(":");
 const runsForServer = async (m) => spawnSync(m.file, ["app-server"], { env: await serverStarts(m), encoding: "utf8" }).status === 0;
 
 /** A wrapper that writes down its whole environment, a file per command. */
@@ -113,13 +115,16 @@ describe("what a `codex` is started with", () => {
     assert.ok(server.PATH.endsWith(`:${m.paths.serverHome}/.local/bin`), "T3's own install folder is last");
 
     // The launcher: the version it reads at an ensure, then the check, off its thread and on it.
+    // A version is read without the stop's own folder on PATH, and that is all that differs.
+    const read = () => ({ ...server, PATH: withoutStop(m, server.PATH) });
+    assert.notEqual(read().PATH, server.PATH);
     await ensureCodexBotsConfigAsync(m.paths, { env: m.env });
     assert.deepEqual(received(m, "sandbox"), [server]);
-    assert.deepEqual(received(m, "--version"), [server], "the ensure's read");
+    assert.deepEqual(received(m, "--version"), [read()], "the ensure's read");
     m.env.CORP_REGION = server.CORP_REGION = "south";
     ensureCodexBotsConfig(m.paths, { env: m.env });
     assert.deepEqual(received(m, "sandbox"), [server]);
-    assert.deepEqual(received(m, "--version"), [server], "the ensure's read, on the thread");
+    assert.deepEqual(received(m, "--version"), [read()], "the ensure's read, on the thread");
     // The verify gate, with a native binary named: the wrapper's `--version` again.
     const native = path.join(m.base, "native", "codex");
     fs.mkdirSync(path.dirname(native));
@@ -128,7 +133,7 @@ describe("what a `codex` is started with", () => {
     m.env.OPEN_BOTS_CODEX_NATIVE = server.OPEN_BOTS_CODEX_NATIVE = native;
     writeCodexVerifyStamp(m.paths.controlDir, { binary: native, codexVersion: "0.200.0", checks: 1 });
     codexBotsVerify(m.paths, { env: m.env });
-    assert.deepEqual(received(m, "--version"), [server], "the verify gate's read");
+    assert.deepEqual(received(m, "--version"), [read()], "the verify gate's read");
   });
 
   it("is the same with OpenBots' own HOME turned off: then the server's is the person's", async () => {
@@ -138,17 +143,18 @@ describe("what a `codex` is started with", () => {
     for (const name of ONLY_THE_SERVERS) delete server[name];
     assert.deepEqual([server.HOME, server.CORP_HOME], [m.home, undefined]);
     await ensureCodexBotsConfigAsync(m.paths, { env: m.env });
-    assert.deepEqual([...received(m, "sandbox"), ...received(m, "--version")], [server, server]);
+    assert.deepEqual([...received(m, "sandbox"), ...received(m, "--version")], [server, { ...server, PATH: withoutStop(m, server.PATH) }]);
   });
 
   it("reads the version of a stopped Codex past the stop, which would answer for it", async () => {
     const m = machine(RECORDS);
-    const free = codexEnvironment(m.paths, { env: m.env, pastStop: true });
-    assert.deepEqual(free, codexEnvironment(m.paths, { env: m.env }), "no stop: the very same");
+    const past = () => codexEnvironment(m.paths, { env: m.env, pastStop: true });
+    const free = past();
     fs.mkdirSync(m.paths.controlDir, { recursive: true });
     writeCodexStop(m.paths, { file: "/usr/bin/bwrap", version: "0.9.0" });
     assert.ok(!codexEnvironment(m.paths, { env: m.env }).PATH.includes(m.bin));
-    assert.ok(codexEnvironment(m.paths, { env: m.env, pastStop: true }).PATH.split(":").includes(m.bin));
+    assert.ok(past().PATH.split(":").includes(m.bin));
+    assert.deepEqual(past(), free, "the very same with the stop and without");
   });
 });
 
@@ -256,6 +262,32 @@ describe("the sandbox check answers as the server's Codex does", () => {
 });
 
 describe("a pass of the sandbox check", () => {
+  // The first look at a computer puts the stop in place where no bubblewrap is fit; that alone must not ask the Codex again.
+  for (const [what, version, checks] of [["a bubblewrap OpenBots takes", "bubblewrap 0.13.1", 1], ["one that is too old, so the Codex is stopped", "bubblewrap 0.9.0", 0]])
+    it(`with ${what}: a wrapper is asked its version once and checked ${checks === 1 ? "once" : "never"}, over every look within 30 s`, async () => {
+      const m = machine(RECORDS);
+      m.paths.sandboxTrials = { versionOf: () => version };
+      const runs = { "--version": 0, sandbox: 0 };
+      for (const trial of [false, true, false, false]) {
+        await ensureCodexBotsConfigAsync(m.paths, { env: m.env, trial });
+        ensureCodexBotsConfig(m.paths, { env: m.env, trial: false });
+        for (const command of Object.keys(runs)) runs[command] += received(m, command).length;
+      }
+      assert.equal(codexStopped(m.paths), checks === 0);
+      assert.deepEqual(runs, { "--version": 1, sandbox: checks });
+    });
+  it("is not run again when the stop goes: the environment is the one it passed with", async () => {
+    const m = machine(RECORDS);
+    let version = "bubblewrap 0.13.1";
+    m.paths.sandboxTrials = { versionOf: () => version };
+    const look = async (trial = false) => (await ensureCodexBotsConfigAsync(m.paths, { env: m.env, trial }), received(m, "sandbox").length);
+    assert.equal(await look(true), 1);
+    version = "bubblewrap 0.9.0";
+    assert.deepEqual([await look(), codexStopped(m.paths)], [0, true]);
+    version = "bubblewrap 0.13.1";
+    assert.deepEqual([await look(), await look(), codexStopped(m.paths)], [0, 0, false]);
+  });
+
   it("stands for the environment it ran with only: any variable, the home, a pointer or PATH makes it another check", async () => {
     const m = machine(() => "exit 0");
     const codex = { path: m.file, realpath: m.file, wrapper: true };
