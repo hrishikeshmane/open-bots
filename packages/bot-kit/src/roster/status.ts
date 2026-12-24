@@ -252,7 +252,7 @@ export function statusLine(
     const cause = blocked
       ? explainRunFailure({ instanceId: thread.model?.instanceId ?? null, message: thread.lastError ?? null, at: thread.latestRunCompletedAt ?? null }, blocked.blocker, blocked.botsInstanceId)
       : null;
-    if (cause) return cause.message;
+    if (cause) return cause.alone ?? cause.message;
     // A model this account can't use, as the chat's card says it (fresh-install QA FI-12): T3's
     // error is the generic "Claude gave up…", the reason is in Claude's API-error reply.
     const errorReply = thread.lastMessage && thread.lastMessage.role !== "user" && providerErrorReply(thread.lastMessage.text) ? thread.lastMessage.text : null;

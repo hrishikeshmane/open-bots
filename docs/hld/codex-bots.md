@@ -561,8 +561,8 @@ rights (E8). The model's call can, and Codex writes it to the rollout before it 
   `CODEX_HOME=<state>/codex-bots`), so the check answers for the Codex the Bots run and nothing is
   written in the person's home. A wrapper's `--version` is read with the same one. A failure means
   "Codex sandbox unavailable", and Codex Bots cannot run; where the `codex` is a wrapper that doesn't
-  even say its version there (`wrapperStuck`), readiness says "Codex can't start" and names
-  `OPEN_BOTS_HOME_POINTERS`. A pass stands for its binary, config, bwrap and environment.
+  even say its version there (`wrapperStuck`), readiness says "Codex can't start", and
+  its opened row names `OPEN_BOTS_HOME_POINTERS`. A pass stands for its binary, config, bwrap and environment.
 - **Network:** none for shell commands, measured for loopback TCP and Unix sockets.
   `web_search = "disabled"`. What leaves the machine: the model call itself, `t3-code` tools (browser
   preview tools are on `prompt`), and, never for Bots, escalations. This is stricter than claude-bots,

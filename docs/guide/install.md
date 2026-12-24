@@ -895,8 +895,8 @@ Some installs need more than that. Each of these is read from the shell that run
 If the `codex` on your `PATH` is a wrapper (a script or a small program that starts the real Codex),
 it may look for its own files through `$HOME`. Codex Bots run it with OpenBots' own `HOME`, where
 those files aren't, so it can't start. **Settings › Models and usage**, the **Codex** row, then says
-"Codex can't start", with the wrapper's own words, and no Codex Bot runs until it does. Claude Bots
-are not affected.
+"Codex can't start". Open it for the wrapper's own words. No Codex Bot runs until it does; Claude
+Bots are not affected.
 
 1. Find the variable your wrapper takes its folder from. Its help or its script says it: a line like
    `${CORP_TOOL_HOME:-$HOME/.corp-tool}` means `CORP_TOOL_HOME`, and the folder is `.corp-tool`.

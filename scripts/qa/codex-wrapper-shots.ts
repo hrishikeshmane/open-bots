@@ -7,7 +7,7 @@
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/codex-wrapper-shots.ts --out DIR [--claude <native binary>] [--t3-port 4893 --control-port 4894 --web-port 5293]
 //
-// DIR/<settings|codex-bot|claude-bot>-<1440|390>-<light|dark>.png. Everything runs in a sealed
+// DIR/<settings-closed|settings|codex-bot|claude-bot>-<1440|390>-<light|dark>.png. Everything runs in a sealed
 // namespace (fixtures/offline-namespace.mjs), in a scratch state and home. Exit 1: a check failed.
 import "../lib/privateHome.mjs";
 
@@ -90,12 +90,23 @@ try {
   };
   for (const view of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     await page.send("Emulation.setDeviceMetricsOverride", { width: view.width, height: view.height, deviceScaleFactor: 1, mobile: view.width < 768 });
+    // The Codex card closed, as Settings opens: its line whole beside Re-check.
+    await page.goto(`${stack.web}/settings#usage`);
+    await page.waitFor("[data-testid=provider-codex]", { timeout: 60_000 });
+    await until(async () => /can't start/.test(await textIn(page, "[data-testid=provider-codex]")), 30_000);
+    await page.evaluate("(() => { document.querySelector('[data-testid=provider-codex]').scrollIntoView({ block: 'center' }); return 'ok'; })()");
+    const closed = (await page.evaluate("(() => { const card = document.querySelector('[data-testid=provider-codex]'); const line = card.querySelector('[data-slot=provider-headline]'); return { open: card.dataset.open, says: line.textContent, cut: line.scrollHeight > line.clientHeight + 1 }; })()")) as { open: string; says: string; cut: boolean };
+    check(`the closed Codex card at ${view.width}: its whole line shows`, closed.open === "false" && !closed.cut && closed.says === "Needs attention · Codex can't start", closed);
+    for (const dark of [false, true]) await shown(page, view, dark, "settings-closed");
+
     await page.goto(`${stack.web}/settings?row=codex#usage`);
     await page.waitFor("[data-testid=check-codex-sandbox]", { timeout: 60_000 });
     await page.evaluate("(() => { const row = document.querySelector('[data-testid=check-codex-sandbox]'); if (!row.querySelector('[data-testid=check-codex-sandbox-detail]')) row.querySelector('[data-check-toggle]').click(); row.scrollIntoView({ block: 'center' }); return 'ok'; })()");
     await page.waitFor("[data-testid=check-codex-sandbox-guide]", { timeout: 10_000 });
     const row = await textIn(page, "[data-testid=check-codex-sandbox]");
-    check(`settings at ${view.width}: what to do, the wrapper's words, the guide`, /Codex can't start/.test(row) && /OPEN_BOTS_HOME_POINTERS/.test(row) && /corp-tool: no install/.test(row) && /See the steps in the guide/.test(row), row);
+    const summary = await textIn(page, "[data-testid=check-codex-sandbox] [data-check-toggle]");
+    check(`settings at ${view.width}: the row in plain words`, /Your Codex needs one more setting before Bots can use it/.test(summary) && !/OPEN_BOTS|corp-tool/.test(summary), summary);
+    check(`settings at ${view.width}, opened: what to do, the wrapper's words, the guide`, /Codex can't start/.test(row) && /OPEN_BOTS_HOME_POINTERS/.test(row) && /corp-tool: no install/.test(row) && /See the steps in the guide/.test(row), row);
     const link = (await page.evaluate("(() => { const r = document.querySelector('[data-testid=check-codex-sandbox-guide]').getBoundingClientRect(); return { height: Math.round(r.height), width: Math.round(r.width) }; })()")) as { height: number };
     if (view.width < 768) check("settings at 390: the guide's link is 44 px tall", link.height >= 44, link);
     for (const dark of [false, true]) await shown(page, view, dark, "settings");
@@ -105,8 +116,10 @@ try {
     const pressed = await writeInChat(page, "Hello?");
     await sleep(1500);
     const chat = await textIn(page, "[data-testid=chat-view], [data-testid=app-shell]");
+    const banner = await textIn(page, "[data-testid=codex-blocked]");
+    check(`a Codex Bot at ${view.width}: the banner says it once, in one line`, banner.replace(/\s+/g, " ").trim() === "Codex can't start Your Codex needs one more setting before Bots can use it. See Settings › Models and usage › Codex.", banner);
     const runs = (await withT3Script(t3, (client) => client.threadChat(homeThreadId))).runs.length;
-    check(`a Codex Bot at ${view.width}: its message is refused with what to do, and nothing runs`, /OPEN_BOTS_HOME_POINTERS/.test(chat) && runs === 0, { pressed, runs, chat: chat.slice(-700) });
+    check(`a Codex Bot at ${view.width}: its message is refused with what to do, and nothing runs`, chat.includes("Not sent: Codex can't start. See Settings › Models and usage › Codex.") && !/OPEN_BOTS|corp-tool/.test(chat) && runs === 0, { pressed, runs, chat: chat.slice(-700) });
     for (const dark of [false, true]) await shown(page, view, dark, "codex-bot");
 
     await page.goto(`${stack.web}${claudeBot}`);

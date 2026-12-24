@@ -1150,7 +1150,7 @@ describe("run failures a readiness blocker explains (QA-045)", () => {
   it("puts any other blocker of Bot sessions in the same words, the sandbox first", () => {
     const check = (id: string, title: string, summary: string) => ({ id, group: "bots" as const, title, status: "error" as const, summary, hint: null, commands: [], action: null, blocking: true });
     const login = botRunBlocker({ blocked: [check("bots-login", "Bots login", "Not logged in.")] });
-    expect(login).toMatchObject({ checkId: "bots-login", message: "Bots login: Not logged in. See Settings › Models and usage." });
+    expect(login).toMatchObject({ checkId: "bots-login", title: "Bots login", message: "Not logged in. See Settings › Models and usage.", alone: "Bots login: Not logged in. See Settings › Models and usage." });
     const both = botRunBlocker({ blocked: [check("bots-login", "Bots login", "Not logged in."), check("sandbox", "Bash sandbox", "Bot sessions refuse to start")] });
     expect(both?.checkId).toBe("sandbox");
     // The server and launcher checks stop everything, not a run: not a run's cause.

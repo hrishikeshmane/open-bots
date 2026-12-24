@@ -2,7 +2,7 @@
  * The readiness blocker that stops a Bot's sessions, in the chat's words (botRunBlocker), and the
  * sandbox words the sandbox check and the blocker share.
  */
-import type { RunBlocker } from "./runFailure.ts";
+import { blockerWords, type RunBlocker } from "./runFailure.ts";
 import type { ReadinessReport } from "./reportTypes.ts";
 import { LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "../bots/capacity.ts";
 
@@ -130,6 +130,5 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
       since: from,
     };
   }
-  const summary = blocked.summary.trim().replace(/[.\s]+$/u, "");
-  return { checkId: blocked.id, title: blocked.title, message: `${blocked.title}: ${summary}. See Settings › ${blocked.id === "mcp" ? "Computer › Sandbox and tools" : "Models and usage"}.`, action: blocked.action, since: from };
+  return { checkId: blocked.id, title: blocked.title, ...blockerWords(blocked, `See Settings › ${blocked.id === "mcp" ? "Computer › Sandbox and tools" : "Models and usage"}.`), action: blocked.action, since: from };
 }

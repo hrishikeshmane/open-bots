@@ -8,7 +8,7 @@ import type { BotsProviderStatus } from "@open-bots/t3-adapter/types";
 
 import { codexApprovalLookupProblem, type CodexBotsInfo } from "../control/codexBots.ts";
 import type { CheckStatus, ReadinessCheck, ReadinessWarning } from "./reportTypes.ts";
-import type { RunBlocker } from "./runFailure.ts";
+import { blockerWords, type RunBlocker } from "./runFailure.ts";
 
 /** What bot-web knows about codex-bots: T3's status for the instance and the launcher's answer. */
 export interface CodexReadinessInput {
@@ -31,6 +31,8 @@ export interface CodexReadinessInput {
 export const CODEX_VERIFY_COMMAND = "npm run verify:codex-bots-offline";
 /** The guide's section for a `codex` that is a wrapper and finds its files through the person's home. */
 export const CODEX_WRAPPER_GUIDE = "https://github.com/hrishikeshmane/open-bots/blob/main/docs/guide/install.md#a-codex-that-looks-for-its-files-in-your-home";
+/** The sandbox check's title when the `codex` is a wrapper that doesn't start for Bots: the whole of it, wherever there is room for one line. */
+export const CODEX_CANT_START = "Codex can't start";
 /** The launcher's own command for this computer (an install's names its folder), else the plain one. */
 const verifyCommand = (info: CodexBotsInfo): string => info.verified.command ?? CODEX_VERIFY_COMMAND;
 
@@ -132,14 +134,14 @@ export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<
       }),
     );
   } else if (info.sandbox.wrapperStuck === true) {
-    // Not the sandbox: the wrapper never got that far. Its own words come last, after what to do.
+    // Not the sandbox: the wrapper never got that far. The setting's name and its own words are for whoever opens the row.
     out.push(
       check({
         ...sandbox,
-        title: "Codex can't start",
+        title: CODEX_CANT_START,
         status: "error",
-        summary: `The codex on this computer is a wrapper, and it doesn't start with the home folder Bots have. Name the folder it needs in OPEN_BOTS_HOME_POINTERS. It said: ${info.sandbox.problem ?? "nothing"}`,
-        hint: "Bots run with a home folder of their own, so a wrapper that looks for its files in yours can't find them. Add OPEN_BOTS_HOME_POINTERS to config/host.env, restart OpenBots, then Re-check. Claude Bots are not affected.",
+        summary: "Your Codex needs one more setting before Bots can use it.",
+        hint: `The codex on this computer is a wrapper that looks for its files in your home folder, and Bots have one of their own. Name the folder it needs in OPEN_BOTS_HOME_POINTERS in config/host.env, restart OpenBots, then Re-check. Claude Bots are not affected. It said: ${info.sandbox.problem ?? "nothing"}`,
         guide: CODEX_WRAPPER_GUIDE,
         action: "refresh-codex-bots",
       }),
@@ -253,8 +255,9 @@ const CODEX_RUN_BLOCKERS = ["codex-sandbox", "codex-bots-instance", "codex-bots-
 export function codexRunBlocker(checks: ReadonlyArray<ReadinessCheck>): RunBlocker | null {
   const blocked = CODEX_RUN_BLOCKERS.map((id) => checks.find((item) => item.id === id && (item.status === "error" || item.status === "todo"))).find((item) => item !== undefined);
   if (!blocked) return null;
-  const summary = blocked.summary.trim().replace(/[.\s]+$/u, "");
-  return { checkId: blocked.id, title: blocked.title, message: `${blocked.title}: ${summary}. See Settings › ${blocked.id === "codex-sandbox" ? "Models and usage › Codex" : "Models and usage"}.`, action: blocked.action, since: null };
+  const see = `See Settings › ${blocked.id === "codex-sandbox" ? "Models and usage › Codex" : "Models and usage"}.`;
+  const words = blockerWords(blocked, see);
+  return { checkId: blocked.id, title: blocked.title, ...words, ...(blocked.title === CODEX_CANT_START ? { alone: `${CODEX_CANT_START}. ${see}` } : {}), action: blocked.action, since: null };
 }
 
 /** Why one Codex Bot (by its folder) cannot run, or null: its folder holds config Codex would load. */

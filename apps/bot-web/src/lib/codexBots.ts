@@ -129,7 +129,7 @@ export async function codexFolderProblem(botSlug: string): Promise<string | null
  */
 export function codexSendRefusal(blocker: RunBlocker | null): string | null {
   if (blocker === null || (blocker.checkId !== "codex-bots-instance" && blocker.checkId !== "codex-sandbox")) return null;
-  return `Not sent: ${blocker.message}`;
+  return `Not sent: ${blocker.alone ?? blocker.message}`;
 }
 
 /**
