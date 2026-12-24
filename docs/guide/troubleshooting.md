@@ -468,11 +468,19 @@ gone, or a rule OpenBots wrote is missing from it, your Claude Bots start nothin
 routine, a group chat or a channel. The message stays in the chat, with **Try again**.
 
 - **The file or its folder was deleted.** OpenBots writes it again by itself, usually within a minute.
-  Then press **Try again**.
+  Then press **Try again**. The same goes for a file or folder you moved away and put back: a chat that
+  was open meanwhile takes the rules up again by itself.
 - **The file was changed.** OpenBots leaves it as it is. Choose **Set up** in Settings › Models and
   usage › Claude: it puts OpenBots' rules back and keeps what you added.
 
 A routine that came due meanwhile says it failed, and runs at its next time.
+
+After a change of your own to that file, the next step a Bot takes can wait about six seconds: OpenBots
+lets every open chat read it first. If the chat says the settings **keep changing**, another program writes
+the file again every few seconds; find that one and stop it.
+
+If the chat says OpenBots can't write in its own folder, the disk is probably full. Make room, then press
+**Try again**.
 
 ## Codex Bots are stopped
 

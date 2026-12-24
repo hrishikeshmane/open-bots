@@ -66,6 +66,15 @@ function mergeSkillOverrides(current, previousNames, nextNames) {
   return merged;
 }
 
+/** `hooks` (without the mark's: botsGateRules.cjs unmarked) and it (`command`), last on every prompt and every tool call. */
+export function withMarkHook(hooks, command) {
+  const out = isRecord(hooks) ? { ...hooks } : {};
+  for (const [event, matcher] of [["PreToolUse", { matcher: "*" }], ["UserPromptSubmit", {}]]) {
+    out[event] = [...(Array.isArray(out[event]) ? out[event] : []), { ...matcher, hooks: [{ type: "command", command, timeout: 600 }] }];
+  }
+  return out;
+}
+
 /**
  * The settings object to write: `existing` (the file as found, or null),
  * `previous` (what we managed last time), `rules` from managedRules().

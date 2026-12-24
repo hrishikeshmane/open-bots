@@ -7,6 +7,11 @@
 //                      runs with every rule, with nothing pressed;
 //   cut, unreadable, ours-gone, hook-gone, sandbox-off   there, but no Bot is held by it: the same stop,
 //                      until Set up writes it again;
+//   renamed, file-back, copied   gone and back by a person's own hand before OpenBots looks: every file is
+//                      right again, but the chat open meanwhile may have let its rules go: its next message
+//                      starts nothing, and within 40 s it runs with every rule, with nothing pressed;
+//   missed             the folder away for a moment, then a write of OpenBots' that adds a deny: the open
+//                      chat never saw it. It starts nothing and says why, and heals as those do;
 //   gate-file, gate-state, gate-hook, gate-folder   the gate's own files gone: the same stop;
 //   starters           every way a turn starts (a chat, a side chat, a routine, an event, Telegram, a
 //                      handoff, a group chat, a helper) with one deny missing: the model is asked by
@@ -39,6 +44,11 @@ import { enterStubStack } from "./fixtures/claude-stub-stack.ts";
 import { removeState } from "./removeState.mjs";
 import { startTelegramStub } from "./stubs/telegram.mjs";
 import { postSigned, SIGNATURE_HEADER } from "../../apps/openbots/src/events/service.mjs";
+import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
+import { beginGate, finishGate, markSettings } from "../../apps/openbots/src/control/botsGate.mjs";
+import { QUIET_MS } from "../../apps/openbots/src/control/botsGateRules.cjs";
+import { STATE_FILE } from "../../apps/openbots/src/control/botsSettingsState.mjs";
+import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { classifyRun } from "../../packages/bot-kit/src/notify/compose.ts";
 
 const self = fileURLToPath(import.meta.url);
@@ -162,6 +172,57 @@ try {
     await sleep(1500);
     const after = await turn(bot.threadId);
     check(`${name} back: the open chat runs again with every rule, nothing pressed`, held(after), after);
+  });
+
+  const copy = path.join(scratch, "copy-of-claude-bots");
+  /** A folder OpenBots wrote meanwhile (its look came in between) makes room for the person's own. */
+  const clear = () => { for (let tried = 0; ; tried += 1) try { return fs.rmSync(dir, { recursive: true, force: true }); } catch (error) { if (tried > 20) throw error; } };
+  for (const [name, lose, giveBack, awayMs] of [
+    ["renamed", () => fs.renameSync(dir, `${dir}.away`), () => { clear(); fs.renameSync(`${dir}.away`, dir); }, 4_000],
+    ["file-back", () => fs.renameSync(settingsFile, `${settingsFile}.away`), () => fs.renameSync(`${settingsFile}.away`, settingsFile), 4_000],
+    ["copied", () => { execFileSync("cp", ["-a", dir, copy]); clear(); }, () => execFileSync("cp", ["-a", copy, dir]), 0],
+  ] as const) await part(name, async () => {
+    const old = idNow();
+    lose();
+    await sleep(awayMs);
+    giveBack();
+    check(`${name}: the settings are there again, word for word`, fs.readFileSync(settingsFile, "utf8") === full);
+    const now = await turn(bot.threadId);
+    check(`${name}: the open chat's next message starts nothing and says why`, stopped(now) && saysWhy(now), now);
+    const took = await back(old);
+    check(`${name}: put right by itself`, took !== null && took <= 40, `${took} s`);
+    await sleep(1500);
+    const after = await turn(bot.threadId);
+    check(`${name}: the open chat runs again with every rule, nothing pressed`, held(after), after);
+  });
+
+  await part("missed", async () => {
+    const old = idNow();
+    fs.renameSync(dir, `${dir}.away`);
+    await sleep(50);
+    clear();
+    fs.renameSync(`${dir}.away`, dir);
+    await sleep(3_000);
+    // As an ensure writes them, and no other file: a Bot folder's settings changed with them would have Claude Code read all again.
+    const next = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+    const recordFile = path.join(scratch, "control", STATE_FILE);
+    const record = JSON.parse(fs.readFileSync(recordFile, "utf8"));
+    for (const deny of [next.permissions.deny, record.managed.deny]) deny.push("Read(//missed/**)");
+    const paths = controlPaths(resolveLayout({ dev: true, env, home }), { home, env });
+    const marked = markSettings(paths, next);
+    beginGate(paths, JSON.parse(fs.readFileSync(settingsFile, "utf8")), marked.command);
+    fs.writeFileSync(`${settingsFile}.new`, `${JSON.stringify(marked.settings, null, 2)}\n`, { mode: 0o600 });
+    fs.renameSync(`${settingsFile}.new`, settingsFile);
+    finishGate(paths);
+    fs.writeFileSync(recordFile, JSON.stringify({ ...record, managed: { ...record.managed, gateMark: marked.command } }), { mode: 0o600 });
+    await sleep(QUIET_MS + 500);
+    const now = await turn(bot.threadId);
+    check("missed: the open chat's next message starts nothing and says why", stopped(now) && saysWhy(now), now);
+    const took = await back(old);
+    check("missed: put right by itself", took !== null && took <= 40, `${took} s`);
+    await sleep(1500);
+    const after = await turn(bot.threadId);
+    check("missed: the open chat runs again with every rule, nothing pressed", held(after), after);
   });
 
   for (const [name, spoil] of [

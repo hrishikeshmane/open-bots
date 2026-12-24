@@ -358,9 +358,9 @@ version with rough edges.
 ### Safety and privacy
 
 - **No Bot runs without its safety settings.** If the file with your Bots' sandbox and rules was deleted
-  or damaged while OpenBots ran, a Bot could still start, without them. Now nothing starts, from a chat,
+  or damaged while OpenBots ran, or moved away and put back, a Bot could still start, without them. Now nothing starts, from a chat,
   a routine, a channel or a group chat, and the chat says why. A deleted file is written again by itself,
-  usually within a minute; for a changed one, choose Set up. The check adds under a tenth of a second to
+  usually within a minute; for a changed one, choose Set up. The check adds about a tenth of a second to
   each step a Claude Bot takes.
 
 - **A server that stops takes OpenBots' own keys to it with it.** If the chat server crashed and

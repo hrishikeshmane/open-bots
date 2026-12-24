@@ -106,9 +106,40 @@ every turn while it is missing or doesn't hold (`botsGate.mjs`, "the gate"):
 - The hook lets a call go on only when `settings.json` holds every rule on the launcher's own record of its
   last write (`bots-settings.state.json`, `managed`), is in the folder it was written to, and is the one
   the session started with (`state.json`'s id). It asks the launcher nothing. Its own failure is a stop.
+- A file that is right says nothing about what an open session holds. `claude-bots` renamed away for two
+  seconds and back is the same folder with the same file, and a chat open meanwhile then ran with no rule
+  and no sandbox, for good (2.1.335). So `settings.json` carries a hook too, on the same two events: it
+  leaves the call's input as a mark in `bots-gate/marks`. Claude Code runs it only while the session holds
+  those settings, and starts it beside the gate's. The gate waits for a mark with exactly the bytes it was
+  given itself (they name the session and the call), up to 22 seconds, takes it away, and lets the call go
+  on. No mark is a stop, and a note (`lapsed`) that has the next look take a new id. A mark is asked for
+  only when the launcher's record says the settings leave them (`gateMark`), so an older OpenBots put back
+  runs as before; the start of a newer one adds the hook before the server is up.
+- The mark names the version of the settings its session holds: a digest of all of them but that hook,
+  which carries it. A session can lose sight of the file and keep its rules (the folder moved for 50 ms: it
+  never saw a later write), and is stopped by its old version. A version the launcher replaced stays good for
+  6 seconds from the write that replaced it, for calls of sessions that haven't read the new one yet.
+  The version about to be written goes into `state.json` before the settings, the record after them, so a
+  launcher that ends in between stops no session.
+- Another hand's edit keeps the hook and its version. Claude Code reads a changed file again after about a
+  second (1.9 s at most in what was measured; 0.4 to 0.6 s of it after its own `ConfigChange` hooks, which
+  is why those can't say what a session holds). So a call waits until the file has been still for 6
+  seconds, and is stopped when that takes over 15. The launcher's own writes need no wait. A session that has
+  lost sight of the file misses a hand edit until the pickup's next look (30 s) takes it into the version.
+- An edit that drops a deny, the sandbox, one of its paths or hosts, or a hook of ours stops the next call and
+  is never taken in as a version. What else of ours an edit changes (the default mode, an ask rule, the MCP
+  allowlist, a shell variable) is in force until the pickup's next look puts it back. What a person adds
+  stays theirs, `sandbox.excludedCommands` too: `policy.escapes` names it.
+- An ensure that finds the settings as it would write them leaves the file alone. A vendor's `claude` may
+  lay it out again at each start; the two would take turns otherwise.
+- The folder is known by its inode and the time it was made. Whether the disk keeps that time is tried
+  when the folder is recorded (its mode set to what it is, which moves the other time); where it doesn't,
+  a file made in the folder then stands for it. On ext4 a folder deleted and made again at once mostly has
+  the old inode.
 - Settings written again reach new sessions only. So an ensure that finds none that hold takes a new id,
   which is also the instance variable `OPEN_BOTS_SETTINGS_ID`: the pickup rewrites the instance, the
-  server ends the old sessions, and the next message in a chat starts one with the settings.
+  server ends the old sessions, and the next message in a chat starts one with the settings. That write waits
+  for a reply that is being written, a minute at most: the new id already stops each further call of it.
 - The pickup (every 30 seconds) writes the settings when they are missing. A file that is there but was
   changed is a person's: it is left alone, the Bots stay stopped, and Set up writes it.
 - The server records such a turn as completed, with a notice. `t3-adapter` `gateStop.ts` reads it as the
@@ -116,7 +147,12 @@ every turn while it is missing or doesn't hold (`botsGate.mjs`, "the gate"):
 - Codex Bots: `-c default_permissions="openbots"` in the launch args. A `config.toml` without that profile
   starts no session.
 
-It costs about 75 ms a tool call (median, most of it Node starting), measured with a stub model.
+It costs about 100 ms a tool call (median, most of it Node starting), measured with a stub model at one and
+three chats.
+
+What stays open: the settings taken away between a call's check and the call itself. Claude Code takes
+about a second to let settings go, and the call starts within milliseconds of its check. A command that
+waited on a card while they went doesn't run: it was to run in the sandbox, and there is none.
 
 ## Codex Bots
 

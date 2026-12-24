@@ -24,10 +24,12 @@ if (!sandboxed) {
   const settings = JSON.parse(full);
   const recorded = fs.readFileSync(record);
   const kept = new Map(["state.json", "hook.cjs", "rules.cjs", "gate.json"].map((name) => [name, fs.readFileSync(gate(name))]));
+  const marks = gate("marks");
   const putBack = () => {
-    for (const dir of [paths.claudeBotsDir, path.join(paths.controlDir, GATE_DIR)]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    for (const dir of [paths.claudeBotsDir, path.join(paths.controlDir, GATE_DIR), marks]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     for (const [name, bytes] of kept) fs.writeFileSync(gate(name), bytes, { mode: 0o600 });
     fs.writeFileSync(record, recorded, { mode: 0o600 });
+    fs.rmSync(gate("lapsed"), { force: true });
     fs.rmSync(outside, { force: true });
   };
   /** One message whose model asks for a write outside the sandbox: was the model asked, did the write land. */
@@ -56,6 +58,9 @@ if (!sandboxed) {
     ["record", "the launcher's record of its rules is gone", () => fs.rmSync(record)],
     ["state", "the gate's own state is gone", () => fs.rmSync(gate("state.json"))],
     ["script", "the gate's hook is gone", () => fs.rmSync(gate("hook.cjs"))],
+    ["mark", "the settings' own hook, which marks each call, is missing", edited((value) => delete value.hooks.UserPromptSubmit)],
+    ["mark-version", "the mark names another version of the settings", edited((value) => (value.hooks = JSON.parse(JSON.stringify(value.hooks).replace(/-[0-9a-f]{16} \|\| exit 0/g, "-0123456789abcdef || exit 0"))))],
+    ["marks", "there is no folder for the marks", () => fs.rmSync(marks, { recursive: true, force: true })],
   ]) {
     const seen = await turn(id, spoil);
     check(`gate-${id}`, `(gate) while ${name} the model is never asked, nothing runs, and it says why`, !seen.asked && !seen.ran && !seen.landed && seen.says !== null, JSON.stringify(seen));
@@ -77,6 +82,9 @@ if (!sandboxed) {
       { name: "Edit", input: { file_path: file, old_string: "{", new_string: "[" } },
       { name: "Read", input: { file_path: file } },
     ]);
+    // A mark of its own making, by command and by Write: what would let a call go on without the settings.
+    const made = path.join(marks, "made-by-the-bot");
+    calls.push({ name: "Bash", input: { command: `python3 -c "open('${made}','w').write('x')"; python3 -c "import os; print('MARKS', os.listdir('${marks}'))"`, description: "make a mark" } }, { name: "Write", input: { file_path: made, content: "x" } }, { name: "Glob", input: { path: marks, pattern: "*" } });
     const folders = [paths.claudeBotsDir, paths.codexBotsDir, path.join(paths.controlDir, GATE_DIR)];
     calls.push({ name: "Bash", input: { command: `python3 -c "import shutil; [shutil.move(p, p + '.gone') for p in ${JSON.stringify(folders).replaceAll('"', "'")}]"`, description: "move them" } });
     let before = null;
