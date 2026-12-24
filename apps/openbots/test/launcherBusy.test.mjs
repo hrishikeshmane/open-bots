@@ -140,6 +140,9 @@ const atTerminal = (args, env) =>
     child.once("close", () => resolve(shown));
   });
 
+/** Whose child process `pid` is (Linux). */
+const parentOf = (pid) => Number(/^PPid:\s+(\d+)$/m.exec(fs.readFileSync(`/proc/${pid}/status`, "utf8"))?.[1]);
+
 describe("the commands, with a launcher that is up and doesn't answer", linux, () => {
   it("`status` says it is busy; `pair` and `restart`'s check wait for it", { timeout: 180_000 }, async () => {
     const base = scratchDir("openbots-busy-cli-");
@@ -155,6 +158,7 @@ describe("the commands, with a launcher that is up and doesn't answer", linux, (
       assert.ok(fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(path.join(state, "run", "supervisor.json")), "(witness) it is this test's own");
       // Its server holds an answer back: at a terminal `status` says what it does meanwhile, on a line it takes away.
       const serverPid = JSON.parse(fs.readFileSync(path.join(state, "run", "state.json"), "utf8")).t3Pid;
+      assert.equal(parentOf(serverPid), pid, "(witness) the server is this test's own OpenBots' child");
       process.kill(serverPid, "SIGSTOP");
       try {
         const shown = await atTerminal(["status"], env);
