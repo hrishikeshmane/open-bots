@@ -11,7 +11,6 @@
 //   node scripts/qa/describe-real.ts [--t3-port 4995 --control-port 4996] [--keep]
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -24,6 +23,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { removeState } from "./removeState.mjs";
+import { devRoot, realHome } from "../lib/ownHome.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({ options: { "t3-port": { type: "string", default: "4995" }, "control-port": { type: "string", default: "4996" }, keep: { type: "boolean", default: false } } });
@@ -39,13 +39,13 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 const DESCRIPTION =
   "I run a small bakery and keep forgetting supplier orders. I'd like an assistant that every Monday and Thursday morning looks at what I wrote down about stock, reminds me what to reorder from which supplier, and drafts the order emails for me to check. It should read my email for supplier replies and price changes. It must never place an order itself.";
 
-const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
+const scratchRoot = path.join(devRoot(), "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "describe-real-")));
 fs.chmodSync(scratch, 0o700);
-const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
+const devTools = path.join(devRoot(), "tools");
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
-const host = readHostEnv(resolveLayout({ dev: true }));
+const host = readHostEnv(resolveLayout({ dev: true, home: realHome() }));
 const env: Record<string, string | undefined> = { ...process.env, ...host, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_PORT", "OPEN_BOTS_HOME", "CODEX_HOME"]) delete env[name];
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });

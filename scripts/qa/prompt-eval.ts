@@ -37,7 +37,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -47,6 +46,7 @@ import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/pla
 import { botsProviderInstanceConfig, cheapestClaudeModel } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { codexBotsInstanceEnvironment, codexBotsProviderInstanceConfig } from "../../packages/t3-adapter/src/codexBots.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { devRoot } from "../lib/ownHome.mjs";
 import { devRootHostEnv, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 import { turnBudget, turnCap } from "../lib/turnBudget.mjs";
 import { removeState } from "./removeState.mjs";
@@ -355,7 +355,7 @@ const headSha = git("rev-parse", "HEAD");
 const dirty = git("status", "--porcelain", "--", "packages/bot-kit/src").length > 0;
 const short = (sha: string) => sha.slice(0, 10);
 
-const devDir = process.env.OPEN_BOTS_DEV_DIR && process.env.OPEN_BOTS_DEV_DIR.trim() !== "" ? path.resolve(process.env.OPEN_BOTS_DEV_DIR) : path.join(os.homedir(), "opne-bots-dev");
+const devDir = process.env.OPEN_BOTS_DEV_DIR && process.env.OPEN_BOTS_DEV_DIR.trim() !== "" ? path.resolve(process.env.OPEN_BOTS_DEV_DIR) : devRoot();
 const scratchRoot = path.join(devDir, "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
@@ -619,7 +619,7 @@ try {
     // ---- the private stack ------------------------------------------------------------------------------
     if (real !== null) {
       const devTools = path.join(devDir, "tools");
-      const sharedTools = path.join(os.homedir(), "opne-bots-dev", "tools");
+      const sharedTools = path.join(devRoot(), "tools");
       const tools = fs.existsSync(path.join(devTools, "sandbox-tools.json")) ? devTools : sharedTools;
       if (fs.existsSync(path.join(tools, "sandbox-tools.json"))) fs.cpSync(tools, path.join(scratch, "tools"), { recursive: true });
       if (real === "codex") seedScratchCodexStamp(scratch, env);

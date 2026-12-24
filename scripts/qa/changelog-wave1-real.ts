@@ -19,7 +19,6 @@
 //   node scripts/qa/changelog-wave1-real.ts [--t3-port 4761 --control-port 4762] [--dry-run] [--keep] [--room-only]
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -34,6 +33,7 @@ import { makeControlClient, type RoomLine } from "../../packages/bot-kit/src/con
 import { botsProviderInstanceConfig, cheapestClaudeModel } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { removeState } from "./removeState.mjs";
+import { devRoot, realHome } from "../lib/ownHome.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -57,13 +57,13 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
   say(`${ok ? "PASS" : "FAIL"}  ${name}${detail === undefined ? "" : `  ${JSON.stringify(detail).slice(0, 1200)}`}`);
 };
 
-const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
+const scratchRoot = path.join(devRoot(), "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "cw1-real-")));
 fs.chmodSync(scratch, 0o700);
-const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
+const devTools = path.join(devRoot(), "tools");
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
-const host = readHostEnv(resolveLayout({ dev: true }));
+const host = readHostEnv(resolveLayout({ dev: true, home: realHome() }));
 const env: Record<string, string | undefined> = { ...process.env, ...host, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_PORT", "OPEN_BOTS_HOME", "CODEX_HOME", "OPEN_BOTS_DEV_FAKE_COMPACT"]) delete env[name];
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });

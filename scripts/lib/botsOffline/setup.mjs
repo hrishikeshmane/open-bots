@@ -7,6 +7,7 @@ import { MAC_DEV_TOOLS_MISSING, macDeveloperTools } from "../../../apps/openbots
 import { resolveLayout } from "../../../apps/openbots/src/paths.mjs";
 import { fail, log } from "../common.mjs";
 import { findNativeClaude } from "../nativeClaude.mjs";
+import { realHome } from "../ownHome.mjs";
 import { parsePortRange, portPicker } from "../offlineSandbox.mjs";
 import { rerunWithoutCallerProxy } from "../callerProxy.mjs";
 
@@ -16,7 +17,8 @@ import { rerunWithoutCallerProxy } from "../callerProxy.mjs";
   const rerun = rerunWithoutCallerProxy({ say: (line) => (process.argv.includes("--json") ? process.stderr.write(`[openbots] ${line}\n`) : console.log(`[openbots] ${line}`)) });
   if (rerun !== null) process.exit(rerun);
 }
-export const realLayout = resolveLayout({ dev: true });
+/** The dev root of the person whose computer this is, also when the run has a home of its own. */
+export const realLayout = resolveLayout({ dev: true, home: realHome() });
 const devTools = path.join(realLayout.toolsDir, "bin");
 export const { values } = parseArgs({
   options: {

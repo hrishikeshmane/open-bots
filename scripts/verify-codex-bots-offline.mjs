@@ -25,7 +25,6 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -51,6 +50,7 @@ import {
   retryReason,
   e2EscalationAllowed,
   viewImageCall,
+  wrapperHostEnv,
 } from "./lib/codexOffline.mjs";
 import { hostSetting } from "./lib/hostSettings.mjs";
 import { rerunWithoutCallerProxy } from "./lib/callerProxy.mjs";
@@ -271,12 +271,7 @@ async function outer() {
     // What a wrapper needs to run at all under a HOME of its own, as the instance gets it (s2): the
     // host's pointers into the user's real home (`$OPEN_BOTS_HOME_POINTERS`, existing targets) and
     // its switches (`$OPEN_BOTS_PROVIDER_ENV`).
-    wrapperHostEnv: Object.fromEntries([
-      ...envPairs("OPEN_BOTS_HOME_POINTERS", { OPEN_BOTS_HOME_POINTERS: hostSetting("OPEN_BOTS_HOME_POINTERS") ?? "" })
-        .map(([name, target]) => [name, path.resolve(os.homedir(), target)])
-        .filter(([, target]) => fs.existsSync(target)),
-      ...envPairs("OPEN_BOTS_PROVIDER_ENV", { OPEN_BOTS_PROVIDER_ENV: providerEnv ?? "" }),
-    ]),
+    wrapperHostEnv: wrapperHostEnv(),
     codexTmp: paths.codexTmpDir,
     userTaskOutput,
     botTaskOutput,
@@ -340,7 +335,7 @@ async function outer() {
     const { codexVersionLine, writeCodexVerifyStamp, wrapperRunsVersion } = await import(path.join(REPO, "apps/openbots/src/control/codexVerify.mjs"));
     // Through a wrapper the launcher also compares what it runs (codexVerify.mjs): record its version,
     // and stamp nothing when it runs another Codex than the one this suite checked.
-    const wrapperVersion = native.wrapper ? codexVersionLine(native.wrapper, { wrapper: true, env: { OPEN_BOTS_PROVIDER_ENV: providerEnv ?? "" } }) : null;
+    const wrapperVersion = native.wrapper ? codexVersionLine(native.wrapper, { wrapper: true, environment: { ...manifest.wrapperHostEnv, PATH: manifest.builtPath, HOME: path.join(root, "wrapper-home"), CODEX_HOME: path.join(root, "variants", "s2") } }) : null;
     const stampable = native.wrapper === null || wrapperRunsVersion(wrapperVersion, native.version);
     if (!stampable) say(`not stamped: the wrapper ${native.wrapper} runs Codex ${wrapperVersion ?? "(unreadable)"}, not ${native.version}`);
     // The dev root's control dir; an install's only when named (codexOffline.mjs codexStampDirs).

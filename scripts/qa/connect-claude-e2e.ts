@@ -36,6 +36,7 @@ import { parseArgs } from "node:util";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { testSigningKey } from "../../apps/openbots/test/releaseSigning.mjs";
 import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
+import { realHome } from "../lib/ownHome.mjs";
 import { seedSandboxTools } from "../lib/privateStack.mjs";
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
@@ -231,8 +232,8 @@ try {
 
   // Settings › Models and usage, not signed in: the card is the one way in, the terminal way is behind its Try another way.
   const settingsPages = [pages[0]!, pages[3]!];
-  // Settings names the Bots' folder (under --state, often in a home): its pictures say "~" for the home.
-  const homes = [...new Set([os.homedir(), fs.realpathSync(os.homedir())])];
+  // Settings names the Bots' folder (under --state, often in the person's home): its pictures say "~" for a home.
+  const homes = [...new Set([realHome(), os.homedir()].flatMap((home) => [home, fs.realpathSync(home)]))];
   const shootSettings = (label: string) =>
     Promise.all(
       settingsPages.map(async ({ view, page }) => {

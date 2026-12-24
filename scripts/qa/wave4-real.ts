@@ -18,7 +18,6 @@
 //   node scripts/qa/wave4-real.ts [--t3-port 4581 --control-port 4582 --web-port 5581 --recorder-port 4583] [--shots /tmp/wave4-shots] [--dry-run] [--keep]
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -35,6 +34,7 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { editDockedDraft, editedOnce, editState, fakeFixture, startRecorder, until } from "./edited-draft-e2e.ts";
 import { githubIssue, startEventsStack } from "./routine-events-e2e.ts";
 import { removeState } from "./removeState.mjs";
+import { devRoot, realHome } from "../lib/ownHome.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -66,13 +66,13 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 };
 
 // Both stacks: a scratch state under the dev root (as every real run), the sandbox tools, host.env.
-const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
+const scratchRoot = path.join(devRoot(), "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
-const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
+const devTools = path.join(devRoot(), "tools");
 const copyTools = (scratch: string) => {
   if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
 };
-const host = readHostEnv(resolveLayout({ dev: true })) as Record<string, string>;
+const host = readHostEnv(resolveLayout({ dev: true, home: realHome() })) as Record<string, string>;
 for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_PORT", "OPEN_BOTS_HOME", "CODEX_HOME", "OPEN_BOTS_DEV_FAKE_COMPACT"]) delete process.env[name];
 const SCOPES = ["orchestration:read", "orchestration:operate", "providers:manage", "filesystem:read", "filesystem:write"];
 
