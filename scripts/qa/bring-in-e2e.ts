@@ -27,6 +27,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/bring-in-e2e.ts [--t3-port 4983 --control-port 4989 --web-port 4994] [--root DIR] [--shots DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -38,6 +40,7 @@ import { parseArgs } from "node:util";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { noteLine } from "../../packages/bot-kit/src/importer/plan.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { devRoot, realHome } from "../lib/ownHome.mjs";
 import { FAKE, makeImportHomes } from "../lib/importFixtures.mjs";
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
@@ -71,7 +74,7 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 };
 
 // ---- where everything goes: beside each other, never the user's homes ---------------------------
-const root = path.resolve(values.root ?? (process.env.OPEN_BOTS_DEV_DIR || path.join(os.homedir(), "opne-bots-dev", "scratch", "bring-in")));
+const root = path.resolve(values.root ?? (process.env.OPEN_BOTS_DEV_DIR || path.join(devRoot(), "scratch", "bring-in")));
 fs.mkdirSync(root, { recursive: true });
 const id = `${Date.now().toString(36)}-${crypto.randomBytes(3).toString("hex")}`;
 const state = path.join(root, `qa-stack-${id}`);
@@ -82,7 +85,7 @@ const homes = makeImportHomes(homesDir) as { claude: string; codex: string; host
 const both = path.join(fs.realpathSync(homesDir), "both");
 fs.cpSync(homes.claude, both, { recursive: true, verbatimSymlinks: true });
 fs.cpSync(homes.codex, both, { recursive: true, verbatimSymlinks: true });
-const userHome = fs.realpathSync(os.homedir());
+const userHome = fs.realpathSync(realHome());
 for (const home of [both, homes.hostile]) {
   for (const real of [".claude", ".codex", ".claude.json", ".mcp.json", ".agents"].map((name) => path.join(userHome, name))) {
     if (path.resolve(home) === userHome || home.startsWith(`${real}${path.sep}`) || home === real) throw new Error(`fixture home ${home} is the user's own`);
@@ -90,7 +93,7 @@ for (const home of [both, homes.hostile]) {
 }
 
 const env: Record<string, string | undefined> = { ...process.env };
-for (const key of Object.keys(env)) if (/^(OPEN_BOTS_|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)|^(CLAUDE_CONFIG_DIR|CODEX_HOME)$/.test(key)) delete env[key];
+for (const key of Object.keys(env)) if (/^(OPEN_BOTS_|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)|^(CLAUDE_CONFIG_DIR|CODEX_HOME)$/.test(key) && key !== "OPEN_BOTS_CACHE_DIR") delete env[key];
 Object.assign(env, { OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_SERVER_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web, OPEN_BOTS_TEST_IMPORT_HOME: both });
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const startArgs = ["--port", ports.t3, "--control-port", ports.control, "--web-port", ports.web];

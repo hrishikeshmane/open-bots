@@ -12,6 +12,8 @@
 // cause at 1440 light, plus the sign-in card at 1440 dark and the usage card at 390.
 //
 //   node scripts/qa/failure-cards-e2e.ts --web-port 5016 --t3-port 5005 --control-port 5011 --out /tmp/failure-cards
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

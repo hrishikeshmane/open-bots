@@ -12,6 +12,8 @@
 //   node scripts/qa/server-primitives-e2e.ts [--bot openbot] [--t3-port 4773] [--keep]
 // The stack is the one the environment names (OPEN_BOTS_DEV_DIR, and OPEN_BOTS_SERVER_PORT for --t3-port),
 // already up, with the Bot --bot names (exit 2 and what to do when it has none).
+import "../lib/privateHome.mjs";
+
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -26,8 +28,12 @@ import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import type { RoutineClockEntry } from "../../packages/bot-kit/src/routines/clock.ts";
 import * as delivery from "../../packages/t3-adapter/src/delivery.ts";
 import { withT3Script, type ScriptClient } from "../../packages/t3-adapter/src/script.ts";
+import { devRoot } from "../lib/ownHome.mjs";
 import { serverPortFromEnv } from "../lib/serverPort.mjs";
 import { removeState } from "./removeState.mjs";
+
+// The stack that is already up: the dev root's, unless one is named.
+process.env.OPEN_BOTS_DEV_DIR ||= devRoot();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({ options: { bot: { type: "string", default: "openbot" }, "t3-port": { type: "string", default: serverPortFromEnv(process.env, "4773") }, keep: { type: "boolean", default: false } } });
@@ -55,7 +61,7 @@ const until = async <A>(what: string, read: () => Promise<A | null>, ms: number)
   }
 };
 
-const stateFile = path.join(process.env.OPEN_BOTS_DEV_DIR ?? path.join(os.homedir(), "opne-bots-dev"), "bots-state", values.bot!, "state.json");
+const stateFile = path.join(process.env.OPEN_BOTS_DEV_DIR ?? devRoot(), "bots-state", values.bot!, "state.json");
 if (!fs.existsSync(stateFile)) {
   // Exit 2: what it needs is missing (e2e-all's skip), said before anything is made.
   process.stderr.write(`server-primitives-e2e: this stack has no Bot "${values.bot}" (${stateFile}). Open its web app once (that makes OpenBot), or pass --bot <slug> of a Bot it has (\`node scripts/qa/bots-scale.ts --count 1\` makes one).\n`);

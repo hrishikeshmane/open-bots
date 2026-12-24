@@ -69,6 +69,8 @@
 // Loopback has no network cost, so bytes show up here only as parse and compile time.
 // The host's load average (os.loadavg) is logged and kept in each report: for the whole invocation
 // (`host.loadStart`, `host.loadEnd`) and for every run of every build (`runLoads`).
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -87,6 +89,7 @@ import { startStaticServer } from "../../apps/openbots/src/static.mjs";
 import { launchChrome } from "./cdp.mjs";
 // @ts-ignore: plain JS helpers
 import { pageProbe } from "./perf-page.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
 import { ownFolder, ownProcess, RUN_VAR, signalEach } from "../lib/ownProcesses.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -210,7 +213,7 @@ const state = path.resolve(values.state!);
 if (/[\\/]\.t3([\\/]|$)/.test(state)) throw new Error("never under ~/.t3");
 // The shared dev stack's state dir is never a perf run's (its seed would land in the shared stack), under any spelling of it.
 const real = (dir: string) => { try { return fs.realpathSync(dir); } catch { return path.resolve(dir); } };
-if (real(state) === real(path.join(os.homedir(), "opne-bots-dev"))) throw new Error("not the shared dev stack's state dir: give this run its own (--state, or OPEN_BOTS_DEV_DIR)");
+if (real(state) === real(devRoot())) throw new Error("not the shared dev stack's state dir: give this run its own (--state, or OPEN_BOTS_DEV_DIR)");
 fs.mkdirSync(state, { recursive: true, mode: 0o700 });
 /** Marks what this run starts: `--state` may be an earlier run's folder, so it doesn't. */
 const runFolder = ownFolder(path.join(os.tmpdir(), "openbots-perf-run-"));

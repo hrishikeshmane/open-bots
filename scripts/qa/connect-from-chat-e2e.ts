@@ -30,6 +30,8 @@
 //             card says so;
 //   ceiling   an imported Bot that didn't ask for Gmail: the card says it can't have it, no button;
 //   copy      no "T3" in any card or the dialog.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

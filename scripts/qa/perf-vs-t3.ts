@@ -51,6 +51,8 @@
 //             and DOM nodes after a forced GC, against the page before the first tap.
 //   memory    --memory-ms of use (switching chats, opening Settings, typing), then JS heap and DOM
 //             nodes after a forced GC.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -65,6 +67,7 @@ import { launchChrome } from "./cdp.mjs";
 // @ts-ignore: plain JS helpers
 import { pageProbe } from "./perf-page.mjs";
 // @ts-ignore: plain JS helpers
+import { devRoot } from "../lib/ownHome.mjs";
 import { launcherStatus } from "../lib/launcherStatus.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -102,7 +105,7 @@ const state = path.resolve(values.state!);
 if (/[\\/]\.t3([\\/]|$)/.test(state)) throw new Error("never under ~/.t3");
 // The shared dev stack's state dir is never a perf run's (its seed would land in the shared stack), under any spelling of it.
 const real = (dir: string) => { try { return fs.realpathSync(dir); } catch { return path.resolve(dir); } };
-if (real(state) === real(path.join(os.homedir(), "opne-bots-dev"))) throw new Error("not the shared dev stack's state dir: give this run its own (--state, or OPEN_BOTS_DEV_DIR)");
+if (real(state) === real(devRoot())) throw new Error("not the shared dev stack's state dir: give this run its own (--state, or OPEN_BOTS_DEV_DIR)");
 const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
 const t3Url = `http://127.0.0.1:${values["t3-port"]}`;

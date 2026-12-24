@@ -36,6 +36,8 @@
 //   node scripts/qa/readme-shots.ts --out /tmp/readme-shots [--t3-port 4861 --control-port 4862 --web-port 5261]
 //     [--stack-step 10] [--write-docs] [--keep] [--stacks 1,2,3]   (--stacks 2,3: only those; --write-docs copies what the run took)
 //   (stack 2 runs on those ports + the step, stack 3 on + twice the step)
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -55,6 +57,7 @@ import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
 import { writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { startFakeExecutorHttp } from "./fake-executor-http.mjs";
+import { devRoot, realHome } from "../lib/ownHome.mjs";
 import { findNativeClaude, launcherClaudePath, nativeClaudeBin } from "../lib/nativeClaude.mjs";
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
@@ -354,7 +357,7 @@ const SHOWCASE = [
 const COMPUTER = "openbots-demo";
 const OWNER = "Alex";
 const privateRules: Array<{ label: string; test: (text: string) => boolean }> = (() => {
-  const words = privateWordsFile({ ...process.env, OPEN_BOTS_DEV_DIR: process.env.OPEN_BOTS_DEV_DIR ?? path.join(os.homedir(), "opne-bots-dev") });
+  const words = privateWordsFile({ ...process.env, OPEN_BOTS_DEV_DIR: process.env.OPEN_BOTS_DEV_DIR ?? devRoot() });
   try {
     return parseWordList(fs.readFileSync(words, "utf8"));
   } catch {
@@ -362,7 +365,7 @@ const privateRules: Array<{ label: string; test: (text: string) => boolean }> = 
     return [];
   }
 })();
-const hostWords = [os.hostname(), os.hostname().split(".")[0]!, os.userInfo().username, os.homedir()].filter((word) => word.length >= 3);
+const hostWords = [os.hostname(), os.hostname().split(".")[0]!, os.userInfo().username, realHome()].filter((word) => word.length >= 3);
 /** The first private thing in `text`, by label (never the word itself), or null. */
 const privateHit = (text: string, scratchDir: string): string | null => {
   const lower = text.toLowerCase();
@@ -382,11 +385,11 @@ fs.chmodSync(scratch, 0o700);
 const bin = path.join(scratch, "bin");
 fs.mkdirSync(bin);
 fs.writeFileSync(path.join(bin, "hostnamectl"), `#!/bin/sh\necho ${COMPUTER}\n`, { mode: 0o755 });
-const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
+const devTools = path.join(devRoot(), "tools");
 const systemPath = "/usr/local/bin:/usr/bin:/bin";
 const baseEnv = (): Record<string, string | undefined> => {
   const env: Record<string, string | undefined> = { ...process.env };
-  for (const name of Object.keys(env)) if (name.startsWith("OPEN_BOTS_") || name === "CLAUDE_CONFIG_DIR" || name === "CODEX_HOME") delete env[name];
+  for (const name of Object.keys(env)) if ((name.startsWith("OPEN_BOTS_") && name !== "OPEN_BOTS_CACHE_DIR") || name === "CLAUDE_CONFIG_DIR" || name === "CODEX_HOME") delete env[name];
   return env;
 };
 const devState = path.join(scratch, "dev");

@@ -14,6 +14,8 @@
 // --providers: the stack starts with --with-claude --with-codex and Bots (Codex) is set up from its
 // row (scratch homes; T3 probes the logins, no model turn), so Providers shows each signed-in
 // provider's usage (review S1: a plan card only with a meter, else one muted line).
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

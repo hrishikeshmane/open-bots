@@ -22,6 +22,8 @@
 // first (a fresh install); its runtime/ and compat/ are kept. Without --state (as e2e-all.mjs runs
 // it) the run makes its own scratch state dir, with the sandbox tools copied in (a host without a
 // system bwrap: privateStack.mjs seedSandboxTools), and removes it at the end.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";

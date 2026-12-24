@@ -24,6 +24,8 @@
 // It signals only what it started, by a pid it captured: its own children, the supervisors it saw
 // its own `start`s spawn, and the server its own state records; `openbots stop` does the rest.
 // Linux only (/proc).
+import "../lib/privateHome.mjs";
+
 import { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
@@ -35,6 +37,7 @@ import { parseArgs } from "node:util";
 import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { removeState } from "./removeState.mjs";
+import { realHome } from "../lib/ownHome.mjs";
 import { ownFolder, ownProcess, signalEach, type Seen } from "../lib/ownProcesses.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -112,7 +115,7 @@ for (const [name, version] of [["claude", "2.1.296 (Claude Code)"], ["codex", "c
   fs.writeFileSync(path.join(standIns, name), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo ${JSON.stringify(version)}; exit 0; fi\nexit 1\n`, { mode: 0o755 });
 }
 // The compat glibc and patchelf the dev state already has (read only): the launcher would look for them under the scratch HOME.
-const realLayout = resolveLayout({ dev: true });
+const realLayout = resolveLayout({ dev: true, home: realHome() });
 const glibc = path.join(realLayout.compatDir, "glibc-bookworm-x64");
 const patchelfDir = fs.existsSync(realLayout.toolsDir) ? fs.readdirSync(realLayout.toolsDir).find((name) => name.startsWith("patchelf-")) : undefined;
 const patchelf = patchelfDir === undefined ? null : path.join(realLayout.toolsDir, patchelfDir, "bin", "patchelf");

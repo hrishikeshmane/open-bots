@@ -32,6 +32,8 @@
 //     --web-port free it starts one itself (log in DIR/vite-dev.log) and stops it at the end; that is
 //     `OPEN_BOTS_WEB_PORT=W OPEN_BOTS_DEFAULT_SERVER_URL=http://127.0.0.1:P OPEN_BOTS_VITE_WATCH=0
 //     npm run dev:web`. Give it a port the stack does not serve its own web app on.
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -43,7 +45,11 @@ import { BOT_COLORS, botStateJson, draftFromTemplate, newBotState, planNewBot } 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { launchChrome } from "./cdp.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
 import { signalGroup } from "../lib/ownProcesses.mjs";
+
+// The stack that is already up: the dev root's, unless one is named.
+process.env.OPEN_BOTS_DEV_DIR ||= devRoot();
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const openbots = path.join(repo, "apps/openbots/bin/openbots.mjs");
@@ -67,7 +73,7 @@ const web = `http://127.0.0.1:${values["web-port"]}`;
 const out = path.resolve(values.out);
 fs.mkdirSync(out, { recursive: true });
 const parts = new Set(values.only!.split(","));
-const stateRoot = path.resolve(process.env.OPEN_BOTS_DEV_DIR ?? path.join(os.homedir(), "opne-bots-dev"));
+const stateRoot = path.resolve(process.env.OPEN_BOTS_DEV_DIR ?? devRoot());
 if (/[\\/]\.t3([\\/]|$)/.test(stateRoot)) throw new Error("never under ~/.t3");
 
 // ---- what it needs, before anything else -------------------------------------------------------

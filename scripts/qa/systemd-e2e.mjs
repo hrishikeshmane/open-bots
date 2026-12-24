@@ -30,6 +30,8 @@
 //   8. `openbots uninstall --yes`: the unit file and its link are gone, nothing is enabled, nothing
 //      runs, nothing listens, no crontab; a second cold start of the user manager starts nothing
 // No provider: a stand-in `claude` that knows only --version is first on the user's PATH.
+import "../lib/privateHome.mjs";
+
 import { spawn, spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";

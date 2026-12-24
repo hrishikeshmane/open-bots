@@ -9,6 +9,8 @@
 // raises the card. Rerun on every T3 bump.
 //
 //   node scripts/qa/rules-scope-e2e.ts [--t3-port 4975 --control-port 4976] [--instance fake] [--model default] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

@@ -21,6 +21,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/ftux-e2e.ts [--t3-port 4971 --control-port 4972 --web-port 5371] [--shots DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -32,6 +34,7 @@ import { FIRST_RUN_COPY } from "../../packages/bot-kit/src/bots/firstRun.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { removeState } from "./removeState.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -211,7 +214,7 @@ async function onFreshStack(label: string, steps: ReadonlyArray<Step>): Promise<
   const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `openbots-ftux-e2e-${label}-`)));
   // The dev stack's recorded sandbox tools (read only, as calm-shots does), so a host whose own
   // tools aren't set up still opens the first run, not the tools page.
-  const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
+  const devTools = path.join(devRoot(), "tools");
   if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) {
     fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
     // The copies are ours to remove at the end: writable by their owner, as the originals are not.

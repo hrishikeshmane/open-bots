@@ -18,6 +18,8 @@
 // Screenshots at 1440x900 and 390x844, dark and light.
 //
 //   node scripts/qa/fresh-start-e2e.ts --t3-port 4701 --control-port 4702 --web-port 5101 [--out /tmp/changelog-wave1-shots/fresh-start]
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

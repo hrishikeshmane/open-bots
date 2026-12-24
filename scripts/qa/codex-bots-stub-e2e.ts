@@ -19,6 +19,8 @@
 //   node scripts/ws.mjs build @open-bots/bot-web                              # the production build (B1)
 //   OPEN_BOTS_WEB_PORT=5231 npm run preview:web &
 //   node scripts/qa/codex-bots-stub-e2e.ts --web-port 5231 [--t3-port 4831 --control-port 4832] [--shots DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -31,6 +33,7 @@ import { CODEX_BOTS_INSTANCE_ID, CODEX_OUTSIDE_SANDBOX, CODEX_STDIN, type CodexA
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { checkCodexApproval } from "../../packages/t3-adapter/src/thread.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
+import { devRoot } from "../lib/ownHome.mjs";
 import { execCall, findNativeCodex, oldCodexGap, patchCall, startResponsesStub, freePort } from "../lib/codexOffline.mjs";
 import { ownFolder, reapOwnProcesses } from "../lib/ownProcesses.mjs";
 import { runBrowser } from "../lib/browserRun.mjs";
@@ -60,7 +63,7 @@ if (native === null) {
   process.exit(2);
 }
 const web = `http://127.0.0.1:${values["web-port"]}`;
-const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
+const scratchRoot = path.join(devRoot(), "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = ownFolder(path.join(scratchRoot, "codex-stub-e2e-"));
 fs.chmodSync(scratch, 0o700);
@@ -73,7 +76,7 @@ if (fakeHome !== null) fs.mkdirSync(path.join(fakeHome, ".config"), { recursive:
 const env = {
   ...process.env,
   // A fake HOME has no ~/.t3 compat runtime to copy on this old-glibc host: point at the dev root's.
-  ...(fakeHome === null ? {} : { HOME: fakeHome, OPEN_BOTS_GLIBC_DIR: process.env.OPEN_BOTS_GLIBC_DIR ?? path.join(os.homedir(), "opne-bots-dev", "compat", "glibc-bookworm-x64") }),
+  ...(fakeHome === null ? {} : { HOME: fakeHome, OPEN_BOTS_GLIBC_DIR: process.env.OPEN_BOTS_GLIBC_DIR ?? path.join(devRoot(), "compat", "glibc-bookworm-x64") }),
   PATH: `${path.dirname(native.bin)}${path.delimiter}${process.env.PATH ?? ""}`,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,

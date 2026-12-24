@@ -17,6 +17,8 @@
 // Each check reads the chat from the server and the launcher's ledger.
 //
 //   node scripts/qa/fallback-e2e.ts [--state-root DIR] [--t3-port N --control-port N --web-port N] [--keep] [--only usage,cap,…] [--out DIR]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -32,11 +34,12 @@ import { withRoutinesSession, withT3Script } from "../../packages/t3-adapter/src
 
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
   options: {
-    "state-root": { type: "string", default: path.join(os.homedir(), "opne-bots-dev", "scratch", "fallback-e2e") },
+    "state-root": { type: "string", default: path.join(devRoot(), "scratch", "fallback-e2e") },
     "t3-port": { type: "string", default: "5195" },
     "control-port": { type: "string", default: "5196" },
     "web-port": { type: "string", default: "5197" },
@@ -65,7 +68,7 @@ fs.chmodSync(scratch, 0o700);
 const state = path.join(scratch, "dev");
 fs.mkdirSync(state, { mode: 0o700 });
 const env: Record<string, string | undefined> = { ...process.env };
-for (const key of Object.keys(env)) if (/^(OPEN_BOTS_|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)|^(CLAUDE_CONFIG_DIR|CODEX_HOME)$/.test(key)) delete env[key];
+for (const key of Object.keys(env)) if (/^(OPEN_BOTS_|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)|^(CLAUDE_CONFIG_DIR|CODEX_HOME)$/.test(key) && key !== "OPEN_BOTS_CACHE_DIR") delete env[key];
 Object.assign(env, { OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web });
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const out = values.out ? path.resolve(values.out) : null;

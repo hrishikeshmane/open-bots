@@ -37,6 +37,8 @@
 // `--rounds`: how often `taken` runs. `--report`: count only, no check fails (the older page).
 // It signals only what it started, by a pid it captured: the program of its own on the port, and the
 // server its own state records. Linux only (/proc).
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";

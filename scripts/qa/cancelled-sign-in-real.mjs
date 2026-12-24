@@ -24,6 +24,8 @@
 // sign-in, and leaves the vault with the app in DIR; `--data DIR` works on a copy of it (the stand-in on the port the
 // app names) and fetches nothing, so the whole run can be sealed off (Linux; the runtime must be in the cache):
 //   unshare -Urn bash -c 'ip link set lo up && node scripts/qa/cancelled-sign-in-real.mjs --data DIR'
+import "../lib/privateHome.mjs";
+
 import { spawn } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";

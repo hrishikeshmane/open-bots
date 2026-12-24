@@ -25,6 +25,8 @@
 // OPEN_BOTS_DEV_CATCH_UP_AFTER_MS). About 16 minutes, mostly waiting for T3's grace to pass.
 //
 //   node scripts/qa/routine-calendar-e2e.ts [--t3-port 4921 --control-port 4922 --web-port 5321] --out /tmp/v05-calendar-shots
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

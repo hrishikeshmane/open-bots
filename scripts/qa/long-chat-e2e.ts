@@ -19,6 +19,8 @@
 // Shots of the opened fold with the button: 1440 and 390, dark and light.
 //
 //   node scripts/qa/long-chat-e2e.ts [--t3-port 4941 --control-port 4942 --web-port 5341] [--out DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -31,6 +33,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { removeState } from "./removeState.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -38,7 +41,7 @@ const { values } = parseArgs({
     "web-port": { type: "string", default: "5341" },
     "t3-port": { type: "string", default: "4941" },
     "control-port": { type: "string", default: "4942" },
-    out: { type: "string", default: path.join(os.homedir(), "opne-bots-dev/runs/build-wp0-bump/shots/r7") },
+    out: { type: "string", default: path.join(devRoot(), "runs/build-wp0-bump/shots/r7") },
     keep: { type: "boolean", default: false },
   },
 });

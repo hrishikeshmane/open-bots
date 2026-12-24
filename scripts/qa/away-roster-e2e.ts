@@ -13,6 +13,8 @@
 // Shots <sidebar|tasks>-<1440|390>-<light|dark>.png in --out, after the stop.
 //
 //   node scripts/qa/away-roster-e2e.ts --web-port 6574 --t3-port 6570 --control-port 6571 [--out /tmp/away-roster] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

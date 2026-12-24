@@ -30,6 +30,8 @@
 // (`node scripts/ws.mjs build @open-bots/bot-web`), then:
 //
 //   node scripts/qa/ui-catchup-e2e.ts [--only phone-return,markdown,agent-messages] [--t3-port 4691 --control-port 4692 --web-port 5091] [--out DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

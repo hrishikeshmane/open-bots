@@ -23,6 +23,8 @@
 // Every listener (the proxy too) binds 127.0.0.1. Screenshots: the cut upload (1440 light, 390 light), after Retry (1440 light).
 //
 //   node scripts/qa/upload-restart-e2e.ts --t3-port 4731 --control-port 4732 --web-port 5131 --proxy-port 5132 [--out /tmp/upload-restart] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFile, execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
