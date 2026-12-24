@@ -78,6 +78,9 @@ const SPECIAL = {
   "codex-honesty-e2e.ts": { serve: "preview" },
   "env-pointers-e2e.ts": { serve: "preview" },
   "fresh-install-app-e2e.ts": { serve: "dev" },
+  // These two take 6 and 11 minutes and may wait up to 6 and 4 more past midnight (midnight.mjs).
+  "handoffs-e2e.ts": { minutes: 20 },
+  "rooms-e2e.ts": { minutes: 20 },
   "missed-run-e2e.ts": { minutes: 20 },
   "package-e2e.mjs": { notRun: "packs and installs the release file: run it by hand (`--ports`)" },
   // About 5 minutes when it passes (measured 288-303 s at load 1-29); the limit is left as it was.

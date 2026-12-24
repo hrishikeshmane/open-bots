@@ -26,8 +26,9 @@
 //            0.3 to 2 screens through the middle, down and up: the row first in view moved by exactly
 //            the step 2 frames later (2 px), and the new first row holds still; a fast flick (big
 //            wheel deltas): some row with content is in the view in every frame.
-//   memory   five round trips top to bottom and back, by real wheel input a screen a notch: DOM nodes
-//            and JS heap after GC, flat (10 %).
+//   memory   five round trips top to bottom and back, by real wheel input a screen a notch, after GC:
+//            the DOM nodes besides the rows' own stay as they were (after the first trip and trip after
+//            trip), only rows near the view are filled and none grew, and the JS heap is flat (10 %).
 //   held     only when --only names it, never in the suite: the same trips by a loop of this script's own
 //            that writes scrollTop every frame, in a browser of its own, while garbage is collected.
 //            Chrome's main thread ends up waiting for its own compositor for good (docs/dev/qa.md "A page
@@ -72,6 +73,7 @@ import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/pla
 import { makeControlClient, type RoomLine } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { CHUNK_ROWS, HEAD_ROWS, SLACK_SCREENS, TAIL_ROWS } from "../../apps/bot-web/src/features/chat/feedWindow.ts";
 import { startAndEnd } from "../lib/startAndEnd.mjs";
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
@@ -958,6 +960,8 @@ let exitCode = 0;
 const chromes: Array<{ close: () => void }> = [];
 /** Round trips of the `held` phase: 47 of 48 pages that froze did so within 20. */
 const HELD_TRIPS = 24;
+/** The `memory` phase: DOM nodes besides the rows that may differ between two ends of a trip (React holds the last ones it took out: 2 seen). */
+const NODES_PLAY = 6;
 const exceptions: Array<string> = [];
 const watchErrors = (page: Page, label: string) =>
   page.on((message: { method?: string; params?: any }) => {
@@ -1046,11 +1050,9 @@ try {
     await ev(desk, `document.activeElement && document.activeElement.blur(), 0`);
   });
 
-  let fullyLoaded: Stats | null = null;
-  await phase("window", async () => {
-    if (!only.has("open") && !only.has("paging")) await loadChat(desk);
-    // Every page in: hold the view at the top until no older page is left.
-    const paged = await ev<{ ms: number; rows: number; stuck: boolean }>(desk, `(async () => {
+  /** Every page in: hold the view at the top until no older page is left. */
+  const pageAllIn = () =>
+    ev<{ ms: number; rows: number; stuck: boolean }>(desk, `(async () => {
       const feed = __fw.feed();
       const t0 = performance.now();
       let rows = -1, changedAt = t0;
@@ -1064,6 +1066,11 @@ try {
       }
       return { ms: Math.round(changedAt - t0), rows, stuck: performance.now() - changedAt > 15000 };
     })()`);
+
+  let fullyLoaded: Stats | null = null;
+  await phase("window", async () => {
+    if (!only.has("open") && !only.has("paging")) await loadChat(desk);
+    const paged = await pageAllIn();
     await sleep(800);
     fullyLoaded = await stats(desk);
     const onServer = (await serverView(seeded.threadId)).messages;
@@ -1155,6 +1162,12 @@ try {
   });
 
   await phase("memory", async () => {
+    // Alone, too, it starts with every page in: a page that lands during a trip is not the trip's.
+    if (fullyLoaded === null) {
+      await loadChat(desk);
+      await pageAllIn();
+      await sleep(800);
+    }
     /** The feed as a reader sees it, and how many frames were drawn since the last ask. */
     type Seen = { at: number; sh: number; ch: number; frames: number; mounted: number };
     const seen = () => ev<Seen>(desk, `(() => { const feed = __fw.feed(); const drawn = window.__drawn ??= (() => { const count = { n: 0 }; const go = () => { count.n += 1; requestAnimationFrame(go); }; requestAnimationFrame(go); return count; })(); return { at: feed.scrollTop, sh: feed.scrollHeight, ch: feed.clientHeight, frames: drawn.n, mounted: __fw.stats().mounted }; })()`);
@@ -1181,7 +1194,24 @@ try {
       await desk.send("HeapProfiler.collectGarbage");
       const dom = (await desk.send("Memory.getDOMCounters")) as { nodes: number };
       const heap = (await desk.send("Runtime.getHeapUsage")) as { usedSize: number };
-      return { nodes: dom.nodes, heapMB: r1(heap.usedSize / 1048576)! };
+      const drawn = await ev<{ rows: Record<string, number>; far: number; empty: number; boxes: number }>(desk, `(() => {
+        const size = (node) => { let total = 1; for (const child of node.childNodes) total += size(child); return total; };
+        const feed = __fw.feed();
+        const view = __fw.view(feed);
+        const reach = (${SLACK_SCREENS} + 0.5) * feed.clientHeight;
+        const all = [...__fw.rows(feed)];
+        const filled = all.filter((row) => !row.hasAttribute("data-row-empty"));
+        const ends = new Set([...all.slice(0, ${HEAD_ROWS}), ...all.slice(-${TAIL_ROWS})]);
+        const far = filled.filter((row) => { const box = row.getBoundingClientRect(); return !ends.has(row) && (box.top > view.bottom + reach || box.bottom < view.top - reach); });
+        return {
+          rows: Object.fromEntries(filled.map((row) => [row.dataset.rowKey, size(row)])),
+          far: far.length,
+          empty: all.length - filled.length,
+          boxes: feed.querySelectorAll("[data-feed-chunk], [data-feed-spacer]").length,
+        };
+      })()`);
+      const filledNodes = Object.values(drawn.rows).reduce((total, nodes) => total + nodes, 0);
+      return { nodes: dom.nodes, rest: dom.nodes - filledNodes - drawn.empty - drawn.boxes, ...drawn, heapMB: r1(heap.usedSize / 1048576)! };
     };
     const samples = [await gc()];
     let mountedMax = 0;
@@ -1194,8 +1224,25 @@ try {
       samples.push(await gc());
     }
     const [start, end] = [samples[0]!, samples.at(-1)!];
-    say(`memory after GC, start and after each round trip: ${samples.map((sample) => `${sample.nodes} nodes / ${sample.heapMB} MB`).join(", ")}`);
-    check("five round trips: DOM nodes flat (end within 10% of start)", end.nodes <= start.nodes * 1.1, { start: start.nodes, end: end.nodes, max: Math.max(...samples.map((sample) => sample.nodes)), mountedMax });
+    const filled = samples.map((sample) => Object.keys(sample.rows).length);
+    const rest = samples.map((sample) => sample.rest);
+    say(`memory after GC, start and after each round trip: ${samples.map((sample, index) => `${sample.nodes} nodes (${filled[index]} filled rows, ${sample.empty} empty, ${sample.rest} besides the rows) / ${sample.heapMB} MB`).join(", ")}`);
+    // The page's nodes are its rows' and all the rest. How many rows are filled where a trip ends is
+    // not fixed: the window stops anywhere from 1.5 (OVERSCAN_SCREENS) to 3 screens (SLACK_SCREENS)
+    // past the view, and one row is 6 to 142 nodes, so the first trip can end some 90 nodes above the
+    // start, and each later trip where the first did. That is the window at work. So the rows are
+    // held to where they may be filled and to their own size, and everything else to staying as it was.
+    const detail = { nodes: samples.map((sample) => sample.nodes), besidesRows: rest, filledRows: filled, mountedMax };
+    check(`five round trips: the first leaves no DOM nodes behind (besides the rows, at most ${NODES_PLAY} more than at the start)`, rest[1]! - rest[0]! <= NODES_PLAY, detail);
+    check(`five round trips: no more DOM nodes trip after trip (besides the rows, at most ${NODES_PLAY} from the first to any later one)`, Math.max(...rest.slice(2)) - rest[1]! <= NODES_PLAY, detail);
+    const grown = samples.slice(1).flatMap((sample) => Object.entries(sample.rows).filter(([key, nodes]) => start.rows[key] !== undefined && nodes > start.rows[key]!).map(([key]) => key));
+    check("five round trips: after each, only rows near the view are filled (and the chat's first and last few), no row holds more than it did, and empty rows stay in their boxes", samples.every((sample, index) => sample.far === 0 && filled[index]! <= 80 && sample.empty + sample.boxes <= start.empty + start.boxes + CHUNK_ROWS) && grown.length === 0, {
+      far: samples.map((sample) => sample.far),
+      filledRows: filled,
+      emptyRows: samples.map((sample) => sample.empty),
+      boxes: samples.map((sample) => sample.boxes),
+      grown: grown.slice(0, 5),
+    });
     check("five round trips: JS heap flat (end within 10% of start)", end.heapMB <= start.heapMB * 1.1, { startMB: start.heapMB, endMB: end.heapMB, maxMB: Math.max(...samples.map((sample) => sample.heapMB)) });
   });
 

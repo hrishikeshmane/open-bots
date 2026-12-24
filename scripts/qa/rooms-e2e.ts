@@ -51,6 +51,7 @@ import * as Bots from "../../apps/openbots/src/control/bots.mjs";
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
 import { addRule } from "../../apps/openbots/src/control/rules.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+import { pastMidnight } from "./midnight.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -563,6 +564,8 @@ try {
   const outside = await waitFor("the outside event", async () => (await lines(slug)).find((line) => line.event?.code === "outside" && line.event.slug === "editor"));
   check("6: a message typed straight into a seat is logged as outside the room and never routed", outside !== null && !(await lines(slug)).some((line) => line.kind === "reply" && line.text.includes("psst")), outside);
 
+  // The room's spend is a day's: the budgets set over and under it, and the turns between, are one day's.
+  await pastMidnight(4 * 60_000);
   // ---- 7. the budget ------------------------------------------------------------------------------------------
   await waitFor("the editor's outside run to finish", async () => {
     const runs = (await projection(editorChat)).runs;

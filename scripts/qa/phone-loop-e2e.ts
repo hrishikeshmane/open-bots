@@ -49,6 +49,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { decryptWebPush, verifyVapidJwt } from "../../apps/openbots/src/notify/webpush.mjs";
 import { launchChrome } from "./cdp.mjs";
+import { pastMidnight } from "./midnight.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -437,6 +438,8 @@ try {
     until("a card on screen", () => page.evaluate(`[...document.querySelectorAll('[data-row-key^="request:"] button')].some((button) => /Allow once/.test(button.textContent) && !button.disabled)`), (value) => value === true, 20_000);
   const cardKinds = (list: ReadonlyArray<Received>) => list.map((entry) => entry.payload?.kind).filter((kind) => kind === "needs-you" || kind === "reminder");
 
+  // The card made here is read as "Waiting since 9:17 PM" below: one day's.
+  await pastMidnight(4 * 60_000);
   // Watching the chat, with input after the card arrives: no push, and no reminder ever.
   await page.goto(`${web}/bots/${slug}`);
   await page.waitFor("[data-testid=app-shell]");
