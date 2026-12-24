@@ -55,8 +55,8 @@ export function BringInOffer(props: BringInOfferProps) {
   if (props.folded === true && !opened && state.step === "idle") {
     return (
       <div className="flex min-w-0 items-center gap-0.5 text-13 text-muted-foreground" data-step="folded" data-testid="bring-in-offer">
-        <Button aria-expanded={false} className={cn(PILL, "h-auto min-w-0 justify-start py-1 text-start text-13 whitespace-normal text-muted-foreground max-md:text-14")} data-testid="bring-in-offer-open" onClick={() => setOpened(true)} variant="ghost">
-          <span className="min-w-0">Bring in what you have in Claude Code or Codex</span>
+        <Button aria-expanded={false} className={cn(PILL, "h-auto min-w-0 shrink justify-start py-1 text-start text-13 font-normal whitespace-normal text-muted-foreground touch:h-auto touch:min-h-11 max-md:text-14 sm:h-auto sm:text-13")} data-testid="bring-in-offer-open" onClick={() => setOpened(true)} variant="ghost">
+          <span className="min-w-0">Bring in from Claude Code or Codex</span>
           <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
         </Button>
         <Button aria-label="Not now" className="shrink-0 text-muted-foreground touch:size-11" data-testid="bring-in-offer-not-now" onClick={props.onDismiss} size="icon-sm" title="Not now" variant="ghost">

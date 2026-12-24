@@ -432,7 +432,7 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
       }
       if (info?.sandbox.timedOut === true) {
         // Not a missing tool: the check didn't finish. Setup checks again (and puts the tools in place).
-        return check({ ...base, status: "error", blocking: true, summary: SANDBOX_TIMED_OUT_SUMMARY, hint: "Nothing is known to be missing. Run this on the computer your Bots live on; this moves on by itself once the check passes.", commands: [`${cli} setup`] });
+        return check({ ...base, status: "error", blocking: true, summary: SANDBOX_TIMED_OUT_SUMMARY, hint: "This computer may be busy; nothing is known to be missing. Run this on the computer your Bots live on; this moves on by itself once the check passes.", commands: [`${cli} setup`] });
       }
       if (onlyNested) {
         // Claude Code's seccomp stage is refused inside the sandbox: no tool or step of OpenBots' fixes it.

@@ -21,6 +21,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { appLocale } from "../../packages/bot-kit/src/locale/index.ts";
+import { scheduleClock } from "../../packages/bot-kit/src/chat/schedule.ts";
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -185,8 +187,11 @@ try {
   await permission("granted");
   const desk = await open(1440);
   await notifications(desk);
+  // The line writes its times in the app's own clock (the browser's locale); the saved ones and the fields stay "HH:MM".
+  const locale = (await desk.evaluate("new Intl.DateTimeFormat().resolvedOptions().locale")) as string;
+  const said = (time: string) => scheduleClock(time, appLocale(locale));
   let view = await read(desk);
-  check("two handles named for a screen reader, at the saved times", view.sliders === 2 && view.startName === "Quiet hours start" && view.start === "22:30" && view.end === "07:00", view);
+  check("two handles named for a screen reader, at the saved times", view.sliders === 2 && view.startName === "Quiet hours start" && view.start === said("22:30") && view.end === said("07:00"), view);
 
   await drag(desk, "[data-testid=day-line-start]", at(23, 30));
   let saved = await until("the start saved", quiet, (value) => value.start === "23:30").catch(() => null);
@@ -196,7 +201,7 @@ try {
   await desk.waitFor("[data-testid=day-line-start]", { timeout: 30_000 });
   await sleep(800);
   view = await read(desk);
-  check("the drag is still there after a reload", view.start === "23:30" && view.fieldStart === "23:30", view);
+  check("the drag is still there after a reload", view.start === said("23:30") && view.fieldStart === "23:30", view);
 
   const bandSpan = (await desk.evaluate(`(() => { const r = document.querySelector("[data-testid=day-line-band]").getBoundingClientRect(); return r.left + r.width / 2; })()`)) as number;
   await drag(desk, "[data-testid=day-line-band]", (track) => bandSpan + track.width / 24);
@@ -211,7 +216,7 @@ try {
   await sleep(900);
   saved = await quiet();
   view = await read(desk);
-  check("arrows and Page Up on the end handle: 15 + 15 + 60 minutes, saved once they pause", saved.end === "09:30" && view.end === "09:30" && view.fieldEnd === "09:30", { saved, view });
+  check("arrows and Page Up on the end handle: 15 + 15 + 60 minutes, saved once they pause", saved.end === "09:30" && view.end === said("09:30") && view.fieldEnd === "09:30", { saved, view });
 
   // ---- reduced motion: no glide on release ------------------------------------------------------
   const glide = async () => (await desk.evaluate(`(() => { const style = getComputedStyle(document.querySelector("[data-testid=day-line-band]")); return style.transitionProperty === "none" ? "0s" : style.transitionDuration; })()`)) as string;
@@ -284,7 +289,7 @@ try {
   ]);
   view = await read(pages["390-dark"]!);
   const merged = (await pages["390-dark"]!.evaluate(`document.querySelector("[data-testid=day-line-time-both]")?.textContent ?? null`)) as string | null;
-  check("11:30 to 13:30: the line starts at midnight and the two times share one label on a phone", view.origin === "00:00" && merged === "11:30–13:30", { origin: view.origin, merged });
+  check("11:30 to 13:30: the line starts at midnight and the two times share one label on a phone", view.origin === "00:00" && merged === `${said("11:30")}–${said("13:30")}`, { origin: view.origin, merged });
   await worst({ start: "13:15", end: "12:45" }, [["break-23h30-1440-dark", "1440-dark"], ["break-23h30-390-light", "390-light"]]);
   view = await read(pages["1440-dark"]!);
   const pieces = (await pages["1440-dark"]!.evaluate(`document.querySelectorAll("[data-testid=day-line-band]").length`)) as number;
