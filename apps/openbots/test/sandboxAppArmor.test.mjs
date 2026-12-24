@@ -15,11 +15,14 @@ import {
   APPARMOR_USERNS_SYSCTL,
   appArmorRestrictsUserns,
   appArmorScriptPath,
+  bwrapTrial,
   botsPath,
   checkRootToolsDir,
   ROOT_TOOLS_DIR,
+  runBwrapTrial,
   sandboxFix,
   sandboxSupport,
+  socatTrial,
   NESTED_USERNS_LINE,
   NESTED_USERNS_REFUSED,
   OLD_CLAUDE_BWRAP_MARK,
@@ -279,6 +282,28 @@ describe("what setup, status and the tools command say", () => {
     assert.equal(sandboxSetupLine({ ...amazon, prebuilt: false }), `can't run safely here yet: see ${guide}, then \`openbots setup\` again`);
     // Without the rule (Debian, a 22.04): the distro's packages, as before.
     assert.equal(sandboxSetupLine({ support: { ...support, fix: null }, release: { ID: "ubuntu" }, has: () => true }), "can't run safely here yet: run `sudo apt-get install -y bubblewrap socat`, then `openbots setup` again");
+  });
+
+  it("a check that ran out of time says so, and that setup again is the step: nothing is missing", () => {
+    const slow = { available: false, missing: ["bwrap", "socat"], warnings: [], binaries: {}, toolsBin: null, fix: null };
+    const said = "weren't checked in time (this computer may be busy): run `openbots setup` again";
+    // The words each trial itself gives when its process runs out of time.
+    const once = { attempts: 1, backoffMs: [], failureTtlMs: 0 };
+    const late = (command) => ({ status: null, stdout: "", stderr: "", error: Object.assign(new Error(`spawnSync ${command} ETIMEDOUT`), { code: "ETIMEDOUT" }) });
+    const dir = scratchDir("openbots-late-trial-");
+    const [first, second, third] = ["a", "b", "c"].map((name) => (fs.writeFileSync(path.join(dir, name), name), path.join(dir, name)));
+    const bwrap = bwrapTrial(first, { policy: once, runTrial: () => ({ status: null, timedOut: true, stdout: "", stderr: "" }) });
+    const runner = bwrapTrial(second, { policy: once, runTrial: (options) => runBwrapTrial(options, { run: () => late("node") }) });
+    const socat = socatTrial(third, { run: () => late("/bin/sh") });
+    fs.rmSync(dir, { recursive: true, force: true });
+    for (const why of [`bwrap: ${bwrap}`, `bwrap: ${runner}`, `socat: ${socat}`, `bwrap: ${bwrap}; socat: ${socat}`]) {
+      assert.equal(sandboxSetupLine({ support: slow, why, release: { ID: "ubuntu" }, has: () => true }), said);
+      assert.equal(sandboxSetupLine({ support: slow, why, release: { ID: "ubuntu" }, has: () => true, full: true }), `${said} (${why})`);
+    }
+    // Any other failure keeps its own step.
+    assert.match(sandboxSetupLine({ support: slow, why: "bwrap: exit 1", release: { ID: "ubuntu" }, has: () => true }), /apt-get install/);
+    assert.match(sandboxSetupLine({ support: slow, why: `bwrap: exit 1; socat: ${socat}`, release: { ID: "ubuntu" }, has: () => true }), /apt-get install/);
+    assert.match(sandboxSetupLine({ support: { ...slow, fix }, why: "bwrap: timed out after 5 s" }), /AppArmor blocks their sandbox/);
   });
 
   it("status leads with the same step", () => {

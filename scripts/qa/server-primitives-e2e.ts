@@ -5,7 +5,9 @@
 //      and the launcher's routine clock records it ran without touching the row (limits/clock.mjs);
 //   2. a fresh-session routine (T3 `threadMode: "fresh_session"`) runs with fresh context;
 //   3. a handoff delivery is T3's fresh-context send (freshDelivery.mjs `deliverFresh`): its run is
-//      `freshContext` and runs in an agent conversation the chat's earlier run never had.
+//      `freshContext` and runs in an agent conversation the chat's earlier run never had;
+//   4. a deleted chat can't be read, whole or by its own record alone (what the approval gate reads
+//      before an Allow once), so nothing is allowed in it.
 //
 //   node scripts/qa/server-primitives-e2e.ts [--bot openbot] [--t3-port 4773] [--keep]
 // The stack is the one the environment names (OPEN_BOTS_DEV_DIR, and OPEN_BOTS_SERVER_PORT for --t3-port),
@@ -68,7 +70,25 @@ if (!fs.existsSync(stateFile)) {
 const state = JSON.parse(fs.readFileSync(stateFile, "utf8")) as { projectId: string };
 const threadId = await call((client) => client.launchThread({ projectId: state.projectId, title: "QA server primitives (delete me)", model, text: "first message" }));
 const made: Array<string> = [];
+const failure = (body: Parameters<typeof call>[0]) => call(body).then(() => null, (error: unknown) => String((error as Error)?.message ?? error));
 try {
+  // 4. A deleted chat, in one of its own.
+  const gone = await call((client) => client.launchThread({ projectId: state.projectId, title: "QA deleted chat (delete me)", model, text: "hello" }));
+  const items = await until("its run ends", async () => {
+    const p = await call((client) => client.projection(gone));
+    return p.runs[0]?.status === "completed" ? p.turnItems.map((item) => String(item.id)) : null;
+  }, 60_000);
+  // With the chat there, an Allow of a card it doesn't have gets past the read and is refused as a command.
+  const READ_FAILED = /Failed to load orchestration V2 thread/;
+  const there = await failure((client) => client.respond(gone, "no-such-card", "accept"));
+  check("4: control: in a chat that is there, the read before an Allow passes", there !== null && !READ_FAILED.test(there), { there });
+  await call((client) => client.deleteThread(gone));
+  const whole = await failure((client) => client.projection(gone));
+  const allow = await failure((client) => client.respond(gone, "no-such-card", "accept"));
+  check("4: a deleted chat's whole read fails, and the record read before an Allow fails the same way", whole !== null && READ_FAILED.test(whole) && allow === whole, { whole, allow });
+  const item = await call((client) => client.turnItem(gone, items.at(-1)!)).then((found) => found?.status ?? null, (error: unknown) => `failed: ${String((error as Error)?.message ?? error)}`);
+  process.stdout.write(`INFO 4: one item of the deleted chat reads as ${JSON.stringify(item)}\n`);
+
   const firstRun = await until("the first run ends", async () => {
     const p = await call((client) => client.projection(threadId));
     const run = p.runs[0];

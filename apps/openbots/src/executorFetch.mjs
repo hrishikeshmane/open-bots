@@ -22,16 +22,17 @@
 // What a killed install left is swept by the next one under the lock: every staging dir (only a
 // holder makes one), and a download temp file in the shared cache whose writer's pid is gone
 // (downloadTemp.mjs; a stopped launcher's own exit removes its temp file before that).
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { childReason } from "./childReason.mjs";
 import { cacheDir, fetchHttps, openHttps } from "./compatFetch.mjs";
+import { childAnswer } from "./control/childAnswer.mjs";
 import { rethrowWithProxyNote } from "./downloadFetch.mjs";
 import { downloadTemp, dropTemp, sweepDeadTemps } from "./downloadTemp.mjs";
-import { compatTrial, patchExecutorTreeGently } from "./executorCompat.mjs";
+import { compatTrial, patchExecutorTreeAside } from "./executorCompat.mjs";
 import { firstLink } from "./install.mjs";
 import { withLock } from "./lock.mjs";
 import { APP_DIR, REPO_ROOT } from "./paths.mjs";
@@ -135,15 +136,22 @@ export function installedExecutorRuntime(paths, want, compat = null) {
   return stamp === stampOf(want, compat) && fs.statSync(binary, { throwIfNoEntry: false })?.isFile() ? { dir, binary, version: want.version, compat } : null;
 }
 
-/** Throws unless the open `fd` is the pinned archive: its size first (a truncated download), then its sha256. */
-function checkFd(fd, label, want) {
+/** One read of the open `fd` at `at`, off this thread. */
+const readAt = (fd, chunk, at) => new Promise((resolve, reject) => fs.read(fd, chunk, 0, chunk.length, at, (error, read) => (error ? reject(error) : resolve(read))));
+
+/**
+ * Throws unless the open `fd` is the pinned archive: its size first (a truncated download), then its
+ * sha256. Read a chunk at a time off this thread: the archive is over 100 MB, and the launcher
+ * checks it while it serves its API.
+ */
+async function checkFd(fd, label, want) {
   const size = fs.fstatSync(fd).size;
   if (want.size !== null && size !== want.size) throw new Error(`${label} is ${size} bytes, the pinned ${want.name} is ${want.size}: a truncated download or another file`);
   if (want.size === null && size > MAX_EXECUTOR_ARCHIVE_BYTES) throw new Error(`${label} is ${size} bytes, more than an Executor archive can be`);
   const hash = crypto.createHash("sha256");
   const chunk = Buffer.alloc(1024 * 1024);
   for (let at = 0; ; ) {
-    const read = fs.readSync(fd, chunk, 0, chunk.length, at);
+    const read = await readAt(fd, chunk, at);
     if (read === 0) break;
     hash.update(chunk.subarray(0, read));
     at += read;
@@ -153,10 +161,10 @@ function checkFd(fd, label, want) {
 }
 
 /** Throws unless `file` is the pinned archive. */
-export function checkExecutorArchive(file, want) {
+export async function checkExecutorArchive(file, want) {
   const fd = fs.openSync(file, "r");
   try {
-    checkFd(fd, file, want);
+    await checkFd(fd, file, want);
   } finally {
     fs.closeSync(fd);
   }
@@ -204,7 +212,7 @@ export async function downloadExecutorArchive(want, dest, { fetchImpl, onBytes =
       fs.closeSync(out);
     }
     try {
-      checkExecutorArchive(tmp, want);
+      await checkExecutorArchive(tmp, want);
     } catch (error) {
       rethrowWithProxyNote(error, want.url);
     }
@@ -238,12 +246,12 @@ async function ensureArchive(want, { cache, fetchImpl, offline, onBytes, log }) 
   requirePrivateDir(dir, { create: true });
   const cached = path.join(dir, `${want.sha256}.tgz`);
   if (offline) {
-    checkExecutorArchive(offline, want);
+    await checkExecutorArchive(offline, want);
     return offline;
   }
   if (fs.existsSync(cached)) {
     try {
-      checkExecutorArchive(cached, want);
+      await checkExecutorArchive(cached, want);
       return cached;
     } catch (error) {
       log(`the cached Executor archive is damaged (${error.message}): downloading it again`);
@@ -284,7 +292,7 @@ async function unpack(file, want, parent) {
   const fd = fs.openSync(file, "r");
   const staging = fs.mkdtempSync(path.join(parent, ".executor-staging-"));
   try {
-    checkFd(fd, file, want);
+    await checkFd(fd, file, want);
     const untar = await untarFrom(fd, staging);
     if (untar.status !== 0) throw new Error(`the Executor archive ${want.name} doesn't unpack: ${childReason("tar", untar)}`);
     const link = firstLink(staging);
@@ -299,9 +307,9 @@ async function unpack(file, want, parent) {
   }
 }
 
-/** `executor --version` must print `executor v<version>` (install.sh's trial): it runs on this computer. */
-function trialRun(binary, want) {
-  const run = spawnSync(binary, ["--version"], { encoding: "utf8", timeout: 30_000, env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", DO_NOT_TRACK: "1", EXECUTOR_DISABLE_ANALYTICS: "1", EXECUTOR_NO_UPDATE_CHECK: "1" } });
+/** `executor --version` must print `executor v<version>` (install.sh's trial): it runs on this computer. Awaited: the launcher's API answers meanwhile. */
+async function trialRun(binary, want) {
+  const run = await childAnswer(binary, ["--version"], { timeout: 30_000, env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", DO_NOT_TRACK: "1", EXECUTOR_DISABLE_ANALYTICS: "1", EXECUTOR_NO_UPDATE_CHECK: "1" } });
   const said = String(run.stdout ?? "").trim();
   if (said !== `executor v${want.version}`) throw new Error(`Executor ${want.version} didn't start on this computer${run.stderr ? `: ${String(run.stderr).trim().split("\n")[0].slice(0, 200)}` : ""}`);
 }
@@ -316,7 +324,7 @@ function trialRun(binary, want) {
  */
 export async function ensureExecutorRuntime(
   paths,
-  { pin = readExecutorPin(), key = platformKey(), cache = cacheDir(), fetchImpl, offline = process.env.OPEN_BOTS_EXECUTOR_ARCHIVE || null, onProgress = () => {}, log = () => {}, compat = null, patchTree = patchExecutorTreeGently, trial = compat ? compatTrial : trialRun, waitMs = INSTALL_WAIT_MS } = {},
+  { pin = readExecutorPin(), key = platformKey(), cache = cacheDir(), fetchImpl, offline = process.env.OPEN_BOTS_EXECUTOR_ARCHIVE || null, onProgress = () => {}, log = () => {}, compat = null, patchTree = patchExecutorTreeAside, trial = compat ? compatTrial : trialRun, waitMs = INSTALL_WAIT_MS } = {},
 ) {
   const want = executorArchivePin(pin, key);
   const runDir = path.join(executorBase(paths), "run");

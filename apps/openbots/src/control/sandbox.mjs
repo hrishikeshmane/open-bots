@@ -30,6 +30,7 @@ import { fileURLToPath } from "node:url";
 import { hideHomes } from "../homeRoots.mjs";
 import { canonicalPath, CLAUDE_UID_TMP_MAX_BYTES, coversHomeOrRoot } from "../paths.mjs";
 import { PREBUILT_SANDBOX_TOOLS } from "../prebuiltTools.mjs";
+import { writeWhole } from "../pidFile.mjs";
 import { namespaceLinks, TRIAL_NAMESPACES, TRIAL_OUTPUT_LIMIT, TRIAL_READY } from "./bwrapTrialRunner.mjs";
 import { extraEnvPairs, ownerProviderEnvironment, providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
 
@@ -1185,6 +1186,45 @@ export function botTmpTooLong(dir, { dev = false, platform = process.platform, u
   return `the Bots' temp folder ${resolved} is too long for the sandbox's sockets (${bytes} bytes, at most ${BOT_TMP_MAX_BYTES}): ${fix}`;
 }
 
+/** A trial's own words when its process ran out of time (bwrapTrial, seatbeltTrial, socatTrial): nothing is known to be missing or broken. */
+const RAN_OUT = /^(?:timed out after \d+ s|the trial runner failed: .*\bETIMEDOUT\b.*|.* unix-socket relay \(.*\bETIMEDOUT\): not a working socat)$/;
+const trialRanOut = (reason) => RAN_OUT.test(reason);
+/** Whether every reason OpenBots' own tools weren't taken (toolsCli.mjs `trial-failed`, joined with "; ") is a trial that ran out of time. */
+export const ranOutOfTime = (why) => typeof why === "string" && why.split("; ").every((reason) => trialRanOut(reason.replace(/^(?:bwrap|socat): /, "")));
+
+/**
+ * `<state>/tools/sandbox-check.json`: the last setup (or `tools install`) couldn't finish trying
+ * OpenBots' own tools in time, so none are in place and a look at the Bots' PATH alone would call
+ * them missing. Only words and the next step come from it; whether Bots' commands may run never does.
+ */
+export const SANDBOX_CHECK_FILE = "sandbox-check.json";
+export function noteSandboxCheck(toolsDir, timedOut, { now = new Date() } = {}) {
+  const file = path.join(toolsDir, SANDBOX_CHECK_FILE);
+  if (!timedOut) return fs.rmSync(file, { force: true });
+  fs.mkdirSync(toolsDir, { recursive: true });
+  writeWhole(file, `${JSON.stringify({ timedOut: true, at: now.toISOString() })}\n`);
+}
+function lastCheckRanOut(toolsDir) {
+  try {
+    const file = path.join(toolsDir, SANDBOX_CHECK_FILE);
+    const stat = fs.lstatSync(file);
+    return stat.isFile() && stat.size <= 4096 && JSON.parse(fs.readFileSync(file, "utf8"))?.timedOut === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether all that keeps the sandbox off is a check that ran out of time (`support`: sandboxSupport's answer). */
+function checkRanOut(support, toolsDir) {
+  if (support.available || support.missing.length === 0) return false;
+  const noted = lastCheckRanOut(toolsDir);
+  return support.missing.every((entry) => {
+    if (SANDBOX_BINARIES.includes(entry)) return noted;
+    const reason = /^(?:bwrap|socat|sandbox-exec) \(fails the (?:sandbox|relay) trial: (.*)\)$/s.exec(entry)?.[1];
+    return reason !== undefined && trialRanOut(reason.replace(/^.*, which Claude Code runs ahead of OpenBots' own: /, ""));
+  });
+}
+
 /**
  * `sandboxSupport` for the launcher's paths (its tools dir on the bots PATH), unavailable when the
  * Bots temp root is too long for the sandbox's sockets (`botTmpTooLong`). `paths.sandboxTrials`
@@ -1199,7 +1239,9 @@ export function botsSandboxSupport(paths, options = {}) {
   // The one step for AppArmor's user-namespace rule or an old bwrap (sandboxFix), when that is what stops it.
   const rootTools = rest.rootTools === null ? null : checkRootToolsDir(rest.rootTools?.dir ?? ROOT_TOOLS_DIR, rest.rootTools ?? {});
   const fix = sandboxFix(support, { platform: options.platform ?? process.platform, ...(rootTools ? { rootTools } : {}), script: appArmorScriptPath(paths), ...(fixOptions ?? {}) });
-  return { ...support, fix };
+  // Said apart from a missing tool: only words and the next step, `available` stays false.
+  const timedOut = fix === null && checkRanOut(support, paths?.toolsDir ?? "");
+  return { ...support, fix, ...(timedOut ? { timedOut: true } : {}) };
 }
 
 /**

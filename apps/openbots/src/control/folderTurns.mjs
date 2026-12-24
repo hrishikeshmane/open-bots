@@ -28,11 +28,15 @@ const commandsIn = (chat) => {
 /** Whether a chat has a command that started and is not over. */
 export const chatRunsCommand = (chat) => commandsIn(chat).length > 0;
 
+/** Whether an item is the edit `nativeId`, over. */
+const editOver = (item, nativeId) => item.nativeId === nativeId && item.kind === "file_change" && OVER.has(item.status);
+
 /**
  * `threadsIn(folder)`: the folder's chats as the shell lists them, or null while it isn't known;
- * `readChat(threadId)`: one chat's view. Everything unknown counts as a command running.
+ * `readChat(threadId)`: one chat's view; `readItem(threadId, itemId)`: one item of it, or null.
+ * Everything unknown counts as a command running.
  */
-export function createFolderTurns({ threadsIn, readChat, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref?.()), now = Date.now, stopped = () => false }) {
+export function createFolderTurns({ threadsIn, readChat, readItem = async () => null, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref?.()), now = Date.now, stopped = () => false }) {
   const edits = new Map();
   const commands = new Map();
   const add = (map, folder, id) => map.set(folder, new Set([...(map.get(folder) ?? []), id]));
@@ -155,9 +159,10 @@ export function createFolderTurns({ threadsIn, readChat, sleep = (ms) => new Pro
     /**
      * `allow()` once no command may be running in the folder (it checks the path again and answers;
      * false: it didn't). Resolves to whether it answered. `left()`: nobody waits for it any more;
-     * `onWait(running)`: what holds it up, at each look.
+     * `onWait(running)`: what holds it up, at each look. `itemId`: the edit's item in the chat, when
+     * known: whether it is written is asked of that item, and of the whole chat when there is none.
      */
-    async edit({ folder, threadId, requestId, nativeId }, allow, { waitMs = EDIT_WAIT_MS, left = () => false, onWait = () => {} } = {}) {
+    async edit({ folder, threadId, requestId, nativeId, itemId = null }, allow, { waitMs = EDIT_WAIT_MS, left = () => false, onWait = () => {} } = {}) {
       const from = now();
       // Each its own: a card asked for twice is held until both let it go.
       const id = Symbol(requestId);
@@ -173,7 +178,11 @@ export function createFolderTurns({ threadsIn, readChat, sleep = (ms) => new Pro
         answered = (await allow()) !== false;
         return answered;
       } finally {
-        if (answered) release(edits, folder, id, async () => ((await readChat(threadId)).items ?? []).some((item) => item.nativeId === nativeId && item.kind === "file_change" && OVER.has(item.status)));
+        if (answered)
+          release(edits, folder, id, async () => {
+            const item = itemId === null ? null : await readItem(threadId, itemId);
+            return item === null ? ((await readChat(threadId)).items ?? []).some((each) => editOver(each, nativeId)) : editOver(item, nativeId);
+          });
         else drop(edits, folder, id);
       }
     },
