@@ -57,6 +57,7 @@ import { newerVersion as newerVersionOf } from "../../apps/openbots/src/install.
 import { SERVER_ENV } from "../../apps/openbots/src/runtime.mjs";
 import { repoRoot } from "../lib/common.mjs";
 import { removeState } from "./removeState.mjs";
+import { ownFolder, ownProcess, signalEach, treeOf } from "../lib/ownProcesses.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -88,12 +89,12 @@ for (const port of [serverPort, webPort, controlPort, releasePort]) {
   if (!Number.isInteger(port) || [3773, 3774, 4773, 4779, 5174].includes(port)) throw new Error(`refusing port ${port}: pick private ports`);
 }
 
-const scratchGiven = path.resolve(values.scratch ?? fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pkg-")));
-fs.mkdirSync(scratchGiven, { recursive: true });
+if (values.scratch !== undefined) fs.mkdirSync(path.resolve(values.scratch), { recursive: true });
 // Canonical once: install.sh and the launcher write real paths (the shim's `node='…'`, the
 // supervisor's command), so a --scratch through a symlink (a symlinked home, macOS's /var) would
 // fail the checks that compare them with a path spelled from here, with nothing wrong.
-const scratch = fs.realpathSync(scratchGiven);
+// With --scratch, a new folder in it: only a folder this run made says which processes are its own.
+const scratch = ownFolder(values.scratch === undefined ? path.join(os.tmpdir(), "openbots-pkg-") : path.join(path.resolve(values.scratch), "run-"));
 const say = (message) => process.stdout.write(`[package-e2e] ${message}\n`);
 const results = [];
 let failed = false;
@@ -459,7 +460,8 @@ if (only.has("run") && openbots) {
   const second = runChild("run-2");
   check("run comes up again", await waitRunning(cli, 180_000));
   const pid = supervisorPid();
-  if (pid !== null) process.kill(pid, "SIGKILL");
+  // `run` keeps the supervisor as its child.
+  signalEach(treeOf(second.child).filter((seen) => seen.pid === pid), "SIGKILL");
   const crashed = await within(second.exited, 60_000);
   check("a killed supervisor makes run exit non-zero (the service manager's cue)", crashed !== null && crashed.code !== 0, JSON.stringify(crashed));
   check("and leaves nothing running", cli(["status"]).status === 1);
@@ -481,7 +483,7 @@ if (only.has("cron") && openbots) {
     const pid = supervisorPid();
     check("the service started the supervisor", pid !== null && alive(pid), `pid ${pid}`);
     if (pid !== null) {
-      process.kill(pid, "SIGKILL");
+      signalEach([ownProcess(scratch, pid)].filter((seen) => seen !== null), "SIGKILL");
       const killedAt = Date.now();
       let back = null;
       while (Date.now() - killedAt < 5 * 60_000) {

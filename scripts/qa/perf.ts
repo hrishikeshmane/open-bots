@@ -87,6 +87,7 @@ import { startStaticServer } from "../../apps/openbots/src/static.mjs";
 import { launchChrome } from "./cdp.mjs";
 // @ts-ignore: plain JS helpers
 import { pageProbe } from "./perf-page.mjs";
+import { ownFolder, ownProcess, RUN_VAR, signalEach } from "../lib/ownProcesses.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -211,7 +212,10 @@ if (/[\\/]\.t3([\\/]|$)/.test(state)) throw new Error("never under ~/.t3");
 const real = (dir: string) => { try { return fs.realpathSync(dir); } catch { return path.resolve(dir); } };
 if (real(state) === real(path.join(os.homedir(), "opne-bots-dev"))) throw new Error("not the shared dev stack's state dir: give this run its own (--state, or OPEN_BOTS_DEV_DIR)");
 fs.mkdirSync(state, { recursive: true, mode: 0o700 });
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+/** Marks what this run starts: `--state` may be an earlier run's folder, so it doesn't. */
+const runFolder = ownFolder(path.join(os.tmpdir(), "openbots-perf-run-"));
+process.once("exit", () => fs.rmSync(runFolder, { recursive: true, force: true }));
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: state, [RUN_VAR]: runFolder, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
 /** The build under measurement right now (scenarios read it). */
 let web = variants[0]!.web;
@@ -935,10 +939,13 @@ async function streamScenario(page: Page, seeded: Seed, scratch: Seeded, instrum
   return out;
 }
 
-async function serverPid(): Promise<number> {
+/** The server of the stack this run started. */
+function ownServer() {
   const match = /server pid (\d+)/.exec(openbots("status"));
   if (!match) throw new Error("the private stack reports no server pid");
-  return Number(match[1]);
+  const server = ownProcess(runFolder, Number(match[1]));
+  if (server === null) throw new Error("the private stack's server is not one this run started");
+  return server;
 }
 const healthy = async () => {
   try {
@@ -960,9 +967,9 @@ async function wsScenario(page: Page, scratch: Seeded): Promise<Flat> {
     const net = new Net(page);
     if (kind === "server restart") {
       // Our own stack's server (the pid `openbots status` names): its supervisor starts it again.
-      const pid = await serverPid();
+      const server = ownServer();
       const killedAt = Date.now();
-      process.kill(pid, "SIGTERM");
+      signalEach([server], "SIGTERM");
       while (await healthy()) await sleep(20);
       while (!(await healthy())) await sleep(50);
       out["server restart: server down for (ms)"] = Date.now() - killedAt;
@@ -1242,6 +1249,8 @@ if (needsStack) {
   let scratch: Seeded | null = null;
   const servers: Array<{ close: () => void }> = [];
   try {
+    // The server restart ends the server, so it must be this run's: a stack an earlier run kept goes first.
+    if (only.has("ws")) openbots("stop");
     // The launcher runs the server and its control API; each build under test is served here, by
     // the launcher's own static handler, on its own port (a build's origin keeps its own pairing).
     openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--no-web");

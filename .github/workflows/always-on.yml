@@ -28,6 +28,8 @@ on:
       - apps/openbots/src/setup.mjs
       - apps/openbots/src/uninstall.mjs
       - apps/desktop/scripts/launchCheck.mjs
+      - scripts/lib/ownProcesses.mjs
+      - scripts/qa/fake-systemctl.mjs
       - apps/desktop/src/main.mjs
       - apps/desktop/src/deepLink.mjs
       - apps/desktop/src/tray.mjs

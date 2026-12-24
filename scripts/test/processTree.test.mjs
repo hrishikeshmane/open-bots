@@ -1,9 +1,10 @@
-// `npm run dev` stops Vite by the pids under it (scripts/dev.mjs): the `ps` it reads them from must
+// The live descendants of a process (scripts/lib/processTree.mjs): the `ps` they are read from must
 // give parent links on every host's ps, procps-ng 3.3 included.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { describe, it } from "node:test";
 
+import { stopTree } from "../lib/ownProcesses.mjs";
 import { PS_TREE_ARGS, childrenByParent, descendants } from "../lib/processTree.mjs";
 
 describe("processTree", () => {
@@ -20,15 +21,7 @@ describe("processTree", () => {
       assert.ok(tree.includes(child.pid), `the child ${child.pid} is among ${JSON.stringify(tree)}`);
       assert.ok(tree.length >= 2, `a grandchild is found too: ${JSON.stringify(tree)}`);
     } finally {
-      // By pid, grandchild first (the ones this test made; never by name).
-      for (const pid of [...tree].reverse()) {
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch {
-          // already gone
-        }
-      }
-      child.kill("SIGKILL");
+      stopTree(child, "SIGKILL");
     }
   });
 
