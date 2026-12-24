@@ -24,6 +24,7 @@ on:
       - apps/openbots/bin/openbots.mjs
       - apps/openbots/src/cli/lifecycle.mjs
       - apps/openbots/src/ownProcess.mjs
+      - apps/openbots/src/leftBehind.mjs
       - apps/openbots/src/supervisor.mjs
       - apps/openbots/src/service.mjs
       - apps/openbots/src/serviceCli.mjs
