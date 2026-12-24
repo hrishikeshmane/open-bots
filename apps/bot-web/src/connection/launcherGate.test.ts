@@ -155,6 +155,16 @@ describe("a launcher that is slow", () => {
     expect(sent).toEqual([]);
   });
 
+  it("a call given up before it began asks nothing", async () => {
+    await expect(call({ signal: AbortSignal.abort() })).rejects.toThrow();
+    expect([state.asked, sent]).toEqual([[], []]);
+  });
+
+  it("the question says when the launcher is behind a tunnel", async () => {
+    await launcherFetch({ ...key, away: true })(`${key.url}/v1/bots`);
+    expect(state.asked[0]).toMatchObject({ away: true });
+  });
+
   it("a stream's second question is asked again too, until the stream ended", async () => {
     state.answers = ["yes", "late", "late", "still"];
     const ended = (await askForStream(key)).opened();

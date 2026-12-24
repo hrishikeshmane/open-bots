@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 const OWN = `obb_brw_${"a".repeat(16)}.${"s".repeat(43)}`;
 const state = vi.hoisted(() => ({
-  controls: {} as Record<string, { url: string; token: string; device: boolean }>,
+  controls: {} as Record<string, { url: string; token: string; device: boolean; away?: boolean }>,
   answers: {} as Record<string, string>,
   asked: [] as Array<{ launcherUrl: string; token: string; origin: string; serverPort: number; since?: unknown }>,
   upgraded: [] as Array<string>,
@@ -85,6 +85,12 @@ describe("before anything goes to the server on this computer", () => {
     state.asked = [];
     await askServer(SERVER, second);
     expect(state.asked[0]?.since).toBeUndefined();
+  });
+
+  it("the question says when the launcher is behind a tunnel", async () => {
+    state.controls = { env: { ...saved(), away: true } };
+    await askServer(SERVER);
+    expect(state.asked[0]).toMatchObject({ away: true });
   });
 
   it("says when nobody answered, which is not a no", async () => {

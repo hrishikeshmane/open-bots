@@ -69,7 +69,8 @@ describe("a launcher that answers late", () => {
 
   it("not when the date is missing (an older launcher), not a number, another one than was signed, or still to come", async () => {
     expect(await said(asked(6_000, (init) => launcherSays(init, "yes", undefined)), 6_000)).toBe("late");
-    expect(await said(asked(6_000, (init) => launcherSays(init, "yes", now() - 6_000, { at: String(now()) })), 6_000)).toBe("late");
+    // The same digits as were signed, so only its type is wrong.
+    expect(await said(asked(6_000, (init) => launcherSays(init, "yes", now(), { at: String(now()) })), 6_000)).toBe("late");
     expect(await said(asked(6_000, (init) => launcherSays(init, "yes", now() - 6_000, { at: now() })), 6_000)).toBe("late");
     expect(await said(asked(6_000, (init) => launcherSays(init, "yes", now() + 1)), 6_000)).toBe("late");
   });

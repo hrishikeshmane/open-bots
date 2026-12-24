@@ -25,12 +25,9 @@ export const onLiveClock = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Eff
 export function makeQuestionsOut(): QuestionsOut {
   let out = 0;
   const keepers = new Set<() => void>();
-  /** Those to tell when the first question goes out, or the last one is answered. */
+  /** Those to tell when the last question is answered. */
   const turns = new Set<() => void>();
-  const turn = () => {
-    for (const told of [...turns]) told();
-  };
-  const nextTurn = Effect.callback<void>((resume) => {
+  const answered = Effect.callback<void>((resume) => {
     const told = () => {
       turns.delete(told);
       resume(Effect.void);
@@ -60,7 +57,8 @@ export function makeQuestionsOut(): QuestionsOut {
       for (;;) {
         const left = until - monotonic();
         if (left <= 0n) return;
-        yield* out > 0 ? nextTurn : Effect.raceFirst(live.sleep(Duration.nanos(left)), nextTurn);
+        // Meanwhile nothing is left to wait for but the answer. A sleep that a question cut into finds time left.
+        yield* out > 0 ? answered : live.sleep(Duration.nanos(left));
       }
     });
     const clock: Clock.Clock = {
@@ -79,7 +77,7 @@ export function makeQuestionsOut(): QuestionsOut {
     out += by;
     if (out !== (by === 1 ? 1 : 0)) return;
     for (const keep of keepers) keep();
-    turn();
+    if (out === 0) for (const told of [...turns]) told();
   };
   return {
     during: (question) => {

@@ -86,6 +86,19 @@ describe("a limit on the server's answer", () => {
     ));
 });
 
+it("a sleep with little left doesn't wake again and again while a question is out", () => {
+  const questions = makeQuestionsOut();
+  let sleeps = 0;
+  const counted = Layer.effect(Clock.Clock, Effect.map(Clock.Clock, (clock) => Object.create(clock, { sleep: { value: (ms: Parameters<Clock.Clock["sleep"]>[0]) => ((sleeps += 1), clock.sleep(ms)) } }) as Clock.Clock));
+  return Effect.gen(function* () {
+    yield* Effect.forkChild(Effect.sleep(10), { startImmediately: true });
+    const out = question();
+    void questions.during(out.asked);
+    yield* onLiveClock(TestClock.adjust(1_000));
+    expect(sleeps).toBe(1);
+  }).pipe(Effect.provide(questions.layer.pipe(Layer.provideMerge(counted), Layer.provideMerge(TestClock.layer()))), Effect.runPromise);
+});
+
 it("the time of day goes on, and what asks for the live clock isn't held up", () => {
   const questions = makeQuestionsOut();
   return Effect.gen(function* () {
