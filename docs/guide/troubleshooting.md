@@ -176,6 +176,11 @@ folder you own whose full path is 64 characters or less, run
 `OPEN_BOTS_HOME=<that folder> openbots setup`, and keep `OPEN_BOTS_HOME` set for every `openbots`
 command (put the `export` in your shell's rc file).
 
+**Bots' commands "weren't checked in time"** (setup, `openbots status`, the app's first screen or
+Settings › Computer › Sandbox and tools). The check of their sandbox tools ran out of time, most often
+on a busy computer. Nothing is known to be missing: run `openbots setup` again. Bots run no commands
+until a check has passed.
+
 **Setup says Bots' commands "can't run safely here yet", the app's first screen (or Settings › Computer › Sandbox and tools › Sandbox) flags the sandbox, or a Bot's reply fails with "The sandbox isn't ready" (`TOOLS_MISSING` under Details).** Your Bots run no
 commands until it is fixed; with `bwrap` or `socat` missing altogether they don't start either.
 On Linux, `bwrap` or `socat` is missing or doesn't work, and OpenBots' own copies couldn't stand in

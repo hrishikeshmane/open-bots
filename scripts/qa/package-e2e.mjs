@@ -46,6 +46,8 @@
 // A stand-in `claude` is first on PATH: no real provider is ever run.
 // Without --tarball it packs first (`node scripts/pack.mjs`). The scratch dir is removed at the
 // end unless --keep (or a failure, which keeps it and says where).
+import "../lib/privateHome.mjs";
+
 import { spawn, spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -53,6 +55,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 
+import { realHome } from "../lib/ownHome.mjs";
 import { newerVersion as newerVersionOf } from "../../apps/openbots/src/install.mjs";
 import { SERVER_ENV } from "../../apps/openbots/src/runtime.mjs";
 import { repoRoot } from "../lib/common.mjs";
@@ -244,7 +247,7 @@ const SETUP_FLAGS = ["--yes", "--no-service", "--url", "none", "--no-apps", ...(
 let openbots = null;
 if (["lifecycle", "setup", "run", "cron", "update", "uninstall", "installer"].some((stage) => only.has(stage))) {
   fs.mkdirSync(install, { recursive: true });
-  const npm = spawnSync("npm", ["install", "--prefix", install, "--no-audit", "--no-fund", "--prefer-offline", "--loglevel=warn", tarball], { encoding: "utf8" });
+  const npm = spawnSync("npm", ["install", "--prefix", install, "--no-audit", "--no-fund", "--prefer-offline", "--loglevel=warn", tarball], { encoding: "utf8", env: { ...process.env, npm_config_userconfig: path.join(realHome(), ".npmrc"), npm_config_cache: path.join(realHome(), ".npm") } });
   check("npm installs the tarball", npm.status === 0, npm.status === 0 ? "" : npm.stderr.slice(-400));
   openbots = openbotsFrom(path.join(install, "node_modules", "openbots", "bin", "openbots.mjs"));
 }

@@ -24,6 +24,8 @@
 //         web?" (without the tool, "Use the web?"; never "Fetch a web page?").
 //
 //   node scripts/qa/rules-e2e.ts [--t3-port 4851 --control-port 4852] [--claude <native binary>] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";

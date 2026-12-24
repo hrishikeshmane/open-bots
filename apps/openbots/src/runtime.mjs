@@ -16,6 +16,7 @@ import * as path from "node:path";
 
 import { childReason } from "./childReason.mjs";
 import { cacheDir, glibcInCache, PATCHELF_VERSION, patchelfInCache } from "./compatFetch.mjs";
+import { childAnswer } from "./control/childAnswer.mjs";
 import { setTreeWritable } from "./install.mjs";
 import { pidAlive } from "./lock.mjs";
 import { APP_DIR, ensureServerHome } from "./paths.mjs";
@@ -139,17 +140,27 @@ function readStamp(dir) {
   }
 }
 
+/**
+ * patchelf's calls for `target`, in order. Two separate calls, RPATH (not RUNPATH) first: a single
+ * combined call, or RUNPATH, yields a binary that segfaults at startup (patchelf 0.17-0.19).
+ */
+const patchElfCalls = (glibc, target, { libDirs = ["/lib64", "/usr/lib64"] } = {}) => [
+  ["--force-rpath", "--set-rpath", [glibc, ...libDirs].join(":"), target],
+  ["--set-interpreter", path.join(glibc, loaderName()), target],
+];
+const PATCHELF_RUN = Object.freeze({ stdio: ["ignore", "inherit", "pipe"], encoding: "utf8" });
+const patchElfDone = (args, result) => {
+  if (result.status !== 0) throw new Error(`patchelf ${args.join(" ")} failed: ${childReason("patchelf", result)}`);
+};
+
 /** Points `target`'s ELF interpreter and RPATH at `glibc` (then the system's own library dirs, `libDirs`). */
-export function patchElf(patchelf, glibc, target, { libDirs = ["/lib64", "/usr/lib64"] } = {}) {
-  // Two separate calls, RPATH (not RUNPATH) first: a single combined call, or
-  // RUNPATH, yields a binary that segfaults at startup (patchelf 0.17-0.19).
-  for (const args of [
-    ["--force-rpath", "--set-rpath", [glibc, ...libDirs].join(":"), target],
-    ["--set-interpreter", path.join(glibc, loaderName()), target],
-  ]) {
-    const result = spawnSync(patchelf, args, { stdio: ["ignore", "inherit", "pipe"], encoding: "utf8" });
-    if (result.status !== 0) throw new Error(`patchelf ${args.join(" ")} failed: ${childReason("patchelf", result)}`);
-  }
+export function patchElf(patchelf, glibc, target, options) {
+  for (const args of patchElfCalls(glibc, target, options)) patchElfDone(args, spawnSync(patchelf, args, PATCHELF_RUN));
+}
+
+/** patchElf for the launcher's own process: the same calls in the same order, its thread free while each runs. */
+export async function patchElfAside(patchelf, glibc, target, options) {
+  for (const args of patchElfCalls(glibc, target, options)) patchElfDone(args, await childAnswer(patchelf, args, PATCHELF_RUN));
 }
 
 const runtimeKey = (version, compat) => `t3-${version}-${process.platform}-${process.arch}${compat ? "-glibc-compat" : ""}`;

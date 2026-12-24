@@ -766,7 +766,7 @@ describe("openbots uses the ports its last start recorded (fresh-install QA FI-0
     const stopped = cli(["status"], env);
     assert.equal(stopped.status, 1);
     // The page a person opens; every port, the launcher API's too, with --verbose.
-    assert.match(stopped.stdout, /not running \(`openbots start` opens it at http:\/\/127\.0\.0\.1:5291; state /);
+    assert.match(stopped.stdout, /not running \(`openbots start` opens it at http:\/\/127\.0\.0\.1:5291; your Bots, their files and chats are in /);
     assert.doesNotMatch(stopped.stdout, /launcher API|server :/);
     assert.match(cli(["status", "--verbose"], env).stdout, /not running \(server :4891, web app :5291, launcher API :4892 \(as recorded by its last start\);/);
     // A port asked for is never shown as the recorded one.

@@ -20,6 +20,8 @@
 //   scratch state.
 //
 //   node scripts/qa/template-update-e2e.ts [--t3-port 4797 --control-port 4798 --web-port 5197] [--shots DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";

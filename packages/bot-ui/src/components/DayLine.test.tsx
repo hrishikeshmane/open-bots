@@ -4,7 +4,7 @@
  * key, what a screen reader is told, and the two states with no handles (a phone; quiet hours off).
  * jsdom has no layout, so the track is 600px wide from x=0 (DayLine's fallback width).
  */
-import { DAY, NOON, type QuietSpan } from "@open-bots/bot-kit/notify";
+import { clockWords, DAY, NOON, type QuietSpan } from "@open-bots/bot-kit/notify";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
@@ -13,6 +13,8 @@ import { DayLine, type DayLineProps } from "./DayLine";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+/** A time as the app writes it on this computer. */
+const said = (hh: number, mm = 0) => clockWords(hh * 60 + mm);
 const WIDTH = 600;
 /** The pixel of a clock time on a line that starts at noon. */
 const px = (hh: number, mm = 0) => ((((hh * 60 + mm - NOON) % DAY) + DAY) % DAY) * (WIDTH / DAY);
@@ -71,12 +73,12 @@ describe("DayLine", () => {
     const end = $("[data-testid=day-line-end]")!;
     expect(start.getAttribute("role")).toBe("slider");
     expect(start.getAttribute("aria-label")).toBe("Quiet hours start");
-    expect(start.getAttribute("aria-valuetext")).toBe("22:30");
+    expect(start.getAttribute("aria-valuetext")).toBe(said(22, 30));
     expect(end.getAttribute("aria-label")).toBe("Quiet hours end");
-    expect(end.getAttribute("aria-valuetext")).toBe("07:00");
-    expect($("[role=group]")!.getAttribute("aria-label")).toBe("Your day, from 12:00");
-    expect($("[data-testid=day-line-time-start]")!.textContent).toBe("22:30");
-    expect($("[data-testid=day-line-time-end]")!.textContent).toBe("07:00");
+    expect(end.getAttribute("aria-valuetext")).toBe(said(7));
+    expect($("[role=group]")!.getAttribute("aria-label")).toBe(`Your day, from ${said(12)}`);
+    expect($("[data-testid=day-line-time-start]")!.textContent).toBe(said(22, 30));
+    expect($("[data-testid=day-line-time-end]")!.textContent).toBe(said(7));
   });
 
   it("follows a dragged handle 1:1 and saves it on the 15-minute step on release", () => {
@@ -86,7 +88,7 @@ describe("DayLine", () => {
     pointer("pointermove", track, px(23, 7));
     // 1:1 while it moves (no step), the words on the step.
     expect(Number.parseFloat($("[data-testid=day-line-start]")!.style.left)).toBeCloseTo((px(23, 7) / WIDTH) * 100, 3);
-    expect($("[data-testid=day-line-start]")!.getAttribute("aria-valuetext")).toBe("23:00");
+    expect($("[data-testid=day-line-start]")!.getAttribute("aria-valuetext")).toBe(said(23));
     expect(previews.at(-1)).toEqual({ start: 23 * 60, end: 7 * 60 });
     expect(commits).toEqual([]);
     pointer("pointerup", track, px(23, 7));
@@ -141,7 +143,7 @@ describe("DayLine", () => {
     pointer("pointerdown", band, px(2));
     pointer("pointerup", $("[role=group]")!, px(5));
     expect(commits).toEqual([]);
-    expect($("[data-testid=day-line-time-start]")!.textContent).toBe("22:30");
+    expect($("[data-testid=day-line-time-start]")!.textContent).toBe(said(22, 30));
   });
 
   it("is all day with no handles when quiet hours are off", () => {
@@ -155,8 +157,8 @@ describe("DayLine", () => {
 
   it("merges two close times into one label, and starts the line at midnight for a span over noon", () => {
     draw({ start: 11 * 60 + 30, end: 13 * 60 + 30 });
-    expect($("[role=group]")!.getAttribute("aria-label")).toBe("Your day, from 00:00");
-    expect($("[data-testid=day-line-time-both]")!.textContent).toBe("11:30–13:30");
+    expect($("[role=group]")!.getAttribute("aria-label")).toBe(`Your day, from ${said(0)}`);
+    expect($("[data-testid=day-line-time-both]")!.textContent).toBe(`${said(11, 30)}–${said(13, 30)}`);
     expect($("[data-testid=day-line-time-start]")).toBeNull();
   });
 

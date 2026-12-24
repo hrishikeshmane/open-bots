@@ -20,6 +20,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/custom-api-real.ts [--t3-port 4931 --control-port 4932 --web-port 5331] [--shots DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
@@ -35,6 +37,8 @@ import { readExecutorConfig } from "../../apps/openbots/src/control/executor.mjs
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
+import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -42,7 +46,7 @@ const { values } = parseArgs({
     "t3-port": { type: "string", default: "4931" },
     "control-port": { type: "string", default: "4932" },
     "web-port": { type: "string", default: "5331" },
-    shots: { type: "string", default: path.join(os.homedir(), "opne-bots-dev", "scratch", "custom-apps", "shots") },
+    shots: { type: "string", default: path.join(devRoot(), "scratch", "custom-apps", "shots") },
     keep: { type: "boolean", default: false },
   },
 });
@@ -50,11 +54,11 @@ const RESERVED = ["3773", "3774", "4773", "4779", "5174", "4399", "4312"];
 for (const port of [values["web-port"]!, values["t3-port"]!, values["control-port"]!]) if (RESERVED.includes(port)) throw new Error(`port ${port} is not this run's`);
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
 const pin = JSON.parse(fs.readFileSync(path.join(repo, "executor-pin.json"), "utf8")) as { archives: Record<string, { sha256: string }> };
-const cached = path.join(process.env.XDG_CACHE_HOME ?? path.join(os.homedir(), ".cache"), "openbots", "executor", `${pin.archives[`${process.platform}-${process.arch}`]?.sha256}.tgz`);
+const cached = path.join(cacheDir(), "executor", `${pin.archives[`${process.platform}-${process.arch}`]?.sha256}.tgz`);
 const shots = values.shots!;
 fs.mkdirSync(shots, { recursive: true });
 const web = `http://127.0.0.1:${values["web-port"]}`;
-const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch", "custom-apps");
+const scratchRoot = path.join(devRoot(), "scratch", "custom-apps");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratchState = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "real-state-")));
 
@@ -365,7 +369,8 @@ try {
     openbots(["stop"]);
   } catch (error) {
     stopped = false;
-    process.stdout.write(`kept ${scratchState}: ${String((error as { stderr?: unknown }).stderr ?? error).trim()}\n`);
+    failures += 1;
+    process.stdout.write(`FAIL its OpenBots did not stop; kept ${scratchState}: ${String((error as { stderr?: unknown }).stderr ?? error).trim()}\n`);
   }
   api.close();
   mcp.close();

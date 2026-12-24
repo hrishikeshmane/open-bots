@@ -21,7 +21,7 @@ import { mcpWarnings, planWarning, plural, settingsWarnings } from "./warnings.t
 import { serverLinksCheck } from "./serverLinks.ts";
 import { setAsideCheck } from "./setAside.ts";
 import { mcpServerLabel } from "./mcpOptIns.ts";
-import { NESTED_USERNS_GUIDE, NESTED_USERNS_MARK, OLD_BWRAP_MARK, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_NESTED_USERNS_SUMMARY, SANDBOX_OLD_BWRAP_SUMMARY, SANDBOX_UNREAD_BWRAP_SUMMARY, UNREAD_BWRAP_MARK } from "./runBlocker.ts";
+import { NESTED_USERNS_GUIDE, NESTED_USERNS_MARK, OLD_BWRAP_MARK, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_NESTED_USERNS_SUMMARY, SANDBOX_OLD_BWRAP_SUMMARY, SANDBOX_TIMED_OUT_SUMMARY, SANDBOX_UNREAD_BWRAP_SUMMARY, UNREAD_BWRAP_MARK } from "./runBlocker.ts";
 import { LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY } from "../bots/capacity.ts";
 
 // ---------------------------------------------------------------- checklist
@@ -430,6 +430,10 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
           commands: [info.sandbox.fix.command, `${cli} setup`],
         });
       }
+      if (info?.sandbox.timedOut === true) {
+        // Not a missing tool: the check didn't finish. Setup checks again (and puts the tools in place).
+        return check({ ...base, status: "error", blocking: true, summary: SANDBOX_TIMED_OUT_SUMMARY, hint: "This computer may be busy; nothing is known to be missing. Run this on the computer your Bots live on; this moves on by itself once the check passes.", commands: [`${cli} setup`] });
+      }
       if (onlyNested) {
         // Claude Code's seccomp stage is refused inside the sandbox: no tool or step of OpenBots' fixes it.
         return check({
@@ -469,7 +473,7 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
         summary: `Opted out: Bash runs unsandboxed (missing ${missing}).`,
         hint: `${info?.connectors.warning ?? UNSANDBOXED_CONNECTORS_WARNING} Shell commands that change anything still ask first (read-only ones run without a card), but none of them is confined. ${
           info?.connectors.unsandboxedOptIn ? "You allowed apps that send, change or delete anyway." : "So apps stay read-only until the sandbox is back."
-        } ${seatbelt ? "Start OpenBots outside any other sandbox to sandbox again." : "Install the missing tools to sandbox again."}`,
+        } ${seatbelt ? "Start OpenBots outside any other sandbox to sandbox again." : info?.sandbox.timedOut === true ? `The check took too long: run \`${cli} setup\` to check again.` : "Install the missing tools to sandbox again."}`,
       });
   }
 }
@@ -540,6 +544,8 @@ export function executorCheck(input: Pick<ReadinessInput, "executor" | "cli">, i
       action: "ensure-bots",
     });
   }
+  // A start gets apps ready in the background: not answering yet is no fault to look at.
+  if (!status.reachable && status.turnOn?.state === "starting") return check({ ...base, status: "pending", summary: "Getting ready…" });
   if (!status.reachable) {
     return check({
       ...base,
@@ -765,7 +771,7 @@ export type { CheckStatus, ExecutorProbe, PushProbe, ReadinessAction, ReadinessC
 export { mcpWarnings, planWarning, settingsWarnings } from "./warnings.ts";
 export { serverLinksHomeNotice, SERVER_LINKS_HOME_AFTER, SERVER_LINKS_PIN_FAILING_HOME_MS } from "./serverLinks.ts";
 export { ALWAYS_ALLOWED_MCP_SERVERS, mcpServerLabel, parseMcpServerNames, reviewOptIns, type OptInReview } from "./mcpOptIns.ts";
-export { botRunBlocker, firstSentence, isRefusedBwrapSummary, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_NESTED_USERNS_SUMMARY, SANDBOX_OLD_BWRAP_SUMMARY, SANDBOX_TOOLS_STATUS, SANDBOX_UNREAD_BWRAP_SUMMARY } from "./runBlocker.ts";
+export { botRunBlocker, firstSentence, isRefusedBwrapSummary, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_NESTED_USERNS_SUMMARY, SANDBOX_OLD_BWRAP_SUMMARY, SANDBOX_TIMED_OUT_SUMMARY, SANDBOX_TOOLS_STATUS, SANDBOX_UNREAD_BWRAP_SUMMARY } from "./runBlocker.ts";
 export { SAFETY_CHECK_IDS } from "./safetyChecks.ts";
 export { explainRunFailure, matchesBlocker, trackBlockerSince, type RunBlocker } from "./runFailure.ts";
 export { CODEX_VERIFY_COMMAND, codexBotBlocker, codexReadinessChecks, codexReadinessWarnings, codexRunBlocker, codexWarningsOf, type CodexReadinessInput } from "./codex.ts";

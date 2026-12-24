@@ -478,6 +478,8 @@ where the code holds it today.
 - **Work on the launcher's event loop gives it back.** No synchronous pass over a few milliseconds;
   measure the longest block, not the total. Why: every Bot's permission check waits on that loop
   (`control/roomStore.mjs` `ROOM_SEARCH.sliceMs`: 893 ms blocked before, 18 ms after).
+  A program it waits for runs through `control/childAnswer.mjs`, never `spawnSync`: getting Executor
+  ready held it 5 to 6 s in all on a first start (`test/executorAside.test.mjs`).
 - **A recorded pid is signalled only while it is still that process** (`apps/openbots/src/ownProcess.mjs`):
   the record keeps when it began beside the pid, both are read again right before each signal, and a
   group is signalled only when everyone in it was started by ours. Never by a command line that merely

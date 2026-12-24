@@ -22,6 +22,8 @@
 // The old bubblewrap keeps a line for every start and then runs this computer's own where that is older
 // than 0.12.0 (Ubuntu's), else OpenBots' build saying 0.9.0; no OpenBots tools are recorded, as on
 // Linux arm64. About 2 minutes.
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -37,6 +39,7 @@ import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 import { postSigned, SIGNATURE_HEADER } from "../../apps/openbots/src/events/service.mjs";
+import { realHome } from "../lib/ownHome.mjs";
 import { execCall, findNativeCodex, startResponsesStub } from "../lib/codexOffline.mjs";
 import { allowCard } from "./fixtures/allowCard.ts";
 import { serverEnvironment } from "./fixtures/claude-stub-stack.ts";
@@ -67,7 +70,7 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 if (process.env.OPEN_BOTS_QA_OFFLINE_INSIDE !== "1") {
   const native = findNativeCodex({ explicit: values.codex }) as { bin: string } | null;
   // The namespace covers the person's own agent folders: a Codex kept in one is not there to run.
-  const covered = native !== null && AGENT_DIRS.some((name) => native.bin.startsWith(`${fs.realpathSync(os.homedir())}${path.sep}${name}${path.sep}`));
+  const covered = native !== null && AGENT_DIRS.some((name) => native.bin.startsWith(`${fs.realpathSync(realHome())}${path.sep}${name}${path.sep}`));
   const skip = native === null ? "no native Codex to run" : covered ? "the native Codex found is in the person's own .codex, which this run covers" : null;
   const entered =
     native === null || skip !== null

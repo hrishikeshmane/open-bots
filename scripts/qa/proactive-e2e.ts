@@ -24,6 +24,8 @@
 // Screenshots of the brief in the primary Bot's chat at 1440x900 and 390x844, light and dark.
 //
 //   node scripts/qa/proactive-e2e.ts --t3-port 4731 --control-port 4732 --web-port 5131 --ntfy-port 4733 [--out /tmp/proactive-shots] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";

@@ -34,6 +34,8 @@
 //
 // Stops only what it started (the private launcher by its own `stop`, Chrome by its process
 // group) and deletes the scratch state unless --keep.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -48,6 +50,7 @@ import { speakableChunks, speakableText } from "../../packages/bot-kit/src/voice
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -285,7 +288,7 @@ const VOICE_FAKE = String.raw`(() => {
 })();`;
 
 // ---- the private stack ------------------------------------------------------------------------------
-const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
+const scratchRoot = path.join(devRoot(), "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "voice-e2e-")));
 fs.chmodSync(scratch, 0o700);

@@ -14,6 +14,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/tasks-e2e.ts [--t3-port 5585 --control-port 5586 --web-port 5587] [--out DIR] [--dark] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFile, execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";

@@ -10,6 +10,8 @@
 //      B, which is why the app resumes first. Printed, never a failure (a server that keeps the
 //      order by itself would be fine).
 //   node scripts/qa/queue-order-e2e.ts [--t3-port 4891 --control-port 4892] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

@@ -22,7 +22,7 @@ const ALLOWED = {
   "scripts/test/ownProcesses.test.mjs": [7, "the stand-in that keeps every signal of that test to what it started"],
   "scripts/test/install-sh-terminal.test.mjs": [1, "macOS: the job of the terminal the test itself opened"],
   "apps/openbots/test/cli.test.mjs": [2, "groups of children the test spawned detached, by their handle"],
-  "apps/openbots/test/launcherBusy.test.mjs": [3, "stops and resumes the test's own child"],
+  "apps/openbots/test/launcherBusy.test.mjs": [5, "holds and resumes the test's own OpenBots and its server, each proved its own first"],
   "apps/openbots/test/runtime.test.mjs": [1, "the group of the test's own child"],
   "apps/openbots/test/setupInterrupt.test.mjs": [4, "the process under test signals itself"],
 };

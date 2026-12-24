@@ -37,6 +37,8 @@
 //
 // The namespace has its own ports, so none of these can meet the user's or the shared stack's; the
 // usual refusals apply anyway.
+import "../lib/privateHome.mjs";
+
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
@@ -54,6 +56,7 @@ import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ProviderView } from "../../packages/t3-adapter/src/types.ts";
 import { removeState } from "./removeState.mjs";
+import { realHome } from "../lib/ownHome.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const self = fileURLToPath(import.meta.url);
@@ -82,7 +85,7 @@ if (process.env.OPEN_BOTS_OFFLINE_E2E_INSIDE !== "1") {
   }
   // The real download cache and the shared dev state's compat glibc and patchelf (read only), resolved
   // before the namespace (same HOME inside; root there is this user outside).
-  const realLayout = resolveLayout({ dev: true }) as { compatDir: string; toolsDir: string };
+  const realLayout = resolveLayout({ dev: true, home: realHome() }) as { compatDir: string; toolsDir: string };
   const glibc = path.join(realLayout.compatDir, "glibc-bookworm-x64");
   const patchelfDir = fs.existsSync(realLayout.toolsDir) ? fs.readdirSync(realLayout.toolsDir).find((name) => name.startsWith("patchelf-")) : undefined;
   const patchelf = patchelfDir === undefined ? null : path.join(realLayout.toolsDir, patchelfDir, "bin", "patchelf");

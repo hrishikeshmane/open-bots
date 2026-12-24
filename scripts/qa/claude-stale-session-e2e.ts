@@ -21,6 +21,8 @@
 // right after a look, with the next one 30 s away.
 //
 //   node scripts/qa/claude-stale-session-e2e.ts [--t3-port 4881 --control-port 4882] [--claude <native binary>] [--hide] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";

@@ -18,6 +18,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/env-pointers-e2e.ts --web-port 5261 [--t3-port 4861 --control-port 4862] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -29,6 +31,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { BOTS_PROVIDER_INSTANCE_ID } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { CODEX_BOTS_INSTANCE_ID, codexBotsInstanceProblem } from "../../packages/t3-adapter/src/codexBots.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { devRoot } from "../lib/ownHome.mjs";
 import { rerunWithoutCallerProxy } from "../lib/callerProxy.mjs";
 import { hostFreeEnv } from "../lib/privateStack.mjs";
 import { ensureWebPreview } from "../lib/webPreview.mjs";
@@ -49,7 +52,7 @@ for (const port of [values["web-port"], values["t3-port"], values["control-port"
   if (["3773", "3774", "4773", "4779", "5174", "5284", "5384", "5484"].includes(port!)) throw new Error(`port ${port} is not this run's`);
 }
 const web = `http://127.0.0.1:${values["web-port"]}`;
-const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
+const scratchRoot = path.join(devRoot(), "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "env-pointers-")));
 fs.chmodSync(scratch, 0o700);

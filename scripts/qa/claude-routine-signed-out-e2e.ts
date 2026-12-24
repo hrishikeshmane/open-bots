@@ -15,6 +15,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/claude-routine-signed-out-e2e.ts --t3-port 4898 --control-port 4899 --web-port 4900 [--claude <native Claude Code>] [--state <dir>] [--shots <dir>]
+import "../lib/privateHome.mjs";
+
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";

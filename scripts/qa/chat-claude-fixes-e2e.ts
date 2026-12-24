@@ -25,6 +25,8 @@
 // private server and deletes its state.
 //
 //   node scripts/qa/chat-claude-fixes-e2e.ts --web-port 5193 [--t3-port 4801 --control-port 4802 --dev-port 5197] --out /tmp/rc-chat-shots
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

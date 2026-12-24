@@ -15,6 +15,8 @@
 // redirect message reached the Bot and it answered it. Started with --with-claude --with-codex.
 //
 //   node scripts/qa/redirect-e2e.ts [--t3-port 4741 --control-port 4742 --web-port 5141] --out DIR [--real] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -29,6 +31,7 @@ import { BOTS_PROVIDER_INSTANCE_ID } from "../../packages/t3-adapter/src/botsIns
 import { CODEX_BOTS_INSTANCE_ID } from "../../packages/t3-adapter/src/codexBots.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
+import { devRoot } from "../lib/ownHome.mjs";
 import { ownFolder, reapOwnProcesses } from "../lib/ownProcesses.mjs";
 import { devRootHostEnv, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
@@ -66,11 +69,11 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 const info = (name: string, detail: unknown) => say(`INFO  ${name}  (${(typeof detail === "string" ? detail : (JSON.stringify(detail) ?? String(detail))).slice(0, 1500)})`);
 
 // ---- the private stack (real runs: under the dev root, Codex refuses a CODEX_HOME under /tmp) --------
-const scratchRoot = real ? path.join(os.homedir(), "opne-bots-dev", "scratch") : os.tmpdir();
+const scratchRoot = real ? path.join(devRoot(), "scratch") : os.tmpdir();
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = ownFolder(path.join(scratchRoot, "redirect-e2e-"));
 fs.chmodSync(scratch, 0o700);
-const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
+const devTools = path.join(devRoot(), "tools");
 if (real && fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
 const webRoot = path.join(scratch, "web");
 fs.cpSync(dist, webRoot, { recursive: true });

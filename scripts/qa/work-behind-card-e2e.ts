@@ -18,6 +18,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web                              # the production build (B1)
 //   node scripts/qa/work-behind-card-e2e.ts [--t3-port 5255 --control-port 5256 --web-port 5257] [--out /tmp/wbc-shots] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

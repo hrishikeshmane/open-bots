@@ -1,3 +1,4 @@
+import { scheduleClock } from "@open-bots/bot-kit/chat";
 import { describe, expect, it } from "vite-plus/test";
 
 import { APP_VERSION } from "../../app/version";
@@ -16,7 +17,7 @@ describe("a Settings page's one line", () => {
   });
 
   it("pages with a state to read say it, else what they are for", () => {
-    expect(pageSubtitle("notifications", { quiet: { enabled: true, start: "22:00", end: "07:00" } })).toBe("Quiet from 22:00 to 07:00.");
+    expect(pageSubtitle("notifications", { quiet: { enabled: true, start: "22:00", end: "07:00" } })).toBe(`Quiet from ${scheduleClock("22:00")} to ${scheduleClock("07:00")}.`);
     expect(pageSubtitle("notifications", { quiet: { enabled: false, start: "22:00", end: "07:00" } })).toBe("Quiet hours are off. Pushes arrive any time.");
     expect(pageSubtitle("notifications", {})).toBe("What reaches you, and when.");
     expect(pageSubtitle("usage", { usage: "38% of this week's limit used." })).toBe("38% of this week's limit used.");

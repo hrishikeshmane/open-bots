@@ -15,6 +15,7 @@ const imports = vi.hoisted(() => ({
   summary: null as FirstRunImported | null,
   answered: true,
   phone: false,
+  replied: false as boolean | null,
   kept: [] as Array<string>,
   dismissed: 0,
   reads: [] as Array<{ botSlug: string; record?: boolean }>,
@@ -30,8 +31,8 @@ vi.mock("./firstRunImport", () => ({
 }));
 // The import unit's card, as two buttons: what the first run does with its two answers is what is tested here.
 vi.mock("../bring-in/BringInOffer", () => ({
-  BringInOffer: (props: { onSummary?: (markdown: string) => void; onDismiss?: () => void }) =>
-    createElement("div", { "data-testid": "bring-in-offer" }, createElement("button", { "data-testid": "offer-done", onClick: () => props.onSummary?.("Here's what came over from Claude Code:\n\n- 1 new Bot: Reviewer\n\nAsk me about any of it.") }), createElement("button", { "data-testid": "offer-not-now", onClick: () => props.onDismiss?.() })),
+  BringInOffer: (props: { onSummary?: (markdown: string) => void; onDismiss?: () => void; folded?: boolean }) =>
+    createElement("div", { "data-testid": "bring-in-offer", "data-folded": String(props.folded) }, createElement("button", { "data-testid": "offer-done", onClick: () => props.onSummary?.("Here's what came over from Claude Code:\n\n- 1 new Bot: Reviewer\n\nAsk me about any of it.") }), createElement("button", { "data-testid": "offer-not-now", onClick: () => props.onDismiss?.() })),
 }));
 vi.mock("../../lib/bots", () => ({
   storeFirstRun: async (_control: unknown, _slug: string, update: (saved: never) => unknown) => (imports.stored.push(update), { ok: true }),
@@ -61,6 +62,7 @@ afterEach(() => {
   imports.summary = null;
   imports.answered = true;
   imports.phone = false;
+  imports.replied = false;
   imports.kept = [];
   imports.dismissed = 0;
   imports.reads = [];
@@ -77,7 +79,7 @@ function render(bubble: FirstRunBubble, context: Partial<Context> = {}) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  const full: Context = { pick: () => undefined, other: () => undefined, sending: null, error: null, cameOver: () => undefined, notNow: () => undefined, ...context };
+  const full: Context = { pick: () => undefined, other: () => undefined, sending: null, error: null, cameOver: () => undefined, notNow: () => undefined, offerFolded: false, ...context };
   // As the feed draws it: each row in its keyed wrapper.
   act(() => root!.render(createElement("div", null, createElement("div", { "data-row-key": `first-run:${bubble.id}` }, createElement(FirstRunRow, { bubble, context: full })))));
   return host;
@@ -148,7 +150,7 @@ describe("the card of starter jobs", () => {
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
-    const context: Context = { pick: (job) => picked.push(job.id), other: () => undefined, sending: null, error: null, cameOver: () => undefined, notNow: () => undefined };
+    const context: Context = { pick: (job) => picked.push(job.id), other: () => undefined, sending: null, error: null, cameOver: () => undefined, notNow: () => undefined, offerFolded: false };
     function App(props: { readonly card: boolean }) {
       useGlobalShortcuts({} as never);
       return createElement(
@@ -210,7 +212,7 @@ describe("the card of starter jobs", () => {
 describe("a new Bot's hello (any Bot but OpenBot: bot-kit introHello)", () => {
   const studyBuddy = { slug: "study-buddy", homeThread: { id: "t1" }, spec: { name: "Study Buddy" }, state: { intro: { status: "pending" }, install: { source: { kind: "template", uri: "template:study-buddy" } } } };
   function Hello(props: { readonly record: unknown }) {
-    const run = useFirstRun({ record: props.record as never, threadId: "t1", send: async () => true, focusComposer: () => undefined });
+    const run = useFirstRun({ record: props.record as never, threadId: "t1", send: async () => true, focusComposer: () => undefined, replied: imports.replied });
     return createElement(
       "div",
       { "data-active": String(run.active) },
@@ -258,7 +260,7 @@ describe("the import seam", () => {
   let record = seen;
   afterEach(() => void (record = seen));
   function Harness() {
-    const run = useFirstRun({ record, threadId: "t1", send: async () => true, focusComposer: () => undefined });
+    const run = useFirstRun({ record, threadId: "t1", send: async () => true, focusComposer: () => undefined, replied: imports.replied });
     return createElement(
       "div",
       null,
@@ -298,6 +300,19 @@ describe("the import seam", () => {
     await tap("offer-not-now");
     expect(shownRows()).toEqual(["hello", "noticed", "jobs"]);
     expect(imports.dismissed).toBe(1);
+  });
+
+  it("folds the offer to its line once a reply has come, and not before", async () => {
+    imports.answered = false;
+    await mount();
+    const folded = () => host!.querySelector<HTMLElement>("[data-testid=bring-in-offer]")!.dataset.folded;
+    expect(folded()).toBe("false");
+    act(() => root?.unmount());
+    host?.remove();
+    imports.replied = true;
+    await mount();
+    expect(folded()).toBe("true");
+    expect(shownRows()).toContain("bring-in");
   });
 
   it("what came over replaces the offer as the Bot's next bubble, and is kept for a reload", async () => {

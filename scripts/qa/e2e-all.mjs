@@ -13,6 +13,8 @@
 // --focus-pulse runs every script's pages with a window focus event every 2.5 s
 // (OPEN_BOTS_QA_FOCUS_PULSE, see browser.mjs): a second run with it shows which scripts fail only
 // because a page load's failed reads are never read again until the tab is refocused.
+// Every script runs with a home of its own (HOME, CODEX_HOME and CLAUDE_CONFIG_DIR: scripts/lib/ownHome.mjs),
+// removed after it. One that would run with the caller's is not started: it fails, saying so.
 // More lanes can join a run: add a line to DIR/lanes.txt (read whenever a script finishes).
 //
 // A lane is a state dir ($OPEN_BOTS_DEV_DIR for the script: its scratch stacks and sandbox tools
@@ -39,6 +41,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { makeOwnHome, realHomeProblem } from "../lib/ownHome.mjs";
 import { seedSandboxTools } from "../lib/privateStack.mjs";
 
 import { QUARANTINE, applyQuarantine, quarantineProblems } from "./e2eQuarantine.mjs";
@@ -316,13 +319,22 @@ async function runOne(script, lane) {
   const [t3, control, web] = lane.ports;
   // Its own temp dir (short: a state dir's sockets live under it), so a stack it leaves can be found.
   const scriptTmp = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-"));
-  const env = { ...process.env, TMPDIR: scriptTmp, OPEN_BOTS_DEV_DIR: lane.devDir, OPEN_BOTS_SERVER_PORT: String(t3), OPEN_BOTS_CONTROL_PORT: String(control) };
+  // And its own home (ownHome.mjs), beside it: nothing a script starts runs with the caller's.
+  const own = special.realHome ? null : makeOwnHome();
+  const env = { ...(own?.env ?? process.env), TMPDIR: scriptTmp, OPEN_BOTS_DEV_DIR: lane.devDir, OPEN_BOTS_SERVER_PORT: String(t3), OPEN_BOTS_CONTROL_PORT: String(control) };
   // The port under its current name only: the old one (OPEN_BOTS_T3_PORT) from a shell would disagree.
   delete env.OPEN_BOTS_T3_PORT;
   if (values["focus-pulse"]) env.OPEN_BOTS_QA_FOCUS_PULSE = "1";
   if (!flagsOf(script).ports.includes("web-port") || web === undefined) delete env.OPEN_BOTS_WEB_PORT;
   else env.OPEN_BOTS_WEB_PORT = String(web);
+  const problem = own === null ? null : realHomeProblem(env);
+  if (problem !== null) {
+    own.remove();
+    removeTree(scriptTmp);
+    return { script, status: "fail", why: `not started: ${problem}` };
+  }
   const held = await settled(lane, 5000);
+  if (held.length > 0) own?.remove();
   if (held.length > 0) return { script, retry: true, why: `port ${held.join(", ")} is in use by something this run did not start` };
   let server = null;
   if (special.serve) {
@@ -344,7 +356,10 @@ async function runOne(script, lane) {
   const scratchLeft = scratchLeftOf(scriptTmp, text);
   // A stack that would not stop still has its files open.
   for (const line of notStopped) process.stdout.write(`${script}: its OpenBots did not stop: ${line}\n`);
-  if (left.length === 0 && notStopped.length === 0) removeTree(scriptTmp);
+  if (left.length === 0 && notStopped.length === 0) {
+    removeTree(scriptTmp);
+    own?.remove();
+  }
   const fails = text.split("\n").filter((line) => /^\s*FAIL\b/.test(line));
   const summary = [...text.matchAll(/\{"checks":\s*(\d+),\s*"failed":\s*(\d+)\}/g)].at(-1);
   const status = timedOut ? "timeout" : code === 0 ? "pass" : code === 2 ? "skip" : "fail";

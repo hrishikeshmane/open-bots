@@ -221,6 +221,8 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
       toolsBin: sandbox.toolsBin,
       /** The one step that makes it work here, when that is AppArmor's user-namespace rule (sandbox.mjs sandboxFix), else null. */
       fix: sandbox.fix ?? null,
+      /** The check of the tools ran out of time: nothing is known to be missing, and setup checks again. */
+      timedOut: sandbox.timedOut === true,
     },
     /**
      * The claude-bots T3 instance `environment` the launcher manages (the adapter's

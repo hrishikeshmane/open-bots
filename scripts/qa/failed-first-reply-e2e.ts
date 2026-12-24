@@ -17,6 +17,8 @@
 // Screenshots: the failed reply (1440 light), the offer after the reply (1440 light and dark, 390 light).
 //
 //   node scripts/qa/failed-first-reply-e2e.ts --t3-port 4721 --control-port 4722 --web-port 5121 [--out /tmp/failed-first-reply] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

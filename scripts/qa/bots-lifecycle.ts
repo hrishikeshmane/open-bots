@@ -32,6 +32,8 @@
 //
 // --control-port is the control API bot-web pairs with (the shared one is 4779; a worktree that
 // changed it runs scripts/qa/control-sidecar.mjs). Never contacts 3773/3774.
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
@@ -42,11 +44,15 @@ import { parseArgs } from "node:util";
 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { devRoot } from "../lib/ownHome.mjs";
 import { startAndEnd } from "../lib/startAndEnd.mjs";
 import { makePairing } from "./pairing.mjs";
 import { removeState } from "./removeState.mjs";
 import { signalGroup } from "../lib/ownProcesses.mjs";
 import { onInterrupt } from "../lib/onInterrupt.mjs";
+
+// The stack that is already up: the dev root's, unless one is named.
+process.env.OPEN_BOTS_DEV_DIR ||= devRoot();
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values: parsed } = parseArgs({
@@ -83,7 +89,7 @@ if (privateState !== null) {
   for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME"]) delete process.env[name];
 }
 const web = `http://127.0.0.1:${values["web-port"]}`;
-const stateRoot = path.resolve(process.env.OPEN_BOTS_DEV_DIR ?? path.join(os.homedir(), "opne-bots-dev"));
+const stateRoot = path.resolve(process.env.OPEN_BOTS_DEV_DIR ?? devRoot());
 const openbots = path.join(repo, "apps/openbots/bin/openbots.mjs");
 const env = { ...process.env, OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
 

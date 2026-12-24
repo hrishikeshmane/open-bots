@@ -17,6 +17,8 @@
 // endpoint, its auth and CORS from bot-web, and the decoder against T3's real wire format.
 //
 //   node scripts/qa/usage-backfill-e2e.ts [--t3-port 4789 --control-port 4790 --web-port 5189] [--shots DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";

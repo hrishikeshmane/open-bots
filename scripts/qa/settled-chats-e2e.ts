@@ -17,6 +17,8 @@
 // Screenshots of the Chats list at 1440 and 390, dark.
 //
 //   node scripts/qa/settled-chats-e2e.ts [--t3-port 4921 --control-port 4922 --web-port 5321] [--out DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -31,6 +33,7 @@ import { chatPathSegment } from "../../packages/bot-kit/src/bots/chats.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { newId } from "../../packages/t3-adapter/src/uuid.ts";
 import { removeState } from "./removeState.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -38,7 +41,7 @@ const { values } = parseArgs({
     "web-port": { type: "string", default: "5321" },
     "t3-port": { type: "string", default: "4921" },
     "control-port": { type: "string", default: "4922" },
-    out: { type: "string", default: path.join(os.homedir(), "opne-bots-dev/runs/build-wp0-bump/shots/r6") },
+    out: { type: "string", default: path.join(devRoot(), "runs/build-wp0-bump/shots/r6") },
     keep: { type: "boolean", default: false },
   },
 });

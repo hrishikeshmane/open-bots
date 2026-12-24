@@ -17,6 +17,8 @@
 //     [--t3-port 5063 --control-port 5069 --web-port 5074] [--out DIR] [--keep]
 //
 // --runs: forced-race reloads. --plain N: then N fresh tabs and N reloads with no delay.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

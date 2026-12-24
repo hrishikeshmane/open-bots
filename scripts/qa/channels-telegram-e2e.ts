@@ -34,6 +34,8 @@
 //   node scripts/qa/channels-telegram-e2e.ts [--t3-port 4741 --control-port 4742 --web-port 5141] [--shots DIR] [--keep]
 //   --shots: the built app in a headless browser (needs apps/bot-web/dist): the connect sheet's pairing step
 //   at 1440, 700 (a drawer) and 1440 again (the step kept, QA M2 P3-6), and Ana's settings › Chats with her Telegram chat (P2-1).
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";

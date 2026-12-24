@@ -14,6 +14,8 @@
 //        [--connect-file FILE] [--keep]
 // Needs the built web app (apps/bot-web/dist), the chat server `npm run setup` cached, unshare and
 // nsenter. About two minutes.
+import "../lib/privateHome.mjs";
+
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

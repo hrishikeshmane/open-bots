@@ -8,12 +8,18 @@
 //   node scripts/qa/chat-bot.ts --fill <threadId> --count 14     (queued echo turns, for paging)
 //
 // Never points anywhere but the isolated server: the token comes from `openbots --dev token`.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { devRoot } from "../lib/ownHome.mjs";
+
+// The stack that is already up: the dev root's, unless one is named.
+process.env.OPEN_BOTS_DEV_DIR ||= devRoot();
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({

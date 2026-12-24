@@ -127,7 +127,7 @@ fail](#checks-that-sometimes-fail).
 | `first-run-journey.mjs` | `node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port E --stub-port N --installer --release-port R` | A newcomer's README install in a throwaway HOME to the first reply, counted | by hand | 44 s (load 9), setup 25 s, first reply 7 s |
 | `remote-e2e.ts` | `node scripts/qa/remote-e2e.ts --t3-port … --control-port … --web-port … --gate-port … --router-port … --serve-port … --user-serve-port … --shots DIR` | Remote access through a fake Tailscale Serve, offline | by hand | 2 min (load 64→45), all checks pass |
 | `restart-mid-reply-e2e.ts` | `node scripts/qa/restart-mid-reply-e2e.ts --root DIR --port P --control-port C` (stack up) | A restart mid-reply keeps the cut reply and starts no turn | by hand | 71 s (load 42), 4/4 checks |
-| `server-primitives-e2e.ts` | `node scripts/qa/server-primitives-e2e.ts --bot SLUG --t3-port P` (stack up) | Once routines, fresh sessions and handoff deliveries on the server | by hand | 88 s (load 30), 9/9 |
+| `server-primitives-e2e.ts` | `node scripts/qa/server-primitives-e2e.ts --bot SLUG --t3-port P` (stack up) | Once routines, fresh sessions, handoff deliveries and a deleted chat on the server | by hand | 88 s (load 30), 11/11 |
 | `worst-case-e2e.ts` | `node scripts/qa/worst-case-e2e.ts --web-port W --out DIR --cleanup` (stack up; starts its dev Vite) | Worst-case data on every surface: audits and shots (a measurement, no pass/fail) | by hand | 10 min (load 61→36), its own dev Vite, a fresh stack |
 | `t3-dedicated-home-e2e.ts` | `node scripts/qa/e2e-all.mjs --out DIR --lanes 1 --port-base P --only t3-dedicated-home --with-real-home` | The server and every claude-bots process use the dedicated home; reads the real home and makes one cloud identity call | the owner only | not run by agents |
 | `hide-t3-screens.ts` | `node scripts/qa/hide-t3-screens.ts --t3-port … --control-port … --web-port … --out DIR` | No screen a person reaches says "T3" | by hand | 76 s (load 45), 27/27 |
@@ -1317,6 +1317,15 @@ Each script gets its own `TMPDIR`; a stack it leaves up (a timeout, a crash) is 
 log and stopped with `openbots stop` on that state dir, and only one recorded on that lane's ports. A
 lane whose ports stay busy is retired, never freed by stopping what listens there. A script that runs
 past its timeout is stopped with its own children, one PID at a time, never as a process group.
+Every script runs with a home of its own: `HOME`, `CODEX_HOME` and `CLAUDE_CONFIG_DIR` in a new temp
+folder, removed after it (`scripts/lib/ownHome.mjs`), because a wrapper `codex` or `claude` on PATH may
+write in the home it is run with, `--version` included. A script started by hand gets the same from
+`import "../lib/privateHome.mjs";`, which must be its first import. What a script needs from your own
+home is read by path: the download cache, Playwright's browsers, the dev root's tools and `host.env`, a
+native Claude Code or Codex. Use `realHome()` and `devRoot()` there, never `os.homedir()`. e2e-all does
+not start a script whose home would be yours, and `scripts/test/ownHome.test.mjs` fails on a script
+that starts the launcher, Claude Code or Codex without one (it names the few that must not have one,
+such as the real-turn scripts, with why).
 Every script removes the scratch it made with `removeState` (`scripts/qa/removeState.mjs`), so its
 `TMPDIR` is empty once it exits and its stack is stopped: anything still in it is a leftover, and so
 is a `state left:` line of its own (a folder elsewhere it could not remove). Node's compile cache

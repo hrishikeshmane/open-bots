@@ -24,6 +24,8 @@
 // forwarding there), `editDockedDraft` (the browser steps: Edit, type, Done, confirm, Send) and
 // `editedOnce` (the check). Ask the Bot to send an email to lilet.park@northwind.example through
 // Gmail; edit its body with `editDockedDraft`; `editedOnce(recorder, "send", text)` must pass.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
