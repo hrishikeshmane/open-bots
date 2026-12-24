@@ -216,6 +216,30 @@ describe("a server whose supervisor died", { concurrency: 3 }, () => {
     }
   });
 
+  it("one outside its supervisor's group is ended and waited for too: its port is free when `stop` returns", async () => {
+    const it = await install({ first: "process.on('SIGTERM', () => { process.title = 'x'; setTimeout(() => process.exit(0), 1500); });" });
+    let server = null;
+    try {
+      await it.start();
+      const { supervisorPid } = read(it.stateFile);
+      assert.equal((await it.cli("stop")).status, 0);
+      // The same program and arguments, in a group of its own; an older version's record, without starts.
+      const { command, args, extraEnv } = read(path.join(it.state, "run", "supervisor.json"));
+      const child = spawn(command, args, { env: { ...process.env, ...extraEnv }, stdio: "ignore", detached: true });
+      await until("it answers", () => it.answers());
+      server = lookAt(child.pid);
+      fs.writeFileSync(it.stateFile, JSON.stringify({ supervisorPid, t3Pid: child.pid }));
+      const stopped = await it.cli("stop");
+      assert.equal(stopped.status, 0, stopped.stdout + stopped.stderr);
+      assert.match(stopped.stdout, new RegExp(`stopped an orphaned server \\(pid ${child.pid}\\)`));
+      assert.ok(ended(server));
+      assert.equal(await it.answers(), false);
+    } finally {
+      if (server !== null) signalOurs(server, "SIGKILL");
+      await it.end();
+    }
+  });
+
   it("a running one from before the update, without starts in its record, is stopped whole by `stop`", async () => {
     const it = await install();
     try {
