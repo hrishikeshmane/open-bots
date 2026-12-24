@@ -54,11 +54,11 @@ export function minutesToClock(minutes: number): string {
 export const clockWords = (minutes: number, locale?: string): string => scheduleClock(minutesToClock(minutes), locale) ?? minutesToClock(minutes);
 
 /** Whether `locale`'s clock says AM and PM. */
-export const twelveHour = (locale: string = appLocale()): boolean => new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions().hour12 === true;
+export const twelveHour = (locale?: string): boolean => new Intl.DateTimeFormat(locale ?? appLocale(), { hour: "numeric" }).resolvedOptions().hour12 === true;
 
 /** An hour mark's words: "6 PM" (a mark is always on the hour), or "18:00". */
-const markWords = (minutes: number, locale: string): string =>
-  twelveHour(locale) ? new Intl.DateTimeFormat(locale, { hour: "numeric", timeZone: "UTC" }).format(Date.UTC(2026, 0, 1, 0, mod(Math.round(minutes)))) : clockWords(minutes, locale);
+const markWords = (minutes: number, locale?: string): string =>
+  twelveHour(locale) ? new Intl.DateTimeFormat(locale ?? appLocale(), { hour: "numeric", timeZone: "UTC" }).format(Date.UTC(2026, 0, 1, 0, mod(Math.round(minutes)))) : clockWords(minutes, locale);
 
 /**
  * What the labels need, in px at 16px text: half a strong time and half a shared one (how far each
@@ -187,7 +187,7 @@ export function timeLabels(q: QuietSpan, origin: number, width: number, locale?:
  * The faint marks under the line: every `every` minutes from its start (180, or 360 on a phone),
  * the line's last one included. Hidden within a strong time's `labelRoom` (or its own `room`).
  */
-export function ticks(origin: number, width: number, every: number, strong: ReadonlyArray<number | { readonly x: number; readonly room: number }>, locale: string = appLocale()): ReadonlyArray<{ readonly text: string; readonly x: number; readonly labelX: number }> {
+export function ticks(origin: number, width: number, every: number, strong: ReadonlyArray<number | { readonly x: number; readonly room: number }>, locale?: string): ReadonlyArray<{ readonly text: string; readonly x: number; readonly labelX: number }> {
   const out: Array<{ readonly text: string; readonly x: number; readonly labelX: number }> = [];
   for (let m = 0; m <= DAY; m += every) {
     const x = (m / DAY) * width;
