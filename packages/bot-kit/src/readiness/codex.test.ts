@@ -91,7 +91,7 @@ describe("codexReadinessChecks", () => {
     const row = byId(checks)["codex-sandbox"]!;
     expect(row).toMatchObject({ status: "error", title: "Codex can't start", action: "refresh-codex-bots", guide: CODEX_WRAPPER_GUIDE });
     expect(row.summary).toBe("Your Codex needs one more setting before Bots can use it.");
-    expect(row.hint).toMatch(/OPEN_BOTS_HOME_POINTERS in config\/host\.env.*Claude Bots are not affected.*It said: corp-tool: no install in \/s\/home\/\.corp-tool$/);
+    expect(row.hint).toMatch(/OPEN_BOTS_HOME_POINTERS in config\/host\.env.*Claude Bots are not affected.*The wrapper said: corp-tool: no install in \/s\/home\/\.corp-tool$/);
     expect(`${row.summary} ${row.hint}`).not.toMatch(/sandbox|namespaces|CODEX_HOME/i);
     // A chat says it in a line, and a refused message in less; it never blocks the report, so Claude Bots go on.
     expect(codexRunBlocker(checks)).toMatchObject({

@@ -116,10 +116,12 @@ try {
     const pressed = await writeInChat(page, "Hello?");
     await sleep(1500);
     const chat = await textIn(page, "[data-testid=chat-view], [data-testid=app-shell]");
+    // The toast is in a layer of its own, not in the chat.
+    const toast = (await page.evaluate("document.querySelector('[data-slot=toast-viewport] [data-slot=toast-title]')?.textContent ?? null")) as string | null;
     const banner = await textIn(page, "[data-testid=codex-blocked]");
     check(`a Codex Bot at ${view.width}: the banner says it once, in one line`, banner.replace(/\s+/g, " ").trim() === "Codex can't start Your Codex needs one more setting before Bots can use it. See Settings › Models and usage › Codex.", banner);
     const runs = (await withT3Script(t3, (client) => client.threadChat(homeThreadId))).runs.length;
-    check(`a Codex Bot at ${view.width}: its message is refused with what to do, and nothing runs`, chat.includes("Not sent: Codex can't start. See Settings › Models and usage › Codex.") && !/OPEN_BOTS|corp-tool/.test(chat) && runs === 0, { pressed, runs, chat: chat.slice(-700) });
+    check(`a Codex Bot at ${view.width}: its message is refused with what to do, and nothing runs`, toast === "Not sent: Codex can't start. See Settings › Models and usage › Codex." && !/OPEN_BOTS|corp-tool/.test(chat) && runs === 0, { pressed, runs, toast, chat: chat.slice(-700) });
     for (const dark of [false, true]) await shown(page, view, dark, "codex-bot");
 
     await page.goto(`${stack.web}${claudeBot}`);

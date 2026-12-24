@@ -141,7 +141,7 @@ export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<
         title: CODEX_CANT_START,
         status: "error",
         summary: "Your Codex needs one more setting before Bots can use it.",
-        hint: `The codex on this computer is a wrapper that looks for its files in your home folder, and Bots have one of their own. Name the folder it needs in OPEN_BOTS_HOME_POINTERS in config/host.env, restart OpenBots, then Re-check. Claude Bots are not affected. It said: ${info.sandbox.problem ?? "nothing"}`,
+        hint: `The codex on this computer is a wrapper that looks for its files in your home folder, and Bots have one of their own. Name the folder it needs in OPEN_BOTS_HOME_POINTERS in config/host.env, restart OpenBots, then Re-check. Claude Bots are not affected. The wrapper said: ${info.sandbox.problem ?? "nothing"}`,
         guide: CODEX_WRAPPER_GUIDE,
         action: "refresh-codex-bots",
       }),

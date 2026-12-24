@@ -89,7 +89,7 @@ describe("a codex that is a wrapper and can't start for Bots", () => {
     expect(stuck.container.textContent).toContain("Codex can't start");
     if (stuck.container.querySelector("[data-testid=check-codex-sandbox-detail]") === null) open(stuck);
     expect(stuck.container.querySelector("[data-check-toggle]")!.textContent).not.toMatch(/OPEN_BOTS_HOME_POINTERS|corp-tool/);
-    expect(stuck.container.querySelector("[data-testid=check-codex-sandbox-detail]")!.textContent).toMatch(/OPEN_BOTS_HOME_POINTERS.*It said: corp-tool: no install/);
+    expect(stuck.container.querySelector("[data-testid=check-codex-sandbox-detail]")!.textContent).toMatch(/OPEN_BOTS_HOME_POINTERS.*The wrapper said: corp-tool: no install/);
     const link = stuck.container.querySelector<HTMLAnchorElement>("[data-testid=check-codex-sandbox-guide]")!;
     expect([link.href, link.target, link.rel]).toEqual([CODEX_WRAPPER_GUIDE, "_blank", "noreferrer"]);
     stuck.unmount();
