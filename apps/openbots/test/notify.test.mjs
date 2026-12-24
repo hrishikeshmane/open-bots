@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import * as http from "node:http";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
@@ -654,6 +655,177 @@ describe("push pipeline", () => {
       again.pipeline.handleItem({ kind: "snapshot", projects: [project(machine, "chief-of-staff")], threads: [thread("chief-of-staff", pending("req-1"))] });
       await again.pipeline.flush();
       assert.equal(again.sent.length, 0);
+    } finally {
+      machine.cleanup();
+    }
+  });
+
+  /** A group chat with one member's seat; `names(threadId)` writes that chat into the room's file, as the room host does. */
+  function seatRoom(machine) {
+    const folder = path.join(machine.paths.roomsDir, "launch-crew", "chief-of-staff");
+    fs.mkdirSync(folder, { recursive: true });
+    const dir = path.join(machine.paths.roomsStateDir, "launch-crew");
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(dir, "room.json"), JSON.stringify({ name: "Launch crew" }), { mode: 0o600 });
+    const names = (...threadIds) => fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ members: threadIds.map((threadId) => ({ slug: "chief-of-staff", memberThreadId: threadId })) }), { mode: 0o600 });
+    names("t-seat-old");
+    return { names, project: { id: "p-seat", title: "Room", workspaceRoot: folder }, seat: (fields) => ({ ...thread("seat", { pinnedAt: null, autoSettleDisabledAt: null }), ...fields }) };
+  }
+  const open = (machine, room, pipeline) => pipeline.handleItem({ kind: "snapshot", projects: [project(machine, "chief-of-staff"), room.project], threads: [thread("chief-of-staff"), room.seat({ id: "t-seat-old" })] });
+
+  it("pushes a group chat member's card once, though the room's file named its new chat only after the server had it", async () => {
+    const machine = botMachine();
+    try {
+      const room = seatRoom(machine);
+      const { pipeline, sent } = pipelineFor(machine);
+      open(machine, room, pipeline);
+      pipeline.handleItem({ kind: "thread", thread: room.seat() });
+      assert.ok(!pipeline.botThreads().has("t-seat"), "not named yet");
+      room.names("t-seat");
+      pipeline.handleItem({ kind: "thread", thread: room.seat({ status: "running", latestRunId: "run-1", activityRunStatus: "running" }) });
+      pipeline.handleItem({ kind: "thread", thread: room.seat(pending("req-1")) });
+      pipeline.handleItem({ kind: "thread", thread: room.seat({ ...pending("req-1"), updatedAt: iso(99) }) });
+      await pipeline.flush();
+      assert.deepEqual(sent.map((push) => push.title), ["Chief of Staff (Launch crew) needs you"]);
+      assert.equal(sent[0].click, "http://127.0.0.1:5174/bots/chief-of-staff/chats/t-seat");
+      // Another Bot's project comes, a new chat too: every look finds the same card, told once.
+      pipeline.handleItem({ kind: "project", project: project(machine, "other") });
+      pipeline.handleItem({ kind: "thread", thread: { ...thread("other"), id: "t-other" } });
+      await pipeline.flush();
+      assert.equal(sent.length, 1);
+    } finally {
+      machine.cleanup();
+    }
+  });
+
+  it("tells a card that already waits once its chat is known, whatever made it look: a new chat, the settings, a reconnect", async () => {
+    const looks = {
+      "a new chat": (machine, room, pipeline) => pipeline.handleItem({ kind: "thread", thread: { ...thread("other"), id: "t-other" } }),
+      "the settings saved": (machine, room, pipeline) => pipeline.reload(),
+      "a reconnect": (machine, room, pipeline) => pipeline.handleItem({ kind: "snapshot", projects: [project(machine, "chief-of-staff"), room.project], threads: [thread("chief-of-staff"), room.seat(pending("req-1"))] }),
+    };
+    for (const [what, look] of Object.entries(looks)) {
+      const machine = botMachine();
+      try {
+        const room = seatRoom(machine);
+        const { pipeline, sent } = pipelineFor(machine);
+        open(machine, room, pipeline);
+        pipeline.handleItem({ kind: "thread", thread: room.seat() });
+        pipeline.handleItem({ kind: "thread", thread: room.seat(pending("req-1")) });
+        await pipeline.flush();
+        assert.equal(sent.length, 0, `${what}: nobody's yet`);
+        room.names("t-seat");
+        look(machine, room, pipeline);
+        await pipeline.flush();
+        look(machine, room, pipeline);
+        await pipeline.flush();
+        assert.deepEqual(sent.map((push) => push.title), ["Chief of Staff (Launch crew) needs you"], what);
+      } finally {
+        machine.cleanup();
+      }
+    }
+  });
+
+  it("a look for one chat leaves another chat's waiting card to be told by the next full look", async () => {
+    const machine = botMachine();
+    try {
+      const room = seatRoom(machine);
+      const { pipeline, sent } = pipelineFor(machine);
+      open(machine, room, pipeline);
+      const second = (fields) => room.seat({ id: "t-seat-2", ...fields });
+      for (const seat of [room.seat(), second()]) pipeline.handleItem({ kind: "thread", thread: seat });
+      pipeline.handleItem({ kind: "thread", thread: second(pending("req-2")) });
+      room.names("t-seat", "t-seat-2");
+      pipeline.handleItem({ kind: "thread", thread: room.seat(pending("req-1")) });
+      assert.deepEqual(pipeline.queued(), ["request:req-1"]);
+      pipeline.reload();
+      assert.deepEqual(pipeline.queued(), ["request:req-1", "request:req-2"]);
+      await pipeline.flush();
+      assert.equal(sent.length, 1, "one push for both");
+    } finally {
+      machine.cleanup();
+    }
+  });
+
+  it("reminds of a card found late as of any other, and quiet hours hold it", async () => {
+    const machine = botMachine({ config: { quietHours: { enabled: true, start: "12:00", end: "12:10", timeZone: "UTC" } } });
+    try {
+      let clock = T0 + 60_000;
+      const room = seatRoom(machine);
+      const { pipeline, sent } = pipelineFor(machine, { now: () => clock });
+      open(machine, room, pipeline);
+      pipeline.handleItem({ kind: "thread", thread: room.seat() });
+      room.names("t-seat");
+      pipeline.handleItem({ kind: "thread", thread: room.seat(pending("req-1")) });
+      await pipeline.flush();
+      assert.equal(sent.length, 0, "quiet");
+      clock = T0 + 11 * 60_000;
+      await pipeline.flush();
+      assert.equal(sent.length, 1);
+      clock = T0 + 17 * 60_000;
+      pipeline.scanReminders();
+      await pipeline.flush();
+      assert.equal(sent.length, 2, "the 15 minute reminder");
+    } finally {
+      machine.cleanup();
+    }
+  });
+
+  it("reads one room for a chat of that room's, and nothing for a chat of nobody's", async () => {
+    const machine = botMachine();
+    try {
+      const room = seatRoom(machine);
+      const { pipeline, sent } = pipelineFor(machine);
+      open(machine, room, pipeline);
+      pipeline.handleItem({ kind: "project", project: { id: "p-x", title: "x", workspaceRoot: "/elsewhere/x" } });
+      const mine = { ...thread("x"), id: "t-x" };
+      pipeline.handleItem({ kind: "thread", thread: mine });
+      pipeline.handleItem({ kind: "thread", thread: room.seat() });
+      room.names("t-seat");
+      const childFs = createRequire(import.meta.url)("node:fs");
+      const original = childFs.openSync;
+      const read = [];
+      childFs.openSync = function counted(file, ...rest) {
+        read.push(String(file));
+        return original.call(this, file, ...rest);
+      };
+      const lists = childFs.readdirSync;
+      let listed = 0;
+      childFs.readdirSync = function counted(...args) {
+        listed += 1;
+        return lists.apply(this, args);
+      };
+      syncBuiltinESMExports();
+      try {
+        pipeline.handleItem({ kind: "thread", thread: { ...mine, ...pending("req-x") } });
+        pipeline.handleItem({ kind: "thread", thread: room.seat({ status: "running", latestRunId: "run-1", activityRunStatus: "running" }) });
+        assert.deepEqual([read, listed], [[], 0], "nobody's card, and a member that only works");
+        pipeline.handleItem({ kind: "thread", thread: room.seat(pending("req-1")) });
+      } finally {
+        childFs.openSync = original;
+        childFs.readdirSync = lists;
+        syncBuiltinESMExports();
+      }
+      assert.equal(listed, 0, "neither the Bots nor the rooms are listed");
+      assert.ok(pipeline.botThreads().has("t-seat"));
+      await pipeline.flush();
+      assert.equal(sent.length, 1);
+    } finally {
+      machine.cleanup();
+    }
+  });
+
+  it("finds a new Bot's chat that was pinned only after its first sight", async () => {
+    const machine = botMachine();
+    try {
+      const { pipeline, sent } = pipelineFor(machine);
+      pipeline.handleItem({ kind: "snapshot", projects: [project(machine, "chief-of-staff")], threads: [] });
+      pipeline.handleItem({ kind: "thread", thread: thread("chief-of-staff", { pinnedAt: null, autoSettleDisabledAt: null }) });
+      assert.equal(pipeline.homes().size, 0);
+      pipeline.handleItem({ kind: "thread", thread: thread("chief-of-staff") });
+      pipeline.handleItem({ kind: "thread", thread: thread("chief-of-staff", pending("req-1")) });
+      await pipeline.flush();
+      assert.deepEqual(sent.map((push) => push.title), ["Chief of Staff needs you"]);
     } finally {
       machine.cleanup();
     }
