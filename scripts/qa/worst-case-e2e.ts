@@ -105,6 +105,8 @@ if (parts.has("dev") || parts.has("real")) {
       stdio: ["ignore", log, log],
     });
     process.on("exit", stopVite);
+    // An interrupted run stops it too: a signal ends Node without its exit hooks.
+    for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]] as const) process.once(signal, () => process.exit(code));
     for (const started = Date.now(); identity === null; await new Promise((resolve) => setTimeout(resolve, 500))) {
       if (Date.now() - started > 180_000) {
         stopVite();
