@@ -5,6 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { folderChangeProblems } from "./botFolderRecord.mjs";
 import { homeShort } from "../paths.mjs";
 import { setAsideFiles } from "../setAside.mjs";
 import { MAX_DENIED_TEMP_DIRS } from "./botFolderSettings.mjs";
@@ -349,7 +350,7 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
     /** Unmanaged keys whose shape this launcher cannot check (an invalid value there would void the whole file). */
     unvalidatedSettingsKeys: unmanaged.filter((key) => !VALIDATED_KEYS.has(key)),
     /** What the last ensure could not do cleanly (reset state, dropped settings keys, …). */
-    problems: [...(state.problem ? [`launcher state unreadable (${state.problem})`] : []), ...(settingsLock === null ? [] : [settingsLock]), ...list(state.lastEnsure?.problems)],
+    problems: [...(state.problem ? [`launcher state unreadable (${state.problem})`] : []), ...(settingsLock === null ? [] : [settingsLock]), ...folderChangeProblems(paths), ...list(state.lastEnsure?.problems)],
     /** Every preserved settings key an ensure dropped (permanent: nothing re-adds them), last 20: `{ key, expected, at }`. */
     droppedSettings: list(state.droppedSettings),
     /** The server's settings a start set aside as cut (`settings.json.cut-<time>`, setAside.mjs), until the person deletes them. */

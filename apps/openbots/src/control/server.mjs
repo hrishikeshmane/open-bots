@@ -112,6 +112,7 @@ import * as http from "node:http";
 import * as Bots from "./bots.mjs";
 import { storedThreadIds } from "./transcripts.mjs";
 import { ensureCodexBotsConfigAsync } from "./codexBotsConfig.mjs";
+import { createBotFolderWatch } from "./botFolderWatch.mjs";
 import { createProviderPickup, instanceBusy, PICKUP_EVERY_MS } from "./providerPickup.mjs";
 import { botsProviderRoutes } from "./botsProviderApi.mjs";
 
@@ -673,6 +674,7 @@ export async function startControlServer({
           sync: providerSync,
           everyMs: pickupEveryMs,
           log,
+          folders: createBotFolderWatch({ paths, onChange: () => pickup?.tick(), log }),
           // A rewrite of an instance ends its turns under way: an update that only adds waits for them (the live shell says).
           busy: (instanceId) => instanceBusy(rulesAnswerer?.shell?.() ?? null, instanceId),
         });

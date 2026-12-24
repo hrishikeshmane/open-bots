@@ -262,7 +262,8 @@ its path; about 1.2 KB a Bot per spelling with short paths, measured 3.2 KB with
   runs, never what it writes: `test/lockdownRecount.test.mjs` compares the bytes after a lift with a
   restart's on the same disk, and a host still over stays locked. A Bot folder's own `.claude/settings.json` gets
   the same treatment (`botFolderSettings.mjs folderLockdown`), and one found over 2 MiB (Claude
-  ignores it, so nothing in it held) is set aside as `settings.json.too-large` and written again.
+  ignores it, so nothing in it held) is set aside as `settings.json.too-large` and written again, as
+  any other that can't be used is ([sandbox.md](sandbox.md) "A Bot folder's own rules, put back").
 - Proof: `test/botsSettingsBound.test.mjs` (each guard removed in turn fails one), `bots.test.mjs`
   (the route's 409), bot-kit `readiness.test.ts`, bot-web `lifecycle.test.ts`, and
   `verify:bots-offline` (size-lock): a host just past the bound, a real session offered no tool

@@ -16,6 +16,7 @@ import * as path from "node:path";
 
 import { canonicalPath } from "../paths.mjs";
 import { botFolderTempDirs } from "./botTempDirs.mjs";
+import { folderIsFresh } from "./freshFolders.mjs";
 import { assertSegment, ensureRoot, readManaged, removeManaged, resolveManaged, writeManaged } from "./fsguard.mjs";
 
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
@@ -295,6 +296,7 @@ export function strangersIn(paths, room) {
 
 /** Removes a seat's folder (fsguard, never through a link). */
 export function removeSeatFolder(paths, room, bot) {
+  folderIsFresh(seatFolder(paths, room, bot));
   return removeManaged(paths.roomsDir, [room, bot], { recursive: true });
 }
 

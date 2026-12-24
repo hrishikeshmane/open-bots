@@ -154,6 +154,11 @@
 //       none) or write the git files at its root (.gitmodules, .gitattributes, .lfsconfig), by git
 //       or by python; on macOS that is Seatbelt refusing paths below the denied `.git` too. Control:
 //       with the bots settings' denies of those paths taken out, some of the same writes land;
+//   (fr) a Bot folder's own rules, lost and put back by the launcher's look, for a Bot and a group
+//       chat's Bot: with them the shell reaches nothing of another Bot; its settings file deleted
+//       under an open chat, put back, and the same chat is kept out again; its .claude moved away,
+//       and only the chat started again (--resume) is. Controls: after each loss, and started again
+//       without the rules, the same command reads and writes the other Bot's shell home;
 //   (xc) macOS: a Bot's python3 and git (Apple's xcrun stand-ins) print no "couldn't create cache
 //       file" warning: its shell env file sets xcrun_db in its own temp dir. Control: without that
 //       line they print it (what a Mac shows if Apple drops xcrun_db); (xc-other) another Bot's
@@ -199,6 +204,7 @@ try {
   await import("./lib/botsOffline/checks/otherBots.mjs");
   await import("./lib/botsOffline/checks/secrets.mjs");
   await import("./lib/botsOffline/checks/tempDirs.mjs");
+  await import("./lib/botsOffline/checks/folderRules.mjs");
   await import("./lib/botsOffline/checks/shellStart.mjs");
   await import("./lib/botsOffline/checks/savedRulesEdit.mjs");
   await import("./lib/botsOffline/checks/savedRulesCommand.mjs");

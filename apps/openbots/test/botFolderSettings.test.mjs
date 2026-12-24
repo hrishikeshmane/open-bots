@@ -106,7 +106,9 @@ describe("one Bot cannot read another Bot's Claude data (FOUNDATION §11f)", () 
     const solo = machine();
     try {
       const only = solo.bot("only");
-      assert.deepEqual(writeBotFolderSettings(solo.paths, [only]), { written: 1, problems: [], tempNotDenied: 0, seatsTruncated: [], lockedFolders: [] });
+      const { files, ...wrote } = writeBotFolderSettings(solo.paths, [only]);
+      assert.deepEqual(wrote, { written: 1, problems: [], tempNotDenied: 0, seatsTruncated: [], lockedFolders: [], relinked: [] });
+      assert.deepEqual(Object.keys(files), [only]);
       const shell = botShellPaths(solo.paths, only);
       const shared = botFolderTempPlan(solo.paths, only, [only]);
       assert.deepEqual(shared.sandboxDirs, [path.join(botClaudeTempDirs(solo.paths)[0], "bash-edit-diff")]);
@@ -116,7 +118,8 @@ describe("one Bot cannot read another Bot's Claude data (FOUNDATION §11f)", () 
         env: { CLAUDE_ENV_FILE: shell.envFile },
       });
       // Unchanged on the next ensure: nothing rewritten.
-      assert.deepEqual(writeBotFolderSettings(solo.paths, [only]), { written: 0, problems: [], tempNotDenied: 0, seatsTruncated: [], lockedFolders: [] });
+      const again = writeBotFolderSettings(solo.paths, [only]);
+      assert.deepEqual([again.written, again.problems, again.files], [0, [], files]);
     } finally {
       solo.cleanup();
     }
@@ -224,18 +227,25 @@ describe("one Bot cannot read another Bot's Claude data (FOUNDATION §11f)", () 
     assert.ok(fs.existsSync(shell.envFile));
   });
 
-  it("never writes through a link or over a file it cannot read, and says so", () => {
+  it("moves a link or a file it cannot read aside, never writing through the link, writes the Bot's own rules, and says so once", () => {
     const linked = host.bot("linked");
     fs.mkdirSync(path.join(host.root, "elsewhere"));
     fs.symlinkSync(path.join(host.root, "elsewhere"), path.join(linked, ".claude"));
     const broken = host.bot("broken");
     fs.mkdirSync(path.join(broken, ".claude"));
     fs.writeFileSync(path.join(broken, ".claude", "settings.json"), "{ not json");
+    ensureBotsSettings(host.paths, { env: { PATH: "/usr/bin:/bin" } });
     const info = ensureBotsSettings(host.paths, { env: { PATH: "/usr/bin:/bin" } });
     assert.deepEqual(fs.readdirSync(path.join(host.root, "elsewhere")), []);
-    assert.equal(fs.readFileSync(path.join(broken, ".claude", "settings.json"), "utf8"), "{ not json");
-    assert.ok(info.problems.some((problem) => problem.includes(`${path.join(linked, ".claude")} is not a plain directory`)));
-    assert.ok(info.problems.some((problem) => problem.includes("broken") && problem.includes("not valid JSON")));
+    assert.equal(fs.readlinkSync(path.join(linked, ".claude.link")), path.join(host.root, "elsewhere"));
+    assert.equal(fs.readFileSync(path.join(broken, ".claude", "settings.json.broken"), "utf8"), "{ not json");
+    for (const [folder, other] of [[linked, broken], [broken, linked]]) {
+      assert.ok(fs.lstatSync(path.join(folder, ".claude")).isDirectory());
+      assert.ok(settingsOf(folder).sandbox.filesystem.denyRead.includes(botShellPaths(host.paths, other).dir));
+      assert.equal(settingsOf(folder).env.CLAUDE_ENV_FILE, botShellPaths(host.paths, folder).envFile);
+    }
+    const said = (name, words) => info.problems.filter((problem) => problem.startsWith(`${name}'s safety settings were ${words}, so OpenBots wrote them again.`)).length;
+    assert.deepEqual([said("linked", "a link to somewhere else"), said("broken", "not valid JSON")], [1, 1]);
     fs.rmSync(linked, { recursive: true });
     fs.rmSync(broken, { recursive: true });
     assert.ok(Array.isArray(botsProviderInfo(host.paths).problems));
