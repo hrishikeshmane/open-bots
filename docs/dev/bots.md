@@ -441,7 +441,8 @@ its next view), so a sent line never changes as Bots and apps come and go. While
 these rows it reads from its top (`features/chat/firstRunTop.ts`): on a short phone the hello stays
 in view and the rest waits a scroll away. The bring-in offer (`features/bring-in/BringInOffer.tsx`,
 the import's own card) shows as one more row (`bring-in`) under the card: on the computer only,
-until it is answered; the owner's first message ends the script, not the offer. The answer ("Not
+until it is answered; the owner's first message ends the script, not the offer. Once a reply has
+completed it is one quiet line (`data-step="folded"`) that opens the card again. The answer ("Not
 now", or something came over) is the launcher's, one for the install (`GET`/`PUT /v1/owner/bring-in`),
 so another browser isn't asked again; `features/chat/firstRunImport.ts` also keeps it per Bot in this
 browser (localStorage), which counts where the launcher has none (an answer from before the route:
