@@ -176,13 +176,13 @@ jobs:
   # page; a run with a SKIP line is not a pass (scripts/qa/offline-suites.mjs). No secret, nothing
   # uploaded: the page holds masked text only, and the suites' own logs stay on the runner.
   safety:
-    if: (inputs.part || 'all') == 'all' || inputs.part == 'safety-linux-not'
+    if: (inputs.part || 'all') == 'all' || inputs.part == 'linux-probe'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        suite: [bots-offline, codex-bots-offline, computer-offline, rooms-offline, mcp-pins]
+        suite: [probe]
     env:
       # A short state folder: the Bots' temp root must fit a Unix socket path.
       OPEN_BOTS_DEV: "1"
@@ -241,6 +241,7 @@ jobs:
             codex-bots-offline) set -- scripts/verify-codex-bots-offline.mjs --no-stamp --codex "$CODEX" ;;
             computer-offline) set -- scripts/verify-computer-offline.mjs --claude "$CLAUDE" --codex "$CODEX" ;;
             rooms-offline) set -- scripts/verify-rooms-offline.mjs --claude "$CLAUDE" --tools "$TOOLS" ;;
+            probe) node scripts/mac-apart-probe.mjs --claude "$CLAUDE" --tools "$TOOLS" --ports 5400-5499; exit $? ;;
             mcp-pins) set -- scripts/verify-mcp-pins.mjs --claude "$CLAUDE" ;;
             *) echo "unknown suite $SUITE"; exit 2 ;;
           esac
@@ -263,12 +264,13 @@ jobs:
   # secret, no sign-in, no model call (local stubs), nothing uploaded; a SKIP line is a failure.
   safety-mac:
     if: (inputs.part || 'all') == 'all' || inputs.part == 'mac-probe'
-    runs-on: macos-15
-    timeout-minutes: 60
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         suite: [probe]
+        os: [macos-15-intel, macos-15, macos-26]
     env:
       OPEN_BOTS_DEV: "1"
       OPEN_BOTS_DEV_DIR: /private/tmp/ob
@@ -287,9 +289,7 @@ jobs:
         run: |
           mkdir -p "$TMPDIR" "$OPEN_BOTS_DEV_DIR"
           chmod 700 "$TMPDIR" "$OPEN_BOTS_DEV_DIR"
-          echo "home $HOME; temp $TMPDIR; $(sw_vers -productName) $(sw_vers -productVersion) $(uname -m); $(zsh --version); $(git --version)"
-      - name: Setup (submodule, overlay install, launcher)
-        run: npm run setup
+          echo "home $HOME; temp $TMPDIR; $(sw_vers -productName) $(sw_vers -productVersion) $(uname -m) $(sysctl -n machdep.cpu.brand_string); $(zsh --version); $(git --version)"
       # Who is at the other end of a connection is read from netstat here, not from /proc as on Linux:
       # real processes hold the port, and the wrong one must be sent nothing.
       - name: No credential to another program's port

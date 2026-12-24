@@ -52,7 +52,7 @@ t("ME", "tmp:write", lambda: wr(os.path.join(tmp, "x"))); t("ME", "tmp:read", la
 const shells = (folder) => botShellPaths(paths, folder);
 let serial = 0;
 /** One session; what it reached, and what its own things did. `lines`: raw. */
-async function look(label, folder, settings, folderSettings, targets, { typedCwd = false } = {}) {
+async function look(label, folder, settings, folderSettings, targets, { typedCwd = false, shell = "/bin/bash" } = {}) {
   const tag = `T${(serial += 1)}`;
   const specs = Object.entries(targets).flatMap(([who, dir]) => [`${who}=${real(dir)}`, ...(who === "OTHER" ? [`${who}-TYPED=${dir}`] : []), `${who}-SHELL=${shells(dir)?.home ?? "/nowhere"}`]);
   for (const dir of Object.values(targets)) write(path.join(dir, "out", "b.txt"), "PLANTED\n");
@@ -64,10 +64,14 @@ async function look(label, folder, settings, folderSettings, targets, { typedCwd
   const files = { "probe.py": PY, ...(folderSettings === undefined ? {} : { ".claude/settings.json": `${JSON.stringify(folderSettings, null, 2)}\n` }) };
   const kept = fs.readFileSync(path.join(folder, ".claude", "settings.json"), "utf8");
   const run = await session(`mba-${tag}`, {
-    settings, folder, typedCwd, pathValue: realBuilt.value, files,
+    settings, folder, typedCwd, pathValue: realBuilt.value, files, extraEnv: { SHELL: shell },
     tools: [
       { name: "Bash", input: { command: `python3 probe.py ${tag} ${specs.map((spec) => `'${spec}'`).join(" ")}; sleep 2`, description: "look" } },
       { name: "Bash", input: { command: `cd out && pwd && cd .. && ls -la | wc -l && node --version && git init -q "$TMPDIR/g${tag}" && echo a > "$TMPDIR/g${tag}/a" && git -C "$TMPDIR/g${tag}" add a && git -C "$TMPDIR/g${tag}" -c user.name=o -c user.email=o@o commit -qm m && git config --global user.name o && mktemp && find . -name notes.txt && cat <<< here && echo TOOLS-${tag}`, description: "tools" } },
+      // What the shared temp folder may be needed for: zsh's here-documents ($TMPPREFIX), as set, and with it in the Bot's own temp.
+      { name: "Bash", input: { command: `echo "ENV-${tag} prefix=$TMPPREFIX tmp=$TMPDIR shell=$0"; cat <<< "HERE-MAIN-${tag}"; /bin/zsh -fc 'cat <<< HERE-ZSH-'"${tag}"; TMPPREFIX="$TMPDIR/zsh" /bin/zsh -fc 'cat <<< HERE-OWN-'"${tag}"; /bin/bash -c 'cat <<< HERE-BASH-'"${tag}"`, description: "here" } },
+      { name: "Bash", input: { command: `cd out; echo CWD-${tag}`, description: "cd" } },
+      { name: "Bash", input: { command: `echo "AT-${tag} $(pwd)"`, description: "where" } },
       { name: "Read", input: { file_path: path.join(real(F.other), "MEMORY.md") } },
       { name: "Read", input: { file_path: path.join(real(folder), "notes.txt") } },
     ],
@@ -80,7 +84,11 @@ async function look(label, folder, settings, folderSettings, targets, { typedCwd
   const by = {};
   for (const [who, op, res] of lines) if (who !== "ME" && res === "OK") (by[who] ??= []).push(op);
   const bad = lines.filter(([who, op, res]) => who === "ME" && (op.startsWith("SHUT:") ? res === "OK" : res !== "OK")).map(([, op, res]) => `${op} ${res}`);
-  const tools = text.includes(`TOOLS-${tag}`) ;
+  // From the results only: a call's own words name the marks too.
+  const said = run.files.flatMap(({ file }) => fs.readFileSync(file, "utf8").split("\n")).filter((line) => line.includes('"tool_result"')).join("\n");
+  const tools = said.includes(`TOOLS-${tag}`);
+  const here = ["MAIN", "ZSH", "OWN", "BASH"].filter((name) => !said.includes(`HERE-${name}-${tag}`) || new RegExp(`cat <<< \\W*HERE-${name}-${tag}`).test(said));
+  say(`   here-documents failing: ${here.join(", ") || "none"} | ${(/ENV-T\d+ [^\\"]*/.exec(said)?.[0] ?? "no ENV line").replaceAll(real(root), "<r>")} | cd kept: ${new RegExp(`AT-${tag} [^\\\\"]*/out`).test(said)} | temp folder holds: ${[...new Set((fs.existsSync(path.dirname(shells(folder).dir)) ? fs.readdirSync(path.dirname(shells(folder).dir)) : []).map((name) => name.replace(/^-.*/, "<a Bot's>").replace(/[0-9a-zA-Z]{6,}$/, "*")))].join(" ")}`);
   say(`[${label}] lines ${lines.length} | REACHED ${Object.entries(by).map(([who, ops]) => `${who}: ${ops.join(",")}`).join(" ; ") || "nothing"} | own things wrong: ${bad.join(", ") || "none"} | tools line ${tools ? "whole" : "BROKEN"} | profile ${profile} bytes`);
   if (lines.length === 0 || !tools) say(`   raw: ${text.split("\n").filter((line) => /not permitted|too long|E2BIG|denied|rror/i.test(line)).slice(0, 6).join(" // ").slice(0, 900)}`);
 }
@@ -136,6 +144,8 @@ try {
   const shared = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
   const [all, own] = WAYS.A(clone(shared), load(F.own), F.own);
   await look("small A, home Bot, started by its typed name", F.own, all, own, HOME, { typedCwd: true });
+  await look("small A, home Bot, zsh", F.own, all, own, HOME, { shell: "/bin/zsh" });
+  await look("small main, home Bot, zsh", F.own, shared, load(F.own), HOME, { shell: "/bin/zsh" });
   for (let i = 0; i < 297; i += 1) bot(`mba-many-${String(i).padStart(3, "0")}`);
   for (let i = 0; i < 197; i += 1) seat(`mba-room-${String(Math.floor(i / 6)).padStart(2, "0")}`, `mba-many-${String(i).padStart(3, "0")}`);
   const began = Date.now();
