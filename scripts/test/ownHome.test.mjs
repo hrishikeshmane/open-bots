@@ -12,11 +12,29 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { findNativeCodex } from "../lib/codexOffline.mjs";
 import { nativeCandidates } from "../lib/nativeClaude.mjs";
+import { ownFolder, ownProcesses, reapOwnProcesses, stillRuns } from "../lib/ownProcesses.mjs";
 import { devRoot, makeOwnHome, OWN_HOME, REAL_HOME, realHome, realHomeProblem, REAL_PATH } from "../lib/ownHome.mjs";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "own-home-")));
-after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+const scratch = ownFolder(path.join(os.tmpdir(), "own-home-"));
+const children = [];
+/** A child of this file, looked for at its end. */
+const start = (args, options) => {
+  const child = spawn(process.execPath, args, options);
+  children.push(child);
+  return child;
+};
+// A process this file leaves running is a failure of its own, and is stopped: a test that failed before its stop once left two.
+after(async () => {
+  const left = ownProcesses(scratch).filter(stillRuns).map((seen) => `pid ${seen.pid} (${seen.name})`);
+  for (const child of children.filter((each) => each.exitCode === null && each.signalCode === null)) {
+    if (left.length === 0) left.push(`pid ${child.pid}`);
+    child.kill("SIGTERM");
+  }
+  reapOwnProcesses(scratch);
+  fs.rmSync(scratch, { recursive: true, force: true });
+  assert.deepEqual(left, [], "processes left running");
+});
 let made = 0;
 
 /** A stand-in person: a home with `codex` and `claude` wrappers that write into the home they run with, and another program beside them. */
@@ -39,6 +57,22 @@ const listing = (home) =>
     const stat = fs.lstatSync(path.join(home, name), { bigint: true });
     return `${name} ${stat.size} ${stat.mtimeNs} ${stat.ctimeNs}`;
   });
+
+/** Every file `act` opens or lists, resolved. */
+function opensDuring(act) {
+  const opened = [];
+  const reads = ["openSync", "readFileSync", "readdirSync"];
+  const kept = reads.map((name) => fsDefault[name]);
+  reads.forEach((name, index) => (fsDefault[name] = (file, ...rest) => (opened.push(fs.existsSync(file) ? fs.realpathSync(file) : String(file)), kept[index](file, ...rest))));
+  syncBuiltinESMExports();
+  try {
+    act();
+  } finally {
+    reads.forEach((name, index) => (fsDefault[name] = kept[index]));
+    syncBuiltinESMExports();
+  }
+  return opened;
+}
 
 describe("a home of its own for a run", () => {
   it("points HOME, CODEX_HOME and CLAUDE_CONFIG_DIR at a new folder, passes the caches on by path, and removes only itself", () => {
@@ -82,17 +116,7 @@ describe("a home of its own for a run", () => {
     fs.mkdirSync(linked);
     fs.writeFileSync(path.join(home, ".codex", "codex"), "\x7fELF stand-in", { mode: 0o755 });
     fs.symlinkSync(path.join(home, ".codex", "codex"), path.join(linked, "codex"));
-    const opened = [];
-    const reads = ["openSync", "readFileSync", "readdirSync"];
-    const kept = reads.map((name) => fsDefault[name]);
-    reads.forEach((name, index) => (fsDefault[name] = (file, ...rest) => (opened.push(fs.existsSync(file) ? fs.realpathSync(file) : String(file)), kept[index](file, ...rest))));
-    syncBuiltinESMExports();
-    try {
-      makeOwnHome({ ...env, PATH: `${linked}${path.delimiter}${env.PATH}` }, { tmpdir: tmp }).remove();
-    } finally {
-      reads.forEach((name, index) => (fsDefault[name] = kept[index]));
-      syncBuiltinESMExports();
-    }
+    const opened = opensDuring(() => makeOwnHome({ ...env, PATH: `${linked}${path.delimiter}${env.PATH}` }, { tmpdir: tmp }).remove());
     assert.ok(opened.includes(path.join(home, "tools", "bin", "codex")), "the wrapper elsewhere was looked at");
     assert.deepEqual(opened.filter((file) => /\/\.(?:codex|claude)(?:\/|$)/.test(file)), []);
   });
@@ -109,6 +133,19 @@ describe("a home of its own for a run", () => {
     assert.deepEqual(nativeCandidates({ env: own.env, say: () => {} }), [claude]);
     assert.equal(findNativeCodex({ env: own.env, pathValue: own.env[REAL_PATH], version: () => "0.200.0", say: () => {} })?.bin, codex);
     own.remove();
+  });
+
+  it("looks at no codex on PATH when a usable one is named", () => {
+    const { home, env } = person();
+    const named = path.join(home, "native", "codex");
+    fs.mkdirSync(path.dirname(named));
+    fs.writeFileSync(named, "\x7fELF stand-in", { mode: 0o755 });
+    const asked = [];
+    const found = findNativeCodex({ env: { ...env, OPEN_BOTS_CODEX_NATIVE: named }, pathValue: env.PATH, version: (bin) => (asked.push(bin), "0.200.0"), say: () => {} });
+    assert.equal(found?.bin, named);
+    const opened = opensDuring(() => findNativeCodex({ env: { ...env, OPEN_BOTS_CODEX_NATIVE: named }, pathValue: env.PATH, version: () => "0.200.0", say: () => {} }));
+    assert.deepEqual(asked, [named]);
+    assert.ok(!opened.includes(path.join(home, "tools", "bin", "codex")), opened.join(" "));
   });
 
   it("says why an environment may start nothing", () => {
@@ -172,7 +209,7 @@ describe("a script started by hand", () => {
   it("stopped by a signal, removes its home too", async () => {
     const { tmp, env } = person();
     const [file] = script("console.log(os.homedir());\nsetTimeout(() => {}, 20_000);", { env });
-    const child = spawn(process.execPath, [file], { env, stdio: ["ignore", "pipe", "inherit"] });
+    const child = start([file], { env, stdio: ["ignore", "pipe", "inherit"] });
     const ended = new Promise((resolve) => child.once("exit", resolve));
     await new Promise((resolve) => child.stdout.once("data", resolve));
     const during = fs.readdirSync(tmp).length;
@@ -191,7 +228,7 @@ describe("e2e-all", () => {
     fs.mkdirSync(inside);
     fs.mkdirSync(path.join(root, "dev"));
     const out = path.join(root, "out");
-    const child = spawn(process.execPath, [path.join(REPO, "scripts/qa/e2e-all.mjs"), "--out", out, "--lane", `${path.join(root, "dev")}:1,2,3,4,5,6`, "--only", "settings-links"], { env: { ...env, TMPDIR: inside, OPEN_BOTS_DEV_DIR: path.join(root, "dev") }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = start([path.join(REPO, "scripts/qa/e2e-all.mjs"), "--out", out, "--lane", `${path.join(root, "dev")}:1,2,3,4,5,6`, "--only", "settings-links"], { env: { ...env, TMPDIR: inside, OPEN_BOTS_DEV_DIR: path.join(root, "dev") }, stdio: ["ignore", "pipe", "pipe"] });
     let said = "";
     for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => (said += chunk));
     const code = await new Promise((resolve) => child.once("close", resolve));

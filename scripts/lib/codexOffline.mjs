@@ -106,12 +106,19 @@ export function findNativeCodex({ explicit, env = process.env, pathValue = realP
     if (resolution.path !== null) candidates.push(resolution.path);
   }
   const chosen = candidates.length;
-  for (const file of onPath.filter(executable)) {
-    const seen = wrappedNativeBinary(file, "codex");
-    candidates.push(...(seen === null ? [] : [seen]), file);
+  // PATH is looked at only when the named one can't be taken: one there may be kept in the person's own .codex, and nothing in it is opened without need.
+  function* inOrder() {
+    yield* candidates;
+    for (const file of onPath.filter(executable)) {
+      const seen = wrappedNativeBinary(file, "codex");
+      if (seen !== null) yield seen;
+      yield file;
+    }
   }
   let older = null;
-  for (const [index, bin] of candidates.entries()) {
+  let index = -1;
+  for (const bin of inOrder()) {
+    index += 1;
     // A `#!` script is a wrapper, never the binary to stamp (the launcher reads it as one with no native binary).
     if (!executable(bin) || isShebangScript(bin)) continue;
     const version = versionOf(bin);
