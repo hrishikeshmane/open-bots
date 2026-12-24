@@ -349,6 +349,15 @@ or a no: nothing is sent.
   carries the key goes through `launcherControlClient()` or `launcherFetch(key)`, never a plain `fetch`
   or a client of its own. While the event stream is open to the launcher process that answered, calls
   ask nothing.
+- **A slow launcher is waited for; an old answer is not believed.** A question gets 30 s, and a caller that
+  still waits then asks again with a new nonce. A port nobody holds and a wrong proof end it at once. An answer
+  that took 5 s or more counts only when the launcher signed, less than 5 s ago, that it began to look
+  (`at`, `dated`). Without that a program that had the port when the question came could pass it on once
+  OpenBots runs, keep the yes, and hand it over after OpenBots ended. `LATE_COUNTS` in bot-kit
+  `control/serverProof.ts` is the one switch: `false`, and no answer after 5 s counts.
+- **The connection's own limits stand still while the page asks** (`packages/t3-adapter/src/askingClock.ts`):
+  they measure the server (3 s for its first answer), and the launcher may take longer to say who it is. Tell
+  the adapter of the question itself only, never of a wait for something else, and give every question an end.
 - A page anywhere else (a phone, through remote access) never asks: the launcher's gate checks that
   road itself.
 
@@ -369,6 +378,10 @@ or a no: nothing is sent.
 - **The launcher's port has the same moment** between its proof and the key. And a link's one-time
   ticket, a code typed on the Connect page and the old shared key's one swap go there without a proof:
   the browser has no key of its own yet to check one with.
+- **A tunnel made by hand to a computer whose clock is wrong.** A late answer's age is read off two clocks
+  there. With the far one ahead by up to 30 s, an answer can count that much longer than 5 s, 30 s at most (a
+  question's whole time). `openbots connect` says in its link that it is a tunnel (`away`), and no late answer
+  counts there; a browser it connected before this rule doesn't have that mark until it is connected again.
 - **A reload while OpenBots is stopped.** A program on the web app's port can then serve its own page
   on our address, and that page can read both keys from the browser's storage. (Read in the code, not
   tried.)

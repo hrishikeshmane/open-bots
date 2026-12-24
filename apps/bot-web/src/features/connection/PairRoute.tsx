@@ -45,7 +45,7 @@ export function PairRoute() {
   const navigate = useNavigate();
   const [phase, setPhase] = useState<Phase>({ kind: "pairing" });
   const href = useRef<string | null>(null);
-  const control = useRef<{ readonly url: string; readonly token: string } | null>(null);
+  const control = useRef<{ readonly url: string; readonly token: string; readonly away?: boolean } | null>(null);
 
   const attempt = useCallback(async () => {
     const link = href.current;

@@ -200,6 +200,9 @@ version with rough edges.
   the chat is in, not 5 seconds later.
 - **A chat page never waits 3 seconds** on the browser's own saved copy: it gives up on it after half
   a second and asks your computer instead.
+- **A slow computer is waited for.** When OpenBots took more than 5 seconds to answer, the page gave up
+  each time: it never connected, and parts of Settings kept an error until you reloaded. Now it waits,
+  says so meanwhile, and what failed while OpenBots was stopped is read again when it is back.
 - **Dates and times are written in the app's language.** An English browser keeps its own clock
   and date order; any other gets plain English, so a time never mixes another language's digits
   with English words. "Yesterday" and "tomorrow" follow the calendar across a clock change, and a

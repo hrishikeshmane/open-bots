@@ -11,6 +11,7 @@ import { levelOf, type PermissionLevel, type PermissionsView } from "@open-bots/
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 import { launcherControlClient } from "../connection/control";
+import { onLauncherBack } from "../connection/launcherGate";
 
 interface Store {
   readonly view: PermissionsView | null;
@@ -38,6 +39,12 @@ function read(control: ControlClient): void {
     write(result.ok ? { view: result.value, error: null } : { view: null, error: result.error });
   });
 }
+
+// A read that failed comes back with the launcher.
+onLauncherBack(() => {
+  const control = listeners.size > 0 && store.error !== null ? launcherControlClient() : null;
+  if (control !== null) read(control);
+});
 
 type Saving = Promise<{ readonly ok: true; readonly value: PermissionsView } | { readonly ok: false; readonly error: string }>;
 

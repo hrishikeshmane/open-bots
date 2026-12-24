@@ -29,6 +29,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { useBotDirectory } from "../../lib/bots";
 import { botName } from "../../lib/bots/knownNames";
+import { useProactive } from "../../lib/proactive";
 import { savePush, sendTestPush, usePush, type PushResult } from "../../lib/push";
 import { PHONE_HIT, PHONE_INPUT } from "../connection/ui";
 import { DevicePushRows, GroupLabel } from "./DevicePush";
@@ -402,6 +403,8 @@ function QuietHoursGroup(props: { readonly info: NotificationsInfo; readonly sav
 
 export function PushSettings() {
   const push = usePush();
+  // Read now for ProactiveRows, which are drawn once the push answer is there: a slow launcher is waited for once.
+  useProactive();
   // A phone (device token): quieter or saying less only; ntfy's server, topic, the cap and links are the computer's.
   const phone = useIsPhoneCredential();
   const now = useNow();

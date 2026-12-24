@@ -163,8 +163,9 @@ export type Servers = ReturnType<typeof makeServers>;
 /**
  * `ticket`: the launcher's one-time, 60-second ticket the web app swaps for its token (what the
  * launcher's links carry). `token`: the token itself, which older links and QA sidecars carried.
+ * `away`: OpenBots runs on another computer, behind a tunnel (`openbots connect`).
  */
-export const CONTROL_LINK_PARAMS = { url: "control", token: "controlToken", ticket: "controlTicket" } as const;
+export const CONTROL_LINK_PARAMS = { url: "control", token: "controlToken", ticket: "controlTicket", away: "away" } as const;
 
 /**
  * Removes every secret from a pairing link before it goes back into the

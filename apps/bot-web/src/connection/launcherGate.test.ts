@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 const OWN = `obb_brw_${"a".repeat(16)}.${"s".repeat(43)}`;
 const state = vi.hoisted(() => ({ answers: [] as Array<string>, asked: [] as Array<{ launcherUrl: string; serverPort: unknown; since?: unknown }>, waitMs: 0 }));
 vi.mock("@open-bots/bot-kit/control", () => ({
-  PROOF_TIMEOUT_MS: 5_000,
   isOwnBrowserToken: (token: string) => token.startsWith("obb_"),
   askServerPort: async (question: { launcherUrl: string; serverPort: unknown; since?: unknown }) => {
     state.asked.push(question);
@@ -16,7 +15,7 @@ vi.mock("@open-bots/bot-kit/control", () => ({
     return { answer: state.answers.shift() ?? (question.since ? "still" : "yes"), since: { nonce: "n", mark: "m" } };
   },
 }));
-const { askForStream, LauncherNotProved, launcherFetch } = await import("./launcherGate");
+const { askForStream, LauncherNotProved, launcherFetch, onLauncherBack } = await import("./launcherGate");
 
 let port = 6_000;
 let key = { url: "", token: OWN, device: false };
@@ -37,7 +36,7 @@ describe("a call that carries this browser's launcher key", () => {
   it("goes only after that launcher's yes, and asks again for the next call", async () => {
     await call();
     await call();
-    expect(state.asked).toEqual([0, 1].map(() => ({ launcherUrl: key.url, token: OWN, origin: window.location.origin, serverPort: "launcher", since: undefined })));
+    expect(state.asked).toEqual([0, 1].map(() => ({ launcherUrl: key.url, token: OWN, origin: window.location.origin, serverPort: "launcher", since: undefined, away: undefined })));
     expect(sent).toHaveLength(2);
   });
 
@@ -116,19 +115,86 @@ describe("while the stream is open", () => {
 
   it("without a proof it is not opened", async () => {
     state.answers = ["unproved"];
-    await expect(askForStream(key)).rejects.toMatchObject({ stuck: false });
+    await expect(askForStream(key)).rejects.toBeInstanceOf(LauncherNotProved);
     expect(sent).toEqual([]);
   });
 });
 
-describe("a question that found no way at all", () => {
-  it("is stuck when it waited all its time; refused at once (OpenBots stopped) it is not", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "performance"] });
-    Object.assign(state, { answers: ["silent"], waitMs: 5_000 });
-    const waited = call().catch((error: unknown) => error);
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(await waited).toMatchObject({ stuck: true });
-    Object.assign(state, { answers: ["silent"], waitMs: 0 });
-    expect(await call().catch((error: unknown) => error)).toMatchObject({ stuck: false });
+describe("a launcher that is slow", () => {
+  it("is asked again, for as long as a call waits, and the call then goes", async () => {
+    state.answers = ["late", "late", "yes"];
+    await call();
+    expect(state.asked).toHaveLength(3);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("a wrong proof, or a port nobody holds, still ends the wait at once", async () => {
+    for (const answer of ["unproved", "silent"]) {
+      Object.assign(state, { answers: ["late", answer], asked: [] });
+      await expect(call()).rejects.toThrow(answer);
+      expect(state.asked).toHaveLength(2);
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it("a call given up ends at once, not with the question; once nobody waits it isn't asked again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    Object.assign(state, { answers: ["late", "late", "late"], waitMs: 30_000 });
+    const [one, two] = [new AbortController(), new AbortController()];
+    const ended: Array<string> = [];
+    const calls = [call({ signal: one.signal }).catch(() => ended.push("one")), call({ signal: two.signal }).catch(() => ended.push("two"))];
+    one.abort();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ended).toEqual(["one"]);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(state.asked).toHaveLength(2);
+    two.abort();
+    await Promise.all(calls);
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(state.asked).toHaveLength(2);
+    expect(sent).toEqual([]);
+  });
+
+  it("a call given up before it began asks nothing", async () => {
+    await expect(call({ signal: AbortSignal.abort() })).rejects.toThrow();
+    expect([state.asked, sent]).toEqual([[], []]);
+  });
+
+  it("the question says when the launcher is behind a tunnel", async () => {
+    await launcherFetch({ ...key, away: true })(`${key.url}/v1/bots`);
+    expect(state.asked[0]).toMatchObject({ away: true });
+  });
+
+  it("a stream's second question is asked again too, until the stream ended", async () => {
+    state.answers = ["yes", "late", "late", "still"];
+    const ended = (await askForStream(key)).opened();
+    await vi.waitFor(() => expect(state.asked).toHaveLength(4));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await call();
+    expect(state.asked).toHaveLength(4);
+    ended();
+    Object.assign(state, { answers: ["yes", "late", "late", "late"], asked: [], waitMs: 5 });
+    (await askForStream(key)).opened()();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(state.asked).toHaveLength(2);
+  });
+});
+
+describe("a launcher that is back", () => {
+  it("is told once, by the first answer after a call that failed; one given up is no failure", async () => {
+    let times = 0;
+    const off = onLauncherBack(() => (times += 1));
+    await call();
+    const given = new AbortController();
+    given.abort();
+    await call({ signal: given.signal }).catch(() => undefined);
+    await call();
+    expect(times).toBe(0);
+    state.answers = ["silent", "silent"];
+    for (let failed = 0; failed < 2; failed += 1) await call().catch(() => undefined);
+    await call();
+    await call();
+    off();
+    expect(times).toBe(1);
   });
 });

@@ -13,7 +13,7 @@ import { EXPECTED_T3_VERSION } from "../../app/version";
 import { useActiveEnvironment, useConnectionState, useConnectionStatus, useServerInfo, type SavedEnvironment } from "../../connection/hooks";
 import { useLauncherControl } from "../../connection/control";
 import { isSignedOut, subscribeKept } from "../../connection/keptData";
-import { lacksKey } from "../../connection/serverPort";
+import { lacksKey, useSlowAnswer } from "../../connection/serverPort";
 import { shortHostLabel } from "../../lib/hostLabel";
 
 export { shortHostLabel };
@@ -31,7 +31,10 @@ export function useOnline(): boolean {
   return useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
 }
 
-export function useServerHealth(environment: SavedEnvironment | null): ConnectionHealth {
+/** `asking`: it reads as down only because the launcher takes long to say who has its port. The connection's try waits for that. */
+export type ServerHealth = ConnectionHealth & { readonly asking?: true };
+
+export function useServerHealth(environment: SavedEnvironment | null): ServerHealth {
   const connection = useConnectionState(environment?.environmentId ?? null);
   const online = useOnline();
   const environmentId = environment?.environmentId ?? null;
@@ -42,9 +45,13 @@ export function useServerHealth(environment: SavedEnvironment | null): Connectio
   // nothing (serverPort.ts) and is connected again like one that was signed out.
   useLauncherControl(environmentId);
   const signedOut = refused || (environment !== null && lacksKey(environment));
+  const slow = useSlowAnswer(environment?.httpBaseUrl);
   const health = connectionHealth({ hasServer: environment !== null, connection, online });
   if (signedOut && health.state !== "connected" && health.state !== "syncing" && health.state !== "none" && health.state !== "unauthorized") {
     return { state: "unauthorized", label: "Not authorized", detail: null, rawDetail: null, retryAt: null };
+  }
+  if (slow && health.state === "connecting") {
+    return { state: "server-down", label: "OpenBots' server isn't answering", detail: "The server did not answer in time.", rawDetail: null, retryAt: null, asking: true };
   }
   return health;
 }

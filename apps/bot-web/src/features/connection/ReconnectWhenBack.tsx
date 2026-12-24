@@ -26,6 +26,8 @@ const OFTEN_MS = 250;
 const OFTEN_FOR_MS = 10_000;
 const ASK_EVERY_MS = 2_000;
 
+const CONNECTING = { state: "connecting" } as const;
+
 /** How long after the last question the next one goes, `since` ms into the outage. */
 export const askAfter = (since: number): number => (since < OFTEN_FOR_MS ? OFTEN_MS : ASK_EVERY_MS);
 
@@ -35,7 +37,9 @@ export function retryWhenBack(input: { readonly down: boolean; readonly reachabl
 }
 
 export function ReconnectWhenBack() {
-  const { environment, health } = useActiveServer();
+  const { environment, health: shown } = useActiveServer();
+  // The try that waits for the launcher's answer goes on: another would only start it over.
+  const health = shown.asking === true ? CONNECTING : shown;
   const url = environment?.httpBaseUrl ?? null;
   const outage = useOutageHealth(health);
   const down = (url !== null && onThisComputer(url) ? outage : health).state === "server-down";

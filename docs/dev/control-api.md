@@ -69,7 +69,7 @@ Bots without a reload. The window ends at `until` or at the first Sign out other
 
 #### Does OpenBots' own server hold its port?
 
-`POST /v1/browsers/proof {id, nonce, since?}` → `{ proof, mark }` (`control/browserProof.mjs`; the page's side is
+`POST /v1/browsers/proof {id, nonce, since?}` → `{ proof, mark, at, dated }` (`control/browserProof.mjs`; the page's side is
 bot-kit `control/serverProof.ts`). A page on this computer asks before it sends the server anything
 ([rules.md](rules.md#the-page-on-this-computer-asks-first)). No bearer, because the launcher's port could be another
 program's too: `id` is the browser's (`brw_…`, no secret), `nonce` 32 random bytes in base64url. A
@@ -86,6 +86,8 @@ local request, JSON, from an allowed Origin; a phone's gets 403 `local_only`, on
   the launcher's own over the id, the Origin and the nonce, so nobody but the launcher can read it.
   Sent back later as `since: {nonce, mark}`, it turns a `yes` into `still` when that same process has
   run all along.
+- **`at` and `dated`:** the launcher's clock (ms) before it looked at the port, and an HMAC with the proof's key
+  over the proof's seven lines and `at`. A page takes an answer that came late by these alone.
 - **`about: "launcher"`** asks about the launcher itself, before the page sends it this browser's key:
   `yes`, `still` (the same launcher process) or `ended`. The word is signed where the server's port is,
   and is part of the mark, so no answer about the one is good for the other. It starts no look at the
