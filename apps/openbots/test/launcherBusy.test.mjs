@@ -15,7 +15,7 @@ import { busySignal, launcherState, proveLauncher, silentWords } from "../src/la
 import { resolveLayout } from "../src/paths.mjs";
 import { freePorts } from "./freePorts.mjs";
 import { scratchDir } from "./scratch.mjs";
-import { baseEnv, cli, plantStandInServer } from "./standInServer.mjs";
+import { baseEnv, BIN, cli, plantStandInServer } from "./standInServer.mjs";
 
 const root = fs.realpathSync(scratchDir("openbots-busy-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -128,6 +128,18 @@ describe("waiting for a busy launcher", () => {
   });
 });
 
+/** What `openbots <args>` writes to a terminal (util-linux `script` gives it one). */
+const atTerminal = (args, env) =>
+  new Promise((resolve, reject) => {
+    const command = [process.execPath, BIN, ...args].map((part) => `'${part}'`).join(" ");
+    const child = spawn("script", ["-qec", command, "/dev/null"], { env: { ...env, TERM: "xterm" }, stdio: ["ignore", "pipe", "inherit"] });
+    let shown = "";
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (text) => (shown += text));
+    child.once("error", reject);
+    child.once("close", () => resolve(shown));
+  });
+
 describe("the commands, with a launcher that is up and doesn't answer", linux, () => {
   it("`status` says it is busy; `pair` and `restart`'s check wait for it", { timeout: 180_000 }, async () => {
     const base = scratchDir("openbots-busy-cli-");
@@ -141,6 +153,15 @@ describe("the commands, with a launcher that is up and doesn't answer", linux, (
       assert.equal(first.status, 0, first.stdout + first.stderr);
       pid = Number(fs.readFileSync(path.join(state, "run", "supervisor.pid"), "utf8"));
       assert.ok(fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(path.join(state, "run", "supervisor.json")), "(witness) it is this test's own");
+      // Its server holds an answer back: at a terminal `status` says what it does meanwhile, on a line it takes away.
+      const serverPid = JSON.parse(fs.readFileSync(path.join(state, "run", "state.json"), "utf8")).t3Pid;
+      process.kill(serverPid, "SIGSTOP");
+      try {
+        const shown = await atTerminal(["status"], env);
+        assert.match(shown, /\r\x1b\[2K\[openbots\] checking OpenBots …\r\x1b\[2K/);
+      } finally {
+        process.kill(serverPid, "SIGCONT");
+      }
       // The whole process is held: its port still takes connections and nothing answers, as with a busy thread.
       process.kill(pid, "SIGSTOP");
       const status = await cli(["status"], env);

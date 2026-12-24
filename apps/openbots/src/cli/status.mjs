@@ -81,8 +81,9 @@ export async function launcherLine(cli) {
 
 export async function status(cli) {
   // What a tester pastes into a bug report: no home path, computer or tailnet name, or secret (redactShared).
-  // Its first line can take seconds (the sandbox is tried, a server is asked): said after one.
-  let slow = cli.values.json ? null : slowNotice("checking OpenBots …");
+  // Its first line can take seconds (the sandbox is tried, a server is asked): said after one, to a
+  // person at a terminal (what a script reads stays the same however long it took).
+  let slow = cli.values.json || !process.stdout.isTTY ? null : slowNotice("checking OpenBots …");
   const show = (message) => {
     slow?.done();
     slow = null;
