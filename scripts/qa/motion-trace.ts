@@ -36,6 +36,8 @@
 //     [--film-slow N] [--state-root DIR] [--keep]
 //   --existing: use the stack this shell's env names (OPEN_BOTS_DEV_DIR and its ports, started with
 //     `npm run openbots -- start`) instead of a scratch one.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

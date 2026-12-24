@@ -6,6 +6,8 @@
 // tasks in between. Seed the scale first (scripts/qa/bots-scale.ts).
 //
 //   OPEN_BOTS_CONTROL_PORT=4789 node scripts/qa/bots-perf.mjs --slug scale-01 [--web-port 5176] [--runs 3]
+import "../lib/privateHome.mjs";
+
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -14,6 +16,10 @@ import { parseArgs } from "node:util";
 
 import { assertPort, pairingLink, repo } from "./roster-lib.mjs";
 import { removeState } from "./removeState.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
+
+// The stack that is already up: the dev root's, unless one is named.
+process.env.OPEN_BOTS_DEV_DIR ||= devRoot();
 
 const { values } = parseArgs({
   options: {

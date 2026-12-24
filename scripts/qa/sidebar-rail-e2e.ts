@@ -28,6 +28,8 @@
 // (`node scripts/ws.mjs build @open-bots/bot-web`), then:
 //
 //   node scripts/qa/sidebar-rail-e2e.ts [--web-port 5131 --t3-port 4731 --control-port 4732] [--out DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

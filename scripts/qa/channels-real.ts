@@ -28,6 +28,8 @@
 //   router    (Telegram) a second Bot made reachable; "switch to <it>" → one line, its reply named; /bot lists
 //   disconnect  (Slack) auth.revoke; (Telegram) the BotFather /revoke step printed; the state wiped
 // Exit 0 when every check passed, 1 otherwise, 2 when it couldn't run.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

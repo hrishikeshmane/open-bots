@@ -29,7 +29,7 @@ import { clearNewRoomDraft, readNewRoomDraft, writeNewRoomDraft } from "./newRoo
 import { createBlocker, roomCandidates } from "./roomCandidates";
 
 /** The line under the picker: what a group chat costs. */
-export const GROUP_CHAT_USAGE_LINE = "Each Bot in a group reads every message, so group chats use more.";
+export const GROUP_CHAT_USAGE_LINE = "Each Bot that answers also reads what the others wrote, so group chats use more than a chat with one Bot.";
 
 export function NewRoomPage() {
   const router = useRouter();

@@ -12,12 +12,12 @@
 //
 // The RPATH lists the compat glibc first, then the system's own library dirs: git's https helper
 // needs libcurl and libz, which the system has and the pinned glibc set doesn't.
-import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { cacheDir, fetchGlibcRuntime, fetchPatchelf, glibcInCache, PATCHELF_VERSION, patchelfInCache } from "./compatFetch.mjs";
-import { compatStep, loaderName, patchElf } from "./runtime.mjs";
+import { childAnswer } from "./control/childAnswer.mjs";
+import { compatStep, loaderName, patchElf, patchElfAside } from "./runtime.mjs";
 
 const PT_INTERP = 3;
 const MULTIARCH = Object.freeze({ x64: "x86_64-linux-gnu", arm64: "aarch64-linux-gnu" });
@@ -83,20 +83,20 @@ export function patchExecutorTree(dir, { glibc, patchelf, patch = patchElf, libD
 }
 
 /**
- * patchExecutorTree for the launcher's own process (it serves its API while apps get ready): one
- * program at a time, with a turn of the event loop between them.
+ * patchExecutorTree for the launcher's own process: it serves its API while apps get ready, and
+ * patchelf rewrites two programs of over 100 MB (0.6 s a call, seconds on a busy disk). One program
+ * after the other, in the same order, and the first that fails ends it.
  */
-export async function patchExecutorTreeGently(dir, options) {
+export async function patchExecutorTreeAside(dir, options) {
   const files = interpreterFiles(dir);
   if (!files.includes("executor")) throw new Error("the Executor release has no dynamically linked `executor` to patch");
-  const { glibc, patchelf, patch = patchElf, libDirs = systemLibDirs() } = options;
+  const { glibc, patchelf, patch = patchElfAside, libDirs = systemLibDirs() } = options;
   for (const rel of files) {
     try {
-      patch(patchelf, glibc, path.join(dir, rel), { libDirs });
+      await patch(patchelf, glibc, path.join(dir, rel), { libDirs });
     } catch (error) {
       throw new Error(`could not point ${rel} at OpenBots' system libraries: ${error.message}`);
     }
-    await new Promise((resolve) => setImmediate(resolve));
   }
   return files;
 }
@@ -106,15 +106,16 @@ const firstLine = (text) => String(text ?? "").trim().split("\n")[0].slice(0, 20
 
 /**
  * The patched release's trial: `executor --version` must say the pinned version, and the app
- * runtime (`workerd --version`, what failed on an old glibc: QA v0.4 bug 4) must start.
+ * runtime (`workerd --version`, what failed on an old glibc: QA v0.4 bug 4) must start. Awaited, one
+ * after the other: the launcher's API answers meanwhile.
  */
-export function compatTrial(binary, want, { run = (file, args) => spawnSync(file, args, { encoding: "utf8", timeout: 30_000, env: trialEnv() }) } = {}) {
-  const said = run(binary, ["--version"]);
+export async function compatTrial(binary, want, { run = (file, args) => childAnswer(file, args, { timeout: 30_000, env: trialEnv() }) } = {}) {
+  const said = await run(binary, ["--version"]);
   if (String(said.stdout ?? "").trim() !== `executor v${want.version}`) throw new Error(`Executor ${want.version} didn't start with OpenBots' system libraries${said.stderr ? `: ${firstLine(said.stderr)}` : ""}`);
   const dir = path.dirname(binary);
   const workerd = interpreterFiles(dir).find((rel) => path.basename(rel) === "workerd");
   if (!workerd) return;
-  const ran = run(path.join(dir, workerd), ["--version"]);
+  const ran = await run(path.join(dir, workerd), ["--version"]);
   if (ran.status !== 0 || !/^workerd /.test(String(ran.stdout ?? "").trim())) throw new Error(`Executor's app runtime didn't start with OpenBots' system libraries${ran.stderr ? `: ${firstLine(ran.stderr)}` : ""}`);
 }
 

@@ -15,6 +15,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/held-edits-e2e.ts [--rounds 2] [--only once,deny] [--out DIR] [--claude <native Claude Code>] [--t3-port 4911 --control-port 4912 --web-port 4913]
+import "../lib/privateHome.mjs";
+
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";

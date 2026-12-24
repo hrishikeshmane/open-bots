@@ -6,14 +6,14 @@
 // Stopping this process (Ctrl-C, SIGTERM from npm or a terminal tab, SIGHUP from a closed
 // terminal) stops Vite and every process under it. pnpm runs `vp dev` in a process group of its
 // own, so a signal to our group alone never reached Vite: the pids under Vite come from one `ps`
-// snapshot (scripts/lib/processTree.mjs) taken before anything is signalled. The server keeps
+// snapshot (scripts/lib/ownProcesses.mjs) taken before anything is signalled. The server keeps
 // running for the other checkouts: `npm run openbots -- stop` stops it.
 import { spawn } from "node:child_process";
 import * as path from "node:path";
 
 import { compatEnv } from "./lib/compat.mjs";
 import { fail, repoRoot, run, sanitizedEnv } from "./lib/common.mjs";
-import { descendants } from "./lib/processTree.mjs";
+import { signalEach, stillRuns, treeOf } from "./lib/ownProcesses.mjs";
 
 const node = process.execPath;
 const launcher = path.join(repoRoot, "apps", "openbots", "bin", "openbots.mjs");
@@ -21,25 +21,6 @@ const launcher = path.join(repoRoot, "apps", "openbots", "bin", "openbots.mjs");
 // A running stack is left as it is (its web port may differ: this Vite's); start pairs a browser with this one.
 const started = await run(node, [launcher, "start", "--dev", "--no-web"]);
 if (started !== 0) fail("could not start the dev server (see above)");
-
-const alive = (pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-const signal = (pids, name) => {
-  for (const pid of pids) {
-    try {
-      process.kill(pid, name);
-    } catch {
-      // already gone
-    }
-  }
-};
 
 const vite = spawn(node, [path.join(repoRoot, "scripts", "ws.mjs"), "dev", "@open-bots/bot-web"], {
   cwd: repoRoot,
@@ -52,10 +33,11 @@ let stopping = false;
 async function stop(name) {
   if (stopping) return;
   stopping = true;
-  const tree = [vite.pid, ...descendants(vite.pid)];
-  signal(tree, "SIGTERM");
-  for (let waited = 0; waited < 5000 && tree.some(alive); waited += 100) await new Promise((resolve) => setTimeout(resolve, 100));
-  signal(tree.filter(alive), "SIGKILL");
+  const tree = treeOf(vite);
+  signalEach(tree, "SIGTERM");
+  if (tree.length === 0) vite.kill("SIGTERM");
+  for (let waited = 0; waited < 5000 && tree.some(stillRuns); waited += 100) await new Promise((resolve) => setTimeout(resolve, 100));
+  signalEach(tree, "SIGKILL");
   process.exit(name === "SIGINT" ? 130 : name === "SIGHUP" ? 129 : 143);
 }
 for (const name of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(name, () => void stop(name));

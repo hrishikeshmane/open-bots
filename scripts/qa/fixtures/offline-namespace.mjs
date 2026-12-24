@@ -18,6 +18,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { realHome } from "../../lib/ownHome.mjs";
 
 /** Set in the environment of the copy of a script that runs inside the namespace. */
 export const INSIDE = "OPEN_BOTS_QA_OFFLINE_INSIDE";
@@ -43,7 +44,7 @@ export function enterOfflineNamespace(script, { env = {} } = {}) {
   if (probe.status !== 0) return { skip: `unshare -Urnm doesn't work here (${(probe.stderr || probe.error?.message || "").trim() || `exit ${probe.status}`}): it needs a network namespace` };
   const child = spawnSync("unshare", ["-Urnm", process.execPath, script, ...process.argv.slice(2)], {
     stdio: "inherit",
-    env: { ...process.env, ...env, [INSIDE]: "1", [REAL_HOME]: fs.realpathSync(os.homedir()) },
+    env: { ...process.env, ...env, [INSIDE]: "1", [REAL_HOME]: fs.realpathSync(realHome()) },
   });
   process.exit(child.status ?? 1);
 }

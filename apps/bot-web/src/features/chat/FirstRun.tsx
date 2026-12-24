@@ -6,7 +6,7 @@
  * (rowMotion.ts), paced by FIRST_RUN_PACE. Picking a job sends its message through the chat's own
  * send, as the owner's first message; the last choice puts the cursor in the composer. A message
  * typed first ends the script too; an offer under the card that wasn't answered (bring in from
- * Claude Code and Codex) stays until it is. Progress is BotState.firstRun: once the card has shown,
+ * Claude Code and Codex) stays until it is, as one quiet line once a reply has come. Progress is BotState.firstRun: once the card has shown,
  * a reload shows everything at once, a finished script never plays again, and what the Bot said it
  * saw keeps the words it first showed (`noticed`).
  */
@@ -110,6 +110,8 @@ export interface FirstRunContext {
   /** The bring-in offer's answers: what came over (Markdown), or "Not now". */
   readonly cameOver: (markdown: string) => void;
   readonly notNow: () => void;
+  /** The chat's first reply has come: an offer still unanswered is one quiet line. */
+  readonly offerFolded: boolean;
 }
 
 export function useFirstRun(input: {
@@ -118,6 +120,8 @@ export function useFirstRun(input: {
   /** The chat's own send (the composer's): true once the message went. */
   readonly send: (text: string) => Promise<boolean>;
   readonly focusComposer: () => void;
+  /** Whether a reply has come in this chat; null while the chat is still read. */
+  readonly replied: boolean | null;
 }) {
   const { record, threadId } = input;
   const onHome = record !== null && record.homeThread?.id === threadId;
@@ -275,7 +279,9 @@ export function useFirstRun(input: {
     store((saved) => finishFirstRun(saved, at, how));
   }, [store]);
 
-  const context = useMemo((): FirstRunContext | null => (current === null ? null : { pick, other, sending, error, cameOver, notNow }), [current, pick, other, sending, error, cameOver, notNow]);
+  // Not known yet, a finished script most likely has its reply: the card never shows for a moment and then folds.
+  const offerFolded = input.replied ?? phase === "done";
+  const context = useMemo((): FirstRunContext | null => (current === null ? null : { pick, other, sending, error, cameOver, notNow, offerFolded }), [current, pick, other, sending, error, cameOver, notNow, offerFolded]);
   return { rows, active: bubbles.length > 0, end, context, bringIn: bringInState };
 }
 
@@ -301,7 +307,7 @@ export function FirstRunRow(props: { readonly bubble: FirstRunBubble; readonly c
   if (bubble.id === "bring-in") {
     return (
       <div className="w-full max-w-[min(80%,35rem)] max-md:max-w-full" data-bubble="bring-in" data-testid="first-run-bring-in">
-        <BringInOffer {...(props.context ? { onDismiss: props.context.notNow, onSummary: props.context.cameOver } : {})} />
+        <BringInOffer {...(props.context ? { onDismiss: props.context.notNow, onSummary: props.context.cameOver, folded: props.context.offerFolded } : {})} />
       </div>
     );
   }

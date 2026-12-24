@@ -52,7 +52,6 @@
 // otherwise libdbus may launch a dbus-daemon that outlives the browser and holds an inotify
 // instance. On exit, any dbus-daemon this launch still left behind is stopped (dbus-reaper.mjs).
 // `node scripts/qa/browser-dbus-check.mjs` checks both.
-import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -63,6 +62,7 @@ import { QUIET_CHROME_ARGS, removeChromeProfile, seedQuietProfile } from "./chro
 import { chromeEnv, reapLaunchDaemons } from "./dbus-reaper.mjs";
 import { findChrome } from "./findChrome.mjs";
 import { startAndEnd } from "../lib/startAndEnd.mjs";
+import { ownFolder, reapOwnProcesses, signalGroup } from "../lib/ownProcesses.mjs";
 
 // OPEN_BOTS_QA_FOCUS_PULSE=1 sends every page a window `focus` event every 2.5 s, as a person
 // switching back to the tab does. Headless Chrome never fires one, and bot-web re-reads what a
@@ -100,10 +100,8 @@ function insideQaUserNamespace() {
 
 const timeoutMs = Number(values.timeout);
 const callLimitMs = Math.max(timeoutMs * 4, 120_000);
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), "open-bots-qa-"));
+const profile = ownFolder(path.join(os.tmpdir(), "open-bots-qa-"));
 seedQuietProfile(profile);
-const launchMarker = randomUUID();
-const launchedAt = Date.now();
 const chrome = spawn(
   findChrome(),
   [
@@ -130,7 +128,7 @@ const chrome = spawn(
     "about:blank",
   ],
   // Its own process group, so cleanup can stop every Chrome process at once.
-  { stdio: ["ignore", "ignore", "pipe"], env: chromeEnv(launchMarker), detached: true },
+  { stdio: ["ignore", "ignore", "pipe"], env: chromeEnv(profile), detached: true },
 );
 
 const report = { console: [], pageErrors: [], failedRequests: [], evals: [], screenshots: [], ...(values["record-requests"] ? { requests: [], failedRequestUrls: [] } : {}) };
@@ -152,12 +150,9 @@ function cleanup() {
     socket?.close();
   } catch {}
   // The whole group: helper processes left running would keep writing into the profile.
-  try {
-    process.kill(-chrome.pid, "SIGKILL");
-  } catch {
-    chrome.kill("SIGKILL");
-  }
-  reapLaunchDaemons(launchMarker, launchedAt);
+  // Chrome gone already (a crash): what it left is found by its profile folder.
+  if (!signalGroup(chrome, "SIGKILL")) reapOwnProcesses(profile, { signal: "SIGKILL" });
+  reapLaunchDaemons(profile);
   // What cannot be removed is said on stderr by name (stdout is the report).
   removeChromeProfile(profile);
 }

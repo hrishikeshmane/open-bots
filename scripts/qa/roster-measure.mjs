@@ -5,9 +5,15 @@
 //
 //   node scripts/qa/roster-bots.ts --out <scratch>/manifest.json                     (first)
 //   node scripts/qa/roster-measure.mjs --manifest <scratch>/manifest.json [--bot inbox-triage] [--web-port 5175]
+import "../lib/privateHome.mjs";
+
 import { parseArgs } from "node:util";
 
 import { assertPort, browser, loadManifest, mockupLayout, pairingLink, placementExpression, seedExpression } from "./roster-lib.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
+
+// The stack that is already up: the dev root's, unless one is named.
+process.env.OPEN_BOTS_DEV_DIR ||= devRoot();
 
 const { values } = parseArgs({
   options: {

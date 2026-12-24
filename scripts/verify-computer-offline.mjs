@@ -161,7 +161,8 @@ const { launcherT3Settings } = await import(path.join(REPO, "apps/openbots/src/t
 const { resolveLayout } = await import(path.join(REPO, "apps/openbots/src/paths.mjs"));
 const { findNativeClaude, offeredTools, offlineEnv } = await import(path.join(REPO, "scripts/lib/nativeClaude.mjs"));
 const { offlineSandboxTools } = await import(path.join(REPO, "scripts/lib/offlineSandbox.mjs"));
-const { findNativeCodex, reapProcessesUnder } = await import(path.join(REPO, "scripts/lib/codexOffline.mjs"));
+const { findNativeCodex } = await import(path.join(REPO, "scripts/lib/codexOffline.mjs"));
+const { ownFolder, reapOwnProcesses, signalGroup } = await import(path.join(REPO, "scripts/lib/ownProcesses.mjs"));
 
 const started = Date.now();
 const devLayout = resolveLayout({ dev: true });
@@ -190,7 +191,7 @@ say(codex ? `codex ${codex.version} (${codex.bin})` : "no native Codex found");
 // Short names: the box's sockets must fit in 108 bytes.
 const scratchBase = path.join(devLayout.root, "scratch");
 fs.mkdirSync(scratchBase, { recursive: true, mode: 0o700 });
-const root = fs.realpathSync(fs.mkdtempSync(path.join(scratchBase, "vco-")));
+const root = ownFolder(path.join(scratchBase, "vco-"));
 const realHome = path.join(root, "rh");
 const linkHome = path.join(root, "lh");
 fs.mkdirSync(realHome, { recursive: true });
@@ -625,7 +626,7 @@ try {
   const controlProfile = path.join(root, "control-profile");
   fs.mkdirSync(controlProfile, { recursive: true });
   const control = spawn(chrome.executable, ["--headless", `--remote-debugging-port=${DEBUG_PORT}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${controlProfile}`, "--disable-gpu", "about:blank"], { detached: true, stdio: ["ignore", "ignore", "pipe"] });
-  leftovers.push(control.pid);
+  leftovers.push(control);
   let controlErr = "";
   control.stderr.on("data", (chunk) => (controlErr = `${controlErr}${chunk}`.slice(-2000)));
   let seenControl = null;
@@ -637,11 +638,7 @@ try {
     if (host1.some((line) => line.includes(`:${DEBUG_PORT} `)) && ns1.includes(`127.0.0.1:${DEBUG_PORT}`)) seenControl = { host1, ns1 };
   }
   check("b", `control: a headless shell started with --remote-debugging-port=${DEBUG_PORT} is seen by the same probe (ss and /proc/<pid>/net/tcp)`, seenControl !== null, seenControl ? "" : `exit ${control.exitCode}: ${controlErr.split("\n").slice(-3).join(" | ")}`);
-  try {
-    process.kill(-control.pid, "SIGKILL");
-  } catch {
-    // gone
-  }
+  signalGroup(control, "SIGKILL");
 
   // ---------------------------------------------------------------- (a) loopback, LAN, IMDS, reserved ports
   section("a refusals");
@@ -820,16 +817,10 @@ try {
   section("cleanup");
   for (const mcp of sessions) await mcp.close().catch(() => {});
   await host.close().catch(() => {});
-  for (const pid of leftovers) {
-    try {
-      process.kill(-pid, "SIGKILL");
-    } catch {
-      // gone
-    }
-  }
+  for (const child of leftovers) signalGroup(child, "SIGKILL");
   fixture.close();
   for (const canary of canaries) canary.close();
-  const reaped = reapProcessesUnder(root);
+  const reaped = reapOwnProcesses(root);
   if (reaped.length > 0) say(`stopped ${reaped.length} leftover process(es) of this run: ${reaped.join(", ")}`);
   if (values.keep) say(`kept the scratch machine: ${root}`);
   else fs.rmSync(root, { recursive: true, force: true });

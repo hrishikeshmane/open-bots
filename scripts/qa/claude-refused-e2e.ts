@@ -19,6 +19,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/claude-refused-e2e.ts --t3-port 4895 --control-port 4896 --web-port 4897 [--claude <native Claude Code>] [--state <dir>] [--shots <dir>]
+import "../lib/privateHome.mjs";
+
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";

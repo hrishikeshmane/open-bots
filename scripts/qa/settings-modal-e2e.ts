@@ -21,6 +21,8 @@
 // Shots in DIR, dark and light: the modal over the chat, sections, the phone's chips.
 //
 //   node scripts/qa/settings-modal-e2e.ts --out DIR [--t3-port 4645 --control-port 4646 --web-port 5045] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -36,6 +38,7 @@ import { searchSettings, SETTINGS_ROWS, settingsTarget } from "../../apps/bot-we
 import { launchChrome, socketCensus } from "./cdp.mjs";
 import { pastMidnight } from "./midnight.mjs";
 import { removeState } from "./removeState.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -74,10 +77,10 @@ fs.mkdirSync(state, { mode: 0o700 });
 const bin = path.join(scratch, "bin");
 fs.mkdirSync(bin);
 fs.writeFileSync(path.join(bin, "hostnamectl"), "#!/bin/sh\necho my-laptop\n", { mode: 0o755 });
-const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
+const devTools = path.join(devRoot(), "tools");
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(state, "tools"), { recursive: true });
 const env: Record<string, string | undefined> = { ...process.env };
-for (const key of Object.keys(env)) if (/^(OPEN_BOTS_|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)|^(CLAUDE_CONFIG_DIR|CODEX_HOME)$/.test(key)) delete env[key];
+for (const key of Object.keys(env)) if (/^(OPEN_BOTS_|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)|^(CLAUDE_CONFIG_DIR|CODEX_HOME)$/.test(key) && key !== "OPEN_BOTS_CACHE_DIR") delete env[key];
 Object.assign(env, {
   PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
   OPEN_BOTS_DEV: "1",

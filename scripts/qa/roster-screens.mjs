@@ -9,11 +9,17 @@
 // Each run pairs a fresh headless profile (scripts/qa/browser.mjs) with a one-time link from
 // `openbots --dev pair`; the link lives only in a 0600 temp file that is deleted afterwards.
 // The pairing leaves one bot-web session on the isolated server (revoke it when done).
+import "../lib/privateHome.mjs";
+
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 
 import { assertPort, browser, loadManifest, mockupLayout, pairingLink, placementExpression, repo, seedExpression, themeExpression } from "./roster-lib.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
+
+// The stack that is already up: the dev root's, unless one is named.
+process.env.OPEN_BOTS_DEV_DIR ||= devRoot();
 
 const { values } = parseArgs({
   options: {

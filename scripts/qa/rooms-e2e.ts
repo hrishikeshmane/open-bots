@@ -34,6 +34,8 @@
 // Screenshots at 1440x900 and 390x844 in dark and light, in --out.
 //
 //   node scripts/qa/rooms-e2e.ts [--t3-port 4987 --control-port 4988 --web-port 5387] [--out /tmp/v05-rooms-shots] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";

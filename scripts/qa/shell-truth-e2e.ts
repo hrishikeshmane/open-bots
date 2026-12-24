@@ -17,6 +17,8 @@
 // Screenshots at 1440x900, light.
 //
 //   node scripts/qa/shell-truth-e2e.ts [--web-port 5316 --t3-port 5305 --control-port 5306] [--out DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

@@ -42,7 +42,7 @@ describe("a panel routine row's end", () => {
   it("says only Paused for a paused routine, which won't run at that time, so its name is whole (D142.2)", () => {
     expect(end({ kind: "paused", label: "Paused", tone: "muted", title: "Paused" })).toEqual({ when: null, marker: "Paused", unavailable: false });
     // Its name takes every column but the word's; the when stays in the row's title.
-    expect(panelRowColumns(true, false, true)).toBe("grid-cols-[1rem_minmax(0,1fr)_auto]");
+    expect(panelRowColumns(true)).toBe("grid-cols-[1rem_minmax(0,1fr)_auto]");
   });
 
   it("shows the schedule alone with no marker, and only \"Model unavailable\" when its model is gone", () => {
@@ -50,9 +50,16 @@ describe("a panel routine row's end", () => {
     expect(end(null, true)).toEqual({ when: null, marker: null, unavailable: true });
   });
 
-  it("gives a marked row's end column room for its marker, never less (so the marker is never cut)", () => {
-    expect(panelRowColumns(true, false)).toMatch(/minmax\(auto,1fr\)\]$/);
-    expect(panelRowColumns(false, false)).toMatch(/minmax\(4\.5rem,1fr\)\]$/);
+  it("never cuts the time: its words may wrap, and no ellipsis is ever drawn on them", () => {
+    for (const marker of [null, { kind: "today", label: "Today", tone: "ok", title: "Ran today" }] as const) {
+      end(marker);
+      const when = host!.querySelector("[data-testid=routine-when]")!;
+      expect(when.className).not.toMatch(/truncate|whitespace-nowrap|text-ellipsis|(?:^|\s)w-0/);
+      act(() => root?.unmount());
+      host?.remove();
+    }
+    // One column for the two: the row wraps them (RoutinesSection NAME_AND_WHEN), the name first.
+    expect(panelRowColumns(false)).toBe("grid-cols-[1rem_minmax(0,1fr)]");
   });
 
   it("says today with the check alone beside the when, its word kept for a screen reader", () => {

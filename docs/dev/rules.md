@@ -478,6 +478,8 @@ where the code holds it today.
 - **Work on the launcher's event loop gives it back.** No synchronous pass over a few milliseconds;
   measure the longest block, not the total. Why: every Bot's permission check waits on that loop
   (`control/roomStore.mjs` `ROOM_SEARCH.sliceMs`: 893 ms blocked before, 18 ms after).
+  A program it waits for runs through `control/childAnswer.mjs`, never `spawnSync`: getting Executor
+  ready held it 5 to 6 s in all on a first start (`test/executorAside.test.mjs`).
 - **A file another process reads is replaced whole, by rename** (`pidFile.mjs` `writeWhole`, or
   `fsguard.mjs` `writeManaged` inside a managed root), and so is one the next start reads. Why: a file
   rewritten in place can be read empty, and a full disk mid-write left a cut server `settings.json`

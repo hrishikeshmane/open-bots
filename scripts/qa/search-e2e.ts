@@ -20,6 +20,8 @@
 // Screenshots at 1440x900 and 390x844, dark and light.
 //
 //   node scripts/qa/search-e2e.ts --web-port 5197 [--t3-port 4821 --control-port 4822] --out /tmp/search-shots
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

@@ -2,7 +2,8 @@
 // A stand-in for `systemctl --user`, for a QA run that must see what a service install does without
 // touching the machine's own service manager (first-run-journey.mjs --service-default puts it first
 // on PATH). Its state is files in $FAKE_SYSTEMD_DIR: every call in `calls.log`, `enabled-<unit>`,
-// and `pid-<unit>` for a unit it started.
+// `pid-<unit>` for a unit it started, and `process-<unit>`: which process that is (its start time
+// too), so a later call never signals another one that got its pid.
 //
 // `start` runs the unit's ExecStart as systemd would: the unit's Environment=, its log file, the
 // home folder as the working directory, a session of its own. `stop` sends that ONE process SIGTERM
@@ -13,6 +14,8 @@ import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+
+import { rememberChild, rememberedChild, signalEach, stillRuns } from "../lib/ownProcesses.mjs";
 
 const dir = process.env.FAKE_SYSTEMD_DIR;
 const fail = (message, code = 1) => {
@@ -30,6 +33,8 @@ const now = rest[0] === "--now";
 const unit = now ? rest[1] : rest[0];
 const enabledFile = () => path.join(dir, `enabled-${unit}`);
 const pidFile = () => path.join(dir, `pid-${unit}`);
+const processFile = () => path.join(dir, `process-${unit}`);
+const forget = () => [pidFile(), processFile()].forEach((file) => fs.rmSync(file, { force: true }));
 
 /** A unit value's words: bare, or "quoted" with \\ and \" inside; `%%` is a literal percent. */
 function words(text) {
@@ -72,50 +77,36 @@ function readUnit() {
   return { program, env, log };
 }
 
-const alive = (pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
-function unitPid() {
-  try {
-    const pid = Number(fs.readFileSync(pidFile(), "utf8").trim());
-    return Number.isInteger(pid) && pid > 1 && alive(pid) ? pid : null;
-  } catch {
-    return null;
-  }
-}
+/** The unit's process while it runs, else null. */
+const unitProcess = () => rememberedChild(processFile());
 
 function start() {
-  if (unitPid() !== null) return;
+  if (unitProcess() !== null) return;
   const { program, env, log } = readUnit();
   fs.mkdirSync(path.dirname(log), { recursive: true });
   const out = fs.openSync(log, "a");
   const base = Object.fromEntries(["HOME", "USER", "LOGNAME", "PATH", "LANG"].filter((name) => process.env[name] !== undefined).map((name) => [name, process.env[name]]));
   const child = spawn(program[0], program.slice(1), { detached: true, stdio: ["ignore", out, out], cwd: os.homedir(), env: { ...base, ...env } });
   child.unref();
+  forget();
   fs.writeFileSync(pidFile(), `${child.pid}\n`);
+  rememberChild(child, processFile());
   note(`  started ${unit}: pid ${child.pid}`);
 }
 
 function stop() {
-  const pid = unitPid();
-  if (pid === null) {
-    fs.rmSync(pidFile(), { force: true });
-    return;
-  }
+  const seen = unitProcess();
+  if (seen === null) return forget();
+  const { pid } = seen;
   // Only the process this stand-in started for this unit, and only that one process.
-  const seen = spawnSync("ps", ["-o", "pid=", "-o", "ppid=", "-o", "pgid=", "-o", "args=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
-  note(`  stopping ${unit}: ${seen}`);
-  if (!readUnit().program.every((word) => seen.includes(word))) fail(`pid ${pid} is not ${unit}'s process, so it was left alone: ${seen}`);
-  process.kill(pid, "SIGTERM");
+  const shown = spawnSync("ps", ["-o", "pid=", "-o", "ppid=", "-o", "pgid=", "-o", "args=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
+  note(`  stopping ${unit}: ${shown}`);
+  if (!readUnit().program.every((word) => shown.includes(word))) fail(`pid ${pid} is not ${unit}'s process, so it was left alone: ${shown}`);
+  signalEach([seen], "SIGTERM");
   const nap = new Int32Array(new SharedArrayBuffer(4));
-  for (const deadline = Date.now() + 30_000; alive(pid) && Date.now() < deadline; ) Atomics.wait(nap, 0, 0, 200);
-  if (alive(pid)) fail(`${unit} did not stop in 30 s (pid ${pid})`);
-  fs.rmSync(pidFile(), { force: true });
+  for (const deadline = Date.now() + 30_000; stillRuns(seen) && Date.now() < deadline; ) Atomics.wait(nap, 0, 0, 200);
+  if (stillRuns(seen)) fail(`${unit} did not stop in 30 s (pid ${pid})`);
+  forget();
 }
 
 switch (verb) {
@@ -147,8 +138,8 @@ switch (verb) {
     process.exit(fs.existsSync(enabledFile()) ? 0 : 1);
     break;
   case "is-active":
-    process.stdout.write(unitPid() !== null ? "active\n" : "inactive\n");
-    process.exit(unitPid() !== null ? 0 : 3);
+    process.stdout.write(unitProcess() !== null ? "active\n" : "inactive\n");
+    process.exit(unitProcess() !== null ? 0 : 3);
     break;
   default:
     fail(`${verb} is not part of this run`);

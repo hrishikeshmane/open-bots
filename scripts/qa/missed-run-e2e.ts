@@ -20,6 +20,8 @@
 //   node scripts/qa/missed-run-e2e.ts --web-port 5191 [--t3-port 4797 --control-port 4798] --out /tmp/hr-missed-shots
 //
 // About 14 minutes, mostly waiting for T3's grace to pass.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

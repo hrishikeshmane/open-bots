@@ -12,6 +12,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { devRoot } from "../lib/ownHome.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const openbots = path.join(repo, "apps/openbots/bin/openbots.mjs");
@@ -30,7 +31,7 @@ function allowedOrigins(stateRoot) {
  * `link()` prints a fresh pairing (the `openbots pair` output, a secret: never log it) for
  * `webPort`; origins it had to add are forgotten on exit (or by `cleanup()`).
  */
-export function makePairing({ webPort, env = process.env, stateRoot = path.resolve(env.OPEN_BOTS_DEV_DIR ?? path.join(os.homedir(), "opne-bots-dev")) }) {
+export function makePairing({ webPort, env = process.env, stateRoot = path.resolve(env.OPEN_BOTS_DEV_DIR ?? devRoot()) }) {
   const port = String(webPort);
   const sidecar = (env.OPEN_BOTS_CONTROL_PORT ?? SHARED_CONTROL_PORT) !== SHARED_CONTROL_PORT;
   let added = false;

@@ -20,6 +20,8 @@
 //   node scripts/qa/lifecycle-cleanup-e2e.ts [--web-port 5211 --t3-port 4811 --control-port 4812] [--shots DIR] [--keep]
 //
 // About 2 minutes. Stops the private server and deletes its state at the end (--keep leaves it).
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

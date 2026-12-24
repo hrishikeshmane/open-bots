@@ -27,6 +27,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web                              # the production build (B1)
 //   node scripts/qa/bots-intro-e2e.ts [--t3-port 4951 --control-port 4952 --web-port 5351] [--shots DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -40,6 +42,7 @@ import { findTemplate } from "../../packages/bot-kit/src/bots/templates.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { removeState } from "./removeState.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -60,7 +63,7 @@ const web = `http://127.0.0.1:${values["web-port"]}`;
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-intro-e2e-state-")));
 // The sandbox tools (bwrap, socat and their manifest) from the dev install, as rules-e2e.ts copies
 // them: on a host without a system bwrap, a stack without them opens on the setup screen instead.
-const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
+const devTools = path.join(devRoot(), "tools");
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
 const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"], OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
 // Never another install's server data or port; and no model routing: Bots run on the fake agent only.

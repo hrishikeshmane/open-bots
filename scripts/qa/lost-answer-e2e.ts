@@ -18,6 +18,8 @@
 // Shots a-not-sent-<1440|390>-<light|dark>.png in --out.
 //
 //   node scripts/qa/lost-answer-e2e.ts --web-port 5614 --t3-port 5603 --control-port 5609 [--out /tmp/lost-answer] [--rounds 3] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

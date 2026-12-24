@@ -635,6 +635,28 @@ describe("the answerer", () => {
     }
   });
 
+  it("asks the server for the one item of an edit it allowed, to know when it is written", async () => {
+    const m = machine();
+    const target = path.join(m.folder, "notes", "a.md");
+    addRule(m.paths, "scout", { identity: m.identity, kind: "edit", match: { path: target }, origin: { threadId: "thread-0", requestId: "req-0" } });
+    recordCall(m.paths, m.folder, "call-req-1", "Write", { file_path: target, content: "x" });
+    const asked = [];
+    const answers = [];
+    const watch = fakeWatch({ chat: () => chatOf({ file: target }), projectRoot: m.folder, onRespond: (...args) => answers.push(args) });
+    const answerer = createRulesAnswerer({
+      paths: m.paths,
+      t3Url: "http://127.0.0.1:4773",
+      session: { token: () => "t", invalidate: () => {} },
+      claims: createClaims(),
+      watch: (options, handlers) => watch(options, { ...handlers, onOpen: (open) => handlers.onOpen({ ...open, turnItem: async (...args) => (asked.push(args), { ...chatOf({ file: target }).items[0], status: "completed" }) }) }),
+    });
+    answerer.start();
+    await settle();
+    answerer.stop();
+    assert.deepEqual(answers, [["thread-1", "req-1", "accept"]]);
+    assert.deepEqual(asked, [["thread-1", "fc-req-1"]]);
+  });
+
   it("leaves a card the user holds to the user (and a tab's edit grant's), and a suspended rule", async () => {
     const m = machine();
     const target = path.join(m.folder, "notes", "a.md");

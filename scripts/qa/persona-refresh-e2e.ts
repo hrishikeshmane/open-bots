@@ -27,6 +27,8 @@
 //   node scripts/qa/persona-refresh-e2e.ts [--t3-port 4787 --control-port 4788 --web-port 5187] [--shots DIR] [--keep]
 //
 // About 3 minutes (the first private start copies T3's runtime into the scratch dir).
+import "../lib/privateHome.mjs";
+
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
@@ -39,6 +41,7 @@ import { botStateJson, draftFromTemplate, newBotState, planNewBot } from "../../
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { removeState } from "./removeState.mjs";
+import { signalGroup } from "../lib/ownProcesses.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -346,13 +349,7 @@ try {
   say(`FAIL ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
   exitCode = 1;
 } finally {
-  if (vite?.pid !== undefined) {
-    try {
-      process.kill(-vite.pid, "SIGTERM");
-    } catch {
-      // already gone
-    }
-  }
+  if (vite !== null) signalGroup(vite);
   if (started) {
     try {
       openbots("stop");

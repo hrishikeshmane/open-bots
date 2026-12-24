@@ -27,6 +27,8 @@
 // Screenshots at 1440x900 and 390x844, dark (the titled chat and the long press in light too).
 //
 //   node scripts/qa/side-chats-e2e.ts --web-port 5196 [--t3-port 4835 --control-port 4836] --out /tmp/side-chats-shots
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

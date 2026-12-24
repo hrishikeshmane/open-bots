@@ -26,6 +26,7 @@ import * as path from "node:path";
 import { parseArgs } from "node:util";
 
 import { profileBlocks } from "./soak-lib.mjs";
+import { openInspector } from "../lib/ownProcesses.mjs";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -60,7 +61,7 @@ if (mode === "attach" || mode === "stop") {
   const before = holder();
   if (before !== null && before !== pid) throw new Error(`port ${port} is held by another process (${before}); try later`);
   fs.mkdirSync(out, { recursive: true, mode: 0o700 });
-  if (before === null) process.kill(pid, "SIGUSR1");
+  if (before === null) openInspector(pid, values.expect);
   let target = null;
   for (let tries = 0; tries < 50 && target === null; tries += 1) {
     await new Promise((resolve) => setTimeout(resolve, 100));

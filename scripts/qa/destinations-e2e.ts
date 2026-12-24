@@ -27,6 +27,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/destinations-e2e.ts [--t3-port 4941 --control-port 4942 --web-port 5341] [--shots DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";

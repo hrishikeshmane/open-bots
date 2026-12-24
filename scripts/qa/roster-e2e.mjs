@@ -14,6 +14,8 @@
 //
 // Synthetic key events reach the page even for chords a browser tab keeps (⌘1…9): this checks
 // our handling, not the browser's (see the shortcut sheet's note). `Mod` is ⌘ on macOS, Ctrl elsewhere.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

@@ -62,6 +62,8 @@
 //            after (this browser's cache still holds the shell from before, as it is written at most
 //            every 10 s) opens at the end in every frame of its first 2 s with no "New" line and no
 //            "Jump to latest", the code block last.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

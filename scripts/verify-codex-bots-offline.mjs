@@ -48,7 +48,6 @@ import {
   T3_THREAD_CONFIG,
   mcpCall,
   BWRAP_MOUNT,
-  reapProcessesUnder,
   requestTools,
   retryReason,
   e2EscalationAllowed,
@@ -56,6 +55,7 @@ import {
 } from "./lib/codexOffline.mjs";
 import { hostSetting } from "./lib/hostSettings.mjs";
 import { rerunWithoutCallerProxy } from "./lib/callerProxy.mjs";
+import { ownFolder, reapOwnProcesses } from "./lib/ownProcesses.mjs";
 
 /** config/read's `otel`: true when no exporter (logs, metrics, traces) sends anywhere. */
 const exportsNothing = (otel) => {
@@ -158,7 +158,7 @@ async function outer() {
   }
   const scratchBase = scratchAt.base;
   const madeFirst = fs.mkdirSync(scratchBase, { recursive: true, mode: 0o700 }) ?? null;
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(scratchBase, "verify-codex-")));
+  const root = ownFolder(path.join(scratchBase, "verify-codex-"));
   const realHome = path.join(root, "real", "home");
   const linkHome = path.join(root, "link-home");
   fs.mkdirSync(realHome, { recursive: true });
@@ -358,7 +358,7 @@ async function outer() {
   }
   // A wrapper's detached OTel collectors (one per CODEX_HOME it saw) and Codex's own file-system
   // helpers a closed app-server left in their bwrap may outlive the run.
-  const reaped = reapProcessesUnder(root, { sandboxes: true });
+  const reaped = reapOwnProcesses(root, { sandboxes: true });
   if (reaped.length > 0) say(`stopped ${reaped.length} leftover process(es) of this run (a wrapper's OTel collectors, Codex's file-system helpers): ${reaped.join(", ")}`);
   if (values.keep) say(`kept the scratch host: ${root}`);
   else {

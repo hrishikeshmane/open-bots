@@ -3,7 +3,6 @@
 // state's own, which has none) and the offline suite's Codex stamp, when it names the Codex this
 // host runs. Without the stamp every private stack reads "Codex approvals: Allow once only".
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 
 import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
@@ -14,6 +13,7 @@ import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
 import { seedCodexVerifyStamp } from "../../apps/openbots/src/control/codexVerify.mjs";
 import { recordTools } from "../../apps/openbots/src/toolsCli.mjs";
 import { findNativeCodex } from "./codexOffline.mjs";
+import { realHome, realPath } from "./ownHome.mjs";
 
 /** The dev root's layout, whatever `$OPEN_BOTS_DEV_DIR` a caller's environment names. */
 const devRoot = (env, home) => {
@@ -23,7 +23,7 @@ const devRoot = (env, home) => {
 };
 
 /** The dev root's host.env (`~/opne-bots-dev/config/host.env`), read only. */
-export const devRootHostEnv = (env = process.env, { home = os.homedir() } = {}) => readHostEnv(devRoot(env, home));
+export const devRootHostEnv = (env = process.env, { home = realHome(env) } = {}) => readHostEnv(devRoot(env, home));
 
 /**
  * Copies the dev root's `control/codex-verified.json` into `<scratch>/control` when it names the
@@ -32,8 +32,8 @@ export const devRootHostEnv = (env = process.env, { home = os.homedir() } = {}) 
  * launcher still checks it against the Codex it runs. Returns `{ seeded, reason, binary }`.
  * `find`: the lookup (a test's stand-in; a native Codex can't be faked with a script).
  */
-export function seedScratchCodexStamp(scratch, env = process.env, { home = os.homedir(), find = findNativeCodex } = {}) {
-  const native = find({ env, pathValue: env.PATH ?? "" });
+export function seedScratchCodexStamp(scratch, env = process.env, { home = realHome(env), find = findNativeCodex } = {}) {
+  const native = find({ env, pathValue: realPath(env) });
   if (native === null) return { seeded: false, reason: "no native Codex found", binary: null };
   const result = seedCodexVerifyStamp(controlPaths(devRoot(env, home)).controlDir, path.join(scratch, "control"), native.bin);
   return { ...result, binary: native.bin };
@@ -64,7 +64,7 @@ export function recordCarriedTools(toolsDir) {
  * `openbots tools install` writes them): `$OPEN_BOTS_DEV_DIR/tools` (an e2e-all lane's), else the
  * dev root's. Null when neither has them: a host with a system bwrap needs none.
  */
-export function sandboxToolsSource(env = process.env, { home = os.homedir() } = {}) {
+export function sandboxToolsSource(env = process.env, { home = realHome(env) } = {}) {
   const candidates = [env.OPEN_BOTS_DEV_DIR ? path.join(env.OPEN_BOTS_DEV_DIR, "tools") : null, devRoot(env, home).toolsDir];
   return candidates.find((dir) => dir !== null && fs.existsSync(path.join(dir, "sandbox-tools.json"))) ?? null;
 }

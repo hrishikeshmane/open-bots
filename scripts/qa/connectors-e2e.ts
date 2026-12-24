@@ -17,6 +17,8 @@
 // scripts/qa/control-sidecar.mjs: same state and token), and creates the QA Bot on the private T3
 // with the fake provider. The fake Executor is configured for the run. Everything it creates is
 // removed (Bot project, folder, state, connector state, fixture), then the stack and its state.
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";

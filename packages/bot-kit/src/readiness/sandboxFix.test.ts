@@ -11,7 +11,7 @@ import type { BotsProviderStatus, ProviderView } from "@open-bots/t3-adapter/typ
 import { describe, expect, it } from "vite-plus/test";
 
 import { normalizeBotsProviderInfo, sandboxFixOf, type BotsProviderInfo } from "../control/index.ts";
-import { botRunBlocker, readinessReport, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_NESTED_USERNS_SUMMARY, SANDBOX_OLD_BWRAP_SUMMARY, SANDBOX_UNREAD_BWRAP_SUMMARY, type ReadinessInput } from "./index.ts";
+import { botRunBlocker, readinessReport, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_NESTED_USERNS_SUMMARY, SANDBOX_OLD_BWRAP_SUMMARY, SANDBOX_TIMED_OUT_SUMMARY, SANDBOX_UNREAD_BWRAP_SUMMARY, type ReadinessInput } from "./index.ts";
 
 const STEP = "sudo sh ~/.openbots/app/current/src/control/apparmor/apparmor-setup.sh";
 const fix = { id: "apparmor", command: STEP, undo: `${STEP} --remove`, why: "this computer's AppArmor stops programs it has no profile for from setting up a sandbox: kernel.apparmor_restrict_unprivileged_userns is 1" };
@@ -205,5 +205,27 @@ describe("a distribution's bwrap that OpenBots does not take, on the Sandbox row
     const source = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../apps/openbots/src/control/sandbox.mjs"), "utf8");
     expect(source).toContain("and Claude Code runs it for the Bots' commands");
     expect(source).toContain("doesn't say its version, so it can't be told from one older than");
+  });
+});
+
+describe("a check of the sandbox that ran out of time", () => {
+  const slow = { available: false, missing: ["bwrap", "socat"], timedOut: true };
+
+  it("says so and to run setup again, never that a tool is missing; Bots stay blocked until a check passes", () => {
+    const seen = report(info(slow));
+    const row = seen.checks.find((check) => check.id === "sandbox");
+    expect(row).toMatchObject({ status: "error", blocking: true, summary: SANDBOX_TIMED_OUT_SUMMARY, commands: ["openbots setup"] });
+    expect(`${row?.summary} ${row?.hint}`).not.toMatch(/bwrap|socat|install|needs/);
+    expect(seen.ready).toBe(false);
+    expect(seen.blocked.map((check) => check.id)).toEqual(["sandbox"]);
+    const refused = botRunBlocker(seen);
+    expect(refused?.message).toContain("openbots setup");
+    expect(refused?.message).not.toMatch(/bubblewrap|install/);
+  });
+
+  it("never says it of an older launcher's answer, of a sandbox that works, or over AppArmor's step", () => {
+    expect(report(info({ ...slow, timedOut: undefined })).checks.find((check) => check.id === "sandbox")?.summary).toContain("bwrap, socat");
+    expect(info({ available: true, missing: [], timedOut: true }).sandbox.timedOut).toBe(false);
+    expect(report(info({ ...slow, fix })).checks.find((check) => check.id === "sandbox")?.summary).toBe(SANDBOX_APPARMOR_SUMMARY);
   });
 });

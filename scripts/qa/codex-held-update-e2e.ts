@@ -26,6 +26,8 @@
 // fixtures/offline-namespace.mjs), whose /usr/local/bin is this run's own: no sudo, nothing outside it
 // changes. The old bubblewrap keeps a line for every start (who started it), then runs OpenBots' own
 // build. About 5 minutes (the launcher looks every 30 s).
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
@@ -39,6 +41,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
+import { realHome } from "../lib/ownHome.mjs";
 import { execCall, findNativeCodex, startResponsesStub } from "../lib/codexOffline.mjs";
 import { launchChrome } from "./cdp.mjs";
 import { allowCard } from "./fixtures/allowCard.ts";
@@ -83,7 +86,7 @@ if (process.env.OPEN_BOTS_QA_OFFLINE_INSIDE !== "1") {
   if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
   const native = findNativeCodex({ explicit: values.codex }) as { bin: string } | null;
   // The namespace covers the person's own agent folders: a Codex kept in one is not there to run.
-  const covered = native !== null && AGENT_DIRS.some((name) => native.bin.startsWith(`${fs.realpathSync(os.homedir())}${path.sep}${name}${path.sep}`));
+  const covered = native !== null && AGENT_DIRS.some((name) => native.bin.startsWith(`${fs.realpathSync(realHome())}${path.sep}${name}${path.sep}`));
   const skip = native === null ? "no native Codex to run" : covered ? "the native Codex found is in the person's own .codex, which this run covers" : null;
   const entered =
     native === null || skip !== null

@@ -16,6 +16,8 @@
 // No model call. Build first (`node scripts/ws.mjs build @open-bots/bot-web`), then:
 //
 //   node scripts/qa/hold-tap-e2e.ts [--web-port 5271 --t3-port 4871 --control-port 4872] [--out DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

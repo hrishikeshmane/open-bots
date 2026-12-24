@@ -48,6 +48,8 @@
 // the home chat's earlier conversation is caught here, not only on a real turn.
 //
 //   node scripts/qa/handoffs-e2e.ts [--t3-port 4893 --control-port 4894 --web-port 5293] [--out /tmp/handoffs-shots] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";

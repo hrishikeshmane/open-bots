@@ -6,6 +6,7 @@
  * The launcher validates every write itself (apps/openbots/src/notify/config.mjs); these types
  * mirror it.
  */
+import { scheduleClock } from "../chat/schedule.ts";
 
 /** "summary": Bot name, the event and a short, fixed-vocabulary detail. "title-only": Bot name and event. */
 export type PushPrivacy = "summary" | "title-only";
@@ -230,9 +231,9 @@ export function withMutedBots(config: Pick<PushConfig, "mutedBots">, slugs: Read
   return added.length === 0 ? null : [...config.mutedBots, ...added].toSorted();
 }
 
-/** "22:00–07:00" (the zone when it is not the viewer's), or "Off". */
-export function quietHoursText(quiet: QuietHours, viewerZone?: string): string {
+/** "10:00 PM–7:00 AM", or "22:00–07:00" on a 24-hour clock (the zone when it is not the viewer's), or "Off". */
+export function quietHoursText(quiet: QuietHours, viewerZone?: string, locale?: string): string {
   if (!quiet.enabled) return "Off";
   const zone = quiet.timeZone && quiet.timeZone !== viewerZone ? ` (${quiet.timeZone})` : "";
-  return `${quiet.start}–${quiet.end}${zone}`;
+  return `${scheduleClock(quiet.start, locale) ?? quiet.start}–${scheduleClock(quiet.end, locale) ?? quiet.end}${zone}`;
 }

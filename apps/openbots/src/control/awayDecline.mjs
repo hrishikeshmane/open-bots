@@ -130,7 +130,11 @@ export function createAwayDecliner({ paths, claims, attribution, lookups, botOf,
 
   const already = (botId, threadId, requestId) => awayEntries(paths, botId, { threadId }).some((entry) => entry.requestId === requestId);
 
-  /** The card and what it is: `{ chat, approval, run, cls }` or null (not an away card, or gone). */
+  /**
+   * The card and what it is: `{ chat, approval, runId, cls }`; `{ cls: null }` once its run is known
+   * to be the owner's own (who sent a run's message never changes); null for anything else that
+   * isn't an away card now and may still turn out to be one (not there yet, not attributed).
+   */
   async function read(threadId, requestId) {
     const open = lookups();
     if (open === null) return null;
@@ -150,7 +154,8 @@ export function createAwayDecliner({ paths, claims, attribution, lookups, botOf,
       }
     }
     const cls = awayClass({ origin, channel, run, isAwayMessageId });
-    return cls === null ? null : { chat, approval, runId, cls };
+    if (cls === null) return origin === "owner" ? { cls } : null;
+    return { chat, approval, runId, cls };
   }
 
   /** A pending card the shell named: an away card gets its timer (once). */
@@ -170,7 +175,7 @@ export function createAwayDecliner({ paths, claims, attribution, lookups, botOf,
       card = await read(threadId, requestId).catch(() => null);
       if (card !== null) break;
     }
-    if (card === null || already(bot.botId, threadId, requestId)) {
+    if (!card?.cls || already(bot.botId, threadId, requestId)) {
       cards.set(key, "done");
       return;
     }
@@ -206,7 +211,7 @@ export function createAwayDecliner({ paths, claims, attribution, lookups, botOf,
     // Reconnecting: look again shortly (the shell's snapshot names the card again too).
     if (open === null) return schedule(key, threadId, requestId, 5_000);
     const card = await read(threadId, requestId);
-    if (card === null || already(bot.botId, threadId, requestId)) return void cards.set(key, "done");
+    if (!card?.cls || already(bot.botId, threadId, requestId)) return void cards.set(key, "done");
     // The owner has it on screen (or a tab's edit grant holds it): they are there; look again later.
     if (!claims.claim(threadId, requestId, "rule", AWAY_CLAIM)) return schedule(key, threadId, requestId, HELD_RECHECK_MS);
     const { AWAY_REDIRECT_TEXT, awayCardWhat, awayMessageId } = await loadAwayKit();

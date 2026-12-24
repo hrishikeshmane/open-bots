@@ -3,12 +3,14 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   bands,
   clockToMinutes,
+  clockWords,
   DAY,
   dayMiddle,
   dragBand,
   dragHandle,
   handlePositions,
   holds,
+  labelRoom,
   lineOrigin,
   MAX_SPAN,
   MIN_SPAN,
@@ -24,6 +26,7 @@ import {
   timeLabels,
   type QuietSpan,
 } from "./dayLine.ts";
+import { quietHoursText } from "./config.ts";
 import { quietUntil } from "./limits.ts";
 
 const at = (start: string, end: string): QuietSpan => ({ start: clockToMinutes(start)!, end: clockToMinutes(end)! });
@@ -225,38 +228,62 @@ describe("keys", () => {
 
 describe("labels", () => {
   it("draws two strong times under the handles", () => {
-    expect(timeLabels(at("22:30", "07:00"), NOON, 600)).toEqual([
+    expect(timeLabels(at("22:30", "07:00"), NOON, 600, "en-GB")).toEqual([
       { key: "start", text: "22:30", x: 262.5 },
-      { key: "end", text: "07:00", x: 475 },
+      { key: "end", text: "7:00", x: 475 },
     ]);
   });
 
   it("merges two times closer than 56px into one range (11:30 to 13:30 on a phone)", () => {
-    const [merged, ...rest] = timeLabels(at("11:30", "13:30"), 0, 320);
+    const [merged, ...rest] = timeLabels(at("11:30", "13:30"), 0, 320, "en-GB");
     expect(rest).toEqual([]);
     expect(merged).toMatchObject({ key: "both", text: "11:30–13:30" });
     expect(merged!.x).toBeCloseTo((320 * (690 + 810)) / 2 / DAY, 6);
     // The shortest window on a desktop line is merged too.
-    expect(timeLabels(at("22:00", "22:30"), NOON, 600)).toHaveLength(1);
+    expect(timeLabels(at("22:00", "22:30"), NOON, 600, "en-GB")).toHaveLength(1);
   });
 
   it("keeps a time on the line at its ends", () => {
-    const [start] = timeLabels(at("12:00", "20:00"), NOON, 600);
+    const [start] = timeLabels(at("12:00", "20:00"), NOON, 600, "en-GB");
     expect(start!.x).toBe(22);
   });
 
   it("hides the faint marks where a strong time sits, and keeps the line's two ends", () => {
     const night = at("22:30", "07:00");
-    const strong = timeLabels(night, NOON, 600).map((label) => label.x);
-    const shown = ticks(NOON, 600, 180, strong).map((tick) => tick.text);
-    expect(shown).toEqual(["12:00", "15:00", "18:00", "03:00", "09:00", "12:00"]);
-    expect(ticks(NOON, 600, 360, []).map((tick) => tick.text)).toEqual(["12:00", "18:00", "00:00", "06:00", "12:00"]);
-    expect(ticks(NOON, 600, 180, [])[0]!.labelX).toBe(18);
+    const strong = timeLabels(night, NOON, 600, "en-GB").map((label) => label.x);
+    const shown = ticks(NOON, 600, 180, strong, "en-GB").map((tick) => tick.text);
+    expect(shown).toEqual(["12:00", "15:00", "18:00", "3:00", "9:00", "12:00"]);
+    expect(ticks(NOON, 600, 360, [], "en-GB").map((tick) => tick.text)).toEqual(["12:00", "18:00", "0:00", "6:00", "12:00"]);
+    expect(ticks(NOON, 600, 180, [], "en-GB")[0]!.labelX).toBe(18);
     // A merged range near the line's end keeps the last mark clear of it (start equal to end at 09:00).
-    const [merged] = timeLabels(at("09:00", "09:00"), NOON, 600);
-    const marks = ticks(NOON, 600, 180, [{ x: merged!.x, room: 64 }]).map((tick) => tick.text);
-    expect(marks.at(-1)).toBe("06:00");
+    const [merged] = timeLabels(at("09:00", "09:00"), NOON, 600, "en-GB");
+    const marks = ticks(NOON, 600, 180, [{ x: merged!.x, room: 64 }], "en-GB").map((tick) => tick.text);
+    expect(marks.at(-1)).toBe("6:00");
     expect(marks.filter((text) => text === "12:00")).toHaveLength(1);
+  });
+
+  it("says its times in the person's own clock, as the rest of the app does; what is saved stays 24-hour", () => {
+    expect([clockWords(1350, "en-US"), clockWords(1350, "en-GB")]).toEqual(["10:30 PM", "22:30"]);
+    expect(timeLabels(at("22:30", "07:00"), NOON, 600, "en-US").map((label) => label.text)).toEqual(["10:30 PM", "7:00 AM"]);
+    expect(ticks(NOON, 600, 360, [], "en-US").map((tick) => tick.text)).toEqual(["12 PM", "6 PM", "12 AM", "6 AM", "12 PM"]);
+    expect(quietPatch({ start: "22:00", end: "07:00" }, at("22:30", "07:00"), ZONE)).toEqual(fieldPatch("start", "22:30"));
+  });
+
+  it("gives the wider 12-hour words their room: two that would touch share one, and none leaves the line", () => {
+    // 60px apart: enough for "22:30" twice, not for "10:30 PM".
+    const close = at("20:00", "22:24");
+    expect(timeLabels(close, NOON, 600, "en-GB")).toHaveLength(2);
+    expect(timeLabels(close, NOON, 600, "en-US").map((label) => label.text)).toEqual(["8:00 PM–10:24 PM"]);
+    for (const [locale, width] of [["en-US", 290], ["en-US", 600], ["en-GB", 290]] as const) {
+      const { half, halfBoth } = labelRoom(locale);
+      for (const span of [at("12:00", "20:00"), at("22:30", "11:45"), at("12:00", "12:30"), at("11:15", "11:45")]) {
+        for (const label of timeLabels(span, lineOrigin(span), width, locale)) {
+          const need = label.key === "both" ? halfBoth : half;
+          expect(label.x, `${locale} ${width} ${label.text}`).toBeGreaterThanOrEqual(need);
+          expect(label.x, `${locale} ${width} ${label.text}`).toBeLessThanOrEqual(width - need);
+        }
+      }
+    }
   });
 
   it("puts the day's marks in its larger piece, away from the ends", () => {
@@ -289,5 +316,15 @@ describe("the saved window", () => {
         expect(span).toBeLessThanOrEqual(MAX_SPAN);
       }
     }
+  });
+});
+
+describe("quiet hours in a sentence", () => {
+  it("says both ends in the person's own clock", () => {
+    const quiet = { enabled: true, start: "22:00", end: "07:00", timeZone: ZONE };
+    expect(quietHoursText(quiet, ZONE, "en-US")).toBe("10:00 PM–7:00 AM");
+    expect(quietHoursText(quiet, ZONE, "en-GB")).toBe("22:00–7:00");
+    expect(quietHoursText(quiet, "UTC", "en-US")).toBe(`10:00 PM–7:00 AM (${ZONE})`);
+    expect(quietHoursText({ ...quiet, enabled: false }, ZONE, "en-US")).toBe("Off");
   });
 });

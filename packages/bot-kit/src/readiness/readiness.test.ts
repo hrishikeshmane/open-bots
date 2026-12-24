@@ -973,6 +973,20 @@ describe("executorCheck (connectors)", () => {
     expect(byId(report, "executor")).toMatchObject({ status: "error", commands: [], action: "connect-apps" });
   });
 
+  it("while the launcher is still getting apps ready it waits, and the account menu asks for nothing", () => {
+    const starting = (overrides: Partial<ExecutorStatus> = {}) =>
+      ({ state: "ok" as const, status: status({ reachable: false, error: "ECONNREFUSED", turnOn: { state: "starting", error: null, at: null }, ...overrides }) });
+    const report = readinessReport(input({ executor: starting() }));
+    expect(byId(report, "executor")).toMatchObject({ status: "pending", blocking: false, summary: "Getting ready…" });
+    expect(safetyCheckNeedingLook(report)).toBeNull();
+    // It failed, or stopped later: said, as before.
+    expect(run(starting({ turnOn: { state: "failed", error: "no", at: null } })).status).toBe("error");
+    expect(run(starting({ turnOn: { state: "on", error: null, at: null } })).status).toBe("error");
+    // Keys Bots could read are never waited out.
+    expect(run(starting({ protection: { ok: false, uncovered: ["Read: /srv/keys/api.key"], settings: "present" } })).status).toBe("error");
+    expect(run(starting({ keyFile: { path: "/k", ok: false, problem: "readable by others" } })).status).toBe("error");
+  });
+
   it("errors when Bots could read its secrets or the key file is unsafe, warns on host findings", () => {
     expect(run({ state: "ok", status: status({ protection: { ok: false, uncovered: ["Read: /srv/keys/api.key"], settings: "present" } }) })).toMatchObject({ status: "error", action: "ensure-bots" });
     expect(run({ state: "ok", status: status({ keyFile: { path: "/k", ok: false, problem: "readable by group or others (mode 644); chmod 600 it" } }) })).toMatchObject({ status: "error", commands: ["chmod 600 /k"] });

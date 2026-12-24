@@ -25,7 +25,7 @@ import { CircleAlertIcon, InfoIcon, OctagonAlertIcon, TriangleAlertIcon, XIcon }
 import { useState } from "react";
 
 import { setBotsOptions } from "../connection/launcher";
-import { PHONE_HIT, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
+import { CommandLine, PHONE_HIT, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
 import { itemTail } from "./readinessText";
 
 import { appLocale } from "@open-bots/bot-kit/locale";
@@ -99,7 +99,7 @@ export function WarningList(props: { readonly warnings: ReadonlyArray<ReadinessW
 }
 
 /** Claude's Bash sandbox: availability on the server host and the explicit opt-out. */
-export function SandboxPanel(props: { readonly info: BotsProviderInfo | null }) {
+export function SandboxPanel(props: { readonly info: BotsProviderInfo | null; /** The check's step, where nothing around the panel shows it. */ readonly commands?: ReadonlyArray<string> }) {
   const { info } = props;
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -122,6 +122,8 @@ export function SandboxPanel(props: { readonly info: BotsProviderInfo | null }) 
           <Badge variant="secondary">not reported by this version of OpenBots</Badge>
         ) : info.sandbox.available ? (
           <Badge variant="secondary">bwrap and socat found</Badge>
+        ) : info.sandbox.timedOut === true ? (
+          <Badge variant="secondary">not checked in time</Badge>
         ) : (
           info.sandbox.missing.map((tool) => (
             <Badge key={tool} variant="secondary">
@@ -130,6 +132,7 @@ export function SandboxPanel(props: { readonly info: BotsProviderInfo | null }) 
           ))
         )}
       </div>
+      {info.sandbox.timedOut === true && props.commands?.[0] !== undefined ? <CommandLine className="max-w-lg" command={props.commands[0]} /> : null}
       <label className="flex items-center gap-3 rounded-lg border border-border-soft px-3 py-2.5 max-md:min-h-14 max-md:py-3">
         <span className="min-w-0 flex-1">
           <span className="block text-13 font-medium text-strong max-md:text-15">Require the sandbox</span>

@@ -38,7 +38,7 @@ import { quietReply } from "../../packages/bot-kit/src/routines/outcome.ts";
 import { BOTS_PROVIDER_INSTANCE_ID } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { CODEX_BOTS_INSTANCE_ID, type CodexApprovalCheck } from "../../packages/t3-adapter/src/codexBots.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-import { reapProcessesUnder } from "../lib/codexOffline.mjs";
+import { ownFolder, reapOwnProcesses, RUN_VAR } from "../lib/ownProcesses.mjs";
 import { devRootHostEnv, recordCarriedTools, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 import { checkCodexApproval } from "../../packages/t3-adapter/src/thread.ts";
 import type { ChatItem, ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
@@ -70,8 +70,10 @@ const resume = values.resume === undefined ? null : fs.realpathSync(values.resum
 if (resume !== null && (path.dirname(resume) !== fs.realpathSync(scratchRoot) || !path.basename(resume).startsWith("codex-real-") || !values.bot)) {
   throw new Error("--resume takes a kept codex-real-* dir under ~/opne-bots-dev/scratch, with --bot <slug>");
 }
-const scratch = resume ?? fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "codex-real-")));
+const scratch = resume ?? ownFolder(path.join(scratchRoot, "codex-real-"));
 fs.chmodSync(scratch, 0o700);
+/** What this run starts is found by this folder at the end: a kept scratch (--resume) is an earlier run's. */
+const runFolder = resume === null ? scratch : ownFolder(path.join(scratch, "run-"));
 // OpenBots' own bwrap, as on an install: Codex Bots are stopped on Codex's bundled one.
 recordCarriedTools(path.join(scratch, "tools"));
 const env = {
@@ -79,6 +81,7 @@ const env = {
   ...(devRootHostEnv() as Record<string, string>),
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
+  [RUN_VAR]: runFolder,
   OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
   OPEN_BOTS_WEB_PORT: values["web-port"]!,
@@ -769,7 +772,7 @@ try {
   }
   // A wrapper's detached OTel collectors (one per CODEX_HOME / CLAUDE_CONFIG_DIR) may outlive T3.
   await sleep(1000);
-  const reaped = reapProcessesUnder(scratch) as Array<number>;
+  const reaped = reapOwnProcesses(runFolder);
   if (reaped.length > 0) info("stopped this run's leftover processes (wrapper OTel collectors)", reaped);
   check("every codex and claude process this run started used a home inside its state dir", outsideHomes.size === 0, [...outsideHomes]);
   const codexAfter = metadata(userCodex);

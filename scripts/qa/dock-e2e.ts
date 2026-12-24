@@ -24,6 +24,8 @@
 // consecutive steps get T3's one summary line). Shots at 1440 and 390, dark and light.
 //
 //   node scripts/qa/dock-e2e.ts [--web-port 5361 --t3-port 4961 --control-port 4962] --out /tmp/v04-m5a-shots
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

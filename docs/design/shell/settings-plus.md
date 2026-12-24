@@ -119,12 +119,14 @@ grows or bounces."
 - Two handles sit at the band's ends: a 14×40 pill in `--surface` with a hairline, on a 44px-wide
   hit area. Under the line, faint times every 3 hours (6 on a phone). The two quiet times are
   strong and medium under their handles, and the tick labels they would collide with are hidden.
-  Two handles closer than 56px share one label, "11:30–13:30".
+  Times are in the app's own clock ("10:30 PM", or "22:30" where the locale has 24 hours; hour marks
+  "6 PM"). Two handles too close for two labels (72px, or 56px on a 24-hour clock) share one,
+  "11:30 AM–1:30 PM".
 - **Pointer and touch.** Drag a handle to move one end. Drag the band to move both and keep its
   length. Steps are 15 minutes, and a window is at least 30 minutes. Pointer capture on the track,
   one pointer at a time, and `touch-action: none` on handles and band only, so the page still
   scrolls from the rest of the line.
-- **Keyboard.** Each handle is a `slider` ("Quiet hours start", `aria-valuetext` "22:30"). Arrows
+- **Keyboard.** Each handle is a `slider` ("Quiet hours start", `aria-valuetext` "10:30 PM"). Arrows
   move 15 minutes, Page Up / Page Down an hour, Home / End the line's two ends.
 - **The plain fallback** is always there, right under the line: today's two `type="time"` fields
   (5-minute precision, the browser's own 12- or 24-hour format), then the switch. They write the

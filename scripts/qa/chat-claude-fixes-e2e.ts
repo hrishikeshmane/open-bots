@@ -25,6 +25,8 @@
 // private server and deletes its state.
 //
 //   node scripts/qa/chat-claude-fixes-e2e.ts --web-port 5193 [--t3-port 4801 --control-port 4802 --dev-port 5197] --out /tmp/rc-chat-shots
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -36,6 +38,7 @@ import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/pla
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { removeState } from "./removeState.mjs";
+import { signalGroup } from "../lib/ownProcesses.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -386,13 +389,7 @@ try {
   check("the run", false, String((error as Error)?.stack ?? error));
 } finally {
   // Only the dev server this run started, by its process group (never by name).
-  if (devServer?.pid !== undefined) {
-    try {
-      process.kill(-devServer.pid, "SIGTERM");
-    } catch {
-      // already gone
-    }
-  }
+  if (devServer !== null) signalGroup(devServer);
   try {
     openbots("stop");
   } catch {

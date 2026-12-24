@@ -25,6 +25,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/session-allow-e2e.ts [--only press,older] [--claude <native Claude Code>] [--t3-port 4911 --control-port 4912 --web-port 4913]
+import "../lib/privateHome.mjs";
+
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";

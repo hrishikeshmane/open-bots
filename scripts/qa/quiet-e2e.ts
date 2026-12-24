@@ -45,6 +45,8 @@
 // --before: only the shots and counts of the resting screens, into <out>/before and
 // <out>/counts-before.json (run it on the build before the change); without it, the shots go to
 // <out>/after, the checks run, and the counts are compared with counts-before.json when it exists.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

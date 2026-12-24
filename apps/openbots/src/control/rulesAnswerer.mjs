@@ -163,7 +163,7 @@ export function ruleCard(chat, requestId, { linkApprovalTool, linkIsConnector = 
   if (link === null || link.how !== "native" || link.tool.kind !== "file_change") return no("not linked to its file change");
   const files = (link.tool.paths ?? []).filter((file) => typeof file === "string" && file !== "");
   if (files.length !== 1) return no(files.length === 0 ? "it names no file" : "it names more than one file");
-  return { ok: true, approval, kind: "edit", file: files[0], toolUseId: approval.nativeId ?? link.tool.nativeId ?? null };
+  return { ok: true, approval, kind: "edit", file: files[0], itemId: link.tool.id ?? null, toolUseId: approval.nativeId ?? link.tool.nativeId ?? null };
 }
 
 /**
@@ -460,6 +460,8 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       if (lookups === null) throw new Error("not connected");
       return lookups.threadChat(threadId);
     },
+    // Not connected: it fails, and is asked again.
+    readItem: async (threadId, itemId) => lookups.turnItem(threadId, itemId),
     stopped: () => stopping,
   });
 
@@ -468,7 +470,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
    * `still()`: what was allowed is still true then (a link may have moved while it waited).
    */
   async function inTurn(threadId, requestId, bot, card, still, answer) {
-    const turn = { folder: bot.folder, threadId, requestId, nativeId: card.approval?.nativeId ?? null };
+    const turn = { folder: bot.folder, threadId, requestId, nativeId: card.approval?.nativeId ?? null, itemId: card.itemId ?? null };
     if (card.kind === "edit") {
       const done = await folderTurns.edit(turn, async () => still() && answer());
       if (!done) log(`rules: ${bot.botId}: ${requestId} left to the user (a command still runs in its folder, or its file moved)`);

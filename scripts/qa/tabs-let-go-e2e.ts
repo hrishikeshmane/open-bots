@@ -20,6 +20,8 @@
 //   node scripts/qa/tabs-let-go-e2e.ts [--t3-port 4961 --control-port 4962 --web-port 5361] [--cost 0] [--only-cost] [--break HOW] [--out DIR] [--keep]
 //
 // It needs a full Chrome (fullChrome.mjs); with none it exits 2 (skip).
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -35,6 +37,7 @@ import { hostFreeEnv } from "../lib/privateStack.mjs";
 import { launchChrome } from "./cdp.mjs";
 import { fullChrome } from "./fullChrome.mjs";
 import { removeState } from "./removeState.mjs";
+import { signalEach } from "../lib/ownProcesses.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -572,7 +575,7 @@ try {
     await Promise.all(windows.map((tab) => tab.page.send("Inspector.enable", {})));
     await goes("crashed", async (tab) => {
       if (tab !== holder) throw new Error("another window holds the first stream now");
-      process.kill(pid, "SIGKILL");
+      if (signalEach(chrome!.processes().filter((seen) => seen.pid === pid), "SIGKILL").length === 0) throw new Error("the window's process is not under this run's browser");
     }, 2_000);
     // Chrome's own word for it: this window's process, and no other's.
     const word = await within(2_000, async () => crashed.size > 0);

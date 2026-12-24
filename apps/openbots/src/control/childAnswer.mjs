@@ -1,6 +1,6 @@
 /**
  * spawnSync's answer (`{ status, signal, stdout, stderr, error }`) for a short run the launcher
- * awaits off its thread (the Codex Bots' `codex --version` and sandbox trial), with two limits
+ * awaits off its thread (the Codex Bots' `codex --version` and sandbox trial; patchelf and the trials of a new Executor), with two limits
  * spawnSync's `timeout` alone doesn't give: a child that ignores the timeout's SIGTERM is killed
  * `KILL_AFTER_MS` later, and a child that exited while something it started still holds its
  * output pipe is answered from its exit `PIPE_GRACE_MS` later. Without them one stuck run held
@@ -11,7 +11,7 @@ import { spawn } from "node:child_process";
 export const KILL_AFTER_MS = 2_000;
 export const PIPE_GRACE_MS = 1_000;
 
-export function childAnswer(file, args, { timeout, env, stdio, killAfterMs = KILL_AFTER_MS, pipeGraceMs = PIPE_GRACE_MS }) {
+export function childAnswer(file, args, { timeout, env, stdio, killAfterMs = KILL_AFTER_MS, pipeGraceMs = PIPE_GRACE_MS } = {}) {
   return new Promise((resolve) => {
     let child;
     let settled = false;

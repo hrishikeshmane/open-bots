@@ -8,7 +8,7 @@ import { writeAppsOff } from "../src/control/executor.mjs";
 import { installRuntime, t3Version } from "../src/runtime.mjs";
 import { readPin, serverArchivePin } from "../src/serverFetch.mjs";
 
-const BIN = path.resolve(import.meta.dirname, "..", "bin", "openbots.mjs");
+export const BIN = path.resolve(import.meta.dirname, "..", "bin", "openbots.mjs");
 
 /** The shell's environment without its OPEN_BOTS_ settings (a QA shell's ports and state dirs), the stand-ins' own kept. */
 export function baseEnv() {

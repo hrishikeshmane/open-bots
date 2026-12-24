@@ -24,6 +24,8 @@
 // here, else an installed Google Chrome or Chromium. With none, the run exits 2 (skip).
 //
 //   node scripts/qa/cache-bfcache-e2e.ts [--web-port 5673 --t3-port 5671 --control-port 5672] [--runs 6] [--hold-ms 2000] [--out DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

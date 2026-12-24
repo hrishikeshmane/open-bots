@@ -12,6 +12,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/edit-turns-e2e.ts [--claude <native Claude Code>] [--t3-port 4901 --control-port 4902 --web-port 4903]
+import "../lib/privateHome.mjs";
+
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";

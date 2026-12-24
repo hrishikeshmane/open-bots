@@ -46,7 +46,10 @@ reason to answer:
    Code's edit tools write outside the sandbox and follow links, and a command in another chat of
    the Bot could put a link in the path between the check and the write. An edit waits until no
    command runs there, is checked again and then answered. A command waits until that edit is
-   written. An edit that waited five minutes is the owner's card. The session's edit grant is refused
+   written. Every working chat of the folder is read whole, for each edit, after it asked: no look
+   is shared or kept. Whether an allowed edit is written is asked of its own item in the chat
+   (`turnItem`), and whose chat it is, right before the Allow is sent, of the chat's own record:
+   the server takes a tenth of the time for either. An edit that waited five minutes is the owner's card. The session's edit grant is refused
    while a command runs. A helper and a subagent are looked at in their own chats: a helper still
    at work doesn't hold its own edit up, and a subagent's command holds an edit like any other.
 

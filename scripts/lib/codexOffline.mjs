@@ -15,6 +15,7 @@ import { CODEX_BOTS_MIN_VERSION, codexOlderThan } from "../../apps/openbots/src/
 import { codexNativeNote, codexNativeResolution } from "../../apps/openbots/src/control/codexVerify.mjs";
 import { canonicalPath, isShebangScript, wrappedNativeBinary } from "../../apps/openbots/src/paths.mjs";
 import { hostSetting } from "./hostSettings.mjs";
+import { realPath } from "./ownHome.mjs";
 
 /**
  * Where verify:codex-bots-offline puts its scratch host: `scratch` as named (--scratch), else
@@ -65,60 +66,6 @@ export function codexStampDirs({ stampRoot = null, env = process.env, home = os.
   return { dirs, skipped };
 }
 
-/**
- * Stops what a run left behind: a wrapper may start a detached OTel collector per CODEX_HOME or
- * CLAUDE_CONFIG_DIR (e.g. an `otelcol-contrib` child) that outlives the run, and inside a network
- * namespace it keeps that namespace alive.
- * Matches only processes of this user whose environment names `root` (CODEX_HOME,
- * CLAUDE_CONFIG_DIR, OPEN_BOTS_DEV_DIR, HOME); reads nothing else from it. Returns the pids.
- * With `sandboxes`, also a `bwrap` of this user whose arguments name a path under `root`: Codex
- * 0.166's file-system helpers run under a bwrap with only PATH and TMPDIR in its environment, and
- * one a closed app-server leaves behind lives on after the run (measured: 1 to 11 a run here). It
- * ignores SIGTERM, so it gets SIGKILL.
- */
-export function reapProcessesUnder(root, { names = ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "OPEN_BOTS_DEV_DIR", "HOME"], signal = "SIGTERM", sandboxes = false } = {}) {
-  const reaped = [];
-  const prefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
-  let pids = [];
-  try {
-    pids = fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name) && Number(name) !== process.pid);
-  } catch {
-    return reaped;
-  }
-  for (const pid of pids) {
-    let environ;
-    try {
-      if (fs.statSync(`/proc/${pid}`).uid !== process.getuid?.()) continue;
-      environ = fs.readFileSync(`/proc/${pid}/environ`, "latin1");
-    } catch {
-      continue;
-    }
-    const mine = environ.split("\0").some((entry) => {
-      const eq = entry.indexOf("=");
-      if (eq === -1 || !names.includes(entry.slice(0, eq))) return false;
-      const value = entry.slice(eq + 1);
-      return value === root || value.startsWith(prefix);
-    });
-    let sandbox = false;
-    if (!mine && sandboxes) {
-      try {
-        const args = fs.readFileSync(`/proc/${pid}/cmdline`, "latin1").split("\0");
-        sandbox = path.basename(args[0] ?? "") === "bwrap" && args.some((arg) => arg === root || arg.startsWith(prefix));
-      } catch {
-        continue;
-      }
-    }
-    if (!mine && !sandbox) continue;
-    try {
-      process.kill(Number(pid), sandbox ? "SIGKILL" : signal);
-      reaped.push(Number(pid));
-    } catch {
-      // gone already
-    }
-  }
-  return reaped;
-}
-
 /** `codex-cli 0.162.1` → "0.162.1" (a wrapper may print something else, e.g. "0.162.1.656 (stable)"). */
 export function codexVersion(bin) {
   const result = spawnSync(bin, ["--version"], { encoding: "utf8", timeout: 20_000, env: { PATH: "/usr/bin:/bin", HOME: os.tmpdir(), CODEX_HOME: os.tmpdir() } });
@@ -137,7 +84,7 @@ export function codexVersion(bin) {
  * was passed over is said). `--codex` and the setting are the caller's choice, whatever their age. `{ bin, version, wrapper }`: `wrapper` is the `codex` on
  * PATH when it is not that binary (a wrapper in front of it), else null. `version`: a test's stand-in.
  */
-export function findNativeCodex({ explicit, env = process.env, pathValue = process.env.PATH ?? "", version: versionOf = codexVersion, say = (line) => process.stderr.write(`${line}\n`) } = {}) {
+export function findNativeCodex({ explicit, env = process.env, pathValue = realPath(), version: versionOf = codexVersion, say = (line) => process.stderr.write(`${line}\n`) } = {}) {
   const candidates = [];
   if (explicit) candidates.push(path.resolve(explicit));
   const named = hostSetting("OPEN_BOTS_CODEX_NATIVE", env);
@@ -159,12 +106,19 @@ export function findNativeCodex({ explicit, env = process.env, pathValue = proce
     if (resolution.path !== null) candidates.push(resolution.path);
   }
   const chosen = candidates.length;
-  for (const file of onPath.filter(executable)) {
-    const seen = wrappedNativeBinary(file, "codex");
-    candidates.push(...(seen === null ? [] : [seen]), file);
+  // PATH is looked at only when the named one can't be taken: one there may be kept in the person's own .codex, and nothing in it is opened without need.
+  function* inOrder() {
+    yield* candidates;
+    for (const file of onPath.filter(executable)) {
+      const seen = wrappedNativeBinary(file, "codex");
+      if (seen !== null) yield seen;
+      yield file;
+    }
   }
   let older = null;
-  for (const [index, bin] of candidates.entries()) {
+  let index = -1;
+  for (const bin of inOrder()) {
+    index += 1;
     // A `#!` script is a wrapper, never the binary to stamp (the launcher reads it as one with no native binary).
     if (!executable(bin) || isShebangScript(bin)) continue;
     const version = versionOf(bin);

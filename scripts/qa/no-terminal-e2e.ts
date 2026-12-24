@@ -20,6 +20,8 @@
 //            as its one reason from the stop on (never another first, never gone and back);
 //            in the OpenBots app's window (a stand-in bridge) Start calls the app; `openbots start`
 //            again: the page reconnects by itself.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

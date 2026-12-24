@@ -18,6 +18,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/claude-locked-down-e2e.ts --t3-port 4901 --control-port 4902 --web-port 4903 [--claude <native Claude Code>] [--state <dir>] [--shots <dir>]
+import "../lib/privateHome.mjs";
+
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";

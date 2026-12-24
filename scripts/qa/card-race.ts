@@ -8,6 +8,8 @@
 // answer used, in view; the tab whose pick was used says no such thing; neither shows a refusal.
 //
 //   node scripts/qa/card-race.ts --web-port 6776 --t3-port 6765 --control-port 6771 [--rounds 3] --out /tmp/card-race
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

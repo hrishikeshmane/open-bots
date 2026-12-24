@@ -17,7 +17,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { controlPaths } from "./control/config.mjs";
-import { appArmorRestrictsUserns, appArmorScriptPath, botsSandboxSupport, bwrapBelowFloor, BWRAP_FLAW_MESSAGE, BWRAP_MIN_VERSION, bwrapTrial, bwrapVersionText, checkRootToolsDir, checkToolsBin, findOnPath, oldClaudeBwrap, oldClaudeBwrapProblem, recordedSha256, refusedBwrap, ROOT_TOOLS_DIR, SANDBOX_BINARIES, sandboxFix, sandboxToolsBin, socatTrial, TOOLS_MANIFEST, UNREAD_BWRAP_MESSAGE } from "./control/sandbox.mjs";
+import { appArmorRestrictsUserns, appArmorScriptPath, botsSandboxSupport, bwrapBelowFloor, BWRAP_FLAW_MESSAGE, BWRAP_MIN_VERSION, bwrapTrial, bwrapVersionText, checkRootToolsDir, checkToolsBin, findOnPath, noteSandboxCheck, oldClaudeBwrap, oldClaudeBwrapProblem, ranOutOfTime, recordedSha256, refusedBwrap, ROOT_TOOLS_DIR, SANDBOX_BINARIES, sandboxFix, sandboxToolsBin, socatTrial, TOOLS_MANIFEST, UNREAD_BWRAP_MESSAGE } from "./control/sandbox.mjs";
 import { bundledToolsDir, fetchPrebuiltTools, parseToolsSource, PREBUILT_SANDBOX_TOOLS, prebuiltOrigin, prebuiltWorkDir } from "./prebuiltTools.mjs";
 import { wordOf } from "./statusWords.mjs";
 
@@ -193,7 +193,18 @@ function ownToolsArePinned(report, pin) {
  * `needs-source` (no `from`, no copy in the package and no download host) | `unsupported` (no
  * prebuilt tools for this OS and architecture: they are Linux x64 builds). A source that fails the pin throws, naming the file and both hashes.
  */
-export async function ensureSandboxTools(layout, { from = null, force = false, keepOwn = true, arch = process.arch, platform = process.platform, pins = PREBUILT_SANDBOX_TOOLS, bundled = bundledToolsDir({ arch, platform }), trials = DEFAULT_TRIALS, versionOf, fetchImpl, cache, log = () => {}, cwd = process.cwd(), now, tmpdir } = {}) {
+export async function ensureSandboxTools(layout, options = {}) {
+  const result = await decideSandboxTools(layout, options);
+  try {
+    // What the app says until a check passes: "ran out of time", never "missing" (sandbox.mjs botsSandboxSupport).
+    noteSandboxCheck(controlPaths(layout).toolsDir, result.action === "trial-failed" && ranOutOfTime(result.problem));
+  } catch {
+    // A note that can't be written costs only those words.
+  }
+  return result;
+}
+
+async function decideSandboxTools(layout, { from = null, force = false, keepOwn = true, arch = process.arch, platform = process.platform, pins = PREBUILT_SANDBOX_TOOLS, bundled = bundledToolsDir({ arch, platform }), trials = DEFAULT_TRIALS, versionOf, fetchImpl, cache, log = () => {}, cwd = process.cwd(), now, tmpdir } = {}) {
   const reportOptions = { trials, pins, arch, ...(versionOf ? { versionOf } : {}) };
   const before = toolsReport(layout, reportOptions);
   // The pins are Linux builds: an Intel Mac is x64 too, but gets the build guide, not "no copy in the package".

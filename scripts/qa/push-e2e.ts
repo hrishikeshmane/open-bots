@@ -19,6 +19,8 @@
 //      handed to the worker as the supervisor's notifier does ("paused automatic work: 48 runs today");
 //   4. a restarted worker (same push log) sends nothing again;
 // and every push carries the bearer, the Bot's name and a link to `/bots/<slug>` on bot-web.
+import "../lib/privateHome.mjs";
+
 import { execFileSync, fork, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";

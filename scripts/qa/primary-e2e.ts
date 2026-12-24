@@ -17,6 +17,8 @@
 // Screenshots at 1440x900 and 390x844, light and dark.
 //
 //   node scripts/qa/primary-e2e.ts --t3-port 4711 --control-port 4712 --web-port 5111 [--out /tmp/primary-shots] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

@@ -20,6 +20,8 @@
 //   scratch state.
 //
 //   node scripts/qa/template-update-e2e.ts [--t3-port 4797 --control-port 4798 --web-port 5197] [--shots DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
@@ -34,6 +36,7 @@ import { findTemplate, type BotTemplate } from "../../packages/bot-kit/src/bots/
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { removeState } from "./removeState.mjs";
+import { stopTree } from "../lib/ownProcesses.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -154,24 +157,6 @@ const theme = (dark: boolean): Step => ({ eval: `document.documentElement.classL
 const shoot = (name: string): ReadonlyArray<Step> =>
   shots === null ? [] : [{ screenshot: path.join(shots, `${name}-light.png`) }, theme(true), { sleep: 300 }, { screenshot: path.join(shots, `${name}-dark.png`) }, theme(false)];
 const paired = (): ReadonlyArray<Step> => [{ goto: pairLink() }, { waitFor: "[data-testid=app-shell]" }, { sleep: 2_500 }];
-
-/** Every process under `pid`, deepest first (ps by parent pid). */
-function descendants(pid: number): Array<number> {
-  let children: Array<number> = [];
-  try {
-    children = execFileSync("ps", ["-o", "pid=", "--ppid", String(pid)], { encoding: "utf8" }).split("\n").map((line) => Number(line.trim())).filter((child) => child > 0);
-  } catch {
-    // none
-  }
-  return children.flatMap((child) => [...descendants(child), child]);
-}
-const stop = (pid: number) => {
-  try {
-    process.kill(pid, "SIGTERM");
-  } catch {
-    // already gone
-  }
-};
 
 let vite: ChildProcess | null = null;
 let started = false;
@@ -310,8 +295,8 @@ try {
   say(`FAIL ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
   exitCode = 1;
 } finally {
-  // The preview server and what it started, each by its own pid (children first), never a group.
-  if (vite?.pid !== undefined) for (const pid of [...descendants(vite.pid), vite.pid]) stop(pid);
+  // The preview server and what it started, one by one (children first), never a group.
+  if (vite !== null) stopTree(vite);
   if (started) {
     try {
       openbots("stop");

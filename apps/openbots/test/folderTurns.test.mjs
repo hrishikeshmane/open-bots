@@ -239,6 +239,106 @@ describe("one at a time in a Bot's folder", () => {
     assert.deepEqual(done, ["command"]);
   });
 
+  it("asks for the edit's own item to know it is written: a command waits until that says so, as with the whole chat", async () => {
+    let item = null;
+    let asked = [];
+    let read = 0;
+    turns = createFolderTurns({
+      threadsIn: () => threads,
+      readChat: async (id) => ((read += 1), chats[id]),
+      readItem: async (threadId, itemId) => {
+        asked.push([threadId, itemId]);
+        if (item instanceof Error) throw item;
+        return item;
+      },
+      sleep: (ms) => new Promise((go) => timers.push({ at: clock + ms, go })),
+      now: () => clock,
+    });
+    const change = (status, over = {}) => ({ kind: "file_change", nativeId: "n1", status, ...over });
+    /** An edit allowed, then a command that asks: what went by `ms` later. */
+    const after = async (first, ms) => {
+      const done = [];
+      item = first;
+      asked = [];
+      await turns.edit({ folder: F, threadId: "a", requestId: "e", nativeId: "n1", itemId: "i1" }, async () => true);
+      read = 0;
+      void run(done);
+      await pass(ms);
+      return done;
+    };
+    for (const [why, first] of [
+      ["still running", change("running")],
+      ["its card still waits", change("pending")],
+      ["can't be read", new Error("not connected")],
+      ["another call's item", change("completed", { nativeId: "n2" })],
+      ["not an edit", change("completed", { kind: "command" })],
+    ]) {
+      const done = await after(first, 3_000);
+      assert.deepEqual(done, [], why);
+      assert.deepEqual(asked[0], ["a", "i1"]);
+      assert.equal(read, 0, "the whole chat isn't read for it");
+      item = change("completed");
+      await pass(1_000);
+      assert.deepEqual(done, ["command"], why);
+      chats.b = chat();
+      await pass(1_000);
+    }
+    // The server has no such item: the whole chat says it.
+    chats.a = chat([change("running")]);
+    const done = await after(null, 3_000);
+    assert.deepEqual(done, []);
+    assert.ok(read > 0);
+    chats.a = chat([change("failed")]);
+    await pass(1_000);
+    assert.deepEqual(done, ["command"]);
+  });
+
+  it("holds a command for as long as the server takes to say the edit is written: 6, 10 or 20 s", async () => {
+    for (const late of [6_000, 10_000, 20_000]) {
+      const slow = (answer) => new Promise((go) => timers.push({ at: clock + late, go: () => go(answer()) }));
+      let chatLate = false;
+      let running = false;
+      const over = () => ({ kind: "file_change", nativeId: "n1", status: "completed" });
+      turns = createFolderTurns({
+        threadsIn: () => threads,
+        readChat: async (id) => (chatLate ? slow(() => (running && id === "b" ? chat([command("running")]) : chats[id])) : chats[id]),
+        readItem: async () => slow(over),
+        sleep: (ms) => new Promise((go) => timers.push({ at: clock + ms, go })),
+        now: () => clock,
+      });
+      const done = [];
+      await turns.edit({ folder: F, threadId: "a", requestId: "e", nativeId: "n1", itemId: "i1" }, async () => true);
+      void run(done);
+      await pass(late - 100);
+      assert.deepEqual(done, [], `${late}: not known yet`);
+      await pass(600);
+      assert.deepEqual(done, ["command"], `${late}: known`);
+      // The chats answer as late: the edit waits for all of them, and for the command one shows.
+      chatLate = true;
+      running = true;
+      await pass(2 * late + 1_000);
+      void edit(done);
+      await pass(3 * late);
+      assert.deepEqual(done, ["command"], `${late}: a command runs`);
+      running = false;
+      await pass(5 * late);
+      assert.deepEqual(done, ["command", "edit"], `${late}: it ended`);
+    }
+  });
+
+  it("reads every working chat of the folder for each edit, after it asked", async () => {
+    threads = ["a", "b", "c"].map((id) => ({ id, activeRunId: `run-${id}` }));
+    chats.c = chat();
+    const reads = [];
+    turns = createFolderTurns({ threadsIn: () => threads, readChat: async (id) => (reads.push(id), chats[id]), readItem: async () => ({ kind: "file_change", nativeId: "n1", status: "completed" }) });
+    for (const requestId of ["e1", "e2"]) {
+      reads.length = 0;
+      let before = null;
+      await turns.edit({ folder: F, threadId: "a", requestId, nativeId: "n1", itemId: "i1" }, async () => ((before = [...reads]), true));
+      assert.deepEqual(before, ["a", "b", "c"], requestId);
+    }
+  });
+
   it("holds a command until the edit somebody else allowed is written, or given up", async () => {
     const done = [];
     const file = "/bots/scout/a.md";

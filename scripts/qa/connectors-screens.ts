@@ -23,6 +23,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/connectors-screens.ts --out DIR [--t3-port 4945 --control-port 4946 --web-port 5345] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

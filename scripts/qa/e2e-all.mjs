@@ -13,6 +13,8 @@
 // --focus-pulse runs every script's pages with a window focus event every 2.5 s
 // (OPEN_BOTS_QA_FOCUS_PULSE, see browser.mjs): a second run with it shows which scripts fail only
 // because a page load's failed reads are never read again until the tab is refocused.
+// Every script runs with a home of its own (HOME, CODEX_HOME and CLAUDE_CONFIG_DIR: scripts/lib/ownHome.mjs),
+// removed after it. One that would run with the caller's is not started: it fails, saying so.
 // More lanes can join a run: add a line to DIR/lanes.txt (read whenever a script finishes).
 //
 // A lane is a state dir ($OPEN_BOTS_DEV_DIR for the script: its scratch stacks and sandbox tools
@@ -39,11 +41,13 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { makeOwnHome, realHomeProblem } from "../lib/ownHome.mjs";
 import { seedSandboxTools } from "../lib/privateStack.mjs";
 
 import { QUARANTINE, applyQuarantine, quarantineProblems } from "./e2eQuarantine.mjs";
 import { skipSaid, suiteEnd } from "./e2eEnd.mjs";
 import { scratchLeftOf, suiteLeftLine } from "./removeState.mjs";
+import { stopTree } from "../lib/ownProcesses.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
@@ -278,37 +282,6 @@ async function settled(lane, ms = 20_000) {
   return busyPorts(lane);
 }
 
-/**
- * Stops a child this run started and everything that child started, one PID at a time, children
- * first. Never a process group: a group can hold more than this run started.
- */
-function stopTree(pid) {
-  let table = "";
-  try {
-    table = execFileSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" });
-  } catch {
-    // no listing: stop the child alone
-  }
-  const children = new Map();
-  for (const line of table.split("\n")) {
-    const [child, parent] = line.trim().split(/\s+/).map(Number);
-    if (Number.isInteger(child) && Number.isInteger(parent)) children.set(parent, [...(children.get(parent) ?? []), child]);
-  }
-  const order = [];
-  const walk = (id) => {
-    for (const child of children.get(id) ?? []) walk(child);
-    order.push(id);
-  };
-  walk(pid);
-  for (const id of order) {
-    try {
-      process.kill(id, "SIGTERM");
-    } catch {
-      // gone already
-    }
-  }
-}
-
 const results = [];
 const leftLine = (row) => suiteLeftLine(row.script, row.scratchLeft);
 /** One line per script: `FAIL    dock-e2e.ts  312s  4 of 103 failed  load 9→14`. */
@@ -326,11 +299,7 @@ function run(command, args, options, logFile, minutes) {
     const log = fs.openSync(logFile, "w");
     const child = spawn(command, args, { ...options, stdio: ["ignore", log, log], detached: true });
     const timer = setTimeout(() => {
-      try {
-        stopTree(child.pid);
-      } catch {
-        // gone already
-      }
+      stopTree(child);
       resolve({ code: null, timedOut: true });
     }, minutes * 60_000);
     child.on("exit", (code) => {
@@ -349,13 +318,22 @@ async function runOne(script, lane) {
   const [t3, control, web] = lane.ports;
   // Its own temp dir (short: a state dir's sockets live under it), so a stack it leaves can be found.
   const scriptTmp = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-"));
-  const env = { ...process.env, TMPDIR: scriptTmp, OPEN_BOTS_DEV_DIR: lane.devDir, OPEN_BOTS_SERVER_PORT: String(t3), OPEN_BOTS_CONTROL_PORT: String(control) };
+  // And its own home (ownHome.mjs), beside it: nothing a script starts runs with the caller's.
+  const own = special.realHome ? null : makeOwnHome();
+  const env = { ...(own?.env ?? process.env), TMPDIR: scriptTmp, OPEN_BOTS_DEV_DIR: lane.devDir, OPEN_BOTS_SERVER_PORT: String(t3), OPEN_BOTS_CONTROL_PORT: String(control) };
   // The port under its current name only: the old one (OPEN_BOTS_T3_PORT) from a shell would disagree.
   delete env.OPEN_BOTS_T3_PORT;
   if (values["focus-pulse"]) env.OPEN_BOTS_QA_FOCUS_PULSE = "1";
   if (!flagsOf(script).ports.includes("web-port") || web === undefined) delete env.OPEN_BOTS_WEB_PORT;
   else env.OPEN_BOTS_WEB_PORT = String(web);
+  const problem = own === null ? null : realHomeProblem(env);
+  if (problem !== null) {
+    own.remove();
+    removeTree(scriptTmp);
+    return { script, status: "fail", why: `not started: ${problem}` };
+  }
   const held = await settled(lane, 5000);
+  if (held.length > 0) own?.remove();
   if (held.length > 0) return { script, retry: true, why: `port ${held.join(", ")} is in use by something this run did not start` };
   let server = null;
   if (special.serve) {
@@ -368,19 +346,14 @@ async function runOne(script, lane) {
   const started = Date.now();
   const loadAtStart = os.loadavg()[0];
   const { code, timedOut } = await run(process.execPath, [path.join(here, script), ...argsFor(script, lane, shots)], { cwd: repo, env }, logFile, special.minutes ?? Number(values["timeout-min"]));
-  if (server) {
-    try {
-      stopTree(server.pid);
-    } catch {
-      // gone already
-    }
-  }
+  if (server) stopTree(server);
   let stopped = [];
   if ((await busyPorts(lane)).length > 0) stopped = await stopStacksOf(logFile, env, lane, scriptTmp);
   const left = await settled(lane);
   const text = fs.readFileSync(logFile, "utf8");
   const scratchLeft = scratchLeftOf(scriptTmp, text);
   if (left.length === 0) removeTree(scriptTmp);
+  if (left.length === 0) own?.remove();
   const fails = text.split("\n").filter((line) => /^\s*FAIL\b/.test(line));
   const summary = [...text.matchAll(/\{"checks":\s*(\d+),\s*"failed":\s*(\d+)\}/g)].at(-1);
   const status = timedOut ? "timeout" : code === 0 ? "pass" : code === 2 ? "skip" : "fail";

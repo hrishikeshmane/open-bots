@@ -36,6 +36,8 @@
 //     [--turns 300] [--state DIR (keeps the seeded Bot between runs; seeded when empty)] [--keep]
 //     [--only deep,search,find,keys,select,hover,order,state,joins]
 // Exits non-zero when a check fails. Screenshots of failures in --out.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

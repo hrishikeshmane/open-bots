@@ -33,6 +33,8 @@
 // Screenshots at 1440x900 (dark and light) and 390x844 (dark; the mixed composer in both themes).
 //
 //   node scripts/qa/files-e2e.ts --web-port 5205 [--t3-port 4841 --control-port 4842] --out /tmp/files-shots
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

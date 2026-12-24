@@ -29,6 +29,8 @@
 //   node scripts/qa/pickup-hold-e2e.ts [--t3-port 4895 --control-port 4896 --web-port 4897] [--claude <native binary>] [--keep]
 //
 // About 7 minutes. Needs the built web app (node scripts/ws.mjs build @open-bots/bot-web).
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";

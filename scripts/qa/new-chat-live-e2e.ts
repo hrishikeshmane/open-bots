@@ -12,6 +12,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/new-chat-live-e2e.ts [--codex] --web-port 5291 [--t3-port 4891 --control-port 4892] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -23,7 +25,9 @@ import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/pla
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-import { codexOlderThan, findNativeCodex, freePort, reapProcessesUnder, SERVER_CODEX_VERSION, startResponsesStub } from "../lib/codexOffline.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
+import { codexOlderThan, findNativeCodex, freePort, SERVER_CODEX_VERSION, startResponsesStub } from "../lib/codexOffline.mjs";
+import { ownFolder, reapOwnProcesses } from "../lib/ownProcesses.mjs";
 import { runBrowser } from "../lib/browserRun.mjs";
 import { recordCarriedTools } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
@@ -43,9 +47,9 @@ for (const port of [values["web-port"], values["t3-port"], values["control-port"
 }
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
 
-const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
+const scratchRoot = path.join(devRoot(), "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
-const scratch = fs.mkdtempSync(path.join(scratchRoot, "new-chat-live-"));
+const scratch = ownFolder(path.join(scratchRoot, "new-chat-live-"));
 const codex = values.codex === true;
 // OpenBots' own bwrap, as on an install: Codex Bots are stopped on Codex's bundled one.
 if (codex) recordCarriedTools(path.join(scratch, "tools"));
@@ -225,7 +229,7 @@ try {
   }
   if (codex) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    reapProcessesUnder(scratch);
+    reapOwnProcesses(scratch);
     await stub?.close();
     say(`stub model requests: ${stub?.modelRequests().length ?? 0}`);
   }

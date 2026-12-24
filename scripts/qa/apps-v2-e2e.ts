@@ -23,6 +23,8 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/apps-v2-e2e.ts [--t3-port 4957 --control-port 4958 --web-port 5357] [--shots DIR] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

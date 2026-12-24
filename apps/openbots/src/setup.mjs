@@ -36,7 +36,7 @@ import * as path from "node:path";
 import { NO_DESKTOP, SSH_SESSION } from "./browser.mjs";
 import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from "./control/config.mjs";
 import { compatLine, envExecutorPort, executorCompat, executorHostProblem, readAppsOff, readExecutorConfig, writeAppsOff } from "./control/executor.mjs";
-import { botsSandboxSupport, botTmpTooLong, findOnPath, NESTED_USERNS_LINE, nestedUsernsRefused, oldClaudeBwrap, ownerProviderEnvironment } from "./control/sandbox.mjs";
+import { botsSandboxSupport, botTmpTooLong, findOnPath, NESTED_USERNS_LINE, nestedUsernsRefused, noteSandboxCheck, oldClaudeBwrap, ownerProviderEnvironment, ranOutOfTime } from "./control/sandbox.mjs";
 import { readControlToken } from "./control/token.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, linkRuntime, newerVersion, onPath, pruneVersions, readInstall, runtimeNode, switchCurrent, writeInstall, writeShim } from "./install.mjs";
 import { importKit, PACKAGED } from "./kit.mjs";
@@ -138,6 +138,7 @@ export function sandboxSetupLine({ support, why = null, release = {}, full = fal
   // The bwrap Claude Code runs is a distribution's OpenBots does not take, and no step is offered here:
   // only updating or removing it helps (after the AppArmor step above, the step's own copy runs instead).
   if (old) return `can't run safely here yet: ${old}, then \`openbots setup\` again`;
+  if (support.timedOut === true || ranOutOfTime(why)) return `weren't checked in time (this computer may be busy): run \`openbots setup\` again${full ? ` (${detail})` : ""}`;
   const command = sandboxPackagesCommand(release, ...(has ? [has] : []));
   return `can't run safely here yet: ${command !== null ? `run \`${command.join(" ")}\`` : prebuilt ? `run \`openbots tools install\` (if it says they can't run here, see ${SANDBOX_GUIDE_URL})` : `see ${SANDBOX_GUIDE_URL}`}, then \`openbots setup\` again${full ? ` (${detail})` : ""}`;
 }
@@ -350,7 +351,11 @@ async function setupSteps(ctx, { out, liveRow }) {
   let printed = 0;
   const home = os.homedir();
   const short = (target) => (target && (target === home || target.startsWith(`${home}${path.sep}`)) ? `~${target.slice(home.length)}` : target);
-  const live = (label, text) => void liveRow?.show(`  … ${label.padEnd(15)} ${text}`);
+  let step = "Running";
+  const live = (label, text) => {
+    step = label;
+    liveRow?.show(`  … ${label.padEnd(15)} ${text}`);
+  };
   const clearLive = () => liveRow?.clear();
   const print = (line = "") => {
     clearLive();
@@ -378,6 +383,11 @@ async function setupSteps(ctx, { out, liveRow }) {
     clearLive();
     return ctx.askYes(`  ${question} ${defaultYes ? "[Y/n]" : "[y/N]"} `, defaultYes);
   };
+
+  // A launcher just started can take a moment to answer: the step under way says so, in place where a
+  // line can be redrawn, else as one plain line.
+  const STILL_STARTING = "OpenBots is still getting ready";
+  ctx.onLauncherWait?.(() => (liveRow ? live(step, STILL_STARTING) : print(`    ${STILL_STARTING} …`)));
 
   print(`OpenBots ${version}${check ? " (checking only: nothing changes)" : ""}`);
 
@@ -463,7 +473,8 @@ async function setupSteps(ctx, { out, liveRow }) {
     if (support.available) ok("Sandbox", "macOS's sandbox passed its check", false);
     else {
       sandboxReady = false;
-      warn(SAFETY, `can't run safely here: start OpenBots from a plain Terminal, not from inside another app's sandbox, then run \`openbots setup\` again${full ? ` (${support.missing.join(", ")})` : ""}`);
+      if (support.timedOut === true) warn(SAFETY, sandboxSetupLine({ support, full }));
+      else warn(SAFETY, `can't run safely here: start OpenBots from a plain Terminal, not from inside another app's sandbox, then run \`openbots setup\` again${full ? ` (${support.missing.join(", ")})` : ""}`);
     }
     // Apple's git and python3 are stand-ins until its command line tools are installed (macDevTools.mjs).
     if (devTools({ platform: process.platform }).state === "missing") warn("Mac tools", MAC_DEV_TOOLS_MISSING);
@@ -471,6 +482,8 @@ async function setupSteps(ctx, { out, liveRow }) {
     let support = sandboxSupport(paths);
     let why = null;
     let prebuilt = true;
+    // A check that didn't finish earlier is over once one has passed.
+    if (support.available && !check) noteSandboxCheck(paths.toolsDir, false);
     if (!support.available && !check) {
       live(SAFETY, "getting the tools they run with");
       try {
@@ -586,6 +599,7 @@ async function setupSteps(ctx, { out, liveRow }) {
     check,
     noApps: values["no-apps"] === true,
     kick: async () => {
+      live("Apps", "getting them ready");
       await ctx.verifyTargets();
       return controlPost(ctx, paths, "/v1/executor/turn-on");
     },
@@ -656,6 +670,7 @@ async function setupSteps(ctx, { out, liveRow }) {
   if (up && !values.quiet) {
     if (changes.length === 0) print(`Open it: ${cli} open`);
     else {
+      live("Sign-in", "getting your link ready");
       const pairing = await ctx.pairing();
       print("");
       if (pairing.opened) print(`OpenBots is open in your browser, signed in.${problems === 0 && provider.mark === "✓" ? " Say hello to your first Bot." : " It shows what's left."}`);

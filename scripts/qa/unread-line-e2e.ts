@@ -16,6 +16,8 @@
 //   room   a group chat looked at, then left; a message and its reply come while you are away: on
 //          return the line is right above the reply (not above your message), in view at the
 //          bottom; the next open has none. A shot in --out.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

@@ -2,19 +2,21 @@
 // Checks that QA browser runs leave no dbus-daemon behind (see dbus-reaper.mjs):
 //
 //   1. the reaper, on simulated leaks: a dbus-daemon started with a launch's environment is
-//      stopped; one without the marker, or older than the launch, is left alone;
+//      stopped; one without its folder, or another launch's, is left alone;
 //   2. three real `browser.mjs` runs (headless Chrome, open and close): afterwards no new
-//      dbus-daemon of ours carries a QA browser marker.
+//      dbus-daemon of ours carries a QA browser's folder.
 //
 //   node scripts/qa/browser-dbus-check.mjs
 //
-// Only touches daemons it started itself or that carry a QA browser marker. Exit 1 on a leak.
+// Only touches daemons it started itself or that a QA browser of this run did. Exit 1 on a leak.
 import { execFileSync, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { chromeEnv, dbusDaemons, MARKER_VAR, reapLaunchDaemons } from "./dbus-reaper.mjs";
+import { ownFolder } from "../lib/ownProcesses.mjs";
+import { chromeEnv, dbusDaemons, reapLaunchDaemons } from "./dbus-reaper.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const failures = [];
@@ -50,18 +52,18 @@ const hasDaemon = spawnSync("dbus-daemon", ["--version"], { encoding: "utf8" }).
 if (!hasDaemon) {
   process.stdout.write("skip the reaper self-test: no dbus-daemon binary\n");
 } else {
-  const marker = randomUUID();
-  const launchedAt = Date.now();
-  const leaked = startDaemon(chromeEnv(marker));
-  const unrelated = startDaemon({ ...process.env, [MARKER_VAR]: "" });
+  const [launch, other, bystander] = ["dbus-check-", "dbus-check-other-", "dbus-check-bystander-"].map((name) => ownFolder(path.join(os.tmpdir(), name)));
+  const leaked = startDaemon(chromeEnv(launch));
+  const unrelated = startDaemon(chromeEnv(bystander));
   await sleep(200);
-  check("a simulated leak is found with its launch's marker", leaked !== null && dbusDaemons().some((daemon) => daemon.pid === leaked && daemon.marker === marker));
-  check("a launch that started after the daemon leaves it alone", reapLaunchDaemons(marker, Date.now() + 60_000).length === 0 && leaked !== null && alive(leaked));
-  const reaped = reapLaunchDaemons(marker, launchedAt);
+  check("a simulated leak is found with its launch's folder", leaked !== null && dbusDaemons().some((daemon) => daemon.pid === leaked && daemon.run === launch));
+  check("another launch leaves it alone", reapLaunchDaemons(other).length === 0 && leaked !== null && alive(leaked));
+  const reaped = reapLaunchDaemons(launch);
   await sleep(300);
   check("the reaper stops it", leaked !== null && reaped.includes(leaked) && !alive(leaked), `reaped ${reaped.join(", ") || "none"}`);
-  check("and leaves a daemon without the marker alone", unrelated !== null && !reaped.includes(unrelated) && alive(unrelated));
-  for (const pid of [leaked, unrelated]) if (pid !== null && alive(pid)) process.kill(pid, "SIGTERM");
+  check("and leaves a daemon without the folder alone", unrelated !== null && !reaped.includes(unrelated) && alive(unrelated));
+  for (const folder of [leaked !== null && alive(leaked) ? launch : null, bystander]) if (folder !== null) reapLaunchDaemons(folder);
+  for (const folder of [launch, other, bystander]) fs.rmSync(folder, { recursive: true, force: true });
 }
 
 // ---- 2. three real browser runs ----------------------------------------------------------------
@@ -78,7 +80,7 @@ for (let run = 1; run <= 3; run += 1) {
 }
 await sleep(500);
 const fresh = dbusDaemons().filter((daemon) => !before.has(daemon.pid));
-const ours = fresh.filter((daemon) => daemon.marker !== null);
+const ours = fresh.filter((daemon) => daemon.run !== null);
 check("no dbus-daemon from those runs remains", ours.length === 0, ours.map((daemon) => daemon.pid).join(", "));
 if (fresh.length > ours.length) process.stdout.write(`note: ${fresh.length - ours.length} other new dbus-daemon(s) of this user, not from QA browsers (left alone)\n`);
 

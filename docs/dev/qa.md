@@ -124,11 +124,11 @@ fail](#checks-that-sometimes-fail).
 | `work-behind-card-e2e.ts` | `--only work-behind-card` | Automatic work behind an unanswered card | CI (every PR) and the suite | 41 s (load 5-5, suite) |
 | `template-update-e2e.ts` | `--only template-update` | A Bot from an older template takes the newer one on the owner's tap | the suite | 38 s (load 5), 21 checks |
 | `unread-line-e2e.ts` | `--only unread-line` | The "New" line in a chat and a group chat | the suite | 2 min (load 1-13), 26 checks |
-| `package-e2e.mjs` | `node scripts/qa/package-e2e.mjs --tarball T --ports S,W,C --release-port R` | The release package: sums, the launcher suite on the packed files, install, start, update, uninstall, install.sh against a local release site. `cron` only when named (writes the real crontab) | release workflow (`sums,installer,update`); the rest by hand | 4 min (load 15), 92/93 at umask 077: two launcher tests expect mode 0755; sums,suite at umask 022: 15/15 in 43 s |
+| `package-e2e.mjs` | `node scripts/qa/package-e2e.mjs --tarball T --ports S,W,C --release-port R` (`--scratch DIR`: it works in a new folder in DIR) | The release package: sums, the launcher suite on the packed files, install, start, update, uninstall, install.sh against a local release site. `cron` only when named (writes the real crontab) | release workflow (`sums,installer,update`); the rest by hand | 4 min (load 15), 92/93 at umask 077: two launcher tests expect mode 0755; sums,suite at umask 022: 15/15 in 43 s |
 | `first-run-journey.mjs` | `node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port E --stub-port N --installer --release-port R` | A newcomer's README install in a throwaway HOME to the first reply, counted | by hand | 44 s (load 9), setup 25 s, first reply 7 s |
 | `remote-e2e.ts` | `node scripts/qa/remote-e2e.ts --t3-port … --control-port … --web-port … --gate-port … --router-port … --serve-port … --user-serve-port … --shots DIR` | Remote access through a fake Tailscale Serve, offline | by hand | 2 min (load 64→45), all checks pass |
 | `restart-mid-reply-e2e.ts` | `node scripts/qa/restart-mid-reply-e2e.ts --root DIR --port P --control-port C` (stack up) | A restart mid-reply keeps the cut reply and starts no turn | by hand | 71 s (load 42), 4/4 checks |
-| `server-primitives-e2e.ts` | `node scripts/qa/server-primitives-e2e.ts --bot SLUG --t3-port P` (stack up) | Once routines, fresh sessions and handoff deliveries on the server | by hand | 88 s (load 30), 9/9 |
+| `server-primitives-e2e.ts` | `node scripts/qa/server-primitives-e2e.ts --bot SLUG --t3-port P` (stack up) | Once routines, fresh sessions, handoff deliveries and a deleted chat on the server | by hand | 88 s (load 30), 11/11 |
 | `worst-case-e2e.ts` | `node scripts/qa/worst-case-e2e.ts --web-port W --out DIR --cleanup` (stack up; starts its dev Vite) | Worst-case data on every surface: audits and shots (a measurement, no pass/fail) | by hand | 10 min (load 61→36), its own dev Vite, a fresh stack |
 | `t3-dedicated-home-e2e.ts` | `node scripts/qa/e2e-all.mjs --out DIR --lanes 1 --port-base P --only t3-dedicated-home --with-real-home` | The server and every claude-bots process use the dedicated home; reads the real home and makes one cloud identity call | the owner only | not run by agents |
 | `hide-t3-screens.ts` | `node scripts/qa/hide-t3-screens.ts --t3-port … --control-port … --web-port … --out DIR` | No screen a person reaches says "T3" | by hand | 76 s (load 45), 27/27 |
@@ -185,7 +185,7 @@ fail](#checks-that-sometimes-fail).
 | `cdp.mjs` | imported | DevTools-protocol driver | used by other scripts | runs inside the scripts that use it |
 | `findChrome.mjs` | imported | Which Chrome the scripts drive | used by other scripts | runs inside the scripts that use it |
 | `fullChrome.mjs` | imported | A full Chrome that starts here, for real tabs and the back/forward cache | used by other scripts | runs inside the scripts that use it |
-| `dbus-reaper.mjs` | imported | Stops a QA browser's leaked dbus-daemon | used by other scripts | runs inside the scripts that use it |
+| `dbus-reaper.mjs` | imported | Stops a QA browser's leaked dbus-daemon, found by that browser's own profile folder (`lib/ownProcesses.mjs`) | used by other scripts | runs inside the scripts that use it |
 | `chromeProfile.mjs` | imported | The QA browsers' flags and seeded throwaway profile: none of a full Chrome's own calls home; `removeChromeProfile` removes the profile and the one-instance folder (`com.google.Chrome.XXXXXX`) a full Chrome makes for it in the temp dir, which a killed Chrome never removes | used by other scripts | runs inside the scripts that use it |
 | `midnight.mjs` | imported | `await pastMidnight(ms)`: before a stretch whose checks speak of "today" (a caption, a day's count), waits until just after a midnight the stretch would cross (this process's zone, or one it is given); any other minute it does nothing | used by other scripts | not run alone |
 | `removeState.mjs` | imported | How every QA script removes the scratch it made (`removeState(dir)`): Node's own retries, read-only parts made writable; a folder it still cannot remove is one `state left:` line naming what is left and the process that holds it, never a throw after the result line (the suite counts it: "scratch left" in `e2e-all.mjs`) | used by other scripts | runs inside the scripts that use it |
@@ -1318,6 +1318,15 @@ Each script gets its own `TMPDIR`; a stack it leaves up (a timeout, a crash) is 
 log and stopped with `openbots stop` on that state dir, and only one recorded on that lane's ports. A
 lane whose ports stay busy is retired, never freed by stopping what listens there. A script that runs
 past its timeout is stopped with its own children, one PID at a time, never as a process group.
+Every script runs with a home of its own: `HOME`, `CODEX_HOME` and `CLAUDE_CONFIG_DIR` in a new temp
+folder, removed after it (`scripts/lib/ownHome.mjs`), because a wrapper `codex` or `claude` on PATH may
+write in the home it is run with, `--version` included. A script started by hand gets the same from
+`import "../lib/privateHome.mjs";`, which must be its first import. What a script needs from your own
+home is read by path: the download cache, Playwright's browsers, the dev root's tools and `host.env`, a
+native Claude Code or Codex. Use `realHome()` and `devRoot()` there, never `os.homedir()`. e2e-all does
+not start a script whose home would be yours, and `scripts/test/ownHome.test.mjs` fails on a script
+that starts the launcher, Claude Code or Codex without one (it names the few that must not have one,
+such as the real-turn scripts, with why).
 Every script removes the scratch it made with `removeState` (`scripts/qa/removeState.mjs`), so its
 `TMPDIR` is empty once it exits and its stack is stopped: anything still in it is a leftover, and so
 is a `state left:` line of its own (a folder elsewhere it could not remove). Node's compile cache

@@ -13,9 +13,10 @@ import { fileURLToPath } from "node:url";
 
 import * as Bots from "../src/control/bots.mjs";
 import { controlPaths } from "../src/control/config.mjs";
-import { awayClass, awayDeclinesOf, devAwayWaitMs, REDIRECT_NOT_DELIVERED, routineAwayWaitMs } from "../src/control/awayDecline.mjs";
+import { awayClass, awayDeclinesOf, createAwayDecliner, devAwayWaitMs, REDIRECT_NOT_DELIVERED, routineAwayWaitMs } from "../src/control/awayDecline.mjs";
 import { createClaims } from "../src/control/ruleClaims.mjs";
 import { createRulesAnswerer } from "../src/control/rulesAnswerer.mjs";
+import { updatePermissions } from "../src/control/permissions.mjs";
 import { readRuleAudit } from "../src/control/rules.mjs";
 import { writeChannelsJson } from "../src/channels/config.mjs";
 import { writeLimitsConfig } from "../src/limits/store.mjs";
@@ -124,14 +125,14 @@ function fakeT3({ owner = false, threadId = "thread-1", refuse = false, failResp
  * The answerer over the fake, the shell naming the card (again with `again`), the waits short. It runs
  * until `done` (what the test expects to happen), or for `settleMs` when nothing should.
  */
-async function run(m, t3, { claims = createClaims(), waits = { routine: async () => 60, channel: async () => 60 }, settleMs = 400, done = null, threadId = "thread-1", retryMs = 50 } = {}) {
+async function run(m, t3, { claims = createClaims(), waits = { routine: async () => 60, channel: async () => 60 }, settleMs = 400, done = null, threadId = "thread-1", retryMs = 50, attribution, log = () => {} } = {}) {
   const watch = async (_options, { signal, onOpen, onItem }) => {
     onOpen(t3.lookups);
     const snapshot = { kind: "snapshot", projects: [{ id: "project-1", title: "Scout", workspaceRoot: m.folder }], threads: [{ id: threadId, projectId: "project-1", pendingRuntimeRequest: { id: "req-c", kind: "command_execution_approval" } }] };
     onItem(snapshot);
     await new Promise((resolve) => signal.addEventListener("abort", resolve));
   };
-  const answerer = createRulesAnswerer({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t", invalidate: () => {} }, claims, watch, away: { waits, graceMs: 0, retryMs } });
+  const answerer = createRulesAnswerer({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t", invalidate: () => {} }, claims, watch, log, away: { waits, graceMs: 0, retryMs }, ...(attribution ? { attribution } : {}) });
   answerer.start();
   if (done === null) await new Promise((resolve) => setTimeout(resolve, settleMs));
   else await until("what the run is for", done);
@@ -233,6 +234,83 @@ describe("declined while you were away: routine runs", () => {
     await run(m, off, { waits: null });
     assert.deepEqual([off.responds, off.delivers], [[], []]);
     assert.deepEqual(awayAudit(m), []);
+  });
+
+  it("reads the chat of the owner's own card once, and looks again for one that isn't there yet or isn't attributed yet", async () => {
+    const reads = (t3) => {
+      const count = { chat: 0 };
+      const real = t3.lookups.threadChat;
+      t3.lookups.threadChat = async (id) => ((count.chat += 1), real(id));
+      return count;
+    };
+    const owner = fakeT3({ owner: true });
+    const once = reads(owner);
+    const asks = machine();
+    // At this level the answerer has nothing to answer and reads no chat: every read is the watcher's.
+    await updatePermissions(asks.paths, { bot: "scout", level: "ask" });
+    await run(asks, owner, { settleMs: 600 });
+    assert.equal(once.chat, 1);
+    for (const [why, hide] of [
+      ["the card isn't in the chat yet", (chat) => ({ pending: { ...chat.pending, approvals: [] } })],
+      ["its run isn't in the chat yet", () => ({ runs: [], items: [] })],
+    ]) {
+      const m = machine();
+      const late = fakeT3();
+      const real = late.lookups.threadChat;
+      let looks = 0;
+      late.lookups.threadChat = async (id) => {
+        const chat = await real(id);
+        looks += 1;
+        return looks === 1 ? { ...chat, ...hide(chat) } : chat;
+      };
+      await run(m, late, { done: noted(m) });
+      assert.deepEqual(late.responds, [["thread-1", "req-c", "decline"]], why);
+    }
+  });
+
+  it("looks again at a card of a handoff's run: its chat may turn out to be a channel's", async () => {
+    const m = machine();
+    const t3 = fakeT3({ owner: true, threadId: "chat-slack" });
+    // Its channel is written down while the run is attributed: a channel's run reads as a handoff's.
+    const attribution = async () => {
+      writeChannelsJson(m.paths, ["chats.json"], { slack: { botId: "scout", threadId: "chat-slack", surface: "slack" } });
+      return { origin: "handoff", attended: false };
+    };
+    await run(m, t3, { threadId: "chat-slack", done: noted(m), attribution });
+    assert.deepEqual(t3.responds, [["chat-slack", "req-c", "decline"]]);
+  });
+
+  it("is done with the owner's own card at once: no wait is looked up and no timer set", async () => {
+    const m = machine();
+    const t3 = fakeT3({ owner: true });
+    const waits = [];
+    const timers = [];
+    const problems = [];
+    const watcher = createAwayDecliner({
+      paths: m.paths,
+      claims: createClaims(),
+      attribution: async () => ({ origin: "owner", attended: true }),
+      lookups: () => t3.lookups,
+      botOf: () => ({ botId: "scout", identity: Bots.botIdentity(m.paths, "scout") }),
+      waits: { routine: async () => (waits.push("routine"), 0), channel: async () => (waits.push("channel"), 0) },
+      setTimer: (_go, ms) => timers.push(ms),
+      log: (line) => problems.push(line),
+    });
+    await watcher.consider("thread-1", "req-c");
+    watcher.stop();
+    assert.deepEqual([waits, timers, problems, t3.responds], [[], [], [], []]);
+  });
+
+  it("declines nothing when the card turns out to be the owner's by the time its wait is over", async () => {
+    const m = machine();
+    const t3 = fakeT3();
+    let asked = 0;
+    const attribution = async () => ((asked += 1), asked === 1 ? { origin: "routine", attended: true } : { origin: "owner", attended: true });
+    await updatePermissions(m.paths, { bot: "scout", level: "ask" });
+    const lines = [];
+    await run(m, t3, { attribution, settleMs: 500, log: (line) => lines.push(line) });
+    assert.equal(asked, 2);
+    assert.deepEqual([t3.responds, t3.delivers, lines.filter((line) => line.startsWith("away:"))], [[], [], []]);
   });
 
   it("a run the note started (a follow-up) is declined too, with no second note", () => {

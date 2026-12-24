@@ -25,6 +25,8 @@
 // Profiles: desktop 1440x900 fine pointer; slow = desktop with CPU throttling x4; phone 390x844
 // touch at DPR 3. --lean turns off the CPU sampler and the render walk (timing without observers).
 // Messages go to the chat named by --chat (a side chat of --bot that --seed creates once).
+import "../lib/privateHome.mjs";
+
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -33,6 +35,10 @@ import { parseArgs } from "node:util";
 
 import { launchChrome } from "./cdp.mjs";
 import { assertPort, pairingLink, repo } from "./roster-lib.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
+
+// The stack that is already up: the dev root's, unless one is named.
+process.env.OPEN_BOTS_DEV_DIR ||= devRoot();
 
 const { values } = parseArgs({
   options: {

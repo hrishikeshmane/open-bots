@@ -9,6 +9,8 @@
 // (never printed), and "$WEB" at the start of any other goto becomes http://127.0.0.1:<that port>.
 // The stack is the one the environment names (OPEN_BOTS_DEV_DIR, OPEN_BOTS_SERVER_PORT,
 // OPEN_BOTS_CONTROL_PORT, OPEN_BOTS_WEB_PORT). Prints browser.mjs's JSON report.
+import "../lib/privateHome.mjs";
+
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -16,6 +18,10 @@ import * as path from "node:path";
 
 import { assertPort, pairingLink, repo } from "./roster-lib.mjs";
 import { removeState } from "./removeState.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
+
+// The stack that is already up: the dev root's, unless one is named.
+process.env.OPEN_BOTS_DEV_DIR ||= devRoot();
 
 const [file, ...flags] = process.argv.slice(2);
 if (!file) {

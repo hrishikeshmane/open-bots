@@ -33,6 +33,8 @@
 //   disconnect  revoked at Slack, the state wiped, the steps named; nothing answers after
 //
 //   node scripts/qa/channels-e2e.ts [--t3-port 4671 --control-port 4672 --web-port 5071] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";

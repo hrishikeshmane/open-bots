@@ -99,6 +99,10 @@ export async function runInstall(cli, command) {
           }
         },
         verifyTargets: (...args) => verifyPairTargets(cli, ...args),
+        // Setup's own progress line while its new launcher doesn't answer yet, not the one other commands print.
+        onLauncherWait: (say) => {
+          cli.saysWait = say;
+        },
         t3Cli: (...args) => t3Cli(cli, ...args),
         serverConnection: () => t3Connection(cli),
         pairing: (...args) => setupPairing(cli, ...args),

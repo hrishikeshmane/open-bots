@@ -8,6 +8,8 @@
 // disabled) and say what to do in one line with Sign in; shots at 1440 and 390, dark and light.
 //
 //   node scripts/qa/tiles-signed-out-e2e.ts [--t3-port 6741 --control-port 6742 --web-port 6743] [--out /tmp/v05-ui-shots/tiles]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

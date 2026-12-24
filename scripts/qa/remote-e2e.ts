@@ -38,6 +38,8 @@
 //            same flow in the launcher (its steps in `turnOn`) and remote access is on at the same address;
 //   stop     `stop` removes the mapping first (nothing points at a free router port), `start` brings
 //            the phone URL back.
+import "../lib/privateHome.mjs";
+
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as https from "node:https";

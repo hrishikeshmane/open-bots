@@ -18,6 +18,8 @@
 // Each check prints how long the faces took (ms after the page showed them) and the scroll events.
 //
 //   node scripts/qa/stream-faces-e2e.ts --web-port 6584 --t3-port 6580 --control-port 6581 [--chunk-ms 120] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

@@ -15,6 +15,15 @@ version with rough edges.
   and `.AppImage`), or one line in a terminal (`install.sh`). Setup asks nothing on a healthy
   computer and opens OpenBots in your browser, signed in. `openbots update` moves to a newer
   release, checked against its `SHA256SUMS`, and goes back by itself if the new one doesn't start.
+- **A busy computer is not called unsafe.** When the check of the Bots' sandbox tools runs out of
+  time, setup, `openbots status`, the first screen and Settings say so, and to run setup again.
+  Before, they said Bots' commands can't run safely and named tools to install. Bots still run no
+  command until a check has passed.
+- **Nothing asks for you while apps are still starting.** Right after an install the account menu
+  showed an amber "Check permissions" with an address in it.
+- **A calmer first hour.** After the first reply, the offer to bring in your Claude Code and Codex
+  work is one quiet line that opens it again. A routine's time in a Bot's panel is never cut off.
+  Quiet hours are written in the same clock as every other time.
 - **Connect Claude from the first screen.** No Claude Code yet? The first screen installs it into
   OpenBots' own folder (never your own Claude settings) and signs you in. The download's signature,
   size and sha256 are checked before it runs.
@@ -39,6 +48,10 @@ version with rough edges.
   app and `openbots pair` got no answer for seconds after a start, and after each Bot you made or
   deleted. When OpenBots is up but busy, or still starting, `pair`, `restart` and `status` now say
   that and wait, instead of telling you to start it.
+- **A new install no longer says it is busy.** Getting connected apps ready kept OpenBots from
+  answering for seconds, and setup could stop at "running but busy". It answers all the way
+  through now; if setup does have to wait, its own progress line says so, and `openbots status`
+  says what it is waiting for after a second.
 - **From a clone, every next step names a command that works.** `npm run setup` ends with
   `openbots setup`, setup ends with `openbots open`, and `npm run install-cli` names your own
   shell's startup file (`~/.zshrc` for zsh, a Mac's own shell).

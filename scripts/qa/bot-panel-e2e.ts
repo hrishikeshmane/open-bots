@@ -15,6 +15,8 @@
 // Shots in --out (details-*, advanced-*, subpage-*, avatar-*, beside the mockup's).
 //
 //   node scripts/qa/bot-panel-e2e.ts --out DIR [--state-root DIR] [--t3-port 4961 --control-port 4969 --web-port 5361] [--keep]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -28,12 +30,13 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
   options: {
     out: { type: "string" },
-    "state-root": { type: "string", default: path.join(os.homedir(), "opne-bots-dev", "scratch", "bot-panel") },
+    "state-root": { type: "string", default: path.join(devRoot(), "scratch", "bot-panel") },
     "t3-port": { type: "string", default: "4961" },
     "control-port": { type: "string", default: "4969" },
     "web-port": { type: "string", default: "5361" },
@@ -67,7 +70,7 @@ fs.chmodSync(scratch, 0o700);
 const state = path.join(scratch, "dev");
 fs.mkdirSync(state, { mode: 0o700 });
 const env: Record<string, string | undefined> = { ...process.env };
-for (const key of Object.keys(env)) if (/^(OPEN_BOTS_|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)|^(CLAUDE_CONFIG_DIR|CODEX_HOME)$/.test(key)) delete env[key];
+for (const key of Object.keys(env)) if (/^(OPEN_BOTS_|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)|^(CLAUDE_CONFIG_DIR|CODEX_HOME)$/.test(key) && key !== "OPEN_BOTS_CACHE_DIR") delete env[key];
 Object.assign(env, {
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: state,

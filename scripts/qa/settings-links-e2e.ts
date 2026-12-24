@@ -8,6 +8,8 @@
 // an answer or sit under one that does; `--rows all` walks every row.
 //
 //   node scripts/qa/settings-links-e2e.ts [--t3-port 6751 --control-port 6752 --web-port 6753] [--hold 4000] [--rows all|a,b] [--out DIR]
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

@@ -13,7 +13,6 @@
 //   await page.screenshot("/tmp/x.png");
 //   const worker = await chrome.attach(targetId);   // e.g. a service worker from Target.getTargets
 //   await chrome.close();
-import { randomUUID } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -23,6 +22,7 @@ import { QUIET_CHROME_ARGS, removeChromeProfile, seedQuietProfile } from "./chro
 import { chromeEnv, reapLaunchDaemons } from "./dbus-reaper.mjs";
 import { findChrome } from "./findChrome.mjs";
 import { startAndEnd } from "../lib/startAndEnd.mjs";
+import { ownFolder, reapOwnProcesses, signalGroup, treeOf } from "../lib/ownProcesses.mjs";
 
 export { findChrome };
 
@@ -56,10 +56,8 @@ export function socketCensus() {
  * @param {{ args?: ReadonlyArray<string>, headless?: boolean, timeoutMs?: number, hideScrollbars?: boolean }} [options]
  */
 export async function launchChrome({ args = [], headless = true, timeoutMs = 20_000, hideScrollbars = true } = {}) {
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "open-bots-qa-cdp-"));
+  const profile = ownFolder(path.join(os.tmpdir(), "open-bots-qa-cdp-"));
   seedQuietProfile(profile);
-  const marker = randomUUID();
-  const launchedAt = Date.now();
   const chrome = spawn(
     findChrome(),
     [
@@ -80,7 +78,7 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
       ...args,
       "about:blank",
     ],
-    { stdio: ["ignore", "ignore", "pipe"], env: chromeEnv(marker), detached: true },
+    { stdio: ["ignore", "ignore", "pipe"], env: chromeEnv(profile), detached: true },
   );
   let closed = false;
   const cleanup = () => {
@@ -89,12 +87,9 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
     try {
       socket?.close();
     } catch {}
-    try {
-      process.kill(-chrome.pid, "SIGKILL");
-    } catch {
-      chrome.kill("SIGKILL");
-    }
-    reapLaunchDaemons(marker, launchedAt);
+    // Chrome gone already (a crash): what it left is found by its profile folder.
+    if (!signalGroup(chrome, "SIGKILL")) reapOwnProcesses(profile, { signal: "SIGKILL" });
+    reapLaunchDaemons(profile);
     removeChromeProfile(profile);
   };
   process.on("exit", cleanup);
@@ -302,5 +297,5 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
     return { sessionId, send: targetSend, evaluate };
   }
 
-  return { send, newPage, attach, onEvent: (fn) => (listeners.add(fn), () => listeners.delete(fn)), close: cleanup, profile };
+  return { send, newPage, attach, onEvent: (fn) => (listeners.add(fn), () => listeners.delete(fn)), close: cleanup, profile, processes: () => treeOf(chrome) };
 }

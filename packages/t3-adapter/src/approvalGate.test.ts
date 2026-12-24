@@ -31,6 +31,7 @@ const check: CodexApprovalCheck = async ({ callId }) =>
 function respondOn(view: ReturnType<typeof chat>, gate: CodexApprovalCheck | null = check) {
   const sent: Array<string> = [];
   const respond = gatedRespond<string>({
+    instance: () => Effect.succeed(view.model.instanceId),
     chat: () => Effect.succeed(view),
     folder: () => Effect.succeed(FOLDER),
     send: (_thread, requestId, decision) => Effect.sync(() => void sent.push(`${decision} ${requestId}`)),
@@ -77,11 +78,51 @@ describe("gatedRespond: a script never allows a Claude Bot's card for the sessio
     for (const kind of ["file-change", "command"]) {
       const view = chat(pending("call_1", kind), "claude-bots");
       const sent: Array<string> = [];
-      const respond = gatedRespond<string>({ chat: () => Effect.succeed(view), folder: () => Effect.succeed(FOLDER), send: (_thread, _request, decision) => Effect.sync(() => void sent.push(decision)), check: undefined, accepted: new Set(), refused: (reason) => reason });
+      const respond = gatedRespond<string>({ instance: () => Effect.succeed(view.model.instanceId), chat: () => Effect.succeed(view), folder: () => Effect.succeed(FOLDER), send: (_thread, _request, decision) => Effect.sync(() => void sent.push(decision)), check: undefined, accepted: new Set(), refused: (reason) => reason });
       expect((await Effect.runPromise(Effect.result(respond("thread-1", REQUEST("call_1"), "acceptForSession"))))._tag, kind).toBe("Failure");
       expect(sent).toEqual([]);
       await Effect.runPromise(respond("thread-1", REQUEST("call_1"), "accept"));
       expect(sent).toEqual(["accept"]);
     }
+  });
+});
+
+describe("gatedRespond: what an Allow reads first", () => {
+  const io = (instanceId: string, over: Partial<Parameters<typeof gatedRespond<string>>[0]> = {}) => {
+    const calls: Array<string> = [];
+    const view = chat(pending(ESCALATED, "command"), instanceId);
+    const respond = gatedRespond<string>({
+      instance: () => Effect.sync(() => (calls.push("instance"), instanceId)),
+      chat: () => Effect.sync(() => (calls.push("chat"), view)),
+      folder: () => Effect.succeed(FOLDER),
+      send: (_thread, _request, decision) => Effect.sync(() => void calls.push(decision)),
+      check,
+      accepted: new Set(),
+      refused: (reason) => reason,
+      ...over,
+    });
+    return { calls, run: (decision: "accept" | "acceptForSession") => Effect.runPromise(Effect.result(respond("thread-1", REQUEST(ESCALATED), decision))) };
+  };
+
+  it("asks whose chat it is before every Allow once, and reads the whole chat for a codex-bots one", async () => {
+    const claude = io("claude-bots");
+    await claude.run("accept");
+    await claude.run("accept");
+    expect(claude.calls).toEqual(["instance", "accept", "instance", "accept"]);
+    const codex = io(CODEX_BOTS_INSTANCE_ID);
+    expect((await codex.run("accept"))._tag).toBe("Failure");
+    expect(codex.calls).toEqual(["instance", "chat"]);
+  });
+
+  it("sends nothing when whose chat it is can't be read", async () => {
+    const lost = io("claude-bots", { instance: () => Effect.fail("not connected") });
+    expect((await lost.run("accept"))._tag).toBe("Failure");
+    expect(lost.calls).toEqual([]);
+  });
+
+  it("checks an Allow for the session against the whole chat, whoever's it is", async () => {
+    const claude = io("claude-bots");
+    expect((await claude.run("acceptForSession"))._tag).toBe("Failure");
+    expect(claude.calls).toEqual(["chat"]);
   });
 });

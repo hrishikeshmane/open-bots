@@ -246,6 +246,34 @@ async function setupOnStandIns(over = () => ({})) {
   return { result, lines };
 }
 
+describe("setup while its new launcher doesn't answer yet", () => {
+  /** A setup whose sign-in step waits for the launcher, as cli/pairing.mjs does: `onLauncherWait`'s words, said by `said`. */
+  const waiting = async (over = {}) => {
+    let said = null;
+    return setupOnStandIns((bringUp) => ({
+      startServer: async () => (bringUp(), true),
+      values: { "bin-dir": "/nowhere/bin", "no-apps": true },
+      onLauncherWait: (say) => (said = say),
+      pairing: async () => (said("busy"), { opened: true }),
+      ...over,
+    }));
+  };
+
+  it("at a terminal it is setup's own live row, taken away when it answers, and no line stays", async () => {
+    const written = [];
+    const { lines } = await waiting({ liveRow: liveLine((text) => written.push(text), { columns: () => 80 }) });
+    const row = "\r\x1b[2K  … Sign-in         OpenBots is still getting ready";
+    assert.ok(written.includes(row), JSON.stringify(written));
+    assert.equal(written[written.indexOf(row) + 1], "\r\x1b[2K");
+    assert.doesNotMatch(lines.join("\n"), /busy|still getting ready/);
+  });
+
+  it("with no line to redraw, one plain line in setup's own list", async () => {
+    const { lines } = await waiting();
+    assert.deepEqual(lines.filter((line) => /still|busy/.test(line)), ["    OpenBots is still getting ready …"]);
+  });
+});
+
 describe("setup's last words", () => {
   const ending = async (over = {}) => {
     const { lines } = await setupOnStandIns((bringUp) => ({

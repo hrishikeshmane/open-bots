@@ -200,7 +200,8 @@ answerer over its watch and session; bot-kit `routines/away.ts`): a card in a ro
 the launcher answers it `decline` (the only decision that module sends; a card someone claims, the owner's on
 screen, waits on) and dispatches ONE fixed note into the thread (`AWAY_REDIRECT_TEXT`, message id
 `awayMessageId(requestId)`, `deliver` with `intent: "auto"`: T3's `deliveryIntent: "auto"`, steer or queue). Never
-an owner's home or side chat, a handoff, a room, a run nobody can attribute. Ledger: the Bot's rules audit,
+an owner's home or side chat, a handoff, a room, a run nobody can attribute. A card is looked at up to four
+times in its first three seconds, until it is known to be one of these or the owner's own (then once). Ledger: the Bot's rules audit,
 `away-declined` (`class`, `kind`, `what`) written once the decline went through (a refused one is tried again,
 `DECLINE_RETRY_MS`, at most `MAX_DECLINE_TRIES`, never recorded), then `away-note` (`delivered`, or `code:
 "REDIRECT_NOT_DELIVERED"` and `error`, or `skipped: "run-ended"`: no note into an ended run, it would start a new

@@ -33,6 +33,8 @@
 //   await stack.waitPrimed("scout", saved.value.routineId);
 //   stack.fake.appendEvent("github", githubIssue({ number: 7, repo: "o/r", title: "…" }));
 //   … then read the chat; finally `await stack.stop()`.
+import "../lib/privateHome.mjs";
+
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
