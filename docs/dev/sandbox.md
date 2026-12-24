@@ -24,6 +24,12 @@ Whatever is found is then tried (`bwrapTrial`, `socatTrial`): the trial must see
 a command in pid, mount, net and user namespaces of its own, a hidden path hidden and a write to
 the read-only root refused. A tool that only prints the right answers fails.
 
+A trial that ran out of time says nothing about the tool. Setup keeps no tool after a failed trial, so
+it leaves `<state>/tools/sandbox-check.json` (`noteSandboxCheck`) and `botsSandboxSupport` answers
+`timedOut: true` beside `available: false`: setup, `status` and the app then say the check took too
+long and to run setup again. Only words come from it; `available` never does, and the next try that
+ends any other way removes the note.
+
 The trial also asks the one thing Claude Code's sandbox needs inside bwrap: every Bash command
 starts through Claude's seccomp stage (its `apply-seccomp`, PID 1 of the sandbox), which makes a
 user namespace of its own and needs its capabilities there to set the filter that keeps the command

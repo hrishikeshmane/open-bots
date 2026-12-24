@@ -14,7 +14,8 @@ import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { ChevronRightIcon, XIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import { useIsPhoneCredential } from "../../connection/control";
 import { PILL, SECONDARY } from "../settings/rows";
@@ -26,6 +27,8 @@ export interface BringInOfferProps {
   readonly onSummary?: (markdown: string, outcome: BringInOutcome) => void;
   /** "Not now": the caller hides the card (and remembers it). */
   readonly onDismiss?: () => void;
+  /** Past the chat's first reply: one quiet line that opens the card again, until it is answered. */
+  readonly folded?: boolean;
 }
 
 export function BringInOffer(props: BringInOfferProps) {
@@ -39,7 +42,29 @@ export function BringInOffer(props: BringInOfferProps) {
     told.current = state.run.id;
     onSummary?.(bringInSummary(state.outcome), state.outcome);
   }, [onSummary, state]);
+  // Opened again by a tap: it stays a card in this view.
+  const [opened, setOpened] = useState(false);
+  const lookButton = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    // The line's button is gone: the keyboard goes on from the card's own.
+    if (opened) lookButton.current?.focus({ preventScroll: true });
+  }, [opened]);
   if (phone) return null;
+
+  // Only a card nobody has touched folds: one that is reading, showing or bringing in stays as it is.
+  if (props.folded === true && !opened && state.step === "idle") {
+    return (
+      <div className="flex min-w-0 items-center gap-0.5 text-13 text-muted-foreground" data-step="folded" data-testid="bring-in-offer">
+        <Button aria-expanded={false} className={cn(PILL, "h-auto min-w-0 shrink justify-start py-1 text-start text-13 font-normal whitespace-normal text-muted-foreground touch:h-auto touch:min-h-11 max-md:text-14 sm:h-auto sm:text-13")} data-testid="bring-in-offer-open" onClick={() => setOpened(true)} variant="ghost">
+          <span className="min-w-0">Bring in from Claude Code or Codex</span>
+          <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
+        </Button>
+        <Button aria-label="Not now" className="shrink-0 text-muted-foreground touch:size-11" data-testid="bring-in-offer-not-now" onClick={props.onDismiss} size="icon-sm" title="Not now" variant="ghost">
+          <XIcon className="size-3.5" />
+        </Button>
+      </div>
+    );
+  }
 
   const card = "grid gap-3 rounded-2xl border border-border-soft bg-surface p-4 text-14 dark:border-transparent";
   if (state.step === "preview" || state.step === "bringing") {
@@ -91,7 +116,7 @@ export function BringInOffer(props: BringInOfferProps) {
       ) : null}
       <div className="flex flex-wrap gap-2">
         {/* An offer, not a decision: its yes is the quiet pill too, so a card waiting on the owner stays the one filled button. */}
-        <Button className={SECONDARY} data-testid="bring-in-offer-look" disabled={!flow.ready || state.step === "looking"} onClick={() => void flow.look()} variant="ghost">
+        <Button className={SECONDARY} data-testid="bring-in-offer-look" ref={lookButton} disabled={!flow.ready || state.step === "looking"} onClick={() => void flow.look()} variant="ghost">
           {state.step === "looking" ? <Spinner className="size-4" /> : null}
           {state.step === "looking" ? "Looking…" : "See what's there"}
         </Button>

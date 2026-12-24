@@ -178,6 +178,21 @@ describe("the one setup screen", () => {
     expect(guide?.href).toMatch(/^https:\/\/github\.com\/.+\/docs\/guide\/sandbox-without-root\.md$/);
   });
 
+  it("a check of the sandbox that ran out of time: says that and to run setup again, never that a tool is missing", async () => {
+    const before = status.current;
+    status.current = { ...status.current, installed: true, authenticated: true, authStatus: "authenticated" };
+    onTestFinished(() => void (status.current = before));
+    info = normalizeBotsProviderInfo({ instanceId: "claude-bots", loginCommand: "claude", settingsPresent: true, sandbox: { available: false, missing: ["bwrap", "socat"], required: true, reported: true, timedOut: true } });
+    const screen = await openSetup();
+    expect(screen.getAttribute("data-step")).toBe("fix");
+    expect(screen.querySelector("#setup-fix-title")?.textContent).toBe("Your Bots' commands weren't checked in time");
+    const fix = screen.querySelector("[data-testid=setup-fix]")?.textContent ?? "";
+    expect(fix).toContain("openbots setup");
+    expect(fix).not.toMatch(/missing|tools install|bwrap|socat/);
+    // No guide for tools that can't run here: nothing says they can't.
+    expect(screen.querySelector("[data-testid=setup-fix-guide]")).toBeNull();
+  });
+
   it("a folder too deep for the sandbox: says to give OpenBots a shorter one, never that a tool is missing or to install it", async () => {
     const before = status.current;
     status.current = { ...status.current, installed: true, authenticated: true, authStatus: "authenticated" };

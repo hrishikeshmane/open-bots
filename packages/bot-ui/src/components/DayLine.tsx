@@ -10,7 +10,7 @@
  *   never from keys, none under reduced motion). Pointer capture on the track, one pointer at a
  *   time; `touch-action: none` on the handles and the band only, so the page still scrolls from the
  *   rest of the line.
- * - Each handle is a `slider` ("Quiet hours start", value text "22:30"): arrows 15 minutes, Page Up
+ * - Each handle is a `slider` ("Quiet hours start", value text "10:30 PM", in the app's own clock): arrows 15 minutes, Page Up
  *   / Page Down an hour, Home / End the line's two ends.
  * - The line starts where the band is one piece (noon, midnight, or the middle of the day), picked
  *   again only when nothing is being dragged, so it never moves under a finger.
@@ -21,10 +21,12 @@
  */
 import {
   bands,
+  clockWords,
   dayMiddle,
   dragBand,
   dragHandle,
   handlePositions,
+  labelRoom,
   lineOrigin,
   minutesToClock,
   roundSpan,
@@ -179,14 +181,15 @@ export function DayLine(props: DayLineProps) {
     ? timeLabels(shown, origin, ew).map((label) => ({
         ...label,
         x: label.x * scale,
-        text: label.key === "start" ? minutesToClock(words.start) : label.key === "end" ? minutesToClock(words.end) : `${minutesToClock(words.start)}–${minutesToClock(words.end)}`,
+        text: label.key === "start" ? clockWords(words.start) : label.key === "end" ? clockWords(words.end) : `${clockWords(words.start)}–${clockWords(words.end)}`,
       }))
     : [];
+  const room = labelRoom();
   const marks = ticks(
     origin,
     ew,
     every,
-    labels.map((label) => ({ x: label.x / scale, room: label.key === "both" ? 64 : 40 })),
+    labels.map((label) => ({ x: label.x / scale, room: label.key === "both" ? room.clearBoth : room.clear })),
   ).map((mark) => ({ ...mark, x: mark.x * scale, labelX: mark.labelX * scale }));
   const middle = dayMiddle(on ? shown : null, origin, w);
   // The day's larger piece, in px: too thin for the sun (or the Check-ins label) and they stay off.
@@ -197,7 +200,7 @@ export function DayLine(props: DayLineProps) {
   return (
     <div className={cn("min-w-0 px-4 pt-3.5 pb-1.5", props.className)} data-dragging={drag?.part} data-slot="day-line" data-testid="day-line" dir="ltr">
       <div
-        aria-label={`Your day, from ${minutesToClock(origin)}`}
+        aria-label={`Your day, from ${clockWords(origin)}`}
         className={cn("relative h-[92px] touch-pan-y overflow-hidden rounded-[12px] bg-day select-none max-md:h-[84px]", !on && "grid place-items-center")}
         data-origin={minutesToClock(origin)}
         data-state={on ? "on" : "off"}
@@ -259,7 +262,7 @@ export function DayLine(props: DayLineProps) {
                 aria-valuemax={1439}
                 aria-valuemin={0}
                 aria-valuenow={part === "start" ? words.start : words.end}
-                aria-valuetext={minutesToClock(part === "start" ? words.start : words.end)}
+                aria-valuetext={clockWords(part === "start" ? words.start : words.end)}
                 className={cn("group absolute inset-y-0 z-[2] -ml-[22px] grid w-11 cursor-ew-resize touch-none place-items-center outline-none", settle && SETTLE)}
                 data-part={part}
                 data-testid={`day-line-${part}`}

@@ -121,6 +121,7 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
     else if (!support.available && !support.fix && oldClaudeBwrap(support)) blockers.push({ id: "sandbox", text: `Bots can't run commands yet: ${oldClaudeBwrap(support)}` });
     else if (nestedUsernsRefused(support)) blockers.push({ id: "sandbox", text: `the sandbox isn't ready: every command a Bot runs would fail here. ${NESTED_USERNS_LINE}` });
     else if (!support.available && support.fix) blockers.push({ id: "sandbox", text: `the sandbox isn't ready: this computer's AppArmor blocks it. Run \`${support.fix.command}\` once (it lets only OpenBots' own sandbox tool through), then \`openbots setup\`` });
+    else if (support.timedOut === true) blockers.push({ id: "sandbox", text: "Bots' commands weren't checked in time (this computer may be busy): `openbots setup` checks again" });
     else if (!support.available) blockers.push({ id: "sandbox", text: `the sandbox isn't ready (${support.missing.join(", ")}): ${fix}` });
   }
   // A Mac without Apple's command line tools: a Bot's git and python3 fail (macDevTools.mjs).

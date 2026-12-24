@@ -678,7 +678,8 @@ export function ChatView(props: {
   // A picked job goes out as the owner's own first message, through the composer's send.
   const sendFirstRunJob = useCallback((text: string) => onSend(text, { alternate: false, images: [] }), [onSend]);
   const focusComposer = useCallback(() => composer.current?.focus(), []);
-  const firstRun = useFirstRun({ record: props.isBot && sideChat === null ? botRecord : null, threadId, send: sendFirstRunJob, focusComposer });
+  const replied = chat === null || chat === undefined ? null : chat.runs.some((run) => run.status === "completed");
+  const firstRun = useFirstRun({ record: props.isBot && sideChat === null ? botRecord : null, threadId, send: sendFirstRunJob, focusComposer, replied });
   const firstRunContext = firstRun.context;
   const firstRunEnd = firstRun.end;
   useLayoutEffect(() => {
