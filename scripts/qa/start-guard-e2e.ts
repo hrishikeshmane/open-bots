@@ -357,20 +357,31 @@ const saidSince = (state: string, from: number): ReadonlyArray<string> =>
 const timedSince = (state: string, from: number): ReadonlyArray<string> => readText(path.join(state, "logs", "supervisor.log")).slice(from).split("\n").filter(Boolean).map((line) => line.slice(0, 240));
 
 async function killedAtWork(state: string): Promise<void> {
-  const up = await openbots(state, ["start", "--no-web", ...PORTS]);
-  if (up.code !== 0) throw new Error(`OpenBots did not start: ${up.out}${up.err}`);
+  // Looked for from before `start` returns: the launcher makes this session once, some seconds after it
+  // is up, and a `start` that takes longer would return when it is over.
+  const start: { up: Awaited<ReturnType<typeof openbots>> | null; at: number } = { up: null, at: 0 };
+  const starting = openbots(state, ["start", "--no-web", ...PORTS]).then((up) => Object.assign(start, { up, at: Date.now() }));
+  const failed = () => start.up !== null && start.up.code !== 0;
+  const notStarted = () => new Error(`OpenBots did not start: ${start.up?.out}${start.up?.err}`);
   // The run of the server's CLI that makes that session: a child of this state's supervisor.
   const making = () => {
     const supervisor = [...(spawned.get(state)?.keys() ?? [])].at(-1);
     return readText(`/proc/${supervisor}/task/${supervisor}/children`).split(" ").filter(Boolean).map(Number).find((pid) => commandOf(pid).includes("openbots-providers")) ?? null;
   };
-  const cli = await until("the launcher to make its short session", making, 60_000);
+  let cli = making();
+  for (; cli === null; await sleep(50), cli = making()) {
+    if (failed()) throw notStarted();
+    if (start.up !== null && Date.now() > start.at + 60_000) throw new Error("timed out waiting for the launcher to make its short session");
+  }
   while (fs.existsSync(`/proc/${cli}`)) await sleep(2);
   const from = readText(path.join(state, "logs", "supervisor.log")).length;
   const server = serverOf(state);
   if (server === null) throw new Error("no server of this state is recorded");
   signalEach([server], "SIGKILL");
   await until("the server to start again", () => saidSince(state, from).some((line) => line.startsWith("server started")) || null, 30_000);
+  // Killed before `start` was done, it waits for the server that comes back.
+  await starting;
+  if (failed()) throw notStarted();
   await sleep(8_000);
   const said = saidSince(state, from);
   check("working: the log says no failure to revoke", !said.some((line) => /could not be revoked|before its old session/.test(line)), timedSince(state, from));
