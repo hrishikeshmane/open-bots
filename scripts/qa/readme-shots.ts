@@ -55,7 +55,7 @@ import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
 import { writeExecutorConfig } from "../../apps/openbots/src/control/executor.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { startFakeExecutorHttp } from "./fake-executor-http.mjs";
-import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
+import { findNativeClaude, launcherClaudePath, nativeClaudeBin } from "../lib/nativeClaude.mjs";
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -396,7 +396,8 @@ if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools
 // threadUsage keeps only numeric tokens), so without it the room pauses after two turns, before its shot.
 // `claude` is the native binary itself (nativeClaudeBin refuses otherwise): never a wrapper on PATH.
 const claudeBin = nativeClaudeBin(native.path, path.join(scratch, "claude-bin"), `${bin}:${systemPath}`);
-const devEnv = { ...baseEnv(), ...STUB_ENV, PATH: `${bin}:${claudeBin}:${systemPath}`, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW: "1000", OPEN_BOTS_DEV_DIR: devState, OPEN_BOTS_WEBPUSH_TEST_SERVICE: pushOrigin, OPEN_BOTS_SERVER_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web };
+// OPEN_BOTS_CLAUDE_SETTINGS: none, so no provider setting of this computer's owner reaches the Bots (a look would write it in).
+const devEnv = { ...baseEnv(), ...STUB_ENV, PATH: `${bin}:${claudeBin}:${systemPath}`, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW: "1000", OPEN_BOTS_DEV_DIR: devState, OPEN_BOTS_CLAUDE_SETTINGS: path.join(scratch, "no-claude-settings.json"), OPEN_BOTS_WEBPUSH_TEST_SERVICE: pushOrigin, OPEN_BOTS_SERVER_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web };
 const prodState = path.join(scratch, "prod");
 fs.mkdirSync(prodState, { mode: 0o700 });
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(prodState, "tools"), { recursive: true });
@@ -408,6 +409,17 @@ const prod = (...args: Array<string>) => launcher(prodEnv, ...args);
 const pairLink = (text: string) => /open: (\S+)/.exec(text)?.[1] ?? null;
 const t3Url = `http://127.0.0.1:${ports.t3}`;
 const t3 = (...scopes: Array<string>) => ({ url: t3Url, token: (JSON.parse(dev("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token });
+/**
+ * How often the launcher's looks wrote claude-bots (its log says it once the write is done). A look rewrites an
+ * instance that isn't as the launcher wants it; the server then ends its turns, and until it is probed again a new Bot gets another provider.
+ */
+const launcherWrites = () => {
+  try {
+    return fs.readFileSync(path.join(devState, "logs", "supervisor.log"), "utf8").split("\n").filter((line) => /providers: (registered|updated) claude-bots/.test(line)).length;
+  } catch {
+    return 0;
+  }
+};
 const operate = () => t3("orchestration:operate", "orchestration:read");
 
 type Chrome = { send: (method: string, params?: Record<string, unknown>) => Promise<unknown>; newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void };
@@ -469,6 +481,8 @@ try {
     // Settings › General › Your name: the owner row shows a person, not the computer's name.
     const named = await control.owner.set(OWNER);
     if (!named.ok) throw new Error(`owner: ${named.error}`);
+    // The launcher's first look registers claude-bots itself: its write must not land on the registration below.
+    await until("the launcher's first look registered claude-bots", async () => launcherWrites(), (writes) => writes > 0, 100_000);
     const ensured = await control.ensureBotsProvider();
     if (!ensured.ok) throw new Error(`ensure: ${ensured.error}`);
     const settingsFile = path.join(ensured.value.configDir, "settings.json");
@@ -478,7 +492,7 @@ try {
     fs.writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
     const info = await control.ensureBotsProvider();
     if (!info.ok) throw new Error(`ensure: ${info.error}`);
-    const environment = [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: `${nativeClaudeBin(native.path, claudeBin, entry.value)}:${entry.value}` } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
+    const environment = [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: launcherClaudePath(native.path!, entry.value) } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
     await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.upsertProviderInstance("claude-bots", botsProviderInstanceConfig(info.value.configDir, environment, true)));
     await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.refreshProvider("claude-bots"));
     say(`bots models: ${JSON.stringify(info.value.models)}`);
@@ -542,7 +556,8 @@ try {
       states[slug] = state;
       say(`${slug}: ${state.providerInstanceId}/${state.model}, home ${state.homeThreadId}`);
     }
-    if (states["chief-of-staff"]!.providerInstanceId !== "claude-bots") throw new Error("the create form picked another provider than claude-bots");
+    const elsewhere = TEMPLATES.filter((slug) => states[slug]!.providerInstanceId !== "claude-bots");
+    if (elsewhere.length > 0) throw new Error(`the create form picked another provider than claude-bots for ${elsewhere.join(", ")} (the launcher wrote claude-bots ${launcherWrites()} times)`);
     // Chief of Staff and Inbox Triage on "Ask first" (Settings › Permissions), so a file change and a
     // command each wait on a card; the others keep the default (only important things ask).
     for (const slug of ["chief-of-staff", "inbox-triage"]) {

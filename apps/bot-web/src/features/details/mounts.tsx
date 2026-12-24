@@ -13,9 +13,9 @@ import { CopyIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
-import { decodeBotFallback, type BotFallback } from "@open-bots/bot-kit/fallback";
+import type { BotFallback } from "@open-bots/bot-kit/fallback";
 
-import { lastBotRecord, modelOf, setFallbackBySlug, switchBotModel, useBotRecord } from "../../lib/bots";
+import { pickFallback, pickModel, useBotRecord, useShownFallback, useShownModel } from "../../lib/bots";
 import { toast } from "../../lib/toast";
 import { useShell } from "../../app/shell/ShellContext";
 import { botChatOfPath } from "../../lib/presence";
@@ -29,7 +29,8 @@ import type { DetailsBot } from "./useDetailsBot";
 /**
  * The Details › Model row's picker (S4's BotModelPicker, §5): This Bot writes the Bot's model through
  * the chat's own model switch (`switchBotModel`: bot.json and BotState, as the edit form's Save);
- * Every Bot is the picker's own.
+ * Every Bot is the picker's own. A pick shows at once and is saved behind (`pickModel`,
+ * `pickFallback`: lib/bots/picks.ts); a failed save puts the old one back and says so.
  */
 function PanelModelPicker(props: { readonly bot: DetailsBot; readonly role?: "model" | "fallback" }) {
   const { bot } = props;
@@ -38,19 +39,18 @@ function PanelModelPicker(props: { readonly bot: DetailsBot; readonly role?: "mo
   const phone = useIsPhoneCredential();
   const onChange = (model: ModelRef) => {
     const control = launcherControlClient();
-    const current = lastBotRecord(bot.slug)?.record ?? record;
-    if (current === null || control === null) return;
-    void switchBotModel({ environmentId: bot.environmentId, control, record: current, model, driver: providers.driverOf(model.instanceId) }).then((result) => {
+    if (control === null) return;
+    void pickModel({ environmentId: bot.environmentId, control, slug: bot.slug, model, driver: providers.driverOf(model.instanceId) }).then((result) => {
       if (!result.ok) toast({ type: "error", title: "Couldn't change its model", description: result.error });
     });
   };
-  const own = record === null ? bot.model : (modelOf(record) ?? bot.model);
+  const own = useShownModel(bot.environmentId, bot.slug, record) ?? bot.model;
+  const fallback = useShownFallback(bot.environmentId, bot.slug, record, own);
   if (props.role === "fallback") {
-    const fallback = decodeBotFallback(record?.state?.fallback, own);
     const onFallback = (next: BotFallback) => {
       const control = launcherControlClient();
       if (control === null) return;
-      void setFallbackBySlug(control, bot.slug, next.kind === "list" ? { kind: "list", models: next.models } : null).then((result) => {
+      void pickFallback({ environmentId: bot.environmentId, control, slug: bot.slug, fallback: next }).then((result) => {
         if (!result.ok) toast({ type: "error", title: "Couldn't change its fallback", description: result.error });
       });
     };

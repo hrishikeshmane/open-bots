@@ -5,7 +5,7 @@
  * same Bots in the real palette (the `worst-case.rows` source, this page only). Buttons do nothing.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { createBotFeedDeriver, splitDecisions, type BotFeedRow } from "@open-bots/bot-kit/chat";
+import { createBotFeedDeriver, splitDecisions } from "@open-bots/bot-kit/chat";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 
@@ -14,6 +14,7 @@ import { t3 } from "../../connection/client";
 import { useActiveEnvironment } from "../../connection/hooks";
 import { ChatHeader } from "../chat/ChatHeader";
 import { DecisionDock } from "../chat/DecisionDock";
+import { standInController } from "../chat/dev/standIn";
 import { Feed } from "../chat/Feed";
 import type { FeedActions } from "../chat/FeedRow";
 import type { MessageActions } from "../chat/MessageRows";
@@ -21,27 +22,8 @@ import { FileRows } from "../files/FileRows";
 import { DesktopRoster, PhoneHome } from "../roster/RosterSection";
 import { DeviceRow, deviceTitles } from "../settings/DevicesSettings";
 import { Row, Section, SwitchRow } from "../settings/rows";
-import { CHAT_NOW, chatView, DATA_MODES, devices, files, fixtureRoster, headerBots, MODE_LABELS, parseMode, settingsRows, type DataMode } from "./fixtures";
+import { CHAT_NOW, chatView, DATA_MODES, devices, files, fixtureRoster, headerBots, held, MODE_LABELS, parseMode, settingsRows, type DataMode } from "./fixtures";
 
-const noop = async () => null;
-const controllerFor = (rows: ReadonlyArray<BotFeedRow>) =>
-  ({
-    rows,
-    chat: { history: { hasMore: false, loading: false, error: null }, sync: { status: "live", error: null } },
-    respond: noop,
-    answer: noop,
-    dismiss: noop,
-    answerSecret: noop,
-    toggleRun: () => {},
-    loadWork: async () => null,
-    retryLocal: () => {},
-    sentAt: null,
-    sentHere: new Set<string>(),
-    fullFetch: new Map(),
-    retryFullInput: () => {},
-    stop: noop,
-    loadEarlier: async () => "noop",
-  }) as never;
 const feedActions: FeedActions = { onEditDraft: () => {}, onRetryRun: () => {} };
 const messageActions = (phone: boolean): MessageActions => ({
   environmentId: "dev",
@@ -114,7 +96,9 @@ export function WorstCasePage() {
   };
   const roster = useMemo(() => fixtureRoster(mode), [mode]);
   const deriver = useMemo(() => createBotFeedDeriver(), []);
-  const rows = useMemo(() => deriver(chatView(mode), { expandedRunIds: new Set(), now: CHAT_NOW, locale: "en-US", timeZone: "UTC" }), [deriver, mode]);
+  const chat = useMemo(() => chatView(mode), [mode]);
+  const rows = useMemo(() => deriver(chat, { expandedRunIds: new Set(), now: CHAT_NOW, locale: "en-US", timeZone: "UTC" }), [deriver, chat]);
+  const controller = useMemo(() => standInController(chat, rows, held), [chat, rows]);
   // As the chat splits them: what waits on you goes to the dock, the rest stays in the feed.
   const decisions = useMemo(() => splitDecisions(rows, () => false), [rows]);
   const bot = { name: "Worst case", shape: "drop", color: "#7c6cf2" };
@@ -144,13 +128,13 @@ export function WorstCasePage() {
         </Surface>
         <Surface id="chat" title="Chat">
           <div className="relative flex h-[760px] min-h-0 flex-col overflow-hidden rounded-xl bg-canvas" data-bot-scope="" data-bubbles="plain" data-chat-ready="" style={{ "--bot": bot.color } as CSSProperties}>
-            <Feed actions={feedActions} bot={bot} bottomInset={24} controller={controllerFor(rows)} rows={decisions.feed} empty={<p className="p-6 text-sm text-muted-foreground">No messages yet.</p>} environmentId={"dev" as never} messageActions={messageActions(phone)} />
+            <Feed actions={feedActions} bot={bot} bottomInset={24} controller={controller} rows={decisions.feed} empty={<p className="p-6 text-sm text-muted-foreground">No messages yet.</p>} environmentId={"dev" as never} messageActions={messageActions(phone)} />
           </div>
         </Surface>
         <Surface id="dock" title={`Decisions dock · ${decisions.dock.length}`}>
           <div className="mx-auto flex w-full max-w-[768px] flex-col">
             <div className="flex flex-col">
-              <DecisionDock actions={feedActions} bot={bot} controller={controllerFor(rows)} drafts={null} environmentId={"dev" as never} phone={phone} rows={decisions.dock} threadId="worst-case" />
+              <DecisionDock actions={feedActions} bot={bot} controller={controller} drafts={null} environmentId={"dev" as never} phone={phone} rows={decisions.dock} threadId="worst-case" />
             </div>
           </div>
         </Surface>

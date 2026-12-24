@@ -34,6 +34,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { searchSettings, SETTINGS_ROWS, settingsTarget } from "../../apps/bot-web/src/features/settings/sections.ts";
 import { launchChrome, socketCensus } from "./cdp.mjs";
+import { pastMidnight } from "./midnight.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -704,6 +705,8 @@ try {
   const settingsFile = path.join(state, "t3home", "userdata", "settings.json");
   const pinnedLog = path.join(state, "control", "pinned-off.json");
   const server = () => JSON.parse(fs.readFileSync(settingsFile, "utf8")) as Record<string, unknown>;
+  // Turned back off and read as "today at 9:17 PM" in one day.
+  await pastMidnight(3 * 60_000);
   // As T3's own settings page would: guest sharing on.
   fs.writeFileSync(settingsFile, `${JSON.stringify({ ...server(), guestSharingEnabled: true }, null, 2)}\n`);
   const flippedAt = Date.now();

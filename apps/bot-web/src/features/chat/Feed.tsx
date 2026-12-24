@@ -30,7 +30,7 @@ import { copyWithSpeakers } from "./copyTranscript";
 import { rowSpacing } from "./spacing";
 import type { ChatController } from "./useChat";
 
-import { type FeedActions, type DraftDestinationContext, NO_FETCH, FeedRowView } from "./FeedRow";
+import { type FeedActions, type DraftDestinationContext, NO_FETCH, FeedRowView, type RowController } from "./FeedRow";
 const BOTTOM_SLACK_PX = 48;
 /** Away from the bottom this long before the jump pill shows (T3's delay): a nudge never flashes it. */
 const JUMP_PILL_DELAY_MS = 150;
@@ -94,11 +94,14 @@ export interface FeedHandle {
   readonly rows: () => ReadonlyArray<{ readonly key: string; readonly filled: boolean }>;
 }
 
+/** What the feed reads of the chat's controller (a dev page's stand-in gives exactly this). */
+export type FeedController = RowController & Pick<ChatController, "rows" | "chat" | "sentAt" | "sentHere" | "fullFetch" | "ruleOffers" | "loadEarlier">;
+
 export function Feed(props: {
   /** Filled while mounted (the find bar). */
   readonly handle?: RefObject<FeedHandle | null> | undefined;
   readonly environmentId: EnvironmentId;
-  readonly controller: ChatController;
+  readonly controller: FeedController;
   readonly bot: BotIdentity;
   readonly actions: FeedActions;
   /** Space reserved under the last row for the floating composer. */
@@ -411,8 +414,9 @@ export function Feed(props: {
     remember();
   }, [takeGlide, glideFrom, remember]);
 
-  // The pill never covers a card's buttons or its accounts (jumpPill.ts): while one is under it,
-  // it steps aside (fades, takes no taps) until the next scroll moves it clear.
+  // The pill never covers a card's buttons or its accounts, nor the docked card (jumpPill.ts): while
+  // one is under it, it steps aside (fades, takes no taps) until a scroll, or the composer's or the
+  // view's new height, leaves it clear.
   const jumpPill = useRef<HTMLDivElement>(null);
   const [jumpAside, setJumpAside] = useState(false);
   const checkUnderJump = useCallback(() => {
@@ -454,8 +458,16 @@ export function Feed(props: {
     [],
   );
   useLayoutEffect(() => {
-    if (showJump) checkUnderJump();
-  }, [showJump, checkUnderJump]);
+    if (!showJump) return;
+    checkUnderJump();
+    // The box the pill hangs in, not the scroller: that one never gets shorter than its own padding,
+    // which a tall docked card makes taller than a short screen.
+    const box = jumpPill.current?.parentElement;
+    if (!box) return;
+    const observer = new ResizeObserver(checkUnderJump);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [showJump, checkUnderJump, props.bottomInset]);
 
   // Rows that arrive while you watch rise or fade in (rowMotion.ts). The baseline is the first
   // live commit, so nothing animates on first render, from the cache or after a reconnect;
@@ -772,10 +784,11 @@ export function Feed(props: {
         // primitive per element: a transition-opacity beside enter-rise-lg replaced its rise,
         // MOTION-REVIEW F16). Centred with auto margins, which also holds in RTL.
         // Above the composer, but never above the feed's own top (a tall card docked on a short
-        // screen, a large text size): --jump-room is the pill's height and a gap, and on a phone
-        // the floating header's room too (the feed's top padding).
+        // screen, a large text size): --jump-room is the pill's height and the header's room. The
+        // desktop header lies 1.5rem over the feed and its name's 44px finger area ends 1rem in, so
+        // a finger's 2.75rem pill starts there; a phone's header floats over the feed's top padding.
         <div
-          className="absolute inset-x-0 z-10 mx-auto w-fit enter-rise-lg [--jump-room:3.25rem] max-md:[--jump-room:calc(env(safe-area-inset-top)+80px+3.25rem)]"
+          className="absolute inset-x-0 z-10 mx-auto w-fit enter-rise-lg [--jump-room:3.25rem] finger:[--jump-room:3.75rem] max-md:[--jump-room:calc(env(safe-area-inset-top)+80px+3.25rem)]"
           data-aside={jumpAside || undefined}
           ref={jumpPill}
           style={{ bottom: `min(calc(${props.bottomInset + 12}px + var(--safe-bottom, 0px)), calc(100% - var(--jump-room)))` }}

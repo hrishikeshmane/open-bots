@@ -102,13 +102,50 @@ export function calmSurfaces({ homes, sideChat, roomSlug, idle, web, t3, control
   // What a shot changed that its `after` puts back: the cut uploads, an offline page, the extra group chats.
   let uncut: (() => Promise<void>) | null = null;
   let offline: Page | null = null;
+  let crowd: Page | null = null;
   const extraRooms: Array<string> = [];
   const SURFACES: ReadonlyArray<Surface> = [
     { name: "home", path: "/", ready: (width) => (width < 768 ? ["[data-testid=roster-row]", "[data-testid=roster]", "[data-testid=home]"] : ["[data-testid=composer-input]", "[data-testid=home-empty]", "[data-testid=main-pane]"]) },
     { name: "chat", path: homes[INBOX] ? `/bots/${INBOX}` : null, ready: () => CHAT_READY },
     { name: "chat-approval", path: homes[RESEARCH] ? `/bots/${RESEARCH}` : null, ready: () => ["[data-testid=approval-card]", "[data-testid=decision-dock]", ...CHAT_READY] },
     { name: "chat-question", path: homes[EXPENSE] ? `/bots/${EXPENSE}` : null, ready: () => ["[data-testid=question-card]", "[data-testid=decision-dock]", ...CHAT_READY] },
+    {
+      // The same chat read up from its newest row: the jump pill between the header and the docked card.
+      // An open at the "New" line shows it too, but only at the first shape to open the chat.
+      name: "chat-question-up",
+      path: homes[EXPENSE] ? `/bots/${EXPENSE}` : null,
+      ready: () => ["[data-testid=question-card]", "[data-testid=decision-dock]", ...CHAT_READY],
+      prepare: async (page, _width, notes) => {
+        await page.evaluate("(document.querySelector('[data-testid=chat-feed]')?.scrollTo({ top: 0, behavior: 'instant' }), 'noop')");
+        return opened(page, notes, ["[data-testid=jump-to-latest]"], "the jump pill");
+      },
+    },
     { name: "handoff", path: homes[CHIEF] ? `/bots/${CHIEF}` : null, ready: () => ["[data-testid=handoff-card]", "[data-testid=decision-dock]", ...CHAT_READY] },
+    {
+      // A line above the chat ("Some updates come late in this tab") with a tall card docked: the card has
+      // that much less room, and stays under the header. The line comes as in real life: another tab of this
+      // browser holds every place a tab can have for the launcher's stream (connection/launcherPlaces.ts).
+      name: "handoff-under-line",
+      path: homes[CHIEF] ? `/bots/${CHIEF}` : null,
+      ready: () => ["[data-testid=handoff-card]", "[data-testid=decision-dock]", ...CHAT_READY],
+      prepare: async (page, _width, notes) => {
+        const place = (await until("this tab's place", () => page.evaluate("navigator.locks.query().then((all) => all.held.map((lock) => lock.name).find((name) => /^openbots:launcher-place:\\d+:\\d$/.test(name)) ?? null)"), (name) => name !== null, 10_000).catch(() => null)) as string | null;
+        if (place === null) {
+          notes.push("this tab never took a place");
+          return false;
+        }
+        crowd = await chrome!.newPage({ width: 800, height: 600 });
+        await crowd.goto(`${web}/manifest.webmanifest`);
+        await crowd.evaluate(`Promise.all([0, 1, 2, 3].map((at) => new Promise((taken) => void navigator.locks.request(${JSON.stringify(place.replace(/\d$/, ""))} + at, { steal: true }, () => (taken(), new Promise(() => {}))).catch(() => undefined)))).then(() => "noop")`);
+        await page.goto(`${web}/bots/${CHIEF}`);
+        const card = await opened(page, notes, ["[data-testid=handoff-card]"], "the handoff card");
+        return (await opened(page, notes, ["[data-testid=live-updates-notice]"], "the line above the chat")) && card;
+      },
+      after: async () => {
+        await crowd?.close().catch(() => undefined);
+        crowd = null;
+      },
+    },
     {
       name: "composer-focus",
       path: homes[INBOX] ? `/bots/${INBOX}` : null,

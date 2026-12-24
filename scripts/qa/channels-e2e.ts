@@ -47,6 +47,7 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { startSlackStub } from "./stubs/slack.mjs";
+import { pastMidnight } from "./midnight.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -170,6 +171,8 @@ const chatOf = async (threadId: string) => withT3Script(t3(), (client) => client
 const deliveries = async (threadId: string) => (await chatOf(threadId)).items.filter((item) => item.kind === "user").filter((item) => /^<channel-[0-9a-f]{8} /.test(item.text));
 
 try {
+  // The daily cap below counts the turns from here on: one day's.
+  await pastMidnight(5 * 60_000);
   const bot = await makeBot("ana", "Ana");
 
   // ---- connect ----------------------------------------------------------------------------------

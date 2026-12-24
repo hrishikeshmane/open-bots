@@ -18,6 +18,7 @@ import { useBotHandoffs } from "../handoffs";
 import { makeChatActions } from "./chatsCore";
 import { lastBotRecord, refreshBotDirectory, useBotRecord } from "./directory";
 import type { ActionResult } from "./lifecycleCore";
+import { modelPickLanded } from "./pickHolds";
 import { markChatRenamed, wasChatRenamed } from "./renamedChats";
 
 const actions = makeChatActions({
@@ -170,9 +171,13 @@ const botFor = lastBotRecord;
 export async function startBotChat(slug: string, existingTitles: ReadonlyArray<string>, options: { readonly model?: ModelRef } = {}): Promise<ActionResult<{ readonly threadId: string }>> {
   const control = launcherControlClient();
   if (control === null) return noControl();
+  const environmentId = botFor(slug)?.environmentId;
+  // A model picked a moment ago lands first: the new chat starts on what the Bot's pill says.
+  const picked = environmentId === undefined ? null : await modelPickLanded(environmentId, slug);
   const known = botFor(slug);
   if (known === null) return { ok: false, error: `No Bot called “${slug}” on this server.` };
-  return actions.createChat({ environmentId: known.environmentId, control, record: known.record, title: nextChatTitle(existingTitles), ...(options.model ? { model: options.model } : {}) });
+  const model = options.model ?? picked;
+  return actions.createChat({ environmentId: known.environmentId, control, record: known.record, title: nextChatTitle(existingTitles), ...(model ? { model } : {}) });
 }
 
 /** The owner's Rename: the chat keeps that name, and never takes one from its first message. */

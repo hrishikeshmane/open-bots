@@ -42,6 +42,7 @@ import { routineRunOutcomes } from "../../packages/bot-kit/src/routines/runs.ts"
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { resolveT3 } from "../../apps/openbots/src/runtime.mjs";
+import { pastMidnight } from "./midnight.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -146,6 +147,9 @@ try {
       return runs.find((run) => run.routineId === routineId && run.settled && Date.parse(run.firedAt ?? "") >= after - 1_000) ?? null;
     });
 
+  // The day's counts from here to the browser's reads: the runs by hand, the two automatic ones and the
+  // limit's pause (which midnight lifts) are one day's.
+  await pastMidnight(6 * 60_000);
   // ---- 2. three runs, by hand ------------------------------------------------------------------
   const morning = await upsert({ title: "Morning scan", prompt: script([{ think: "Checking the inbox for anything new." }, { read: "MEMORY.md", output: "(no open loops)" }, { say: "NO_REPLY" }]), enabled: true, schedule: { type: "daily", timeOfDay: "07:30", weekdays: [1, 2, 3, 4, 5] } });
   const gmail = await upsert({ title: "Gmail check", prompt: script([{ say: "[ROUTINE_FAILURE] Gmail is disconnected\n\nI couldn't read your inbox: reconnect Gmail in Connect apps." }]), enabled: false, schedule: { type: "daily", timeOfDay: "08:00" } });

@@ -49,6 +49,7 @@ import { writeExecutorConfig } from "../../apps/openbots/src/control/executor.mj
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { launchChrome } from "./cdp.mjs";
 import { startFakeExecutorHttp } from "./fake-executor-http.mjs";
+import { pastMidnight } from "./midnight.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -323,6 +324,8 @@ async function main() {
     await sleep(8_000);
     check("cursor: the issue that was there before never ran", (await routineRow())?.runCount === 0);
 
+    // The run made here is counted under "today" below.
+    await pastMidnight(3 * 60_000);
     // ---- match: one new matching issue, one run --------------------------------------------------
     stack.fake.appendEvent("github", githubIssue({ number: 2, repo: "o/r", title: "Crash on start", labels: ["bug"] }));
     const deadline = Date.now() + 40_000;

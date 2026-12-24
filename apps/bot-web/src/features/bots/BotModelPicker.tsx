@@ -21,7 +21,7 @@ import { ChevronDownIcon } from "lucide-react";
 import { useMemo, useState, type ReactElement } from "react";
 
 import { launcherControlClient } from "../../connection/control";
-import { botName as nameOfBot, modelOf, switchBotModel, useBotDirectory } from "../../lib/bots";
+import { botName as nameOfBot, holdModelPick, lastBotRecord, useBotDirectory, useShownModels } from "../../lib/bots";
 import { providerSignIn } from "../../lib/desktop";
 import { writePrefs } from "../../lib/prefs";
 import { useSignInProbe } from "../onboarding/ClaudeSignIn";
@@ -70,19 +70,25 @@ export function BotModelPicker(props: BotModelPickerProps) {
   const effort = model?.effort ?? null;
 
   const scopes = props.scopes ?? (props.slug != null);
-  const bots = directory.records.map((record) => ({ slug: record.slug, model: modelOf(record) }));
+  const bots = useShownModels(directory.environmentId, directory.records);
 
   const everyBot = async (plan: ModelChoicePlan) => {
     setConfirm(null);
     setOpen(false);
     props.onChange(plan.bot);
     const control = launcherControlClient();
+    const { environmentId } = directory;
+    // Every follower shows the new model now; each is saved in its turn (or when a message to it waits).
+    const moves = new Map(
+      control === null || environmentId === null
+        ? []
+        : plan.followers.filter((slug) => lastBotRecord(slug) !== null).map((slug) => [slug, holdModelPick({ environmentId, control, slug, model: plan.bot, driver: providers.driverOf(plan.bot.instanceId) })] as const),
+    );
     const failed = await applyEveryBot(plan, {
       writeStartingModel: (starting) => writePrefs({ defaultModel: starting }),
-      moveBot: async (slug, next) => {
-        const record = directory.records.find((candidate) => candidate.slug === slug);
-        if (!record || directory.environmentId === null || control === null) return { ok: false, error: "Connect this browser again to move it." };
-        const moved = await switchBotModel({ environmentId: directory.environmentId, control, record, model: next, driver: providers.driverOf(next.instanceId) });
+      moveBot: async (slug) => {
+        const moved = await moves.get(slug)?.run();
+        if (moved === undefined) return { ok: false, error: "Connect this browser again to move it." };
         return moved.ok ? { ok: true } : moved;
       },
     });

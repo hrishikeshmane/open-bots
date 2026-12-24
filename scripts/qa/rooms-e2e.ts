@@ -51,6 +51,7 @@ import * as Bots from "../../apps/openbots/src/control/bots.mjs";
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
 import { addRule } from "../../apps/openbots/src/control/rules.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
+import { pastMidnight } from "./midnight.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -443,6 +444,8 @@ try {
   );
   check("9: the room's log and state are in the control dir (denied to every Bot), not beside the seats", fs.existsSync(path.join(scratch, "control", "rooms", slug, "state.json")) && fs.readdirSync(seatRoot).every((name) => ["chief", "writer", "editor"].includes(name)));
 
+  // The room's spend is a day's, and the budgets of step 7 are set around what steps 1 to 6 spent: one day's.
+  await pastMidnight(7 * 60_000);
   // ---- 1. the lead answers ---------------------------------------------------------------------------
   const m1 = await post(slug, "What should we ship first?");
   check("1: the owner's message is taken", m1.result.ok, m1.result);
