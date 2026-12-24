@@ -293,18 +293,20 @@ const thaw = () => {
   frozen = false;
   return sudo(["fsfreeze", "--unfreeze", held]).status === 0;
 };
-/** The threads of `pid` as root sees them: `{ state, open }` (open: whether it has the chats' database open). */
+/** The threads of `pid` as root sees them: `{ state, files }` (files: what of the user's, or of the frozen filesystem, it has open). */
 function threadsOf(pid) {
-  const listed = sudo(["sh", "-c", 'for t in /proc/"$1"/task/*; do s=$(sed "s/^.*) //" "$t/stat" 2>/dev/null | cut -d" " -f1); [ -n "$s" ] && { ls -l "$t/fd" 2>/dev/null | grep -q statev2.sqlite && echo "$s open" || echo "$s"; }; done; true', "sh", String(pid)], { quiet: true });
-  return listed.stdout.split("\n").filter(Boolean).map((line) => ({ state: line[0], open: line.endsWith(" open") }));
+  const listed = sudo(["sh", "-c", 'for t in /proc/"$1"/task/*; do s=$(sed "s/^.*) //" "$t/stat" 2>/dev/null | cut -d" " -f1); [ -n "$s" ] && echo "$s" $(for f in "$t"/fd/*; do readlink "$f" 2>/dev/null; done | grep -E "^($2|$3)/" | sort -u); done; true', "sh", String(pid), home, held], { quiet: true });
+  return listed.stdout.split("\n").filter(Boolean).map((line) => ({ state: line[0], files: line.split(" ").slice(1) }));
 }
+const openIn = (threads) => [...new Set(threads.flatMap((each) => each.files))];
 /** Every file, folder and link of the install with its hash, but what a stop itself may write. */
 const everyFile = () => sudo(["sh", "-c", 'cd "$1" && { find . -type f -exec sha256sum {} +; find . -type d -o -type l; } | grep -vE " ?\\./run/(stopped|left\\.json|[^/]*\\.lock)" | sort', "sh", path.join(home, ".openbots")], { quiet: true }).stdout;
 
 /**
  * A stop that fails for real. The server's log folder moves to a small filesystem of its own, which
  * is then frozen: a write to it waits in the kernel, uninterruptible, so the server's thread that
- * makes it outlives SIGKILL and the process keeps its port and its database open until the thaw.
+ * makes it outlives SIGKILL and the process stays, with the files it has open, until the thaw. (The chats'
+ * database it closes itself on SIGTERM, before that thread is waited for: seen on a runner.)
  */
 async function heldServer() {
   const t3Home = path.join(home, ".openbots", "t3");
@@ -330,11 +332,12 @@ async function heldServer() {
     }
     if (!check("[held] a thread of the real server waits in the kernel (state D)", threads.some((each) => each.state === "D"), `pid ${server}: ${threads.map((each) => each.state).join("")}`)) return;
 
+    check("[held] (witness) it has the chats' database open", openIn(threads).some((file) => file.endsWith("/statev2.sqlite")));
     const from = Date.now();
     const stopped = openbots(["stop", "--verbose"], { timeout: 600_000 });
     check("[held] openbots stop exits 1 with SERVER_NOT_STOPPED and names the server", stopped.status === 1 && /\(SERVER_NOT_STOPPED\)/.test(stopped.stderr) && new RegExp(`pid [\\d, ]*\\b${server}\\b`).test(stopped.stderr) && !/OpenBots stopped/.test(stopped.stdout), `after ${Math.round((Date.now() - from) / 1000)} s: ${lastLines(`${stopped.stdout}${stopped.stderr}`)}`);
     const after = threadsOf(server);
-    check("[held] … after SIGKILL that server is still there, with the chats' database open", after.some((each) => each.state === "D" && each.open), after.map((each) => `${each.state}${each.open ? " open" : ""}`).join(", ") || "gone");
+    check("[held] … after SIGKILL that server is still there, with files open", after.some((each) => each.state === "D" && each.files.length > 0), `threads ${after.map((each) => each.state).join("") || "none"}; open: ${openIn(after).map((file) => file.replace(home, "~").replace(held, "<frozen>")).join(", ") || "none"}`);
 
     const before = everyFile();
     check("[held] (witness) the chats are among the files compared", before.split("\n").length > 50 && /statev2\.sqlite$/m.test(before), `${before.split("\n").length} lines`);
