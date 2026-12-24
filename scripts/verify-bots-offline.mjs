@@ -170,7 +170,8 @@
 //       folder made outside the create does not load a leftover Claude memory/ (auto-memory off).
 //   (gate) with the instance's launch args (botsGate.mjs) no turn reaches the model while the Bots'
 //       settings are gone, cut, or lack a deny, the guard's hook, the mark's hook or the sandbox, nor while the
-//       gate's own state, hook or marks folder is gone; a healthy turn runs. Controls: without the gate the model is asked
+//       gate's own state, hook or marks folder is gone, whatever hooks a Bot folder's own settings turn off or bring; a healthy turn
+//       runs. Controls: without the gate the model is asked
 //       and a command runs outside the sandbox. (gate-own) a Bot cannot bring that about: every card
 //       allowed, neither a command nor a Write, Edit or Read changes or reads `claude-bots/`,
 //       `codex-bots/` or the gate's files, or leaves a mark of its own there (control: without the settings the same command deletes one).

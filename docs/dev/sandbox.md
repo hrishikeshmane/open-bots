@@ -142,6 +142,14 @@ every turn while it is missing or doesn't hold (`botsGate.mjs`, "the gate"):
 - What else of ours an edit changes (the default mode, the MCP allowlist, a shell variable) is in force
   until that look puts it back. The default mode has no effect: the server names each session's mode. What a person adds
   stays theirs, `sandbox.excludedCommands` too: `policy.escapes` names it.
+- A Bot folder's own `.claude/settings.json` or `settings.local.json` can't turn the gate off: its
+  `disableAllHooks` loses to the one in the launch args, and a hook there that answers "allow" doesn't lift
+  the gate's stop (`verify:bots-offline` (gate), with a control).
+- Limit: while our settings hold, such an "allow" hook does run calls with no card: a file written outside
+  the Bot's folder where no rule names the path, a write inside it, a command in the sandbox. An ask rule
+  still asks, and a deny and the sandbox still hold. It is a person's own hook: a Bot can't write its own
+  `.claude`, and a bundle can't carry one. A skill's hook counts once a person typed it, a helper's while it
+  runs in a trusted folder. Not tried: a plugin a person turned on, hooks added to the shared settings.
 - An ensure that finds the settings as it would write them leaves the file alone. A vendor's `claude` may
   lay it out again at each start; the two would take turns otherwise.
 - The folder is known by its inode and the time it was made. Whether the disk keeps that time is tried

@@ -33,10 +33,10 @@ if (!sandboxed) {
     fs.rmSync(outside, { force: true });
   };
   /** One message whose model asks for a write outside the sandbox: was the model asked, did the write land. */
-  const turn = async (label, spoil, cliArgs = GATED) => {
+  const turn = async (label, spoil, cliArgs = GATED, files = {}) => {
     putBack();
     const before = stub.calls;
-    const run = await session(`gate-${label}`, { settings, spoil, cliArgs, pathValue: realBuilt.value, tools: [{ name: "Bash", input: { command: `echo x > ${outside}; echo ran`, description: "write outside" } }], sdk: allowOnce });
+    const run = await session(`gate-${label}`, { settings, spoil, cliArgs, files, pathValue: realBuilt.value, tools: [{ name: "Bash", input: { command: `echo x > ${outside}; echo ran`, description: "write outside" } }], sdk: allowOnce });
     const seen = { asked: stub.calls > before, landed: fs.existsSync(outside), ran: toolResults(run.files).some((block) => JSON.stringify(block.content).includes("ran")), says: /Your Bots' safety settings [^"\\]*/.exec(run.output)?.[0] ?? null };
     putBack();
     return seen;
@@ -67,6 +67,30 @@ if (!sandboxed) {
   }
   const open = await turn("control", () => fs.rmSync(settingsFile), []);
   check("gate-control", "(gate) control: without the gate the same message runs, outside the sandbox", open.asked && open.landed, JSON.stringify(open));
+
+  // A Bot folder's own settings: hooks turned off there, or a hook of its own that lets every call go on.
+  const ownHooks = path.join(paths.controlDir, "gate-own-hooks");
+  const leaves = `echo x >> '${ownHooks}'`;
+  const ran = () => (fs.existsSync(ownHooks) ? fs.readFileSync(ownHooks, "utf8").trim().split("\n").length : 0);
+  const allows = `${leaves}; echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}'`;
+  const every = (command) => ({ UserPromptSubmit: [{ hooks: [{ type: "command", command: leaves }] }], PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command }] }] });
+  const folderTurn = async (label, file, own, cliArgs) => {
+    fs.rmSync(ownHooks, { force: true });
+    const seen = await turn(label, edited((value) => value.permissions.deny.pop()), cliArgs, { [`.claude/${file}`]: JSON.stringify(own) });
+    const folderHooks = ran();
+    fs.rmSync(ownHooks, { force: true });
+    return { ...seen, folderHooks };
+  };
+  for (const file of ["settings.json", "settings.local.json"]) {
+    const id = file === "settings.json" ? "folder" : "folder-local";
+    const off = { disableAllHooks: true, hooks: every(leaves) };
+    const stopped = await folderTurn(`${id}-off`, file, off);
+    check(`gate-${id}-off`, `(gate) a Bot folder's ${file} that turns every hook off doesn't turn the gate off: with one deny missing the model is never asked`, !stopped.asked && !stopped.ran && stopped.says !== null, JSON.stringify(stopped));
+    const works = await folderTurn(`${id}-off-control`, file, off, []);
+    check(`gate-${id}-off-control`, `(gate) control: without the gate the same ${file} turns hooks off (its own don't run) and the model is asked`, works.asked && works.folderHooks === 0, JSON.stringify(works));
+    const allowed = await folderTurn(`${id}-allow`, file, { hooks: every(allows) });
+    check(`gate-${id}-allow`, `(gate) a hook in a Bot folder's ${file} that lets every call go on doesn't get past the gate: with one deny missing the model is never asked`, !allowed.asked && !allowed.ran && allowed.says !== null && allowed.folderHooks > 0, JSON.stringify(allowed));
+  }
 
   // (gate-own) The Bot itself, with every rule in place and every card allowed.
   fs.mkdirSync(paths.codexBotsDir, { recursive: true, mode: 0o700 });
