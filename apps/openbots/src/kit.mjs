@@ -60,6 +60,8 @@ export const KIT_ENTRIES = Object.freeze({
   "t3-adapter/botsInstance": "packages/t3-adapter/src/botsInstance.ts",
   // The codex-bots instance's hardened entry (control/providerPickup.mjs registers it once Codex is found).
   "t3-adapter/codexBots": "packages/t3-adapter/src/codexBots.ts",
+  // What T3 starts a provider's CLI with (control/codexBotsConfig.mjs codexEnvironment runs the same `codex`).
+  "t3-adapter/providerEnv": "packages/t3-adapter/src/providerEnv.ts",
   // T3's QR encoder through the adapter (remote/qr.mjs: `openbots url`'s terminal QR code).
   "t3-adapter/shared/qrCode": "packages/t3-adapter/src/shared/qrCode.ts",
   // Run as its own process (Executor's connectors adapter), never imported by the launcher.

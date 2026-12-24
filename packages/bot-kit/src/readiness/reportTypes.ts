@@ -28,6 +28,8 @@ export interface ReadinessCheck {
   readonly hint: string | null;
   /** Copyable commands for the hint, in order. */
   readonly commands: ReadonlyArray<string>;
+  /** The guide's section with the steps, when the hint isn't all of them. */
+  readonly guide?: string;
   readonly action: ReadinessAction | null;
   /** Bots cannot run until this one is ok. */
   readonly blocking: boolean;

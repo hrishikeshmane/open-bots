@@ -873,7 +873,8 @@ Some installs need more than that. Each of these is read from the shell that run
 
 - `OPEN_BOTS_HOME_POINTERS` (`NAME=path,…`, each path relative to your `HOME` or absolute): more
   pointers like `AWS_CONFIG_FILE` for Bot sessions under the server's own `HOME`. One is set only
-  when its target exists and your shell doesn't set `NAME` already.
+  when its target exists and your shell doesn't set `NAME` already. A `codex` that needs one:
+  [below](#a-codex-that-looks-for-its-files-in-your-home).
 - `OPEN_BOTS_PROVIDER_ENV` (`NAME=value,…`): extra env for both Bots instances (Claude and Codex),
   for example the switches of a company's own `claude` or `codex` launcher.
 - `OPEN_BOTS_SECRET_DIRS` (`:`-separated, relative to your `HOME` or absolute): more folders that
@@ -888,6 +889,29 @@ Some installs need more than that. Each of these is read from the shell that run
   uses the newest version beside it (versions compared as numbers), else the one the wrapper
   runs, and `openbots status` prints `Codex: using 0.166.0 (the configured 0.165.0 is gone)`, or,
   with none found, the setting to fix. OpenBots never rewrites it.
+
+### A codex that looks for its files in your home
+
+If the `codex` on your `PATH` is a wrapper (a script or a small program that starts the real Codex),
+it may look for its own files through `$HOME`. Codex Bots run it with OpenBots' own `HOME`, where
+those files aren't, so it can't start. **Settings › Models and usage**, the **Codex** row, then says
+"Codex can't start", with the wrapper's own words, and no Codex Bot runs until it does. Claude Bots
+are not affected.
+
+1. Find the variable your wrapper takes its folder from. Its help or its script says it: a line like
+   `${CORP_TOOL_HOME:-$HOME/.corp-tool}` means `CORP_TOOL_HOME`, and the folder is `.corp-tool`.
+2. Add it to `config/host.env` ([Settings for this machine](#settings-for-this-machine)), the folder
+   relative to your home or absolute:
+
+   ```sh
+   OPEN_BOTS_HOME_POINTERS=CORP_TOOL_HOME=.corp-tool
+   ```
+
+3. `openbots restart`, then **Re-check** on the **Codex** row.
+
+A wrapper with no such variable, that only ever looks in `$HOME`, can't be pointed: put the real
+`codex` ahead of it on the `PATH` that `openbots start` runs with, or turn OpenBots' own `HOME` off
+(above).
 
 ### Settings for this machine
 

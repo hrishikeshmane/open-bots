@@ -6,7 +6,7 @@
 // the binary only when the stat changed.
 import { resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { controlPaths } from "../apps/openbots/src/control/config.mjs";
-import { resolveCodex } from "../apps/openbots/src/control/codexBotsConfig.mjs";
+import { codexEnvironment, resolveCodex } from "../apps/openbots/src/control/codexBotsConfig.mjs";
 import { codexVerifyStatus } from "../apps/openbots/src/control/codexVerify.mjs";
 
 const strict = process.argv.includes("--strict");
@@ -20,7 +20,7 @@ for (const dev of [true, false]) {
   const paths = controlPaths(layout);
   // With the `$HOME` the instance runs with (the dedicated one), as the launcher resolves it.
   const codex = resolveCodex(process.env.PATH ?? "", { home: paths.serverHome });
-  const status = codexVerifyStatus(paths.controlDir, codex);
+  const status = codexVerifyStatus(paths.controlDir, codex, { environment: codexEnvironment(paths, { pastStop: true }) });
   if (status.stamp === null && status.state === "unverified" && dev === false) continue; // no prod install here
   const where = dev ? "dev" : "prod";
   if (status.state === "verified") console.log(`[openbots] codex (${where}): ${status.binary} passed the offline suite (${status.stamp?.codexVersion ?? "?"}, ${status.stamp?.passedAt ?? "?"})`);

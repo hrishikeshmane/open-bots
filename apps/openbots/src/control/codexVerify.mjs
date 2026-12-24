@@ -16,7 +16,6 @@ import { childAnswer } from "./childAnswer.mjs";
 import { codexTooOld, codexVersionNumber } from "./codexFloor.mjs";
 import { nativeBinaryProblem, nativeResolveNote, resolveNativeBinary, wrappedNativeBinary } from "../paths.mjs";
 import { SYSTEM_PATH_DIRS } from "./sandbox.mjs";
-import { providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
 
 /**
  * The command that stamps this state root's Codex (scripts/verify-codex-bots-offline.mjs, run in a
@@ -196,14 +195,25 @@ export const wrapperRunsVersion = (wrapperVersion, nativeVersion) => {
 };
 
 /**
- * The first line `file --version` prints, or null. A native Codex runs with an empty home of its
- * own; a wrapper with the user's home and the host's switches (`$OPEN_BOTS_PROVIDER_ENV`), which
- * it needs to find what it wraps.
+ * `environment` when it names the homes a Codex would write in, else a throw: without it a child
+ * inherits this process's own, and a wrapper keeps its files in the person's home. No default, so
+ * no caller can leave it out (codexBotsConfig.mjs codexEnvironment builds it).
  */
-export function codexVersionLine(file, { wrapper = false, env = process.env, home = os.homedir(), run = spawnSync } = {}) {
+export function codexRunEnvironment(environment) {
+  for (const name of ["HOME", "CODEX_HOME", "PATH"]) if (typeof environment?.[name] !== "string" || environment[name] === "") throw new TypeError(`a Codex wrapper is run only with an environment of its own: ${name} is missing`);
+  return environment;
+}
+
+/**
+ * The first line `file --version` prints, or null. A native Codex runs with an empty home of its
+ * own and nothing of this process's; a wrapper (`wrapper: true`) with `environment`, what the
+ * server's own Codex gets, which it needs to find what it wraps.
+ */
+export function codexVersionLine(file, { wrapper = false, environment, run = spawnSync } = {}) {
+  if (wrapper) codexRunEnvironment(environment);
   const scratch = wrapper ? null : fs.mkdtempSync(path.join(os.tmpdir(), "openbots-codex-version-"));
   try {
-    return versionAnswer(run(file, ["--version"], versionOptions(file, { wrapper, env, home, scratch })));
+    return versionAnswer(run(file, ["--version"], versionOptions(file, { environment, scratch })));
   } catch {
     return null;
   } finally {
@@ -212,10 +222,11 @@ export function codexVersionLine(file, { wrapper = false, env = process.env, hom
 }
 
 /** codexVersionLine without holding the launcher's thread: the same run (file, args, environment, timeout), awaited. */
-export async function codexVersionLineAsync(file, { wrapper = false, env = process.env, home = os.homedir(), run = spawnOutput } = {}) {
+export async function codexVersionLineAsync(file, { wrapper = false, environment, run = spawnOutput } = {}) {
+  if (wrapper) codexRunEnvironment(environment);
   const scratch = wrapper ? null : fs.mkdtempSync(path.join(os.tmpdir(), "openbots-codex-version-"));
   try {
-    return versionAnswer(await run(file, ["--version"], versionOptions(file, { wrapper, env, home, scratch })));
+    return versionAnswer(await run(file, ["--version"], versionOptions(file, { environment, scratch })));
   } catch {
     return null;
   } finally {
@@ -223,13 +234,12 @@ export async function codexVersionLineAsync(file, { wrapper = false, env = proce
   }
 }
 
-function versionOptions(file, { wrapper, env, home, scratch }) {
-  const extra = wrapper ? Object.fromEntries(providerExtraEnvironment(env).map(({ name, value }) => [name, value])) : {};
+function versionOptions(file, { environment, scratch }) {
   return {
     encoding: "utf8",
     timeout: 20_000,
     stdio: ["ignore", "pipe", "ignore"],
-    env: { ...extra, PATH: [path.dirname(file), ...SYSTEM_PATH_DIRS].join(path.delimiter), HOME: wrapper ? home : scratch, ...(wrapper ? {} : { CODEX_HOME: scratch }) },
+    env: scratch === null ? environment : { PATH: [path.dirname(file), ...SYSTEM_PATH_DIRS].join(path.delimiter), HOME: scratch, CODEX_HOME: scratch },
   };
 }
 
@@ -246,13 +256,15 @@ const VERSION_TTL_MS = 30_000;
 const versions = new Map();
 const versionKey = (file, options) => {
   const identity = binaryIdentity(file);
-  return `${options.wrapper ? "w" : "n"}\0${file}\0${identity?.ino}\0${identity?.size}\0${identity?.mtimeMs}`;
+  return `${options.wrapper ? environmentDigest(options.environment) : "n"}\0${file}\0${identity?.ino}\0${identity?.size}\0${identity?.mtimeMs}`;
 };
+/** An environment as a cache key: any change of any variable is another one, and no value is kept. */
+export const environmentDigest = (environment) => crypto.createHash("sha256").update(JSON.stringify(Object.entries(environment).toSorted(([a], [b]) => (a < b ? -1 : 1)))).digest("hex");
 const keepVersion = (key, line, now) => {
   if (versions.size >= 16) versions.clear();
   versions.set(key, { line, at: now });
 };
-/** codexVersionLine, kept 30 s per file and identity (a wrapper's own file doesn't change when what it runs does). */
+/** codexVersionLine, kept 30 s per file, identity and environment (a wrapper's own file doesn't change when what it runs does). */
 function cachedVersionLine(file, options, now) {
   const key = versionKey(file, options);
   const hit = versions.get(key);
@@ -275,25 +287,26 @@ async function cachedVersionLineAsync(file, options, now) {
 /**
  * The version of the Codex codex-bots runs (nativeCodexBinary: the native binary, else the wrapper
  * itself) and the binary it was read from: `{ version, binary }`, `version` null when it could not
- * be read; null when there is no Codex. `run` (tests) skips the 30 s cache.
+ * be read; null when there is no Codex. `environment`: what a wrapper runs with (codexVersionLine).
+ * `run` (tests) skips the 30 s cache.
  */
-export function installedCodexVersion(codex, { env = process.env, run, now = Date.now() } = {}) {
+export function installedCodexVersion(codex, { env = process.env, environment, run, now = Date.now() } = {}) {
   if (codex === null || codex === undefined) return null;
   const native = nativeCodexBinary(codex, { env });
   const file = native ?? (codex.wrapper === true && typeof codex.path === "string" ? codex.path : null);
   if (file === null) return null;
-  const options = { wrapper: native === null, env, ...(typeof codex.home === "string" ? { home: codex.home } : {}), ...(run ? { run } : {}) };
+  const options = { wrapper: native === null, environment, ...(run ? { run } : {}) };
   const line = run ? codexVersionLine(file, options) : cachedVersionLine(file, options, now);
   return { version: codexVersionNumber(line), binary: binaryIdentity(file) };
 }
 
 /** installedCodexVersion with `--version` awaited off the launcher's thread (the launcher's ensure). `run` (tests) as there. */
-export async function installedCodexVersionAsync(codex, { env = process.env, run, now = Date.now() } = {}) {
+export async function installedCodexVersionAsync(codex, { env = process.env, environment, run, now = Date.now() } = {}) {
   if (codex === null || codex === undefined) return null;
   const native = nativeCodexBinary(codex, { env });
   const file = native ?? (codex.wrapper === true && typeof codex.path === "string" ? codex.path : null);
   if (file === null) return null;
-  const options = { wrapper: native === null, env, ...(typeof codex.home === "string" ? { home: codex.home } : {}), ...(run ? { run } : {}) };
+  const options = { wrapper: native === null, environment, ...(run ? { run } : {}) };
   const line = run ? codexVersionLine(file, options) : await cachedVersionLineAsync(file, options, now);
   return { version: codexVersionNumber(line), binary: binaryIdentity(file) };
 }
@@ -315,9 +328,11 @@ export function recordedCodexTooOld(recorded) {
 /**
  * Whether the installed Codex is the one the suite last passed on: `verified` (same file, or the
  * same bytes), `changed` (another binary: an update), or `unverified` (no stamp, no binary).
- * Only `verified` allows "Allow this session" on a Codex command.
+ * Only `verified` allows "Allow this session" on a Codex command. Through a wrapper its `--version`
+ * is run, with `environment` (codexVersionLine), which a caller must then give.
  */
-export function codexVerifyStatus(controlDir, codex, { env = process.env, home = os.homedir(), run = spawnSync, now = Date.now() } = {}) {
+export function codexVerifyStatus(controlDir, codex, { env = process.env, environment, run = spawnSync, now = Date.now() } = {}) {
+  if (codex?.wrapper === true) codexRunEnvironment(environment);
   const stamp = readCodexVerifyStamp(controlDir);
   const native = nativeCodexBinary(codex, { env });
   const resolution = codex?.wrapper === true ? codexNativeResolution(env, { pathFile: typeof codex.path === "string" ? codex.path : null, ...(typeof codex.home === "string" ? { home: codex.home } : {}) }) : null;
@@ -342,8 +357,8 @@ export function codexVerifyStatus(controlDir, codex, { env = process.env, home =
     // `$OPEN_BOTS_CODEX_NATIVE` is a fixed path, and a detected one is the newest installed; a
     // wrapper that updates (or pins) Codex runs another binary while that one still matches its stamp. So what the wrapper runs must be the named
     // binary's version and the version the suite passed on (and the wrapper's own, if recorded).
-    const wrapperLine = cachedVersionLine(codex.path, { wrapper: true, env, home, run }, now);
-    const nativeLine = cachedVersionLine(native, { wrapper: false, env, run }, now);
+    const wrapperLine = cachedVersionLine(codex.path, { wrapper: true, environment, run }, now);
+    const nativeLine = cachedVersionLine(native, { wrapper: false, run }, now);
     if (wrapperLine === null || nativeLine === null) {
       return { state: "unverified", binary: native, stamp: summary, reason: `the ${wrapperLine === null ? "wrapper's" : "native"} Codex version could not be read` };
     }

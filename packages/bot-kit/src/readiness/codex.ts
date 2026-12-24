@@ -29,6 +29,8 @@ export interface CodexReadinessInput {
 
 /** The offline Codex suite: it stamps the installed binary, which turns "Allow this session" on for commands. */
 export const CODEX_VERIFY_COMMAND = "npm run verify:codex-bots-offline";
+/** The guide's section for a `codex` that is a wrapper and finds its files through the person's home. */
+export const CODEX_WRAPPER_GUIDE = "https://github.com/hrishikeshmane/open-bots/blob/main/docs/guide/install.md#a-codex-that-looks-for-its-files-in-your-home";
 /** The launcher's own command for this computer (an install's names its folder), else the plain one. */
 const verifyCommand = (info: CodexBotsInfo): string => info.verified.command ?? CODEX_VERIFY_COMMAND;
 
@@ -126,6 +128,19 @@ export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<
         status: "error",
         summary: `Codex Bots are stopped: ${info.sandbox.problem ?? "the sandbox tool Codex would run has a known flaw"}.`,
         hint: "Until then no Codex Bot runs a command or changes a file, in the app, routines, handoffs or channels. OpenBots looks again every 30 seconds and lets them go by itself. Claude Bots are checked on their own.",
+        action: "refresh-codex-bots",
+      }),
+    );
+  } else if (info.sandbox.wrapperStuck === true) {
+    // Not the sandbox: the wrapper never got that far. Its own words come last, after what to do.
+    out.push(
+      check({
+        ...sandbox,
+        title: "Codex can't start",
+        status: "error",
+        summary: `The codex on this computer is a wrapper, and it doesn't start with the home folder Bots have. Name the folder it needs in OPEN_BOTS_HOME_POINTERS. It said: ${info.sandbox.problem ?? "nothing"}`,
+        hint: "Bots run with a home folder of their own, so a wrapper that looks for its files in yours can't find them. Add OPEN_BOTS_HOME_POINTERS to config/host.env, restart OpenBots, then Re-check. Claude Bots are not affected.",
+        guide: CODEX_WRAPPER_GUIDE,
         action: "refresh-codex-bots",
       }),
     );

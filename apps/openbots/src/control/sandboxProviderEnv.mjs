@@ -28,10 +28,10 @@ export const isProviderEnvName = (name) =>
   /^(CLAUDE_CODE_USE_(BEDROCK|VERTEX|FOUNDRY|MANTLE)|CLAUDE_CODE_SKIP_(BEDROCK|VERTEX|FOUNDRY)_AUTH|AWS_[A-Z0-9_]+|ANTHROPIC_[A-Z0-9_]+|CLOUD_ML_REGION|VERTEX_REGION_[A-Z0-9_]+|GOOGLE_CLOUD_PROJECT|GOOGLE_APPLICATION_CREDENTIALS)$/.test(name);
 
 /** A provider variable that holds a credential: stored as sensitive, so T3 never shows its value to a client. */
-const isSecretEnvName = (name) => (/(KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS?)($|_)/.test(name) && name !== "GOOGLE_APPLICATION_CREDENTIALS") || name === "ANTHROPIC_CUSTOM_HEADERS";
+export const isSecretEnvName = (name) => (/(KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS?)($|_)/.test(name) && name !== "GOOGLE_APPLICATION_CREDENTIALS") || name === "ANTHROPIC_CUSTOM_HEADERS";
 
 /** A URL that carries a user name or password (a gateway address with its credential in it). */
-const hasUrlCredentials = (value) => {
+export const hasUrlCredentials = (value) => {
   try {
     const url = new URL(value);
     return url.username !== "" || url.password !== "";
