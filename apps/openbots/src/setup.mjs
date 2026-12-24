@@ -350,7 +350,11 @@ async function setupSteps(ctx, { out, liveRow }) {
   let printed = 0;
   const home = os.homedir();
   const short = (target) => (target && (target === home || target.startsWith(`${home}${path.sep}`)) ? `~${target.slice(home.length)}` : target);
-  const live = (label, text) => void liveRow?.show(`  … ${label.padEnd(15)} ${text}`);
+  let step = "Running";
+  const live = (label, text) => {
+    step = label;
+    liveRow?.show(`  … ${label.padEnd(15)} ${text}`);
+  };
   const clearLive = () => liveRow?.clear();
   const print = (line = "") => {
     clearLive();
@@ -378,6 +382,11 @@ async function setupSteps(ctx, { out, liveRow }) {
     clearLive();
     return ctx.askYes(`  ${question} ${defaultYes ? "[Y/n]" : "[y/N]"} `, defaultYes);
   };
+
+  // A launcher just started can take a moment to answer: the step under way says so, in place where a
+  // line can be redrawn, else as one plain line.
+  const STILL_STARTING = "OpenBots is still getting ready";
+  ctx.onLauncherWait?.(() => (liveRow ? live(step, STILL_STARTING) : print(`    ${STILL_STARTING} …`)));
 
   print(`OpenBots ${version}${check ? " (checking only: nothing changes)" : ""}`);
 
@@ -586,6 +595,7 @@ async function setupSteps(ctx, { out, liveRow }) {
     check,
     noApps: values["no-apps"] === true,
     kick: async () => {
+      live("Apps", "getting them ready");
       await ctx.verifyTargets();
       return controlPost(ctx, paths, "/v1/executor/turn-on");
     },
@@ -656,6 +666,7 @@ async function setupSteps(ctx, { out, liveRow }) {
   if (up && !values.quiet) {
     if (changes.length === 0) print(`Open it: ${cli} open`);
     else {
+      live("Sign-in", "getting your link ready");
       const pairing = await ctx.pairing();
       print("");
       if (pairing.opened) print(`OpenBots is open in your browser, signed in.${problems === 0 && provider.mark === "✓" ? " Say hello to your first Bot." : " It shows what's left."}`);

@@ -20,6 +20,7 @@ import { portConflicts, portHolder } from "../ports.mjs";
 import { readRemote, remoteState, remoteUrls } from "../remote/config.mjs";
 import { serviceProblemText, serviceWords } from "../service.mjs";
 import { hostEnvFile } from "../serviceEnv.mjs";
+import { slowNotice } from "../slowNotice.mjs";
 import { SIGN_IN_BLOCKER, SIGN_IN_ENDED_BLOCKER, statusBlockers } from "../statusBlockers.mjs";
 import { currentServerLog, descriptor, fileSize, neverStarted, NOT_SET_UP, notRunningWords, notSetUp, ownEnvironmentId, readFrom, readPid, refuseConflictingPorts, sharedText, stateLine, supervisorAlive, t3Listener } from "./context.mjs";
 import { serviceCli } from "./lifecycle.mjs";
@@ -80,7 +81,13 @@ export async function launcherLine(cli) {
 
 export async function status(cli) {
   // What a tester pastes into a bug report: no home path, computer or tailnet name, or secret (redactShared).
-  const show = (message) => cli.say(sharedText(message));
+  // Its first line can take seconds (the sandbox is tried, a server is asked): said after one.
+  let slow = cli.values.json ? null : slowNotice("checking OpenBots …");
+  const show = (message) => {
+    slow?.done();
+    slow = null;
+    cli.say(sharedText(message));
+  };
   const pid = readPid(cli);
   const alive = supervisorAlive(cli, pid);
   const env = alive ? await descriptor(cli) : null;
@@ -136,6 +143,7 @@ export async function status(cli) {
     if (cli.values.verbose || cli.layout.dev) show(`supervisor pid ${pid}, server pid ${state?.t3Pid ?? "?"}, restarts ${state?.restarts ?? 0}`);
     else if (state?.restarts > 0) show(`the server restarted by itself ${state.restarts === 1 ? "once" : `${state.restarts} times`} since the start (\`openbots logs\` says why)`);
     if (portsShown) show(`ports: ${portsLine}`);
+    slow = slowNotice("waiting for OpenBots to answer …");
     const launcher = await launcherLine(cli);
     if (launcher !== null) show(launcher);
     show(stateLine(cli));

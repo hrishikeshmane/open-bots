@@ -104,8 +104,11 @@ export async function verifyPairTargets(cli) {
   return env;
 }
 
-/** How a command here waits for its own launcher while that is busy or starting (launcherBusy.mjs), said once. */
-const launcherWait = (cli) => ({ look: () => launcherState(cli.layout, cli.ctlPort), onWait: (state) => cli.say(waitingWords(state)) });
+/**
+ * How a command here waits for its own launcher while that is busy or starting (launcherBusy.mjs),
+ * said once: `cli.saysWait` instead, for a command with progress lines of its own (`openbots setup`).
+ */
+const launcherWait = (cli) => ({ look: () => launcherState(cli.layout, cli.ctlPort), onWait: (state) => (cli.saysWait ?? ((busy) => cli.say(waitingWords(busy))))(state) });
 
 /**
  * A fresh one-time pairing (verifyPairTargets ran first): its code, and the link that carries it,

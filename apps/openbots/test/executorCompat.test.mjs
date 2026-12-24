@@ -156,16 +156,16 @@ describe("apps on an older Linux: the patched release", () => {
     assert.deepEqual(fs.readdirSync(path.join(paths.executorDir, "runtime")), []);
   });
 
-  it("the trial needs the pinned version from executor and a start from workerd", () => {
+  it("the trial needs the pinned version from executor and a start from workerd", async () => {
     const dir = fs.mkdtempSync(path.join(root, "trial-"));
     fs.writeFileSync(path.join(dir, "executor"), elf([3]));
     fs.mkdirSync(path.join(dir, "rt"));
     fs.writeFileSync(path.join(dir, "rt", "workerd"), elf([3]));
     const want = { version: VERSION };
     const ok = (file) => (path.basename(file) === "executor" ? { status: 0, stdout: `executor v${VERSION}\n` } : { status: 0, stdout: "workerd 2026-09-18\n" });
-    compatTrial(path.join(dir, "executor"), want, { run: ok });
-    assert.throws(() => compatTrial(path.join(dir, "executor"), want, { run: (file) => (path.basename(file) === "executor" ? ok(file) : { status: 1, stdout: "", stderr: "/lib64/libm.so.6: version `GLIBC_2.27' not found" }) }), /app runtime didn't start .*GLIBC_2\.27/);
-    assert.throws(() => compatTrial(path.join(dir, "executor"), want, { run: () => ({ status: 1, stdout: "", stderr: "boom" }) }), /didn't start with OpenBots' system libraries: boom/);
+    await compatTrial(path.join(dir, "executor"), want, { run: ok });
+    await assert.rejects(compatTrial(path.join(dir, "executor"), want, { run: (file) => (path.basename(file) === "executor" ? ok(file) : { status: 1, stdout: "", stderr: "/lib64/libm.so.6: version `GLIBC_2.27' not found" }) }), /app runtime didn't start .*GLIBC_2\.27/);
+    await assert.rejects(compatTrial(path.join(dir, "executor"), want, { run: () => ({ status: 1, stdout: "", stderr: "boom" }) }), /didn't start with OpenBots' system libraries: boom/);
   });
 
   it("the glibc tree and patchelf are the server's, fetched once by sha256 only when missing", async () => {

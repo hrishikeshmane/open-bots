@@ -145,6 +145,7 @@ describe("the commands, with a launcher that is up and doesn't answer", linux, (
       process.kill(pid, "SIGSTOP");
       const status = await cli(["status"], env);
       assert.match(status.stdout, /OpenBots is running but busy: its launcher API/);
+      assert.match(status.stderr, /^\[openbots\] waiting for OpenBots to answer …$/m, "it says what it waits for, beside its own output");
       assert.doesNotMatch(status.stdout + status.stderr, /openbots start/);
       const pairing = cli(["pair"], env);
       const listing = cli(["status", "--bots"], env);
