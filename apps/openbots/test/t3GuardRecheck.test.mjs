@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
-import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
@@ -19,6 +18,7 @@ import { T3_GUARDED_TOOLS } from "../src/control/botsPolicy.mjs";
 import { createGuardRecheck, RECHECK_AFTER_MS } from "../src/control/t3Guard/recheck.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
 import { resolveLayout } from "../src/paths.mjs";
+import { freePort } from "./freePorts.mjs";
 
 const ENV = { PATH: "/usr/bin:/bin" };
 const LATE = "exit 2: OpenBots blocked this tool: the guard did not answer in time";
@@ -261,16 +261,6 @@ describe("the guard's check again after one that failed", () => {
   });
 });
 
-/** A port nothing listens on now. */
-const freePort = () =>
-  new Promise((resolve, reject) => {
-    const probe = net.createServer().once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const { port } = probe.address();
-      probe.close(() => resolve(port));
-    });
-  });
-
 describe("the launcher's control API checks the guard again", () => {
   /** A check that ran out of time, for the command the hook runs. */
   const late = (hook) => ({ ok: false, command: hook?.hooks?.[0]?.command ?? null, at: new Date().toISOString(), detail: LATE });
@@ -345,12 +335,15 @@ describe("the launcher's control API checks the guard again", () => {
   });
 
   it("writes nothing when the Bots provider's settings dir went away before a check passed", async () => {
-    let lateFor = 2;
+    // No check passes before the dir is gone, however late this test's own thread gets to delete it.
+    let gone = false;
     let checks = 0;
+    let passed = 0;
     const { host, close } = await serve(
       async (hook) => {
-        const result = lateFor-- > 0 ? late(hook) : await probeT3Guard(hook);
+        const result = gone ? await probeT3Guard(hook) : late(hook);
         checks++;
+        if (result.ok) passed++;
         return result;
       },
       { guardRecheckAfterMs: [40] },
@@ -358,8 +351,8 @@ describe("the launcher's control API checks the guard again", () => {
     try {
       await waitFor(() => checks >= 1 && botsProviderInfo(host.paths).t3GuardProblem !== "not checked yet", "the start's check");
       fs.rmSync(host.paths.claudeBotsDir, { recursive: true, force: true });
-      await waitFor(() => checks >= 3, "a check that passed");
-      assert.equal(lateFor < 0, true);
+      gone = true;
+      await waitFor(() => passed >= 1, "a check that passed");
       await new Promise((resolve) => setTimeout(resolve, 100));
       assert.equal(fs.existsSync(host.paths.claudeBotsDir), false);
     } finally {
