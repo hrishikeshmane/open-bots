@@ -23,6 +23,19 @@ Element.prototype.getAnimations ??= () => [];
 window.history.replaceState(null, "", "/dev/worst-case?only=dock");
 const { WorstCasePage } = await import("./WorstCasePage");
 
+describe("the worst-case page's surfaces", () => {
+  it("each have a column that may be narrower than what is in it, so a row that cuts its own text never widens the page", async () => {
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(WorstCasePage)));
+    const surfaces = [...host.querySelectorAll("[data-surface]")];
+    expect(surfaces.length).toBeGreaterThan(0);
+    for (const surface of surfaces) expect(surface.className).toContain("grid-cols-[minmax(0,1fr)]");
+    await act(async () => root.unmount());
+    host.remove();
+  });
+});
+
 describe("the worst-case page's dock", () => {
   it.each(DATA_MODES)("%s draws", async (mode) => {
     window.history.replaceState(null, "", `/dev/worst-case?only=dock&data=${mode}`);

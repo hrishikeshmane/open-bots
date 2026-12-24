@@ -7,6 +7,8 @@
 //         (Windows-style) scrollbars: one PNG per surface and an audit per page (horizontal
 //         scroll, text escaping its surface, text cut with no ellipsis, truncation with no way to
 //         read it, RTL text laid out left to right) plus how long each dataset takes to render.
+//         Then once at 1440 and 390 with the setup row over the roster, as while Bots can't run: the
+//         run fails (exit 1) when the row doesn't show or the page is then wider than its window.
 //   real  the running app with two throwaway Bots: `breakui-<60-char name>` (its chat gets every
 //         worst-case message through the fake agent's echo, its out/ 1,000 files) and `breakui-j`
 //         (renamed through "J", emoji, Arabic and CJK names in its bot.json): sidebar, header pill,
@@ -342,6 +344,53 @@ async function devPart(page: any, env: Env) {
   }
 }
 
+/** The dev page wide and narrow with the setup row ("Finish setting up · Next: …") over the roster, as while Bots can't run. */
+const SETUP_ROW_AT = new Set(["1440-light", "390-light"]);
+
+/**
+ * The same page while the launcher says the sandbox is missing: its answer is changed on the way to
+ * the page (nothing in the stack is). The one part that fails the run: the row must show, and the
+ * page must be no wider than its window.
+ */
+async function setupRowPart(page: any, env: Env) {
+  await useEnv(page, env);
+  let changed = 0;
+  let over = false;
+  const settleRequest = async (params: { requestId: string; request: { method: string }; responseStatusCode?: number; responseHeaders?: Array<{ name: string; value: string }> }) => {
+    const { requestId } = params;
+    try {
+      if (over || params.request.method !== "GET" || params.responseStatusCode !== 200) return await page.send("Fetch.continueRequest", { requestId });
+      const { body, base64Encoded } = await page.send("Fetch.getResponseBody", { requestId });
+      const info = JSON.parse(Buffer.from(body, base64Encoded ? "base64" : "utf8").toString("utf8"));
+      const altered = { ...info, sandbox: { ...info.sandbox, available: false, required: true, missing: ["bwrap (not found)", "socat (not found)"], fix: null } };
+      const headers = (params.responseHeaders ?? []).filter(({ name }) => !/^(?:content-length|content-encoding|etag)$/i.test(name));
+      await page.send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: headers, body: Buffer.from(JSON.stringify(altered)).toString("base64") });
+      changed += 1;
+    } catch {
+      // The page went away with its request.
+    }
+  };
+  page.on((message: { method?: string; params?: any }) => {
+    if (message.method === "Fetch.requestPaused" && message.params) void settleRequest(message.params);
+  });
+  await page.send("Fetch.enable", { patterns: [{ urlPattern: "*/v1/bots-provider*", requestStage: "Response" }] });
+  try {
+    await page.goto(`${web}/dev/worst-case?data=worst`);
+    const shown = await page.waitFor("[data-surface=sidebar] [data-testid=roster-readiness]", { timeout: 30_000 }).then(() => true, () => false);
+    await settle(page);
+    const audit = await page.evaluate(AUDIT);
+    const row = await page.evaluate(`document.querySelector("[data-surface=sidebar] [data-testid=roster-readiness]")?.textContent ?? null`);
+    const shot = await shoot(page, "[data-surface=sidebar]", `dev-${env.id}-setup-row-sidebar.png`);
+    const ok = shown && changed > 0 && audit.pageOverflowX <= 0;
+    if (!ok) process.exitCode = 1;
+    report.pages.push({ part: "dev", env: env.id, mode: "worst", surface: "setup-row", ok, row, audit, shots: [shot] });
+    process.stdout.write(`${ok ? "PASS" : "FAIL"}  [dev] ${env.id}: with the setup row shown (${JSON.stringify(row)}) the page is no wider than its window (${audit.pageOverflowX} px over ${audit.viewport})\n`);
+  } finally {
+    over = true;
+    await page.send("Fetch.disable");
+  }
+}
+
 // ---- part 2: the real app with two throwaway Bots --------------------------------------------
 
 interface Manifest {
@@ -487,6 +536,7 @@ try {
     try {
       for (const env of group) {
         if (parts.has("dev")) await devPart(page, env);
+        if (parts.has("dev") && SETUP_ROW_AT.has(env.id)) await setupRowPart(page, env);
         if (manifest && parts.has("real")) await realPart(page, env, manifest);
       }
     } finally {
