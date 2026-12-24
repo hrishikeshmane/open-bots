@@ -118,7 +118,7 @@ describe("a message to a Claude Bot while the Bots' safety settings are missing"
   const missing: RunBlocker = { checkId: "bots-instance", title: "Bots setup", message: "Bots setup: x.", action: "ensure-bots", since: null };
   /** The launcher: its report, and what else a Claude Bot's chat asks it for. */
   const launcher = (report: object) => ({ botsProvider: vi.fn(async () => report), rules: { list: async () => ({ ok: false, error: "none" }), uses: async () => ({ ok: false, error: "none" }) }, proactive: async () => ({ ok: false, error: "none" }) });
-  const says = (settingsPresent: boolean) => launcher({ ok: true, value: { settingsPresent } });
+  const says = (settingsPresent: boolean) => launcher({ ok: true, value: { configDir: "/s/claude-bots", settingsPresent } });
 
   it("isn't sent: the words stay in the composer, and it says what to do", async () => {
     world.control = says(false);
@@ -137,6 +137,39 @@ describe("a message to a Claude Bot while the Bots' safety settings are missing"
       await unmount();
     }
     expect(sends()).toHaveLength(4);
+  });
+
+  it("a late answer, or none, is never read as missing: the message leaves after 3 seconds, with the answer 6, 10 or 20 seconds away", async () => {
+    await open("claude-bots", {}, missing);
+    vi.useFakeTimers();
+    try {
+      for (const [index, late] of [6_000, 10_000, 20_000, Infinity].entries()) {
+        const control = says(false);
+        const answer = control.botsProvider.getMockImplementation()!;
+        control.botsProvider.mockImplementation(() => new Promise((resolve) => void (late === Infinity || setTimeout(() => resolve(answer()), late))));
+        world.control = control;
+        await act(async () => void controller.send(`hello ${late}`));
+        await act(async () => vi.advanceTimersByTimeAsync(2_900));
+        expect(sends(), `${late}: still asking`).toHaveLength(index);
+        await act(async () => vi.advanceTimersByTimeAsync(200));
+        expect(sends().map((input) => input.text).at(-1)).toBe(`hello ${late}`);
+        await act(async () => vi.advanceTimersByTimeAsync(20_000));
+        expect(sends(), `${late}: once`).toHaveLength(index + 1);
+      }
+      expect(world.toast).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("an answer that isn't a report, or a call that throws, sends", async () => {
+    for (const control of [launcher({ ok: true, value: { configDir: "", settingsPresent: false } }), { ...says(false), botsProvider: async () => Promise.reject(new Error("gone")) }]) {
+      world.control = control;
+      await open("claude-bots", {}, missing);
+      await act(async () => void (await controller.send("hello")));
+      await unmount();
+    }
+    expect(sends()).toHaveLength(2);
   });
 
   it("asks nothing, and waits for nothing, while readiness has nothing to say", async () => {
