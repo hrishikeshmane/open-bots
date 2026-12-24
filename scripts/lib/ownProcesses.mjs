@@ -3,7 +3,8 @@
 //
 // First choice: what the run started itself, by the handle `spawn` gave it.
 //   treeOf(child), stopTree(child)   the child and what is under it, seen while the child lives
-//   groupOf(child), signalGroup(child, signal)   the process group of a child spawned `detached`
+//   groupOf(child), signalGroup(child, signal)   the process group of a child spawned `detached`;
+//                                    the signal reaches what is under it in another group too
 //   rememberChild(child, file), rememberedChild(file)   the same child, from a later process
 //
 // Only for what gets away from that (a wrapper's detached collector, a sandbox helper that outlives
@@ -163,7 +164,8 @@ export function groupOf(child) {
   return top === null ? [] : everyProcess().filter((seen) => seen.pgrp === top.pid).map(issue);
 }
 /**
- * Signals the whole group of a child spawned `detached`, at once. False when it did not: the child
+ * Signals the whole group of a child spawned `detached`, at once, then each process under it that has
+ * moved to a group of its own (pnpm gives what it runs one). False when it did not: the child
  * has exited (its number may be another group's by now) or leads no group.
  * @param {ChildProcess} child
  * @param {NodeJS.Signals} [signal]
@@ -171,12 +173,15 @@ export function groupOf(child) {
 export function signalGroup(child, signal = "SIGTERM") {
   const top = leader(child);
   if (top === null) return false;
+  // Seen before anything is signalled: once a parent goes, what was under it can't be told.
+  const moved = treeOf(child).filter((seen) => seen.pgrp !== top.pid);
   try {
     process.kill(-top.pid, signal);
   } catch {
     return false; // gone meanwhile
   }
   say(`${signal} to the group of ${words(top)}`);
+  signalEach(moved, signal);
   return true;
 }
 

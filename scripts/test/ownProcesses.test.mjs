@@ -99,8 +99,11 @@ describe("a search by a folder of this run", { skip: onlyLinux }, () => {
     const folder = ownFolder(path.join(temp, "run-"));
     const file = path.join(folder, "pid");
     // The parent starts a child in a session of its own and ends, as a wrapper leaves its collector.
-    const parent = keep(spawn(process.execPath, ["-e", `const c = require("node:child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore", env: { CODEX_HOME: ${JSON.stringify(path.join(folder, "codex"))} } }); c.unref(); require("node:fs").writeFileSync(${JSON.stringify(file)}, String(c.pid));`], { stdio: "ignore" }));
+    // The child writes its pid itself, so it runs its own program by then (`node` may be a script that ends in exec).
+    const planted = `require("node:fs").writeFileSync(${JSON.stringify(`${file}.new`)}, String(process.pid)); require("node:fs").renameSync(${JSON.stringify(`${file}.new`)}, ${JSON.stringify(file)}); setInterval(() => {}, 1000)`;
+    const parent = keep(spawn(process.execPath, ["-e", `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(planted)}], { detached: true, stdio: "ignore", env: { PATH: process.env.PATH, CODEX_HOME: ${JSON.stringify(path.join(folder, "codex"))} } }).unref();`], { stdio: "ignore" }));
     await gone(parent);
+    await until(() => fs.existsSync(file));
     const pid = Number(fs.readFileSync(file, "utf8"));
     under.add(pid);
     const left = ownProcess(folder, pid);
@@ -143,7 +146,8 @@ const real = fs.default.mkdtempSync; fs.default.mkdtempSync = () => (fs.default.
 const { ownFolder, reapOwnProcesses } = await import(${JSON.stringify(LIB)});
 const { spawn } = await import("node:child_process");
 const folder = ownFolder(${JSON.stringify(path.join(temp, "x-"))});
-const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { env: { CODEX_HOME: folder }, stdio: "ignore" });
+const child = spawn(process.execPath, ["-e", "process.stdout.write('up'); setInterval(() => {}, 1000)"], { env: { PATH: process.env.PATH, CODEX_HOME: folder }, stdio: ["ignore", "pipe", "ignore"] });
+await new Promise((resolve) => child.stdout.once("data", resolve));
 const ended = new Promise((resolve) => child.once("exit", (code, signal) => resolve(signal)));
 const send = process.kill; process.kill = (pid, signal) => pid === child.pid && send.call(process, pid, signal);
 console.log(JSON.stringify({ child: child.pid, reaped: reapOwnProcesses(folder, { signal: "SIGKILL" }), signal: await ended }));`;
@@ -288,6 +292,20 @@ describe("what the run started, by its handle", () => {
     const inOurs = await waits();
     assert.deepEqual(noted(() => assert.equal(signalGroup(inOurs), false)), []);
     assert.deepEqual(groupOf(inOurs), []);
+  });
+
+  it("reaches what is under the child in a group of its own, as pnpm runs a script, and nobody beside it", async () => {
+    const bystander = await waits({}, { detached: true });
+    const child = keep(spawn(process.execPath, ["-e", nested.replace("stdio: [", "detached: true, stdio: [")], { stdio: ["ignore", "pipe", "ignore"], detached: true }));
+    const grandchild = Number(await new Promise((resolve) => child.stdout.once("data", (chunk) => resolve(String(chunk)))));
+    under.add(grandchild);
+    const tree = treeOf(child);
+    assert.deepEqual(tree.map((seen) => [seen.pid, seen.pgrp]), [[grandchild, grandchild], [child.pid, child.pid]]);
+    assert.deepEqual(groupOf(child).map((seen) => seen.pid), [child.pid]);
+    assert.equal(signalGroup(child), true);
+    await gone(child);
+    await until(() => !tree.some(stillRuns));
+    assert.ok(runs(bystander));
   });
 
   it("does nothing by a child that has exited, whose pid can be anyone's, and takes no bare pid", async () => {
