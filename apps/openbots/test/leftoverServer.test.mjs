@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
+import * as net from "node:net";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
@@ -111,6 +112,26 @@ describe("a server whose supervisor died", { concurrency: 3 }, () => {
       }
     });
   }
+
+  it("setup, and so an update's check, doesn't take it for another program on its port; it still names one that is", async () => {
+    const it = await install();
+    const other = net.createServer();
+    try {
+      await it.start();
+      const up = await it.cli("setup", "--check");
+      assert.doesNotMatch(up.stderr, /PORT_BUSY/, "(witness) nothing in its way while it runs");
+      await it.crash();
+      const left = await it.cli("setup", "--check");
+      assert.doesNotMatch(left.stderr, /PORT_BUSY/, left.stderr);
+      assert.equal(left.status, up.status, left.stdout + left.stderr);
+      assert.equal((await it.cli("stop")).status, 0);
+      await new Promise((resolve) => other.listen(it.port, "127.0.0.1", resolve));
+      assert.match((await it.cli("setup", "--check")).stderr, new RegExp(`Port ${it.port} \\(the server; .*is in use by another program`));
+    } finally {
+      await new Promise((resolve) => other.close(resolve));
+      await it.end();
+    }
+  });
 
   it("with an older version's record, without starts, it is stopped all the same (an update's first start)", async () => {
     const it = await install();

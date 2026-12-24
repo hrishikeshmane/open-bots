@@ -18,7 +18,7 @@ import { runUninstall, uninstallPlan } from "../uninstall.mjs";
 import { fetchRelease, nothingToUpdateWords, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionLauncher, versionSpec } from "../update.mjs";
 import { wslInfo, wslRefusal } from "../wsl.mjs";
 import { askYes, chooseFirstStartPorts, locked, managedService, ownEnvironmentId, readPid, refuseConflictingPorts, remoteCli, runningNow, sleep, supervisorAlive, t3Cli, t3Connection } from "./context.mjs";
-import { serviceCli, startUnlocked, stopUnlocked } from "./lifecycle.mjs";
+import { orphanedT3, serviceCli, startUnlocked, stopUnlocked } from "./lifecycle.mjs";
 import { setupPairing, verifyPairTargets } from "./pairing.mjs";
 
 export async function runInstall(cli, command) {
@@ -84,7 +84,9 @@ export async function runInstall(cli, command) {
         portsProblem: async () => {
           if (supervisorAlive(cli, readPid(cli))) return null;
           await chooseFirstStartPorts(cli);
-          const busy = await busyPorts(cli.ports, ["t3", "web", "control"]);
+          // A server of this install whose supervisor died holds its own port: the start stops it first.
+          const left = orphanedT3(cli);
+          const busy = (await busyPorts(cli.ports, ["t3", "web", "control"])).filter((entry) => left === null || entry.key !== "t3" || !entry.holder?.startsWith(`pid ${left.pid},`));
           return busy.length > 0 ? busyPortsMessage(busy) : null;
         },
         startServer: async () => {

@@ -550,7 +550,8 @@ if (only.has("update") && openbots) {
       check("a killed supervisor leaves its server running", killed && server !== null && stillRuns(server));
       const back = openbotsFrom(launcherNow())(["update", tarball, "--sha256", sha256(tarball), "--yes"], { timeout: 600_000 });
       const started = openbotsFrom(launcherNow())(["start", "--quiet"]);
-      check("an update over it and the start after stop that server, and come up", back.status === 0 && started.status === 0 && server !== null && !stillRuns(server) && recorded().t3Pid !== server.pid, `${back.stdout}${started.stdout}${started.stderr}`.trim().split("\n").slice(-2).join(" | "));
+      check("an update over it (back to the version before) switches", back.status === 0, `${back.stdout}${back.stderr}`.trim().split("\n").slice(-3).join(" | "));
+      check("… and the start after stops that server and comes up", started.status === 0 && server !== null && !stillRuns(server) && recorded().t3Pid !== server.pid, `${started.stdout}${started.stderr}`.trim().split("\n").slice(-3).join(" | "));
     }
   }
 }
