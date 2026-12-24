@@ -169,6 +169,25 @@ function makeHub(initial: LauncherControl): Hub {
   let abort: AbortController | null = null;
   /** The topic set the open stream was asked for. */
   let streaming = "";
+  /**
+   * A stream asked for that hasn't said anything yet, for SILENCE_MS at most. Another topic waits for its first
+   * word: a slow launcher may be about to answer, and closing it would start the whole wait over.
+   */
+  let awaited: ReturnType<typeof setTimeout> | null = null;
+  /** The watched set changed meanwhile. */
+  let behind = false;
+  const awaitFirst = () => {
+    settleFirst();
+    awaited = setTimeout(() => settleFirst() && reconnect(), SILENCE_MS);
+  };
+  /** Ends that wait. True when the stream is to be asked for again. */
+  const settleFirst = (): boolean => {
+    if (awaited !== null) clearTimeout(awaited);
+    awaited = null;
+    const was = behind;
+    behind = false;
+    return was;
+  };
   let failures = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let linger: ReturnType<typeof setTimeout> | null = null;
@@ -259,11 +278,13 @@ function makeHub(initial: LauncherControl): Hub {
       const key = current();
       const asked = await askForStream(key, mine.signal);
       if (!once && abort === mine && limited(control)) setTrouble("stuck", Math.max(1, STUCK_MS - (performance.now() - from)));
+      if (abort === mine) awaitFirst();
       const opened = await makeControlClient({ ...key, fetch: asked.fetch }).stream(topics, { signal: mine.signal });
       if (!opened.ok) {
         // An older launcher has no stream: read the topics with plain GETs, slowly.
         if (opened.status === 404 || opened.status === 405) {
           if (abort !== mine) return;
+          settleFirst();
           dispatch({ type: "lost", status: "fallback" });
           pollAll();
           return;
@@ -288,11 +309,13 @@ function makeHub(initial: LauncherControl): Hub {
           const event = parseBlock(buffer.slice(0, at));
           buffer = buffer.slice(at + 2);
           if (event !== null && abort === mine) dispatch(event);
+          const changed = event !== null && abort === mine && settleFirst();
           if (once && event !== null) {
             if (abort === mine) abort = null;
             mine.abort();
-            return later(POLL_MS, reconnect);
+            return changed ? reconnect() : later(POLL_MS, reconnect);
           }
+          if (changed) return reconnect();
         }
       }
     } catch {
@@ -302,6 +325,7 @@ function makeHub(initial: LauncherControl): Hub {
       if (silence !== null) clearTimeout(silence);
     }
     if (abort !== mine) return;
+    settleFirst();
     abort = null;
     streaming = "";
     // It answered, if only with a no: nothing keeps this tab from the launcher.
@@ -319,6 +343,7 @@ function makeHub(initial: LauncherControl): Hub {
   function reconnect() {
     if (timer !== null) clearTimeout(timer);
     timer = null;
+    settleFirst();
     abort?.abort();
     abort = null;
     const topics = place === "asking" || place === "stored" ? [] : [...wanted.keys()].sort();
@@ -337,6 +362,7 @@ function makeHub(initial: LauncherControl): Hub {
       setCatchingUp("now");
       if (timer !== null) clearTimeout(timer);
       timer = null;
+      settleFirst();
       const open = abort;
       abort = null;
       streaming = "";
@@ -375,6 +401,10 @@ function makeHub(initial: LauncherControl): Hub {
       if ([...wanted.keys()].sort().join("\n") === streaming) return;
       if (state.status === "fallback") {
         for (const topic of wanted.keys()) if (!state.topics.has(topic)) void read(topic);
+        return;
+      }
+      if (awaited !== null) {
+        behind = true;
         return;
       }
       reconnect();

@@ -118,6 +118,46 @@ describe("a resource atom", () => {
     off();
   });
 
+  it("a topic added while its first word is awaited doesn't start the wait over: one new stream for all, after that word", async () => {
+    const stub = launcher();
+    const { healthTopic, notificationsTopic, routineClockTopic } = await import("./launcherTopics");
+    const registry = AtomRegistry.make();
+    const record = control();
+    const offs = [registry.subscribe(healthTopic.atom(record, true), () => {}, { immediate: true })];
+    await vi.waitFor(() => expect(stub.streams).toHaveLength(1));
+    for (const topic of [notificationsTopic, routineClockTopic]) offs.push(registry.subscribe(topic.atom(record, true) as never, () => {}, { immediate: true }));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(stub.streams).toHaveLength(1);
+    stub.streams[0]!.push("snapshot", { seq: 1, topics: { "/v1/health": ok({ launcher: "a" }) } });
+    await vi.waitFor(() => expect(stub.streams).toHaveLength(2));
+    expect(registry.get(healthTopic.atom(record, true))).toMatchObject({ status: "ready" });
+    expect(decodeURIComponent(stub.streams[1]!.url)).toBe("?topic=/v1/health&topic=/v1/notifications&topic=/v1/routines/clock");
+    // Said once: the next stream isn't asked for again without another change.
+    stub.streams[1]!.push("snapshot", { seq: 1, topics: {} });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(stub.streams).toHaveLength(2);
+    for (const off of offs) off();
+  });
+
+  it("nor is it waited for without end: past the silence that ends a stream, the topic gets its own", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const stub = launcher();
+    const { healthTopic, notificationsTopic } = await import("./launcherTopics");
+    const registry = AtomRegistry.make();
+    const record = control();
+    let asked = 0;
+    stub.fetchStub.mockImplementation(() => ((asked += 1), new Promise<Response>(() => {})));
+    const offs = [registry.subscribe(healthTopic.atom(record, true), () => {}, { immediate: true })];
+    await vi.advanceTimersByTimeAsync(100);
+    expect(asked).toBe(1);
+    offs.push(registry.subscribe(notificationsTopic.atom(record, true), () => {}, { immediate: true }));
+    await vi.advanceTimersByTimeAsync(49_000);
+    expect(asked).toBe(1);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(asked).toBe(2);
+    for (const off of offs) off();
+  });
+
   it("reconnects for a fresh snapshot after a gap", async () => {
     const stub = launcher();
     const { healthTopic } = await import("./launcherTopics");
