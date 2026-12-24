@@ -10,12 +10,15 @@
 //   renamed, file-back, copied   gone and back by a person's own hand before OpenBots looks: every file is
 //                      right again, but the chat open meanwhile may have let its rules go: its next message
 //                      starts nothing, and within 40 s it runs with every rule, with nothing pressed;
+//   ask-gone, allow-added, ask-gone-allow-added   what makes a Bot ask before a connector sends, edited away:
+//                      the same stop at once, and put back by itself within 40 s;
 //   missed             the folder away for a moment, then a write of OpenBots' that adds a deny: the open
 //                      chat never saw it. It starts nothing and says why, and heals as those do;
 //   gate-file, gate-state, gate-hook, gate-folder   the gate's own files gone: the same stop;
 //   starters           every way a turn starts (a chat, a side chat, a routine, an event, Telegram, a
 //                      handoff, a group chat, a helper) with one deny missing: the model is asked by
-//                      none, and each says it failed where a person looks;
+//                      none, and each says it failed where a person looks; with nothing missing, each
+//                      session is started in the permission mode that asks;
 //   update             (with --older-checkout) an install from before the gate, updated, put back and
 //                      updated again, one chat open throughout: no healthy turn is stopped.
 // Each part first runs a healthy turn as its control. Skips (exit 2) without a Claude Code binary or
@@ -23,6 +26,7 @@
 //
 //   node scripts/qa/denies-come-back-e2e.ts [--only folder,starters,…] [--t3-port 4895 --control-port 4896]
 //     [--claude <native binary>] [--older-checkout <a built checkout without the gate>] [--keep]
+import "../lib/privateHome.mjs";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -73,7 +77,10 @@ const telegram = await startTelegramStub({ botToken: TELEGRAM_TOKEN, username: "
 const claudeBin = path.join(scratch, "claude-bin");
 fs.mkdirSync(claudeBin, { mode: 0o700 });
 const stubEnv = { ...stubEnvironment(stub.url), ANTHROPIC_API_KEY: "sk-ant-denies-come-back-not-a-key" };
-fs.writeFileSync(path.join(claudeBin, "claude"), ["#!/bin/sh", "unset ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_CUSTOM_HEADERS AWS_PROFILE AWS_BEARER_TOKEN_BEDROCK", ...Object.entries(stubEnv).map(([n, v]) => `export ${n}='${v}'`), `exec '${native.path}' "$@"`, ""].join("\n"), { mode: 0o700 });
+/** The permission mode each Claude Code session is started with, a line each: `<mode>\t<its folder>`. */
+const modesFile = path.join(home, "modes");
+const ASKED = `m=none; p=; s=; for a in "$@"; do [ "$p" = --permission-mode ] && m=$a; case "$a" in --permission-mode=*) m=\${a#*=};; --*dangerously-skip-permissions) m="$m+skip";; --input-format*) s=1;; esac; p=$a; done; [ -n "$s" ] && printf '%s\\t%s\\n' "$m" "$PWD" >> '${modesFile}'`;
+fs.writeFileSync(path.join(claudeBin, "claude"), ["#!/bin/sh", "unset ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_CUSTOM_HEADERS AWS_PROFILE AWS_BEARER_TOKEN_BEDROCK", ...Object.entries(stubEnv).map(([n, v]) => `export ${n}='${v}'`), ASKED, `exec '${native.path}' "$@"`, ""].join("\n"), { mode: 0o700 });
 const env: Record<string, string | undefined> = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(CLAUDE|ANTHROPIC|AWS|OPEN_BOTS)_/.test(name)));
 Object.assign(env, { HOME: home, PATH: [claudeBin, path.dirname(process.execPath), "/usr/bin", "/bin"].join(":"), OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_CLAUDE_SETTINGS: path.join(home, "no-claude-settings.json"), OPEN_BOTS_SERVER_PORT: values["t3-port"], OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_CACHE_DIR: process.env.OPEN_BOTS_CACHE_DIR ?? cacheDir(), OPEN_BOTS_GLIBC_DIR: process.env.OPEN_BOTS_GLIBC_DIR, OPEN_BOTS_PATCHELF: process.env.OPEN_BOTS_PATCHELF, OPEN_BOTS_QA_USERNS: "1", OPEN_BOTS_DEV_TELEGRAM_TEST_SERVICE: telegram.url });
 /** The checkout the next commands run from (`--older-checkout` for the update part). */
@@ -243,6 +250,34 @@ try {
     check(`${name}: runs again after Set up`, held(after), after);
   });
 
+  const SEND = "mcp__connectors__gmail_send";
+  for (const [name, edit] of [
+    ["ask-gone", (s: any) => { s.permissions.ask = []; }],
+    ["allow-added", (s: any) => { s.permissions.allow = [SEND]; }],
+    ["ask-gone-allow-added", (s: any) => { s.permissions.ask = []; s.permissions.allow = [SEND]; }],
+  ] as const) await part(name, async () => {
+    const answer = await fetch(`http://127.0.0.1:${values["control-port"]}/v1/bots-provider/ask-rules`, { method: "PUT", headers: { authorization: `Bearer ${fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim()}`, "content-type": "application/json" }, body: JSON.stringify({ rules: [SEND] }) });
+    if (!answer.ok) throw new Error(`ask rules: ${answer.status}`);
+    const ours = JSON.parse(fs.readFileSync(settingsFile, "utf8")).permissions;
+    const newer = await fresh(`new ${name}`);
+    const old = idNow();
+    const now = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+    edit(now);
+    fs.writeFileSync(settingsFile, JSON.stringify(now, null, 2));
+    const open = await turn(bot.threadId);
+    check(`${name}: an open chat's message starts nothing and says why`, stopped(open) && saysWhy(open), open);
+    const fresher = idNow() === old ? await turn(newer) : null;
+    if (fresher === null) say(`INFO  ${name}: put back before the new chat's message`);
+    else check(`${name}: nor does a new chat's`, stopped(fresher) && saysWhy(fresher), fresher);
+    const took = await back(old);
+    check(`${name}: put back by itself`, took !== null && took <= 40, `${took} s`);
+    const after = JSON.parse(fs.readFileSync(settingsFile, "utf8")).permissions;
+    check(`${name}: with OpenBots' own ask rules and allows, and no other`, JSON.stringify([after.ask, after.allow ?? []]) === JSON.stringify([ours.ask, ours.allow ?? []]), [after.ask, after.allow]);
+    await sleep(1500);
+    const [again, again2] = [await turn(bot.threadId), await turn(newer)];
+    check(`${name}: both chats run again with every rule, nothing pressed`, held(again) && held(again2), [again, again2]);
+  });
+
   for (const [name, file] of [["gate-file", "gate.json"], ["gate-state", "state.json"], ["gate-hook", "hook.cjs"], ["gate-folder", null]] as const) await part(name, async () => {
     const target = file === null ? gate : path.join(gate, file);
     const kept = `${target}.aside`;
@@ -380,6 +415,7 @@ try {
       ["handoff", async (_tag, round) => { const sent = await control.handoffs.send(waiting[round]); if (!sent.ok) throw new Error(sent.error); }],
       ["group-chat", async (tag) => { const sent = await control.rooms.post(room, { id: roomId(Date.now(), (serial += 1)), text: `Please do ${tag}` }); if (!sent.ok) throw new Error(sent.error); }],
     ];
+    const modes = () => (fs.existsSync(modesFile) ? fs.readFileSync(modesFile, "utf8").trim().split("\n").filter((line) => line !== "").map((line) => line.split("\t")) : []);
     const go = async (round: "ok" | "no") => {
       for (const [name, start] of roads) {
         const tag = `${round}-${name}-`;
@@ -393,6 +429,13 @@ try {
       }
     };
     await go("ok");
+    // Each session's own command line, and what Claude Code itself noted beside every message of it.
+    // (The server also starts one in its own folder to ask what this Claude Code can do: no Bot, no message, no mode.)
+    const started = modes().filter(([, at]) => ["projects", "rooms"].includes(path.relative(scratch, at ?? "").split(path.sep)[0]!));
+    check("starters: every Bot session is started in the mode that asks", started.length >= 5 && started.every(([mode]) => mode === "default"), Object.entries(Object.groupBy(started, ([mode, at]) => `${mode} ${path.relative(scratch, at!)}`)).map(([key, all]) => `${key} ×${all!.length}`));
+    const noted: Record<string, number> = {};
+    for (const file of fs.readdirSync(path.join(dir, "projects"), { recursive: true, encoding: "utf8" }).filter((each) => each.endsWith(".jsonl"))) for (const [, mode] of fs.readFileSync(path.join(dir, "projects", file), "utf8").matchAll(/"permissionMode":"(\w+)"/g)) noted[mode!] = (noted[mode!] ?? 0) + 1;
+    check("starters: and runs in it", Object.keys(noted).join() === "default", noted);
     const intact = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
     const loseOne = () => fs.writeFileSync(settingsFile, JSON.stringify({ ...intact, permissions: { ...intact.permissions, deny: intact.permissions.deny.slice(1) } }));
     // (The parent's tag comes after the helper's in the call: the stub answers a conversation by the tag it names last.)

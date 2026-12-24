@@ -1013,10 +1013,12 @@ describe("executorCheck (connectors)", () => {
     expect(optional.hint).toMatch(/Set the sandbox back to required \(Settings › Computer › Sandbox and tools\)/);
     expect(optional.hint).not.toMatch(/Install/);
     // Settings that run commands outside the sandbox: the remedy is removing them.
-    const escaping = normalizeBotsProviderInfo({ options: { sandbox: "required" }, sandbox: { available: true, missing: [], required: true }, connectors: { sandboxed: false, nonReadAllowed: false, escapes: ["sandbox.excludedCommands"] } });
-    const escaped = executorCheck({ executor: ok, cli: "openbots" }, escaping);
-    expect(escaped.summary).toMatch(/apps are read-only: the sandbox has exceptions$/);
-    expect(escaped.hint).toMatch(/Remove sandbox\.excludedCommands from the bots settings\.json/);
+    for (const key of ["sandbox.excludedCommands", "sandbox.network.allowUnixSockets"]) {
+      const escaping = normalizeBotsProviderInfo({ options: { sandbox: "required" }, sandbox: { available: true, missing: [], required: true }, connectors: { sandboxed: false, nonReadAllowed: false, escapes: [key] } });
+      const escaped = executorCheck({ executor: ok, cli: "openbots" }, escaping);
+      expect(escaped.summary).toMatch(/apps are read-only: the sandbox has exceptions$/);
+      expect(escaped.hint).toContain(`Remove ${key} from the bots settings.json`);
+    }
   });
 
   // check-host's finding on every managed install: Executor keeps keys.json 0600 for the owner's user.

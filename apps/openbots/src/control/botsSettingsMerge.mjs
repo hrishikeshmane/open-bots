@@ -1,6 +1,7 @@
 // buildBotsSettings: the settings.json to write, from the file as found, what this launcher wrote
 // last time and managedRules' rules (botsRules.mjs). Our required keys win; what the user (or a
 // wrapper) added by hand survives, unless it would let a call skip its card. Pure.
+import { onlyOurs } from "./botsGateRules.cjs";
 import { MCP_POLICY_NAME } from "./mcpPolicy.mjs";
 import { SKILL_OVERRIDE_VALUES } from "./hostContext.mjs";
 import { isGuardHookEntry } from "./t3Guard/api.mjs";
@@ -8,11 +9,6 @@ import { BOTS_OUTPUT_STYLE, MANAGED_ENV } from "./botsPolicy.mjs";
 
 const unique = (values) => [...new Set(values)];
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-
-/** A connectors-server permission rule that would let a call run without asking, unless we put it there. */
-const CONNECTOR_ALLOW = /^mcp__connectors(?:-unattended)?(?:__|$)/;
-/** A `computer` permission rule: ours alone (a hand-added allow of preview_confirm would skip the owner). */
-const COMPUTER_ALLOW = /^mcp__computer(?:__|$)/;
 
 /** `[{ serverName }]` entries ours first, then the user's own entries we did not write last time. */
 function mergeServerEntries(current, previousNames, nextNames) {
@@ -92,7 +88,7 @@ export function buildBotsSettings(existing, previous, rules) {
   // The same for the computer's tools: only ours (never preview_confirm, never a wildcard).
   const ownAllow = new Set(rules.allow ?? []);
   const allow = mergeList(
-    (Array.isArray(permissions.allow) ? permissions.allow : []).filter((entry) => typeof entry !== "string" || !(CONNECTOR_ALLOW.test(entry) || COMPUTER_ALLOW.test(entry)) || ownAllow.has(entry)),
+    (Array.isArray(permissions.allow) ? permissions.allow : []).filter((entry) => !onlyOurs(entry) || ownAllow.has(entry)),
     prev.allow,
     rules.allow ?? [],
   );

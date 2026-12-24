@@ -475,7 +475,9 @@ routine, a group chat or a channel. The message stays in the chat, with **Try ag
 - **The file or its folder was deleted.** OpenBots writes it again by itself, usually within a minute.
   Then press **Try again**. The same goes for a file or folder you moved away and put back: a chat that
   was open meanwhile takes the rules up again by itself.
-- **The file was changed.** OpenBots leaves it as it is. Choose **Set up** in Settings › Models and
+- **A rule that makes a Bot ask first was taken out, or an app allowed by hand.** OpenBots puts its own
+  rules back by itself, usually within a minute, and keeps what else you added. Then press **Try again**.
+- **Another of OpenBots' rules was changed.** OpenBots leaves the file as it is. Choose **Set up** in Settings › Models and
   usage › Claude: it puts OpenBots' rules back and keeps what you added.
 
 A routine that came due meanwhile says it failed, and runs at its next time.

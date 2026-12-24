@@ -133,8 +133,14 @@ every turn while it is missing or doesn't hold (`botsGate.mjs`, "the gate"):
   seconds, and is stopped when that takes over 15. The launcher's own writes need no wait. A session that has
   lost sight of the file misses a hand edit until the pickup's next look (30 s) takes it into the version.
 - An edit that drops a deny, the sandbox, one of its paths or hosts, or a hook of ours stops the next call and
-  is never taken in as a version. What else of ours an edit changes (the default mode, an ask rule, the MCP
-  allowlist, a shell variable) is in force until the pickup's next look puts it back. What a person adds
+  is never taken in as a version.
+- An edit that takes away what makes a Bot ask stops the next call too: one of our ask rules gone, a
+  connector or computer allow that isn't ours, auto mode no longer off (`cardsHold`). An ask rule gone and the
+  send allowed together would run it with no card. An ensure restores exactly these, so the pickup's next
+  look does it by itself, with a new id. A connector just granted is never taken for another hand's: the
+  version about to be written is in `state.json` before the settings.
+- What else of ours an edit changes (the default mode, the MCP allowlist, a shell variable) is in force
+  until that look puts it back. The default mode has no effect: the server names each session's mode. What a person adds
   stays theirs, `sandbox.excludedCommands` too: `policy.escapes` names it.
 - An ensure that finds the settings as it would write them leaves the file alone. A vendor's `claude` may
   lay it out again at each start; the two would take turns otherwise.
@@ -146,8 +152,8 @@ every turn while it is missing or doesn't hold (`botsGate.mjs`, "the gate"):
   which is also the instance variable `OPEN_BOTS_SETTINGS_ID`: the pickup rewrites the instance, the
   server ends the old sessions, and the next message in a chat starts one with the settings. That write waits
   for a reply that is being written, a minute at most: the new id already stops each further call of it.
-- The pickup (every 30 seconds) writes the settings when they are missing. A file that is there but was
-  changed is a person's: it is left alone, the Bots stay stopped, and Set up writes it.
+- The pickup (every 30 seconds) writes the settings when they are missing or no longer ask as above. One that
+  lost a deny, the sandbox or a hook is left alone, the Bots stay stopped, and Set up writes it.
 - The server records such a turn as completed, with a notice. `t3-adapter` `gateStop.ts` reads it as the
   failed run it is.
 - Codex Bots: `-c default_permissions="openbots"` in the launch args. A `config.toml` without that profile

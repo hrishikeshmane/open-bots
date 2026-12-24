@@ -82,6 +82,7 @@ function problem() {
   if (!inFolder(state.folder, settingsFile)) return { reason: GONE, last: true };
   const held = heldSettings(settings.value, recordedRules(recordFile), state.next);
   if (held === null) return { reason: BROKEN, last: false };
+  if (!held.cards) return { reason: OLD, last: false }; // the launcher's next look puts them right by itself
   current = held.version;
   return null;
 }

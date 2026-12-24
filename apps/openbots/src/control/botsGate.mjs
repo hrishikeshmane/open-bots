@@ -110,15 +110,17 @@ export const botsSettingsId = (paths) => readGate(paths)?.id ?? null;
 /**
  * What a look at the Bots' settings says: `ok`; `missing` (no file, or no folder); `broken` (there, but
  * no Bot is held by it); `moved` (they hold, but the gate isn't open for them: their folder was put back
- * by hand, a session let them go, or the gate's own files or the launcher's record are gone or changed).
+ * by hand, a session let them go, the gate's own files or the launcher's record are gone or changed, or an
+ * edit took away what makes a Bot ask: rules.cjs cardsHold).
  */
 export function botsSettingsState(paths) {
   const read = readSettings(settingsFile(paths));
   if (read.missing) return "missing";
   const [gate, must] = [readGate(paths), recordedRules(recordFile(paths))];
   // No record to hold them to: only whether they are a launcher's at all (the next ensure writes both).
-  const held = must === null ? settingsHold(read.value) : heldSettings(read.value, must, gate?.next) !== null;
+  const held = must === null ? settingsHold(read.value) && { cards: true } : heldSettings(read.value, must, gate?.next);
   if (!held) return "broken";
+  if (!held.cards) return "moved";
   return gate !== null && must !== null && !lapsed(paths, gate.id) && marksReady(paths) && inFolder(gate.folder, settingsFile(paths)) && gateFiles(paths, gate.id).every(([name, text]) => readGateFile(paths, name) === text) ? "ok" : "moved";
 }
 
@@ -166,6 +168,7 @@ export const WAS_MAX = 64;
 export function beginGate(paths, found, command) {
   const gate = readGate(paths);
   const must = recordedRules(recordFile(paths));
+  // None either for an edit that took away what asks (`cards`): the sessions that may have read it end.
   const version = heldSettings(found, must, gate?.next)?.version ?? null;
   const held = gate !== null && !lapsed(paths, gate.id) && inFolder(gate.folder, settingsFile(paths)) && version !== null && version !== "";
   const now = ticks();

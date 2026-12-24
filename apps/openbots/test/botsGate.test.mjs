@@ -13,11 +13,12 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { botsLaunchArgs, botsSettingsId, botsSettingsState, botsSettingsTouched, finishGate, GATE_FAILED, GATE_DIR, prepareGate, runningNode, WAS_MAX } from "../src/control/botsGate.mjs";
+import { writeInstalled } from "../src/control/connectors.mjs";
 import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
 import { botsProviderInfo } from "../src/control/botsProviderInfo.mjs";
 import { CODEX_LAUNCH_ARGS } from "../src/control/codexBotsConfig.mjs";
 import { epoch, folderIdentity, inFolder, QUIET_MS, takeMark, tellsBirth, ticks } from "../src/control/botsGateRules.cjs";
-import { STATE_FILE as RECORD_FILE } from "../src/control/botsSettingsState.mjs";
+import { STATE_FILE as RECORD_FILE, UNSANDBOXED_CONNECTORS_CONFIRM } from "../src/control/botsSettingsState.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { launcherT3Settings } from "../src/t3Settings.mjs";
@@ -688,6 +689,78 @@ describe("settings another hand just changed", { concurrency: 8 }, () => {
       assert.notEqual(botsSettingsId(h.paths), id, "and the sessions that may have read it end");
     });
   }
+
+  const SEND = "mcp__connectors__gmail_send";
+  for (const [name, edit] of [
+    ["one of our ask rules gone", (s) => (s.permissions.ask = s.permissions.ask.filter((rule) => rule !== SEND))],
+    ["every ask rule gone, list and all", (s) => delete s.permissions.ask],
+    ["a connector allowed that OpenBots didn't", (s) => (s.permissions.allow = [...(s.permissions.allow ?? []), SEND])],
+    ["the ask rule gone and the send allowed", (s) => ((s.permissions.ask = []), (s.permissions.allow = [SEND]))],
+    ["all connectors allowed", (s) => (s.permissions.allow = ["mcp__connectors__*"])],
+    ["the unattended key's connectors allowed", (s) => (s.permissions.allow = ["mcp__connectors-unattended"])],
+    ["auto mode no longer off", (s) => (delete s.permissions.disableAutoMode, delete s.disableAutoMode)],
+    ["the computer's confirm step allowed", (s) => (s.permissions.allow = ["mcp__computer__preview_confirm"])],
+  ]) {
+    it(`${name}: stopped at the next call, and the next look puts it back by itself with a new id`, async () => {
+      const h = host();
+      h.ensure({ askRules: [SEND] });
+      const [before, id, open] = [JSON.parse(fs.readFileSync(h.settings, "utf8")), botsSettingsId(h.paths), h.command()];
+      h.edit((s) => (edit(s), s.permissions.deny.push("Read(//mine/**)")));
+      await stops(open, OLD, "at once, not after the wait");
+      assert.equal(botsSettingsState(h.paths), "moved", "the look writes them again");
+      h.ensure();
+      const after = JSON.parse(fs.readFileSync(h.settings, "utf8"));
+      assert.deepEqual([after.permissions.ask, after.permissions.allow ?? []], [before.permissions.ask, before.permissions.allow ?? []]);
+      assert.ok(after.permissions.deny.includes("Read(//mine/**)"), "what a person added stays");
+      assert.notEqual(botsSettingsId(h.paths), id);
+      await stops(open, GONE, "a session that may have read the edit");
+      assert.ok((await run(h.command())).goesOn, "the session after it");
+      assert.equal(botsSettingsState(h.paths), "ok");
+    });
+  }
+
+  it("a person's own ask and allow rules are no reason to stop", async () => {
+    const h = host();
+    h.edit((s) => ((s.permissions.ask = [...(s.permissions.ask ?? []), "Bash(git push *)"]), (s.permissions.allow = [...(s.permissions.allow ?? []), "Bash(ls *)", "mcp__mine__read"])));
+    assert.equal(botsSettingsState(h.paths), "ok");
+    assert.ok((await run(h.command())).goesOn);
+  });
+
+  it("connectors given, taken away and given again while calls run stop none of them, wherever the launcher is in its writes", async () => {
+    const h = host();
+    const dir = path.join(h.paths.connectorsDir, "alpha");
+    const READ = "mcp__connectors__gmail_search";
+    const entry = { command: "/usr/bin/node", args: ["/x/adapter.mjs", "--apps", "gmail:read+outbound"], env: {} };
+    const give = (on) => {
+      fs.rmSync(dir, { recursive: true, force: true });
+      if (on) {
+        fs.mkdirSync(path.join(dir, "bundle"), { recursive: true });
+        writeInstalled(h.paths.connectorsDir, "alpha", { snapshot: "s1", entry });
+        fs.writeFileSync(path.join(dir, "bundle", "manifest.json"), JSON.stringify({ bot: "alpha", snapshot: "s1", servers: { connectors: { tools: [{ qualifiedName: READ, permission: "allow", class: "read" }, { qualifiedName: SEND, permission: "ask", class: "outbound" }] } } }));
+        fs.writeFileSync(path.join(h.paths.projectsDir, "alpha", ".mcp.json"), JSON.stringify({ mcpServers: { connectors: entry } }));
+      }
+    };
+    const open = h.command();
+    const rules = () => JSON.parse(fs.readFileSync(h.settings, "utf8")).permissions;
+    const settled = [];
+    for (const on of [true, false, true, false, true]) {
+      give(on);
+      const record = fs.readFileSync(h.record);
+      const mark = h.mark(); // what an open session runs until it has read the new settings
+      const calls = [run(open, "PreToolUse", ENV, { mark }), run(open, "UserPromptSubmit", ENV, { mark })];
+      h.ensure({ options: { unsandboxedConnectors: true, confirm: UNSANDBOXED_CONNECTORS_CONFIRM } });
+      assert.equal((rules().allow ?? []).includes(READ), on, `the read tool ${on ? "allowed" : "no longer allowed"}`);
+      // As a check sees it between the ensure's two writes: the new settings, the record still the old one.
+      const now = fs.readFileSync(h.record);
+      fs.writeFileSync(h.record, record);
+      calls.push(run(open), run(open, "PreToolUse", ENV, { mark }));
+      settled.push(...(await Promise.all(calls)));
+      fs.writeFileSync(h.record, now);
+      settled.push(await run(open));
+    }
+    assert.deepEqual(settled.filter((each) => !each.goesOn), []);
+    assert.equal(h.command(), open, "one id throughout");
+  });
 
   it("an edit that lands between an ensure's read and its record is not taken for the launcher's own", async () => {
     for (const [name, change, goes] of [

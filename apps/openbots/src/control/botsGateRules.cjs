@@ -26,7 +26,30 @@ function recordedRules(recordFile) {
     sandbox: Object.fromEntries(["sandboxDenyRead", "sandboxDenyWrite", "deniedDomains"].map((name) => [name, Array.isArray(managed[name]) ? managed[name] : []])),
     mark: typeof managed.gateMark === "string" && managed.gateMark !== "" ? managed.gateMark : null,
     version: VERSION.exec(String(managed.gateMark))?.[1] ?? null,
+    ask: Array.isArray(managed.ask) ? managed.ask : [],
+    allow: Array.isArray(managed.allow) ? managed.allow : [],
   };
+}
+
+/** A connectors-server permission rule that would let a call run without asking, unless we put it there. */
+const CONNECTOR_ALLOW = /^mcp__connectors(?:-unattended)?(?:__|$)/;
+/** A `computer` permission rule: ours alone (a hand-added allow of preview_confirm would skip the owner). */
+const COMPUTER_ALLOW = /^mcp__computer(?:__|$)/;
+/** Whether an allow rule is one only the launcher may write. */
+const onlyOurs = (rule) => typeof rule === "string" && (CONNECTOR_ALLOW.test(rule) || COMPUTER_ALLOW.test(rule));
+
+/**
+ * Whether settings ask wherever the launcher had them ask: every ask rule of its own is there, no allow of a
+ * connector or the computer that it didn't write, and auto mode off. (An ask rule gone or an allow added alone
+ * changes nothing in Claude Code, where ask beats allow and no rule asks as well; both together run a send
+ * with no card.) Unlike a lost deny this is put right without a person: an ensure restores exactly these.
+ */
+function cardsHold(value, must) {
+  if (must === null || must.mark === null) return true; // an older OpenBots wrote them
+  if (value.permissions.disableAutoMode !== "disable" || value.disableAutoMode !== "disable") return false;
+  const [ask, ours] = [new Set(Array.isArray(value.permissions.ask) ? value.permissions.ask : []), new Set(must.allow)];
+  const allow = Array.isArray(value.permissions.allow) ? value.permissions.allow : [];
+  return must.ask.every((rule) => ask.has(rule)) && allow.every((rule) => !onlyOurs(rule) || ours.has(rule));
 }
 
 /**
@@ -179,17 +202,20 @@ function settingsVersion(settings) {
 
 /**
  * What the settings there are to the launcher: null when they don't hold a Bot to its rules, else
- * `{ version }`, theirs, or null for settings that leave no marks (an older OpenBots wrote them). `must`:
+ * `{ version }`, theirs, or null for settings that leave no marks (an older OpenBots wrote them); `cards` false
+ * when they hold but for what asks (`cardsHold`): no call may go on then either. `must`:
  * the record of its last write (`recordedRules`); `next`: the version it was about to write then, or null. The
  * record comes after the settings, and a launcher can end between the two: settings that are word for word
  * the ones it meant to write are right as well.
  */
 function heldSettings(value, must, next) {
   if (must === null) return null;
-  if (settingsHold(value, must)) return { version: must.mark === null ? null : (must.version ?? "") };
-  if (typeof next !== "string" || !settingsHold(value) || settingsVersion(value) !== next) return null;
+  const held = settingsHold(value, must);
+  if (held && cardsHold(value, must)) return { version: must.mark === null ? null : (must.version ?? ""), cards: true };
+  // Word for word what an ensure was about to write (a connector just granted, say), its record still to come.
+  if (typeof next !== "string" || !settingsHold(value) || settingsVersion(value) !== next) return held ? { version: null, cards: false } : null;
   const marked = (event) => commandsOf(value.hooks?.[event]).some((command) => isMarkCommand(command) && VERSION.exec(command)?.[1] === next);
-  return marked("PreToolUse") && marked("UserPromptSubmit") ? { version: next } : null;
+  return marked("PreToolUse") && marked("UserPromptSubmit") ? { version: next, cards: true } : null;
 }
 
 /** A clock no one sets: the same for every process since this computer started, and it stands still while that sleeps, as they do. */
@@ -221,6 +247,7 @@ function readSettings(settingsFile) {
 
 exports.recordedRules = recordedRules;
 exports.settingsHold = settingsHold;
+exports.onlyOurs = onlyOurs;
 exports.folderIdentity = folderIdentity;
 exports.inFolder = inFolder;
 exports.tellsBirth = tellsBirth;

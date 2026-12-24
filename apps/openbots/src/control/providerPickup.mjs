@@ -282,13 +282,14 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
       return null;
     }
     const instances = settings.providerInstances ?? {};
-    // The Bots are registered and their settings are gone (or their folder was put back by hand): written
+    // The Bots are registered and their settings are gone (or their folder was put back by hand, or an edit
+    // took away what makes a Bot ask): written
     // again now, and the new id below ends the sessions that ran without them (botsGate.mjs). A file that is
     // there but holds no Bot is a person's to look at: every turn stays stopped, and Set up writes it.
     const settingsNow = instances["claude-bots"] != null ? botsSettingsState(paths) : null;
     const lost = settingsNow === "missing" || settingsNow === "moved";
     if (lost) {
-      log("providers: the Bots' settings were gone: written again");
+      log(`providers: the Bots' settings were ${settingsNow === "missing" ? "gone" : "moved or changed"}: written again`);
       await ensureBots();
     }
     // A person's edit that holds: taken into the settings' version (botsGate.mjs), so that a chat which didn't
