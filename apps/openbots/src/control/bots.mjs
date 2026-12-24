@@ -33,6 +33,7 @@ import { setAsideCut } from "../pidFile.mjs";
 import { botFolderTempDirs, projectsTempDir } from "./botTempDirs.mjs";
 import { ensureGitStandIn, holdsOnlyEmpty, removeBotShellEnv } from "./botFolderSettings.mjs";
 import { BOT_SLUG, MAX_BOT_STATE_BYTES, validateBotState } from "./botState.mjs";
+import { folderIsFresh } from "./freshFolders.mjs";
 import { ensureRoot, GuardError, isPlaceholder, readManaged, removeManaged as removeManagedFile, writeManaged as writeManagedFile } from "./fsguard.mjs";
 import { markOpenBotMade } from "./ownerApi.mjs";
 import { planBotTranscripts, removeBotTranscripts, storedThreadIds, summarizeTranscripts } from "./transcripts.mjs";
@@ -697,6 +698,7 @@ export function createBotFolder(paths, botId) {
     if (error.code === "EEXIST") throw new GuardError(409, `something named "${botId}" already exists in the Bots folder`);
     throw error;
   }
+  folderIsFresh(folder);
   const made = fs.lstatSync(folder);
   const nonce = crypto.randomBytes(32).toString("hex");
   try {
@@ -1060,6 +1062,7 @@ export function removeBotFolder(paths, botId, { knownSessions = null, computerHo
   // From here the Bot is going: should this request be cut off, the listing finishes the rest.
   markBotDeleting(paths, botId);
   // removeManaged re-checks with realpath that the folder is exactly <projects>/<botId> before rm -r.
+  folderIsFresh(path.join(root, botId));
   const deleted = removeManaged(root, [botId], { recursive: true });
   removeManaged(paths.botsStateDir, [botId, CREATION_FILE]);
   return { deleted, transcripts: removeLeftovers(paths, botId, options) };

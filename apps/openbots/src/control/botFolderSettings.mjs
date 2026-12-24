@@ -21,10 +21,12 @@
 // Bot's own `<key>/home` and `<key>/tmp` there: a writable home with nothing in it but what the
 // Bot puts there (`~/.gitconfig`, `~/.cache`, `~/.npm`), instead of the dedicated home the sandbox
 // hides.
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { canonicalPath } from "../paths.mjs";
+import { ASIDE_WHY, setAside, setAsideIn } from "./botFolderRepair.mjs";
 import { assertSegment, isPlaceholder, removeManaged, writeManaged } from "./fsguard.mjs";
 import { LOCKDOWN_TOOLS } from "./lockdownTools.mjs";
 import { roomSeatFolders, seatDenyPlan, seatManagedBases, seatManagedEntry, seatManagedRule, seatOf, seatShellName } from "./roomSeats.mjs";
@@ -48,10 +50,9 @@ const LEGACY_COMPUTER_OFF_DENY = "mcp__computer";
  * one of the folder's denies (2,097,153 bytes ignored, measured on 2.1.345; botsSettingsState.mjs
  * CLAUDE_SETTINGS_MAX_BYTES, the same number). A file that would be larger gets the folder's
  * lock-down instead (folderLockdown), and one found larger (Claude ignores it, so nothing in it
- * holds) is set aside as `settings.json.too-large` and written again.
+ * holds) is set aside as `settings.json.too-large` and written again (botFolderRepair.mjs).
  */
 const MAX_SETTINGS_BYTES = 2 * 1024 * 1024;
-const TOO_LARGE = "larger than 2 MiB";
 const LOCKDOWN_RULES = new Set(LOCKDOWN_TOOLS);
 /** Under the control dir: `<slug>.env` per Bot (read- and write-denied to Bots with the control dir). */
 export const BOT_SHELL_DIR = "bot-shell";
@@ -309,20 +310,31 @@ function lstatOrNull(file) {
   }
 }
 
-/** The file as JSON: `{ value }` (null: missing), or `{ problem }` (a link, not a file, too big, not an object). */
+/** What names one state of a file: any change of it, or another file in its place, has another one. */
+export const fileVersionOf = (stat) => `${stat.ino}:${stat.ctimeNs}:${stat.size}`;
+
+/**
+ * The file as JSON: `{ value, text, version }` (null: missing), or `{ problem }`; with `aside` when nobody
+ * can use it as it is (a link, not a file, too big, not an object, not readable), so it is moved away and
+ * written again. Anything else (no file handle left, a failing disk) says nothing of the file: it stays.
+ */
 function readSettings(file) {
+  const unusable = (aside) => ({ problem: ASIDE_WHY[aside], aside });
   const stat = lstatOrNull(file);
   if (stat === null) return { value: null };
-  if (!stat.isFile()) return { problem: "not a regular file" };
+  if (stat.isSymbolicLink()) return unusable("link");
+  if (!stat.isFile()) return unusable("not-a-file");
   let fd;
   try {
     fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-    if (fs.fstatSync(fd).size > MAX_SETTINGS_BYTES) return { problem: TOO_LARGE, tooLarge: true };
+    const open = fs.fstatSync(fd, { bigint: true });
+    if (open.size > MAX_SETTINGS_BYTES) return unusable("too-large");
     const text = fs.readFileSync(fd, "utf8");
     const value = JSON.parse(text);
-    return isRecord(value) ? { value, text } : { problem: "not a JSON object" };
+    return isRecord(value) ? { value, text, version: fileVersionOf(open) } : unusable("broken");
   } catch (error) {
-    return { problem: error instanceof SyntaxError ? "not valid JSON" : error.message };
+    if (error instanceof SyntaxError) return unusable("broken");
+    return error?.code === "EACCES" ? unusable("unreadable") : { problem: error.message };
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
   }
@@ -471,20 +483,59 @@ export function removeBotShellEnv(paths, slug) {
   }
 }
 
+/** What in a folder's file is the launcher's: `ownRule` (a deny) and `ownEntry` (a sandbox list's); `locked`: the file is the folder's lock-down. */
+function ownIn(paths, facts, { isSeat, seatBases, locked }) {
+  return {
+    ownRule: (rule) => rule === COMPUTER_OFF_DENY || rule === LEGACY_COMPUTER_OFF_DENY || managedRule(facts, rule) || (isSeat && seatManagedRule(paths, rule, seatBases)) || (locked && LOCKDOWN_RULES.has(rule)),
+    ownEntry: (entry) => managedDenyRead(facts, entry) || (isSeat && seatManagedEntry(paths, entry, seatBases)),
+  };
+}
+
+/** A digest of all that is the launcher's in `value` (a folder's file, parsed), so that a file someone else wrote can be held to it without the list. */
+function oursIn(value, { ownRule, ownEntry }) {
+  // In no order: a program that sorts the lists takes nothing away.
+  const list = (at, own) => (Array.isArray(at) ? unique(at.filter(own)).sort() : []);
+  const filesystem = value?.sandbox?.filesystem;
+  const ours = [value?.disableAllHooks !== undefined, list(value?.permissions?.deny, ownRule), list(filesystem?.denyRead, ownEntry), list(filesystem?.denyWrite, ownEntry), value?.env?.CLAUDE_ENV_FILE ?? null];
+  return crypto.createHash("sha256").update(JSON.stringify(ours)).digest("hex").slice(0, 32);
+}
+
+/**
+ * For a look between two ensures (botFolderWatch.mjs): `(folder, record) => boolean`, whether the file that
+ * is there now still holds every rule the last ensure put in it (`record`, one of writeBotFolderSettings
+ * `files`). Reads the one file; anything that can't be used as it is holds nothing.
+ */
+export function folderRulesCheck(paths) {
+  const facts = folderFacts(paths, []);
+  const seatBases = seatManagedBases(paths);
+  return (folder, record) => {
+    const read = readSettings(path.join(folder, ".claude", SETTINGS));
+    if (read.problem || read.value === null) return false;
+    return oursIn(read.value, ownIn(paths, facts, { isSeat: seatOf(paths, folder) !== null, seatBases, locked: record.locked === true })) === record.ours;
+  };
+}
+
 /**
  * Writes every Bot folder's root `.claude/settings.json`: its managed Read denies (every project
  * dir but its own), the denies of the other Bots' temp dirs (sandbox denyRead and Read/Edit/Write),
  * and `env.CLAUDE_ENV_FILE` for its own shell (made here: ensureBotShell), keeping whatever else
- * the file holds. Never follows a link, never writes into a `.claude` that is not a plain
- * directory, writes by atomic rename. `{ written, problems, tempNotDenied }`: `tempNotDenied`, the
+ * the file holds. Never follows a link, writes by atomic rename. A file nobody can use as it is, or a
+ * `.claude` that is not a plain directory, is moved aside and written new (botFolderRepair.mjs).
+ * `{ written, problems, tempNotDenied }`: `tempNotDenied`, the
  * most entries of the Bots' temp dir any one Bot is not denied (over MAX_DENIED_TEMP_DIRS).
  * `computerOff`: the folders (by Bot id, the folder's name) whose Computer was turned off; they
  * also deny every computer tool (COMPUTER_OFF_DENY), removed again when it is turned on.
  * `wasLocked`: the folders the last ensure wrote as their lock-down (`lockedFolders`), whose
  * LOCKDOWN_TOOLS denies this ensure replaces. `lockedFolders`: the folders written so this time.
+ * `files`: folder -> `{ version, ours, env }`, the version of its file that holds what this ensure wants
+ * there ("" when it wants none), the digest of ours in it and the version of its shell's env file, for the
+ * look in between (botFolderWatch.mjs); a folder whose file isn't right is left out. `relinked`: the
+ * folders where a link was moved away: a chat open there doesn't see the new file (measured).
  */
 export function writeBotFolderSettings(paths, botFolders, { computerOff = new Set(), wasLocked = new Set() } = {}) {
   const problems = [];
+  const files = {};
+  const relinked = [];
   let written = 0;
   if (!paths.claudeBotsDir) return { written, problems, tempNotDenied: 0 };
   // Every Bot's shell first, so a new Bot's temp dir exists (and is denied to the others) in this ensure.
@@ -528,28 +579,37 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
     if (isSeat && (plan.truncated > 0 || temp.truncated > 0 || seat.truncated > 0)) seatsTruncated.push(folder);
     const denies = [...plan.rules, ...temp.rules, ...seat.rules, ...(isSeat ? seatOwnSessionRules(paths, folder) : []), ...(computerOff.has(path.basename(folder)) ? [COMPUTER_OFF_DENY] : [])];
     // The last ensure's lock-down of this folder (wasLocked) is ours too: replaced, never kept as the person's own.
-    const ownRule = (rule) => rule === COMPUTER_OFF_DENY || rule === LEGACY_COMPUTER_OFF_DENY || managedRule(facts, rule) || (isSeat && seatManagedRule(paths, rule, seatBases)) || (wasLocked.has(folder) && LOCKDOWN_RULES.has(rule));
-    const ownEntry = (entry) => managedDenyRead(facts, entry) || (isSeat && seatManagedEntry(paths, entry, seatBases));
+    const { ownRule, ownEntry } = ownIn(paths, facts, { isSeat, seatBases, locked: wasLocked.has(folder) });
     const dir = path.join(folder, ".claude");
-    const dirStat = lstatOrNull(dir);
-    if (dirStat !== null && (!dirStat.isDirectory() || dirStat.isSymbolicLink())) {
-      problems.push(`${dir} is not a plain directory: other Bots' transcripts and temp dirs not denied to this Bot by name (still blocked by blockReadsOutsideWorkingDirectories), and its shell has no home of its own`);
-      continue;
-    }
     const file = path.join(dir, SETTINGS);
-    let existing = dirStat === null ? { value: null } : readSettings(file);
-    if (existing.tooLarge) {
-      // Claude ignores it whole, so none of it holds: kept beside it for the person, and written again.
+    const unprotected = "other Bots' transcripts and temp dirs not denied to this Bot by name (still blocked by blockReadsOutsideWorkingDirectories), and its shell has no home of its own";
+    let dirStat = lstatOrNull(dir);
+    if (dirStat !== null && !dirStat.isDirectory()) {
+      const why = dirStat.isSymbolicLink() ? "link" : "not-a-folder";
       try {
-        fs.renameSync(file, path.join(dir, `${SETTINGS}.too-large`));
-        problems.push(`${file} was ${TOO_LARGE}, which Claude ignores whole: set aside as ${SETTINGS}.too-large and written again`);
-        existing = { value: null };
+        setAside(dir, why);
+        relinked.push(folder);
+        dirStat = null;
       } catch (error) {
-        problems.push(`${file}: ${TOO_LARGE} and not set aside (${error.message})`);
+        problems.push(`${dir} is ${ASIDE_WHY[why]} and was not moved aside (${error.message}): ${unprotected}`);
+        continue;
       }
     }
+    let existing = dirStat === null ? { value: null } : readSettings(file);
+    if (existing.aside) {
+      // Nobody can read it, so none of it holds: kept beside it for the person, and written again.
+      try {
+        setAside(file, existing.aside);
+        if (existing.aside === "link") relinked.push(folder);
+        existing = { value: null };
+      } catch (error) {
+        problems.push(`${file} is ${existing.problem} and was not moved aside (${error.message}): ${unprotected}`);
+        continue;
+      }
+    }
+    for (const { aside, why } of setAsideIn(folder)) problems.push(`${path.basename(folder)}'s safety settings were ${ASIDE_WHY[why]}, so OpenBots wrote them again. What was there is kept as ${aside}`);
     if (existing.problem) {
-      problems.push(`${file}: ${existing.problem}; other Bots' transcripts and temp dirs not denied to this Bot by name (still blocked by blockReadsOutsideWorkingDirectories), and its shell has no home of its own`);
+      problems.push(`${file}: ${existing.problem}; ${unprotected}`);
       continue;
     }
     // Its own shell: without one, no env file is named (a Bot shell then has the hidden home, no worse).
@@ -565,7 +625,10 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
         }
       }
     }
-    if (existing.value === null && denies.length === 0 && temp.sandboxDirs.length === 0 && seat.sandboxRead.length === 0 && shell === null) continue;
+    if (existing.value === null && denies.length === 0 && temp.sandboxDirs.length === 0 && seat.sandboxRead.length === 0 && shell === null) {
+      files[folder] = { version: "" };
+      continue;
+    }
     // Copies of the levels changed below (the file's own value is left as read, for the unchanged check).
     const next = existing.value === null ? {} : { ...existing.value };
     // A project's disableAllHooks turns the bots settings' T3 guard hook off (measured on 2.1.319): never here.
@@ -597,12 +660,21 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
       // A seat so: not woken either (the room host reads seatsTruncated), never left with a stale file.
       if (isSeat && !seatsTruncated.includes(folder)) seatsTruncated.push(folder);
     }
+    const right = (version) => {
+      const locked = lockedFolders.at(-1) === folder;
+      const env = shell === null ? null : fs.lstatSync(shell.envFile, { bigint: true, throwIfNoEntry: false });
+      files[folder] = { version, ours: oursIn(locked ? folderLockdown(shell) : next, ownIn(paths, facts, { isSeat, seatBases, locked })), ...(env ? { env: fileVersionOf(env), envFile: shell.envFile } : {}), ...(locked ? { locked } : {}) };
+    };
     // Unchanged: the text read is the text to write (as written by the last ensure), or the value read writes it.
-    if (existing.value !== null && (existing.text === text || `${JSON.stringify(existing.value, null, 2)}\n` === text)) continue;
+    if (existing.value !== null && (existing.text === text || `${JSON.stringify(existing.value, null, 2)}\n` === text)) {
+      right(existing.version);
+      continue;
+    }
     try {
       const tempFile = path.join(dir, `.${SETTINGS}.openbots-${process.pid}-${Date.now()}`);
       fs.writeFileSync(tempFile, text, { flag: "wx", mode: 0o644 });
       fs.renameSync(tempFile, file);
+      right(fileVersionOf(fs.lstatSync(file, { bigint: true })));
       written += 1;
     } catch (error) {
       problems.push(`${file} not written (${error.message}); other Bots' transcripts and temp dirs not denied to this Bot by name (still blocked by blockReadsOutsideWorkingDirectories)`);
@@ -613,7 +685,7 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
   if (tempTruncated > 0) problems.push(tempIsolationProblem(tempTruncated));
   if (seatsTruncated.length > 0) problems.push(`Group chats would go past the sandbox's limit: ${seatsTruncated.length === 1 ? "a Bot in a group chat" : `${seatsTruncated.length} Bots in group chats`} can't be kept apart from your other Bots, so ${seatsTruncated.length === 1 ? "it won't answer there" : "they won't answer there"}. Delete Bots or group chats you no longer use.`);
   if (lockedFolders.length > 0) problems.push(`${lockedFolders.length === 1 ? "A Bot is" : `${lockedFolders.length} Bots are`} stopped from using tools: ${lockedFolders.length === 1 ? "its" : "their"} own safety settings would be larger than Claude reads (${lockedFolders.map((folder) => path.basename(folder)).join(", ")}). Delete Bots or group chats you no longer use.`);
-  return { written, problems, tempNotDenied: tempTruncated, seatsTruncated, lockedFolders };
+  return { written, problems, tempNotDenied: tempTruncated, seatsTruncated, lockedFolders, files, relinked };
 }
 
 /**

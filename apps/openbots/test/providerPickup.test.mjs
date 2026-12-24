@@ -58,6 +58,32 @@ describe("provider pickup", () => {
     return { pickup, calls, failNext: () => (fail = true), syncs: () => calls.filter((call) => typeof call === "object").map((call) => call.sync) };
   };
 
+  it("looks at each Bot folder's own rules on every look once the Bots are registered, and goes on when that fails", async () => {
+    const looks = [];
+    let started = 0;
+    const said = [];
+    const folders = {
+      start: async () => void (started += 1),
+      stop: () => void looks.push("stop"),
+      look: async ({ ensure, endChats }) => {
+        looks.push([typeof ensure, typeof endChats]);
+        throw new Error("no room");
+      },
+    };
+    const pickup = createProviderPickup({ paths, env, installDirs: [".local/bin"], everyMs: 60_000, ensureBots: () => {}, ensureCodex: () => {}, sync: async () => {}, folders, log: (line) => said.push(line) });
+    writeSettings({});
+    await pickup.tick();
+    assert.deepEqual(looks, [], "no Bots yet");
+    writeSettings({ "claude-bots": { driver: "claudeAgent", enabled: true, config: {}, environment: [] } });
+    assert.notEqual(await pickup.tick(), null, "the rest of the look went on");
+    assert.deepEqual(looks, [["function", "function"]]);
+    assert.ok(said.includes("Bot folders: no room"));
+    pickup.start();
+    assert.equal(started, 1);
+    pickup.stop();
+    assert.equal(looks.at(-1), "stop");
+  });
+
   it("registers Bots (Codex) by itself once Codex is installed, after its config is ensured, on its own CODEX_HOME", async () => {
     writeSettings({});
     const { pickup, calls, syncs } = harness();

@@ -164,11 +164,11 @@ function asStored(current, wanted, sent) {
 }
 
 /**
- * The look on a timer. `ensureBots()` / `ensureCodex()`: the control API's ensures (settings and
+ * The look on a timer. `folders`: each Bot folder's own rules (botFolderWatch.mjs). `ensureBots()` / `ensureCodex()`: the control API's ensures (settings and
  * denies first); `sync({ upserts, refresh })`: T3's RPC (createProviderSync). A failed sync is
  * tried again on the next look.
  */
-export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null, busy = () => null, now = Date.now, holdMaxMs = PICKUP_HOLD_MAX_MS, platform = process.platform, refusedBwrap = null, refusedCodexBwrap = null }) {
+export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null, busy = () => null, now = Date.now, holdMaxMs = PICKUP_HOLD_MAX_MS, platform = process.platform, refusedBwrap = null, refusedCodexBwrap = null, folders = null }) {
   const home = paths.homes?.[0];
   let last = null;
   /**
@@ -255,6 +255,8 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     const instances = settings.providerInstances ?? {};
     if (found.claude && (changed.claude || !instances["claude-bots"] || shut)) await ensureBots();
     if (found.codex && (changed.codex || !instances["codex-bots"] || halt || release)) await ensureCodex();
+    // Each Bot folder's own rules (botFolderWatch.mjs): put right here, and never a reason for the rest to wait.
+    if (instances["claude-bots"] != null) await folders?.look({ ensure: ensureBots, endChats: () => {} }).catch((error) => log(`Bot folders: ${error?.message ?? error}`));
     const { plan, managed, upserts } = await planFrom(settings, { found, installDirs });
     // An update that only adds waits while the instance's replies run (it would end them); each look
     // plans it again from what is wanted then, so the newest is written, once, when they are quiet.
@@ -341,6 +343,7 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
       if (everyMs <= 0 || timer !== null) return;
       timer = setInterval(() => void this.tick(), everyMs);
       timer.unref?.();
+      void folders?.start();
       first = setTimeout(() => void this.tick(), Math.min(everyMs, 5_000));
       first.unref?.();
     },
@@ -348,6 +351,7 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
       if (timer !== null) clearInterval(timer);
       clearTimeout(first);
       timer = null;
+      folders?.stop();
     },
   };
 }

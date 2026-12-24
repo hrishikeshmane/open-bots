@@ -295,6 +295,10 @@ jobs:
       - name: No credential to another program's port
         if: matrix.suite == 'mcp-pins'
         run: node --import ./apps/openbots/test/standInPath.mjs --test apps/openbots/test/listener.test.mjs apps/openbots/test/serverGuard.test.mjs apps/openbots/test/checkedConnection.test.mjs apps/openbots/test/connectionPeer.test.mjs
+      # What this system says of a folder that was moved and put back, and what the launcher makes of it.
+      - name: A Bot folder's rules, watched
+        if: matrix.suite == 'rooms-offline'
+        run: node --import ./apps/openbots/test/standInPath.mjs --test --test-reporter=spec apps/openbots/test/botFolderWatch.test.mjs
       # On PATH as a person has it: the server's PATH is where the launcher finds it (bots-offline's (p)).
       - name: Claude Code, checked
         run: |

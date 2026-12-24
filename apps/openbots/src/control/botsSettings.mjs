@@ -40,6 +40,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { recordAuditHeads } from "./auditChain.mjs";
+import { recordFolderFiles } from "./botFolderRecord.mjs";
 import { MAX_DENIED_TEMP_DIRS, writeBotFolderSettings } from "./botFolderSettings.mjs";
 import { botFolderScan, ceilingViolation, importCeiling, MAX_BOTS, readBotMcpJson, storedBotState } from "./bots.mjs";
 import { roomSeatFolders } from "./roomSeats.mjs";
@@ -430,6 +431,7 @@ function ensureOnce(paths, { askRules, options: optionsPatch, env = process.env,
   const wasLocked = new Set(Array.isArray(state.folderLockdown?.folders) ? state.folderLockdown.folders.filter((folder) => typeof folder === "string") : []);
   const folderSettings = writeBotFolderSettings(paths, botFolders, { computerOff, wasLocked });
   problems.push(...folderSettings.problems);
+  recordFolderFiles(paths, folderSettings);
   const nestedSkills = discoverNestedBotSkills(botFolders);
   for (const { dir, names } of nestedSkills.found) problems.push(`skills or commands below a Bot folder's root (${dir}: ${names.join(", ")}): hidden from Bots`);
   // Agent definitions below the root are not loaded by Claude 2.1.296 (verify:bots-offline (t)); reported in case a newer one does.

@@ -394,6 +394,19 @@ new terminal. Setup and the installer print that line for your shell.
 `openbots status` and `openbots logs` are the place to start. If the installed app misbehaves,
 `openbots start --no-service-worker` serves it without its offline copy.
 
+## A Bot's safety settings were written again
+
+Each Bot's folder has a `.claude/settings.json` that keeps the Bot out of your other Bots' files.
+OpenBots looks after it: if it is deleted, damaged or changed so that it no longer protects, OpenBots
+writes it again, usually within seconds. Your own entries in it stay.
+
+- **"…'s safety settings were not valid JSON, so OpenBots wrote them again."** The old file is kept beside
+  it, for example as `settings.json.broken`. Copy anything you still want back into `settings.json`, then
+  delete the old one. The message goes away after a day.
+- **"Something keeps changing the folder…"** A program on this computer, such as a backup or sync tool,
+  moves or changes a Bot's `.claude` folder again and again. Have it leave that folder out. Until then a
+  chat that is already open may miss the protection; close OpenBots and start it again to be sure.
+
 ## Ubuntu: AppArmor blocks the sandbox
 
 **Setup says Bots' commands "can't run safely here yet: this computer's AppArmor blocks their

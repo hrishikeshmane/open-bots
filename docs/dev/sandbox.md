@@ -279,6 +279,45 @@ it and leaves their empty mount points; each ensure takes them out, and a delete
 `.git` holding only empty entries as no checkout. Proof: `verify:bots-offline` (k) and (w) on git
 2.47 here and 2.56 on a GitHub runner.
 
+## A Bot folder's own rules, put back
+
+Each Bot and group chat folder's `.claude/settings.json` is all that keeps that Bot out of the other
+Bots' shell homes, temp files, task outputs and chats by name (`control/botFolderSettings.mjs`). A Bot
+can't write there; a person or another program can. Without the file a Bot's shell reads and writes
+another Bot's shell home (`verify:bots-offline` (fr), its controls).
+
+**The file.** The launcher's look (`providerPickup.mjs`, every 30 s; `control/botFolderWatch.mjs`)
+compares each file's inode, change time and size with what the last ensure recorded
+(`control/bot-folders.json`), reads only what differs, and has the ensure write it again when it is
+gone, can't be used, or lacks one rule of ours. An edit that keeps ours is no loss. A watch on the
+folder asks for that look at once. An open chat takes the file up by itself in 2 to 3 s (measured,
+Claude Code 2.1.335 and 2.1.352). Every ensure and Set up repair the same way: what can't be used (cut,
+a link, no file, not readable, over 2 MiB) is moved aside as `settings.json.<why>`, never over an older
+copy and never through a link (`control/botFolderRepair.mjs`), and said for a day.
+
+**The folder.** A chat whose `.claude` was moved, deleted or replaced never sees another file there, also
+when the same folder is back 50 ms later (measured). Started again it reads them (measured with
+`--resume`). So a move ends the open chats; the next message starts them again. A move and back leaves
+the same folder: the watch tells it, or its change time, which is then later than its modify time until
+something is made in it.
+
+**Limits.** Three moves of one folder, and ten in all, end the chats within an hour. Past that a program
+is at work: the files are still put back, the chats are not ended again, and the app names the folder. A
+chat that is open then may go on without the rules, until an hour without a change ends the chats once
+more.
+
+**Where no watch tells** (none left, a network disk, a Mac: only Linux on a disk of its own is trusted),
+those folders are looked at every 2 s and the launcher's log says so once. There a move and back followed
+by a command of that Bot before the next look is not noticed: each command makes something in `.claude`,
+and the two times are equal again.
+
+**Cost** (Node 26.12, load 9): a quiet look holds the launcher's thread 0.4 ms at 1 Bot, 1.1 ms at 30
+with 8 group chat seats, 3.8 ms at 300 (5.2 ms with 200 seats; the longest seen 5.8 ms).
+
+What the launcher makes or removes itself is no move (`control/freshFolders.mjs`): code that adds
+another place where a Bot's or a seat's folder is made or removed marks it there.
+Tests: `apps/openbots/test/botFolderWatch.test.mjs`.
+
 ## Tests and the proof
 
 - `apps/openbots/test/sandboxAppArmor.test.mjs`: detection, the root folder's checks, the PATH
