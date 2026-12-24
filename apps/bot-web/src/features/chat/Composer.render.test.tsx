@@ -134,6 +134,12 @@ const typeIn = async (view: HTMLElement, value: string) => {
 };
 
 describe("the composer at rest", () => {
+  for (const runtimeLocked of [true, false]) {
+    it(`marks the box its docked card is in, which the feed's jump pill keeps clear of (${runtimeLocked ? "a Bot's chat" : "a raw chat"})`, () => {
+      const view = render({ phone: false, runtimeLocked, extra: { dock: createElement("p", { "data-testid": "docked" }, "Where should I start?") } });
+      expect(view.querySelector("[data-testid=docked]")!.closest("[data-composer-box]")).not.toBeNull();
+    });
+  }
   for (const phone of [false, true]) {
     it(`has no mic without speech recognition (${phone ? "phone" : "desktop"})`, async () => {
       const view = render({ phone, runtimeLocked: true });

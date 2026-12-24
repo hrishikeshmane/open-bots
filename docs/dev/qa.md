@@ -664,7 +664,8 @@ first); otherwise 0. A shot that could not be taken is not a failure: the last l
 844x390, 1024x768-touch) it exited 0 in the runs that landed the touch-shape fixes, and the nightly
 job holds it there.
 
-Shots that need a state set up first: `bot-more-menu` (the sidebar row's ⋯ on a desktop, a
+Shots that need a state set up first: `chat-question-up` (the question's chat scrolled up, so the jump
+pill shows between the header and the docked card at every size), `bot-more-menu` (the sidebar row's ⋯ on a desktop, a
 long-press on the row's sheet on a phone's home), `account-menu` (the account sheet from a phone's
 home), `answered-elsewhere` (a question in Expense Manager's side chat "Venues": the page hears
 nothing from the server for a moment, as on a slow connection, while a second tab answers; once

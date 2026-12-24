@@ -181,8 +181,53 @@ describe("Feed: the jump pill over a tall composer", () => {
       expect(bottom).toContain("calc(100% - var(--jump-room))");
       expect(bottom).toMatch(/bottom: min\(/u);
       expect(pill!.className).toContain("[--jump-room:3.25rem]");
+      // A finger past a phone's width: the 44px pill starts where the header's name stops taking taps.
+      expect(pill!.className).toContain("finger:[--jump-room:3.75rem]");
       await unmount();
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("steps aside while a docked card leaves it no room, and comes back when the card is gone or the view grows", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const watching = new Set<{ readonly element: Element; readonly callback: ResizeObserverCallback }>();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(readonly callback: ResizeObserverCallback) {}
+      observe(element: Element) {
+        watching.add({ element, callback: this.callback });
+      }
+      unobserve() {}
+      disconnect() {
+        for (const entry of watching) if (entry.callback === this.callback) watching.delete(entry);
+      }
+    });
+    const resize = (element: Element) => act(async () => [...watching].filter((entry) => entry.element === element).forEach((entry) => entry.callback([{ target: element } as unknown as ResizeObserverEntry], {} as ResizeObserver)));
+    const card = document.createElement("div");
+    card.setAttribute("data-composer-box", "");
+    let reached = false;
+    document.elementsFromPoint = () => (reached ? [card] : []);
+    try {
+      const { feed, render, scrollTo, unmount } = await mount(true);
+      await scrollTo(100);
+      await act(async () => void vi.advanceTimersByTime(500));
+      const aside = () => feed.parentElement!.querySelector("[data-testid=jump-to-latest]")!.closest("[data-aside]") !== null;
+      expect(aside()).toBe(false);
+      // No scroll in any of these: the composer's height, then the view's, is all that changes.
+      reached = true;
+      await render(360, 0);
+      expect(aside()).toBe(true);
+      reached = false;
+      await render(100, 0);
+      expect(aside()).toBe(false);
+      reached = true;
+      // The box around the scroller: the scroller itself can't get shorter than its padding.
+      await resize(feed.parentElement!);
+      expect(aside()).toBe(true);
+      await unmount();
+    } finally {
+      delete (document as { elementsFromPoint?: unknown }).elementsFromPoint;
+      vi.unstubAllGlobals();
       vi.useRealTimers();
     }
   });
