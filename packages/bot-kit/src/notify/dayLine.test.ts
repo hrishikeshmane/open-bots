@@ -26,6 +26,7 @@ import {
   timeLabels,
   type QuietSpan,
 } from "./dayLine.ts";
+import { quietHoursText } from "./config.ts";
 import { quietUntil } from "./limits.ts";
 
 const at = (start: string, end: string): QuietSpan => ({ start: clockToMinutes(start)!, end: clockToMinutes(end)! });
@@ -315,5 +316,15 @@ describe("the saved window", () => {
         expect(span).toBeLessThanOrEqual(MAX_SPAN);
       }
     }
+  });
+});
+
+describe("quiet hours in a sentence", () => {
+  it("says both ends in the person's own clock", () => {
+    const quiet = { enabled: true, start: "22:00", end: "07:00", timeZone: ZONE };
+    expect(quietHoursText(quiet, ZONE, "en-US")).toBe("10:00 PM–7:00 AM");
+    expect(quietHoursText(quiet, ZONE, "en-GB")).toBe("22:00–7:00");
+    expect(quietHoursText(quiet, "UTC", "en-US")).toBe(`10:00 PM–7:00 AM (${ZONE})`);
+    expect(quietHoursText({ ...quiet, enabled: false }, ZONE, "en-US")).toBe("Off");
   });
 });
