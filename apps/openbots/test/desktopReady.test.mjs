@@ -210,7 +210,8 @@ describe("the provider look keeps the owner's provider variables current", () =>
     const kits = { bots: await importKit("t3-adapter/botsInstance"), codex: await importKit("t3-adapter/codexBots") };
     const managed = (token) => ({ claude: [{ name: "PATH", value: "/usr/bin" }, { name: "AWS_BEARER_TOKEN_BEDROCK", value: token, sensitive: true }], codex: [] });
     // As T3 stores it: the sensitive value moved to its secret store, empty in settings.json.
-    const instances = (extra = []) => ({ "claude-bots": { enabled: true, environment: [{ name: "PATH", value: "/usr/bin" }, { name: "AWS_BEARER_TOKEN_BEDROCK", value: "", sensitive: true }, ...extra] } });
+    const config = { homePath: "/c", launchArgs: kits.bots.botsLaunchArgs("/c") };
+    const instances = (extra = []) => ({ "claude-bots": { enabled: true, config, environment: [{ name: "PATH", value: "/usr/bin" }, { name: "AWS_BEARER_TOKEN_BEDROCK", value: "", sensitive: true }, ...extra] } });
     const look = (token, sent, extra, written) => pickupUpserts({ instances: instances(extra), found: { claude: true, codex: false }, managed: managed(token), homes: { claude: "/c", codex: "/x" }, enabled: { claude: true, codex: true }, kits, sent, ...(written ? { written } : {}) });
     const sent = new Map([["AWS_BEARER_TOKEN_BEDROCK", secretDigest("tok-1")]]);
     assert.deepEqual(look("tok-1", sent), [], "the token this launcher wrote: nothing to do");

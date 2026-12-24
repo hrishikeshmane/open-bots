@@ -302,7 +302,7 @@ it has started; before that, at a terminal, it is `setup`, so a setup stopped ha
 | two crontab lines ending in `# openbots state=<id>` | The always-on service on Linux without a user service manager (Amazon Linux 2, for example). |
 | `~/.openbots/config/crontab.backup-<time>` | Your crontab as it was before each change (owner-only, the newest five). |
 | `~/.openbots/.openbots-state` | Marks the dir as OpenBots' own: `uninstall --purge` deletes only a marked state dir. |
-| `~/.openbots/claude-bots/` | The Bots' own Claude config dir: their settings, rules and chat history (their sign-in is your Claude Code's). |
+| `~/.openbots/claude-bots/` | The Bots' own Claude config dir: their settings, rules and chat history (their sign-in is your Claude Code's). Don't delete it to remove your Bots: they stop, and OpenBots writes the settings again. See [Remove OpenBots completely](#remove-openbots-completely). |
 
 ## What `openbots setup` does
 

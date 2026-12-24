@@ -5,6 +5,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
+import { beginGate, finishGate } from "../src/control/botsGate.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { codexProviderEnvironment } from "../src/control/codexBotsConfig.mjs";
 import { cliSignature, createProviderPickup, instanceBusy, onlyAdds, PICKUP_EVERY_MS, pickupUpserts } from "../src/control/providerPickup.mjs";
@@ -109,6 +110,61 @@ describe("provider pickup", () => {
     });
   });
 
+  it("puts launch args that aren't OpenBots' own right at once: a Bots instance without its gate or its pins", async () => {
+    executable(path.join(installed, "claude"));
+    executable(path.join(installed, "codex"));
+    writeSettings({});
+    const { pickup } = harness();
+    const made = Object.fromEntries((await pickup.tick()).upserts.map((upsert) => [upsert.instanceId, upsert.instance]));
+    writeSettings(made);
+    assert.deepEqual((await pickup.tick()).upserts, [], "control: as OpenBots registered them");
+    for (const [id, args] of [["claude-bots", kits.bots.botsLaunchArgs(paths.claudeBotsDir)], ["codex-bots", kits.codex.CODEX_LAUNCH_ARGS]]) {
+      for (const launchArgs of [undefined, "", "--settings /tmp/mine.json"]) {
+        writeSettings({ ...made, [id]: { ...made[id], config: { ...made[id].config, launchArgs } } });
+        const { upserts } = await pickup.tick();
+        assert.deepEqual(upserts.map((upsert) => [upsert.instanceId, upsert.instance.config.launchArgs]), [[id, args]], `${id}: ${launchArgs}`);
+      }
+    }
+    fs.rmSync(path.join(installed, "codex"));
+  });
+
+  it("writes registered Bots' settings again when they are gone, once a look; a file that is there but changed is left to its owner", async () => {
+    const dir = fs.mkdtempSync(path.join(root, "lost-"));
+    const own = { ...paths, controlDir: path.join(dir, "control"), claudeBotsDir: path.join(dir, "claude-bots"), codexBotsDir: path.join(dir, "codex-bots") };
+    const file = path.join(own.claudeBotsDir, "settings.json");
+    const toml = path.join(own.codexBotsDir, "config.toml");
+    const held = { permissions: { deny: ["Read(//x)"], disableBypassPermissionsMode: "disable" }, sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false } };
+    const calls = [];
+    const write = () => {
+      for (const each of [own.controlDir, own.claudeBotsDir]) fs.mkdirSync(each, { recursive: true, mode: 0o700 });
+      beginGate(own, fs.existsSync(file) ? held : null);
+      fs.writeFileSync(file, JSON.stringify(held));
+      fs.writeFileSync(path.join(own.controlDir, STATE_FILE), JSON.stringify({ managed: { deny: ["Read(//x)"], failIfUnavailable: true } }), { mode: 0o600 });
+      finishGate(own);
+    };
+    const writeToml = () => {
+      fs.mkdirSync(own.codexBotsDir, { recursive: true });
+      fs.writeFileSync(toml, "# ours\n");
+    };
+    write();
+    writeToml();
+    writeSettings({ "claude-bots": { driver: "claudeAgent", enabled: true, config: {} }, "codex-bots": { driver: "codex", enabled: true, config: {} } });
+    // No CLI is found on this one's PATH, so only the loss itself can be why it writes.
+    const pickup = createProviderPickup({ paths: own, env: { PATH: path.join(dir, "nothing") }, installDirs: [], everyMs: 0, ensureBots: () => (calls.push("bots"), write()), ensureCodex: () => (calls.push("codex"), writeToml()), sync: async () => {} });
+    await pickup.tick();
+    assert.deepEqual(calls, [], "control: both there");
+    for (const [lose, wrote] of [[() => fs.rmSync(file), "bots"], [() => fs.rmSync(own.claudeBotsDir, { recursive: true }), "bots"], [() => fs.rmSync(path.join(own.controlDir, "bots-gate"), { recursive: true }), "bots"], [() => fs.rmSync(toml), "codex"], [() => fs.rmSync(own.codexBotsDir, { recursive: true }), "codex"]]) {
+      lose();
+      await pickup.tick();
+      await pickup.tick();
+      assert.deepEqual(calls.splice(0), [wrote]);
+    }
+    const mine = JSON.stringify({ ...held, permissions: { ...held.permissions, deny: ["Read(//y)"] } });
+    fs.writeFileSync(file, mine);
+    await pickup.tick();
+    assert.deepEqual([calls, fs.readFileSync(file, "utf8")], [[], mine], "a changed file: not written over");
+  });
+
   it("puts sandbox tools recorded while OpenBots runs first on the Bots' PATH by itself, with no restart", async () => {
     fs.rmSync(path.join(installed, "codex"), { force: true });
     executable(path.join(installed, "claude"));
@@ -142,7 +198,16 @@ describe("provider pickup", () => {
     // What an ensure records of the settings it wrote (botsSettings.mjs), standing in for it here.
     const record = (managed) => {
       fs.mkdirSync(paths.controlDir, { recursive: true, mode: 0o700 });
-      fs.writeFileSync(path.join(paths.controlDir, STATE_FILE), JSON.stringify({ managed }), { mode: 0o600 });
+      fs.writeFileSync(path.join(paths.controlDir, STATE_FILE), JSON.stringify({ managed: { deny: ["Read(//x)"], failIfUnavailable: true, ...managed } }), { mode: 0o600 });
+    };
+    /** Settings that hold, as an ensure leaves them, with the gate open for them (botsGate.mjs). */
+    const writeHeldSettings = () => {
+      const held = { permissions: { deny: ["Read(//x)"], disableBypassPermissionsMode: "disable" }, sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false } };
+      fs.mkdirSync(paths.claudeBotsDir, { recursive: true, mode: 0o700 });
+      const file = path.join(paths.claudeBotsDir, "settings.json");
+      beginGate(paths, fs.existsSync(file) ? held : null);
+      fs.writeFileSync(file, JSON.stringify(held));
+      finishGate(paths);
     };
     const calls = [];
     const pickup = createProviderPickup({
@@ -154,6 +219,7 @@ describe("provider pickup", () => {
       refusedBwrap: () => refused,
       ensureBots: () => {
         calls.push("ensureBots");
+        writeHeldSettings();
         record({ shellDenied: refused !== null });
       },
       ensureCodex: () => {},

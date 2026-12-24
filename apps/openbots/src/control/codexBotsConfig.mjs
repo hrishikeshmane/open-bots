@@ -43,13 +43,14 @@ export const CODEX_PERMISSION_PROFILE = "openbots";
  * The instance's `launchArgs` (T3: `codex app-server <launchArgs>`): unknown config keys fail the
  * start instead of silently weakening a Bot, and the keys a wrapper may rewrite in config.toml
  * on every start are pinned above it (a CLI override beats every config layer): prompt logging
- * off, the approvals reviewer, and no OTel export. A wrapper can point the exporters at the
+ * off, the approvals reviewer, no OTel export, and our permission profile: a config.toml without it
+ * (deleted, and written new by Codex or by hand) is then refused, never run. A wrapper can point the exporters at the
  * user's own collector, which writes into the user's ~/.codex whatever CODEX_HOME is: a Bot's
  * tool calls do not belong in the user's Codex home (docs/hld/codex-bots.md §12).
  */
-export const CODEX_LAUNCH_ARGS = `--strict-config -c otel.log_user_prompt=false -c 'otel.exporter="none"' -c 'otel.metrics_exporter="none"' -c 'otel.trace_exporter="none"' -c 'approvals_reviewer="user"'`;
+export const CODEX_LAUNCH_ARGS = `--strict-config -c otel.log_user_prompt=false -c 'otel.exporter="none"' -c 'otel.metrics_exporter="none"' -c 'otel.trace_exporter="none"' -c 'approvals_reviewer="user"' -c 'default_permissions="openbots"'`;
 /** CODEX_LAUNCH_ARGS as T3's tokenizer splits it (the adapter's test checks it with T3's own `tokenizeCliArgs`). */
-export const CODEX_LAUNCH_ARGV = Object.freeze(["--strict-config", "-c", "otel.log_user_prompt=false", "-c", "otel.exporter=\"none\"", "-c", "otel.metrics_exporter=\"none\"", "-c", "otel.trace_exporter=\"none\"", "-c", "approvals_reviewer=\"user\""]);
+export const CODEX_LAUNCH_ARGV = Object.freeze(["--strict-config", "-c", "otel.log_user_prompt=false", "-c", "otel.exporter=\"none\"", "-c", "otel.metrics_exporter=\"none\"", "-c", "otel.trace_exporter=\"none\"", "-c", "approvals_reviewer=\"user\"", "-c", "default_permissions=\"openbots\""]);
 /** The launch args' telemetry pins (prompt logging and every exporter off), as `-c` pairs for other codex commands. */
 export const CODEX_OTEL_ARGV = Object.freeze(CODEX_LAUNCH_ARGV.flatMap((arg, index, all) => (arg === "-c" && all[index + 1]?.startsWith("otel.") ? [arg, all[index + 1]] : [])));
 /**

@@ -11,6 +11,7 @@ import { MAX_DENIED_TEMP_DIRS } from "./botFolderSettings.mjs";
 import { botFolderPaths, botIdentity } from "./bots.mjs";
 import { rulesDir, usableRules } from "./rules.mjs";
 import { BOTS_INSTANCE_ID } from "./config.mjs";
+import { botsSettingsId, botsSettingsState } from "./botsGate.mjs";
 import { ensureRoot, plainRootThere } from "./fsguard.mjs";
 import { VALIDATED_KEYS } from "./settingsShape.mjs";
 import { botsProviderEnvironment, botsSandboxSupport, cliInstallDirs, cliSearchPath, findOnPath, sandboxToolsBin } from "./sandbox.mjs";
@@ -169,12 +170,13 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
   const audit = isRecord(state.mcpAudit) ? state.mcpAudit : {};
   const list = (value) => (Array.isArray(value) ? value : []);
   const unmanaged = isRecord(settings.value) ? Object.keys(settings.value).filter((key) => !MANAGED_KEYS.has(key)) : [];
-  const providerEnvironment = botsProviderEnvironment({ env, toolsBin: sandboxToolsBin(paths), home: paths.homes?.[0], serverHome: paths.serverHome, botTmp: paths.botTmpDir });
+  const providerEnvironment = botsProviderEnvironment({ env, toolsBin: sandboxToolsBin(paths), home: paths.homes?.[0], serverHome: paths.serverHome, botTmp: paths.botTmpDir, settingsId: botsSettingsId(paths) });
   return {
     instanceId: BOTS_INSTANCE_ID,
     configDir: paths.claudeBotsDir,
     settingsPath: path.join(paths.claudeBotsDir, SETTINGS_FILE),
-    settingsPresent: settings.value !== null,
+    /** Settings that hold a Bot to the launcher's rules: without them no turn of a Claude Bot starts (botsGate.mjs). */
+    settingsPresent: ["ok", "moved"].includes(botsSettingsState(paths)),
     credentialsFile: present && fileExists(paths.claudeBotsDir, ".credentials.json"),
     /** A turn ended with Claude refusing the Bots' sign-in, since their last sign-in and last turn that worked (signInRefusal.mjs): `{ at }`, or null. */
     signInRefused: currentSignInRefusal(paths, { env }),

@@ -168,6 +168,12 @@
 //       too; control: without them every file reads. A Bot made on a deleted Bot's name gets
 //       nothing of its project dir (the create removes it, or refuses 409 transcripts_kept), and a
 //       folder made outside the create does not load a leftover Claude memory/ (auto-memory off).
+//   (gate) with the instance's launch args (botsGate.mjs) no turn reaches the model while the Bots'
+//       settings are gone, cut, or lack a deny, the guard's hook or the sandbox, nor while the gate's
+//       own state or hook is gone; a healthy turn runs. Controls: without the gate the model is asked
+//       and a command runs outside the sandbox. (gate-own) a Bot cannot bring that about: every card
+//       allowed, neither a command nor a Write, Edit or Read changes or reads `claude-bots/`,
+//       `codex-bots/` or the gate's files (control: without the settings the same command deletes one).
 // macOS: the sandboxed checks run under Seatbelt (sandbox-exec, built in) instead of being skipped;
 // a check of a Linux-only mechanism (bubblewrap's mounts, namespaces, argument limit, the tools dir,
 // 127.0.0.2) is printed N/A with its reason and counted apart; (n) adds the Mac's own network checks
@@ -206,6 +212,7 @@ try {
   await import("./lib/botsOffline/checks/scale.mjs");
   await import("./lib/botsOffline/checks/readOnly.mjs");
   await import("./lib/botsOffline/checks/sizeLimit.mjs");
+  await import("./lib/botsOffline/checks/gate.mjs");
   await import("./lib/botsOffline/checks/placeholders.mjs");
 } finally {
   api.close();

@@ -65,6 +65,7 @@ import { isLockTimeout, lockTimeout, tryAcquireLock, waitForLockFree, withLockSy
 import { ensuresStopped, inTurn, notWriting, runInThread, settingsIdleNow, whileWriting } from "./botsSettingsThread.mjs";
 import { buildBotsSettings } from "./botsSettingsMerge.mjs";
 import { botsProviderInfo } from "./botsProviderInfo.mjs";
+import { beginGate, finishGate } from "./botsGate.mjs";
 import { MAC_DEV_TOOLS_MISSING, macDeveloperTools } from "../macDevTools.mjs";
 
 // Names the verify suites (scripts/verify-*.mjs), the T3 guard's late import (t3Guard/helpers.mjs)
@@ -518,8 +519,11 @@ function ensureOnce(paths, { askRules, options: optionsPatch, env = process.env,
   }
   // Tests only: everything is read and computed, nothing written yet (test/botsSettingsWriters.test.mjs).
   beforeWrite?.();
+  // Sessions that ran while there were no settings (or none Claude reads) stay stopped (botsGate.mjs).
+  beginGate(paths, existing.value);
   // Written fresh, so 0600 again even if a wrapper rewrote it 0644.
   writeManaged(paths.claudeBotsDir, [SETTINGS_FILE], written.text, { mode: 0o600 });
+  finishGate(paths);
   const lastScrub = { removed: scrubbed.removed, at: now };
   writeManaged(
     paths.controlDir,

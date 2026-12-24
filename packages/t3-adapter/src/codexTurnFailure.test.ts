@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { codexRunFailureOfChat, codexTurnFailureReason, CODEX_TURN_FAILURE_CODES, createCodexTurnFailureOverlay, latestRunCodexFailure, withCodexRunFailure, parseCodexTurnFailureReason, runNativeTurnIds } from "./codexTurnFailure.ts";
+import { runFailureOfChat, codexTurnFailureReason, CODEX_TURN_FAILURE_CODES, createCodexTurnFailureOverlay, latestRunCodexFailure, withRunFailure, parseCodexTurnFailureReason, runNativeTurnIds } from "./codexTurnFailure.ts";
 import { replayThreadChat } from "./fixtures.ts";
 import { toThreadPreview } from "./threadView.ts";
 
@@ -105,19 +105,19 @@ describe("the failure beside the chat (review follow-ups 4, 5)", () => {
 
   it("reads the latest run's failure from a projection, a chat view and a preview", () => {
     expect(latestRunCodexFailure(raw)).toEqual(failure);
-    expect(codexRunFailureOfChat(replayThreadChat(recorded.stream)!)).toEqual(failure);
-    expect(toThreadPreview(raw as never)?.codexRunFailure).toEqual(failure);
+    expect(runFailureOfChat(replayThreadChat(recorded.stream)!)).toEqual(failure);
+    expect(toThreadPreview(raw as never)?.runFailure).toEqual(failure);
     // Control: a person's Stop is no failure anywhere.
     expect(latestRunCodexFailure(asStopped.stream[0]!.projection as never)).toBeNull();
-    expect(codexRunFailureOfChat(replayThreadChat(asStopped.stream)!)).toBeNull();
-    expect(toThreadPreview(asStopped.stream[0]!.projection as never)?.codexRunFailure ?? null).toBeNull();
+    expect(runFailureOfChat(replayThreadChat(asStopped.stream)!)).toBeNull();
+    expect(toThreadPreview(asStopped.stream[0]!.projection as never)?.runFailure ?? null).toBeNull();
   });
 
   it("turns the shell's stopped latest run into the failure it was, and nothing else", () => {
     const summary = { status: "interrupted", latestRunId: refusedRun, lastError: null };
-    expect(withCodexRunFailure(summary, failure)).toEqual({ status: "failed", latestRunId: refusedRun, lastError: failure.message });
-    expect(withCodexRunFailure({ ...summary, latestRunId: "run:later" }, failure)).toEqual({ ...summary, latestRunId: "run:later" });
-    expect(withCodexRunFailure({ ...summary, status: "running" }, failure)).toEqual({ ...summary, status: "running" });
-    expect(withCodexRunFailure(summary, null)).toBe(summary);
+    expect(withRunFailure(summary, failure)).toEqual({ status: "failed", latestRunId: refusedRun, lastError: failure.message });
+    expect(withRunFailure({ ...summary, latestRunId: "run:later" }, failure)).toEqual({ ...summary, latestRunId: "run:later" });
+    expect(withRunFailure({ ...summary, status: "running" }, failure)).toEqual({ ...summary, status: "running" });
+    expect(withRunFailure(summary, null)).toBe(summary);
   });
 });

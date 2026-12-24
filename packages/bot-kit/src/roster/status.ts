@@ -17,7 +17,7 @@ import { displayRecipient, presentOutboundDraft } from "../chat/drafts.ts";
 import { dayKey, epochOf, previousDayKey } from "../chat/format.ts";
 import { replyBlocks } from "../chat/fenced.ts";
 import { withoutQuote } from "../chat/messageActions.ts";
-import { failureAction, failureWords, modelUnavailable, providerErrorReply, type FailureAction } from "../chat/providerErrors.ts";
+import { failureAction, failureWords, GATE_STOP_CODE, GATE_STOP_TITLE, modelUnavailable, providerErrorReply, type FailureAction } from "../chat/providerErrors.ts";
 import { planLimitLabel, replyMarker } from "../routines/outcome.ts";
 import { deriveAttention, type Attention } from "./attention.ts";
 
@@ -253,6 +253,7 @@ export function statusLine(
       ? explainRunFailure({ instanceId: thread.model?.instanceId ?? null, message: thread.lastError ?? null, at: thread.latestRunCompletedAt ?? null }, blocked.blocker, blocked.botsInstanceId)
       : null;
     if (cause) return cause.message;
+    if (thread.lastErrorCode === GATE_STOP_CODE) return GATE_STOP_TITLE;
     // A model this account can't use, as the chat's card says it (fresh-install QA FI-12): T3's
     // error is the generic "Claude gave up…", the reason is in Claude's API-error reply.
     const errorReply = thread.lastMessage && thread.lastMessage.role !== "user" && providerErrorReply(thread.lastMessage.text) ? thread.lastMessage.text : null;
