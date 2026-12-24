@@ -28,6 +28,7 @@
 //     [--claude <native binary>] [--older-checkout <a built checkout without the gate>] [--keep]
 import "../lib/privateHome.mjs";
 import { execFileSync } from "node:child_process";
+import { randomInt } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -71,7 +72,8 @@ const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "obdch-")));
 seedSandboxTools(scratch);
 fs.writeFileSync(path.join(home, "private.txt"), "HOME-SECRET\n");
 const stub = await startClaudeStubModel({});
-const TELEGRAM_TOKEN = "7000004343:AAdeniesComeBackStub0secret0123456789a";
+// This run's own: one gateway per bot token on a computer, so with a fixed one a second run beside this stands down.
+const TELEGRAM_TOKEN = `${7_000_000_000 + randomInt(999_999_999)}:AAdeniesComeBackStub0secret0${String(randomInt(1e9)).padStart(10, "0")}a`;
 const OWNER = 4343;
 const telegram = await startTelegramStub({ botToken: TELEGRAM_TOKEN, username: "gate_e2e_bot", name: "Probe", holdMs: 500 });
 const claudeBin = path.join(scratch, "claude-bin");
