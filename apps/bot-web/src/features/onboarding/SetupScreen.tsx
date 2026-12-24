@@ -225,7 +225,7 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
   const command = check.commands[0] ?? null;
   return (
     <section aria-labelledby="setup-fix-title" className="grid justify-items-center gap-4 text-center" data-check={check.id} data-testid="setup-fix">
-      <div className="grid gap-1.5">
+      <div className="grid justify-items-center gap-1.5">
         <h1 className="text-20 font-semibold tracking-[-0.01em] text-strong max-md:text-22" id="setup-fix-title">
           {check.action === "pair-control" && check.status === "warning" ? "Finish connecting this browser" : (words?.title ?? wizardTitle(check))}
         </h1>

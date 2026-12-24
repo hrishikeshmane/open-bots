@@ -172,6 +172,8 @@ describe("the one setup screen", () => {
     const screen = await openSetup();
     expect(screen.getAttribute("data-step")).toBe("fix");
     expect(screen.querySelector("[data-testid=setup-fix]")?.textContent).toContain("openbots tools install");
+    // The line is narrower than its title: its box is centred under it, not only the words in it.
+    expect(screen.querySelector("[data-testid=setup-fix] h1")?.parentElement?.className).toContain("justify-items-center");
     const guide = screen.querySelector<HTMLAnchorElement>("[data-testid=setup-fix-guide]");
     expect(guide?.href).toMatch(/^https:\/\/github\.com\/.+\/docs\/guide\/sandbox-without-root\.md$/);
   });

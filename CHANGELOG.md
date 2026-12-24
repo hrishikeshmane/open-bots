@@ -15,6 +15,11 @@ version with rough edges.
   and `.AppImage`), or one line in a terminal (`install.sh`). Setup asks nothing on a healthy
   computer and opens OpenBots in your browser, signed in. `openbots update` moves to a newer
   release, checked against its `SHA256SUMS`, and goes back by itself if the new one doesn't start.
+- **A busy computer is not called unsafe.** When the check of the Bots' sandbox tools runs out of
+  time, setup says to run it again. Before, it said Bots' commands can't run safely and named tools
+  to install.
+- **Nothing asks for you while apps are still starting.** Right after an install the account menu
+  showed an amber "Check permissions" with an address in it.
 - **Connect Claude from the first screen.** No Claude Code yet? The first screen installs it into
   OpenBots' own folder (never your own Claude settings) and signs you in. The download's signature,
   size and sha256 are checked before it runs.
