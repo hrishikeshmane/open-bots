@@ -425,6 +425,7 @@ function PhoneChatHeader(props: Parameters<typeof ChatHeader>[0]) {
     // inset never moves the fade onto the pill: design review of M1).
     <header
       className="pointer-events-none absolute inset-x-0 top-0 z-10 bg-[linear-gradient(to_bottom,var(--canvas)_calc(100%_-_18px),transparent)] px-4 pt-[calc(env(safe-area-inset-top)+10px)] pb-[18px]"
+      data-phone-header=""
       data-testid="chat-phone-header"
     >
       <div className="flex items-center gap-2">

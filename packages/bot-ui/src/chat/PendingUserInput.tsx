@@ -260,7 +260,7 @@ export const PendingUserInput = memo(function PendingUserInput(props: {
           <div className="transition-opacity duration-(--duration-enter) ease-(--ease-out) starting:opacity-0">
             <div onKeyDownCapture={onKeyDownCapture}>
               {/* The dock's room (bot-web DecisionDock) less this card's header row and its button row. */}
-              <ComposerBanner.Scroll className="max-h-[max(4rem,calc(var(--dock-room,24rem)-6.5rem))]">
+              <ComposerBanner.Scroll chainVerticalScroll className="max-h-[max(4rem,calc(var(--dock-room,24rem)-6.5rem))]">
                 <ComposerBanner.Body
                   className={cn(
                     "grid gap-2 ps-0 pe-0 pb-0.5 text-15 [overflow-wrap:anywhere] sm:ps-0",

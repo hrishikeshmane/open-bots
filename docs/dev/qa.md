@@ -606,7 +606,7 @@ D142.3), a phone target a finger hits in less than 44 px ("phone targets"), a Se
 rows disagree about the icon tile (their titles start at two places), a line of words between a
 card's stacked buttons on a phone, a button label of three words or fewer broken over two lines,
 a page wider than its window, text under 4.5:1 against what is behind it (3:1 when large; "text contrast": fix it at its token in
-theme.css; words in a disabled control or behind an open dialog are left out, as WCAG does, and `CONTRAST_EXCEPTIONS` is empty), a shortcut chip (a `kbd` on a button, a menu item or a palette row) where the main pointer is coarse ("no key hints on touch"; an option's letter, `kbd[data-mark]`, is its mark and stays), or a box inside a control that takes room and draws nothing because all it held is hidden ("no empty room": a hidden mark whose column stays). `--strict` exits 1 when any is broken; with no `--widths` it shoots
+theme.css; words in a disabled control or behind an open dialog are left out, as WCAG does, and `CONTRAST_EXCEPTIONS` is empty), a shortcut chip (a `kbd` on a button, a menu item or a palette row) where the main pointer is coarse ("no key hints on touch"; an option's letter, `kbd[data-mark]`, is its mark and stays), a docked card over a control of the chat's header ("card under the header"), or a box inside a control that takes room and draws nothing because all it held is hidden ("no empty room": a hidden mark whose column stays). `--strict` exits 1 when any is broken; with no `--widths` it shoots
 1440, 390, a phone on its side (844x390) and a touch tablet (`1024x768-touch`: touch, a tablet's
 insets, the desktop layout), so a finger's 44 px holds wherever the screen is touched.
 The nightly workflow's `calm-audit` job runs `--strict --audit --dialogs` at the four shapes on a
@@ -665,7 +665,8 @@ first); otherwise 0. A shot that could not be taken is not a failure: the last l
 job holds it there.
 
 Shots that need a state set up first: `chat-question-up` (the question's chat scrolled up, so the jump
-pill shows between the header and the docked card at every size), `bot-more-menu` (the sidebar row's ⋯ on a desktop, a
+pill shows between the header and the docked card at every size), `handoff-under-line` (a tall card docked while
+"Some updates come late in this tab" stands above the chat: a second tab holds every place for the launcher's stream), `bot-more-menu` (the sidebar row's ⋯ on a desktop, a
 long-press on the row's sheet on a phone's home), `account-menu` (the account sheet from a phone's
 home), `answered-elsewhere` (a question in Expense Manager's side chat "Venues": the page hears
 nothing from the server for a moment, as on a slow connection, while a second tab answers; once
