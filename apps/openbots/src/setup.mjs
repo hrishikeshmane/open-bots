@@ -42,7 +42,7 @@ import { appPaths, currentVersion, defaultBinDir, installVersion, linkRuntime, n
 import { importKit, PACKAGED } from "./kit.mjs";
 import { loadScriptClient } from "./limits/kit.mjs";
 import { fitWidth, liveLine } from "./liveLine.mjs";
-import { APP_DIR, REPO_ROOT, canonicalPath } from "./paths.mjs";
+import { APP_DIR, REPO_ROOT, canonicalPath, isShebangScript, wrappedNativeBinary } from "./paths.mjs";
 import { installServerRuntime, serverRuntimeStatus } from "./runtime.mjs";
 import { offlineArchive } from "./serverFetch.mjs";
 import { letSignalsIn, releaseSetupInterrupt, SETUP_STOPPED, setupStoppedLine } from "./setupInterrupt.mjs";
@@ -54,6 +54,8 @@ import { findHeadlessShell, computerRunsHere } from "./computer/box.mjs";
 import { BROWSER_FAILURES, browserDownloadSize, browserRelease, installBrowser } from "./computer/browserInstall.mjs";
 import { anyComputerOn } from "./computer/enable.mjs";
 import { CODEX_UPDATE_HINT, codexTooOld, codexTooOldWords } from "./control/codexFloor.mjs";
+import { codexNativeNamed } from "./control/codexVerify.mjs";
+import { nodeCommand } from "./env.mjs";
 import { findProviderCliIn } from "./providerInstall.mjs";
 import { wordOf } from "./statusWords.mjs";
 import { setUpExecutor } from "./executorCli.mjs";
@@ -178,10 +180,64 @@ export function codexSetupNote(versionLine) {
   return old === null ? null : `${codexTooOldWords(old)}: ${CODEX_UPDATE_HINT}, then run setup again. Claude Bots are not affected`;
 }
 
-/** The first line `<cli> --version` prints, or null. */
-function cliVersionLine(file) {
-  const probed = spawnSync(file, ["--version"], { encoding: "utf8", timeout: 15_000 });
-  return probed.status === 0 ? (String(probed.stdout ?? "").trim().split("\n")[0] ?? null) : null;
+/** Each CLI's own npm package, and the names its makers give its native binary (a version: its installer's, or a tool manager's file). */
+const OWN_CLI = Object.freeze({
+  codex: { npm: "@openai/codex", binary: /^(?:codex(?:-(?:x86_64|aarch64)-[a-z0-9_-]+)?|\d+(?:\.\d+)+)$/ },
+  claude: { npm: "@anthropic-ai/claude-code", binary: /^(?:claude(?:\.exe)?|\d+(?:\.\d+)+)$/ },
+});
+
+/**
+ * The script (links resolved) when `file` is the launcher the CLI's own npm package installs, else
+ * null: a node script inside a package of that name whose package.json gives this very file as the
+ * command. Told by the package, never by the file's or a folder's name: anything else in it, or a
+ * script that only looks the same, is a wrapper.
+ */
+export function npmLauncher(command, file) {
+  try {
+    const script = fs.realpathSync(file);
+    if (!/^#!\s*(?:\/usr\/bin\/env\s+)?(?:\S*\/)?node\s*$/u.test(fs.readFileSync(script, "utf8").slice(0, 200).split("\n")[0])) return null;
+    for (let dir = path.dirname(script); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+      const manifest = path.join(dir, "package.json");
+      if (!fs.existsSync(manifest)) continue;
+      const { name, bin } = JSON.parse(fs.readFileSync(manifest, "utf8"));
+      const target = typeof bin === "string" ? bin : bin?.[command];
+      return name === OWN_CLI[command].npm && typeof target === "string" && fs.realpathSync(path.resolve(dir, target)) === script ? script : null;
+    }
+  } catch {
+    // not to be read: a wrapper
+  }
+  return null;
+}
+
+/** Whether `file` may find what it runs through the person's home: a script, a tool manager's shim (a binary not named as the CLI's own), or a `codex` whose real binary the person named. */
+function mayNeedTheirHome(command, file, env) {
+  if (isShebangScript(file) || wrappedNativeBinary(file, command) !== null || (command === "codex" && codexNativeNamed(env))) return true;
+  try {
+    return !OWN_CLI[command].binary.test(path.basename(fs.realpathSync(file)));
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * The first line `<cli> --version` prints, or null (`command`: "claude" or "codex"). The CLI itself,
+ * native or as its npm package starts it, needs nothing of the person's to say its version, so it
+ * gets an empty home that goes again: Codex writes in its home even for that. A wrapper keeps
+ * theirs (mayNeedTheirHome), and OpenBots' own home isn't there yet.
+ */
+export function cliVersionLine(command, file, { env = process.env, run = spawnSync } = {}) {
+  const script = command === "codex" && codexNativeNamed(env) ? null : npmLauncher(command, file);
+  const theirs = script === null && mayNeedTheirHome(command, file, env);
+  const scratch = theirs ? null : fs.mkdtempSync(path.join(os.tmpdir(), "openbots-version-"));
+  try {
+    const own = scratch === null ? env : { PATH: [path.dirname(file), "/usr/bin", "/bin"].join(path.delimiter), HOME: scratch, CODEX_HOME: scratch, CLAUDE_CONFIG_DIR: scratch, DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" };
+    // The npm launcher on this node: the empty environment's PATH may have none.
+    const [program, args] = script === null ? [file, ["--version"]] : [nodeCommand(env), [script, "--version"]];
+    const probed = run(program, args, { encoding: "utf8", timeout: 15_000, env: { ...own, ...(script !== null && process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}) } });
+    return probed.status === 0 ? (String(probed.stdout ?? "").trim().split("\n")[0] ?? null) : null;
+  } finally {
+    if (scratch !== null) fs.rmSync(scratch, { recursive: true, force: true });
+  }
 }
 
 /** A busy port as one sentence (ports.mjs busyPortsMessage without its second sentence: the status word's line is the next step). */
@@ -524,12 +580,8 @@ async function setupSteps(ctx, { out, liveRow }) {
   // 3. Claude Code and Codex: found, never asked about; the app's first screen installs Claude Code.
   const claude = findProviderCli("claude", { home, root: layout.root });
   const codex = findProviderCli("codex", { home, root: layout.root });
-  const codexNote = codex === null ? null : codexSetupNote((ctx.codexVersionLine ?? cliVersionLine)(codex));
-  let claudeVersion = null;
-  if (claude !== null) {
-    const probed = spawnSync(claude, ["--version"], { encoding: "utf8", timeout: 15_000 });
-    claudeVersion = probed.status === 0 ? (/\d+\.\d+\.\d+/.exec(probed.stdout)?.[0] ?? null) : null;
-  }
+  const codexNote = codex === null ? null : codexSetupNote((ctx.codexVersionLine ?? ((file) => cliVersionLine("codex", file)))(codex));
+  const claudeVersion = claude === null ? null : (/\d+\.\d+\.\d+/.exec(cliVersionLine("claude", claude) ?? "")?.[0] ?? null);
 
   // What an always-on service runs with (it inherits no shell): this shell's provider variables by
   // name, never a secret unless the owner says so, and that is asked only where a service is.

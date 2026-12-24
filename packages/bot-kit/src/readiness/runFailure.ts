@@ -13,8 +13,10 @@ export interface RunBlocker {
   readonly checkId: string;
   /** For the error card's title: "Bash sandbox unavailable". */
   readonly title: string;
-  /** The whole sentence: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Computer › Sandbox and tools." */
+  /** What stands under the title, without saying it again: "Not logged in. See Settings › Models and usage." */
   readonly message: string;
+  /** The sentence where no title stands beside it (a toast, the roster's line): "Bots login: Not logged in. See …". Absent: `message` says it all. */
+  readonly alone?: string;
   /**
    * For the card's Details: the launcher's status word and next step for it, as `openbots status`
    * and the troubleshooting guide say them ("Install bubblewrap and socat, … (TOOLS_MISSING)"), or
@@ -27,6 +29,14 @@ export interface RunBlocker {
    * known, and then no failure is explained (R3-013: history never rewrites itself).
    */
   readonly since: string | null;
+}
+
+/** A check as a blocker's words: under its title (which its summary may start with, and must not say twice), and alone. */
+export function blockerWords(check: { readonly title: string; readonly summary: string }, see: string): Pick<RunBlocker, "message" | "alone"> {
+  const summary = check.summary.trim().replace(/[.\s]+$/u, "");
+  if (!summary.startsWith(`${check.title} `)) return { message: `${summary}. ${see}`, alone: `${check.title}: ${summary}. ${see}` };
+  const rest = summary.slice(check.title.length + 1);
+  return { message: `${rest.charAt(0).toUpperCase()}${rest.slice(1)}. ${see}`, alone: `${summary}. ${see}` };
 }
 
 /** Failure classes a blocker never explains: they name their own cause. */

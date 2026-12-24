@@ -26,11 +26,14 @@ import { canonicalPath, isShebangScript, wrappedNativeBinary } from "../paths.mj
 import { botFolderPaths, botFolderTempDirs, projectsTempDir } from "./bots.mjs";
 import { PERSONA_FILES, PROTECTED_DIRS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "./botsPolicy.mjs";
 import { joinEntries, renderToml, splitToml, tomlString } from "./codexToml.mjs";
-import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyCommand, codexVerifyStatus, installedCodexVersion, installedCodexVersionAsync, recordedCodexTooOld } from "./codexVerify.mjs";
+import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexRunEnvironment, codexVerifyCommand, codexVerifyStatus, codexVersionLine, codexVersionLineAsync, environmentDigest, installedCodexVersion, installedCodexVersionAsync, recordedCodexTooOld } from "./codexVerify.mjs";
 import { executorDenyPaths } from "./executor.mjs";
 import { ensureRoot, isPlaceholder, readManaged, removeManaged, writeManaged, writeManagedAsync } from "./fsguard.mjs";
 import { botsPath, findOnPath, homePointers, refusedCodexBwrap, refusedCodexBwrapProblem, refusedRecordedBwrap, sandboxToolsBin } from "./sandbox.mjs";
-import { providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
+import { hasUrlCredentials, isSecretEnvName, providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
+import { serverEnv } from "../env.mjs";
+import { importKit } from "../kit.mjs";
+import { redactLogLine } from "../logRedact.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
 import { codexComputerServer, computerBotSteps, computerRoot, ensureComputerRoot } from "../computer/enable.mjs";
 import { COMPUTER_SERVER } from "../computer/tools.mjs";
@@ -717,7 +720,7 @@ function readState(controlDir) {
   }
 }
 
-/** Trial answers per Codex binary, config and bwrap: `{ problem, at }` (a success is kept; a failure briefly). */
+/** Trial answers per Codex binary, config, bwrap and environment: `{ problem, at }` (a success is kept; a failure briefly). */
 const trials = new Map();
 
 /**
@@ -725,7 +728,7 @@ const trials = new Map();
  * lasting reason ("Can't bind mount / on /", FOUNDATION §5a: 2 of about 30 commands), and a cached
  * failure kept Codex Bots blocked until the launcher restarted. So a failed run is tried again
  * after a short wait, a failure is remembered only for `failureTtlMs`, and `fresh` (Re-check)
- * always runs it again. A success is cached per binary, config and bwrap.
+ * always runs it again. A success is cached per binary, config, bwrap and environment.
  */
 export const SANDBOX_TRIAL = Object.freeze({ attempts: 3, backoffMs: Object.freeze([300, 1000]), failureTtlMs: 60_000 });
 
@@ -740,7 +743,7 @@ const sleepAsync = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const spawnAnswer = (file, args, options) => childAnswer(file, args, options);
 
 /** The trial's cache key and the answer it may reuse (`{ key }`, plus `problem` when one stands), or `{ problem }` when there is no binary to try. */
-function trialLookup({ codex, configHash, pathValue, fresh, now, policy }) {
+function trialLookup({ codex, configHash, environment, fresh, now, policy }) {
   if (codex === null) return { problem: "no `codex` on the server's PATH" };
   let stat;
   try {
@@ -748,7 +751,7 @@ function trialLookup({ codex, configHash, pathValue, fresh, now, policy }) {
   } catch (error) {
     return { problem: `cannot stat ${codex.realpath}: ${error.code ?? error.message}` };
   }
-  const key = `${codex.realpath}\0${stat.ino}:${stat.size}:${stat.mtimeMs}\0${configHash}\0${bwrapIdentity(pathValue)}`;
+  const key = `${codex.realpath}\0${stat.ino}:${stat.size}:${stat.mtimeMs}\0${configHash}\0${bwrapIdentity(environment.PATH)}\0${environmentDigest(environment)}`;
   const cached = trials.get(key);
   if (cached !== undefined && (cached.problem === null || (!fresh && now() - cached.at < policy.failureTtlMs))) return { key, problem: cached.problem };
   return { key };
@@ -774,18 +777,19 @@ const remember = (key, problem, now) => {
 
 /**
  * Whether Codex's own sandbox runs here with the generated profile: `codex sandbox -P openbots
- * -C <empty dir> -- true` under CODEX_HOME (no model call). Null when it works, else why not
- * (the last attempt's reason). See SANDBOX_TRIAL for retries and what is cached.
+ * -C <empty dir> -- true` with `environment`, what the server's own Codex gets (codexEnvironment; no
+ * model call). Null when it works, else why not (the last attempt's reason). See SANDBOX_TRIAL for
+ * retries and what is cached.
  */
-export function codexSandboxTrial({ codex, codexHome, pathValue, home = os.homedir(), configHash = "", extraEnv = {}, run = spawnSync, fresh = false, now = Date.now, sleep = sleepSync, policy = SANDBOX_TRIAL }) {
-  const found = trialLookup({ codex, configHash, pathValue, fresh, now, policy });
+export function codexSandboxTrial({ codex, environment, configHash = "", run = spawnSync, fresh = false, now = Date.now, sleep = sleepSync, policy = SANDBOX_TRIAL }) {
+  const found = trialLookup({ codex, configHash, environment: codexRunEnvironment(environment), fresh, now, policy });
   if (found.key === undefined || "problem" in found) return found.problem;
   let problem = null;
   for (let attempt = 0; attempt < Math.max(1, policy.attempts); attempt += 1) {
     if (attempt > 0) sleep(backoffFor(policy, attempt));
-    const trial = trialRun({ codex, codexHome, pathValue, home, extraEnv });
+    const trial = trialRun({ codex, environment });
     try {
-      problem = trialAnswer(run(...trial.command));
+      problem = trialAnswer(run(...trial.command), environment);
     } finally {
       trial.done();
     }
@@ -799,15 +803,15 @@ export function codexSandboxTrial({ codex, codexHome, pathValue, home = os.homed
  * with the run spawned and the waits on a timer. 167 to 261 ms a run (more on a failed one, plus
  * its 300 and 1,000 ms waits) held every Bot's permission check, once per new Bot.
  */
-export async function codexSandboxTrialAsync({ codex, codexHome, pathValue, home = os.homedir(), configHash = "", extraEnv = {}, run = spawnAnswer, fresh = false, now = Date.now, sleep = sleepAsync, policy = SANDBOX_TRIAL }) {
-  const found = trialLookup({ codex, configHash, pathValue, fresh, now, policy });
+export async function codexSandboxTrialAsync({ codex, environment, configHash = "", run = spawnAnswer, fresh = false, now = Date.now, sleep = sleepAsync, policy = SANDBOX_TRIAL }) {
+  const found = trialLookup({ codex, configHash, environment: codexRunEnvironment(environment), fresh, now, policy });
   if (found.key === undefined || "problem" in found) return found.problem;
   let problem = null;
   for (let attempt = 0; attempt < Math.max(1, policy.attempts); attempt += 1) {
     if (attempt > 0) await sleep(backoffFor(policy, attempt));
-    const trial = trialRun({ codex, codexHome, pathValue, home, extraEnv });
+    const trial = trialRun({ codex, environment });
     try {
-      problem = trialAnswer(await run(...trial.command));
+      problem = trialAnswer(await run(...trial.command), environment);
     } finally {
       trial.done();
     }
@@ -819,7 +823,7 @@ export async function codexSandboxTrialAsync({ codex, codexHome, pathValue, home
 const backoffFor = (policy, attempt) => policy.backoffMs[Math.min(attempt - 1, policy.backoffMs.length - 1)] ?? 0;
 
 /** One run's command (file, args, options) in a new empty folder, and `done()` to remove it. */
-function trialRun({ codex, codexHome, pathValue, home, extraEnv }) {
+function trialRun({ codex, environment }) {
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-codex-trial-"));
   // The launch args' telemetry pins too: through a wrapper even this trial could otherwise
   // report to the user's own ~/.codex collector (Fable round 2).
@@ -831,17 +835,53 @@ function trialRun({ codex, codexHome, pathValue, home, extraEnv }) {
         timeout: 30_000,
         encoding: "utf8",
         stdio: ["ignore", "ignore", "pipe"],
-        env: { ...extraEnv, PATH: pathValue, HOME: home, CODEX_HOME: codexHome },
+        env: codexRunEnvironment(environment),
       },
     ],
     done: () => fs.rmSync(empty, { recursive: true, force: true }),
   };
 }
 
-/** Null when the run exited 0, else its error, its last stderr line (bwrap's PATH notes left out) or its exit. */
-function trialAnswer(result) {
+/** Null when the run exited 0, else its error, its last stderr line (bwrap's PATH notes left out) or its exit, without a secret in it (ownWords). */
+function trialAnswer(result, environment) {
   const stderr = typeof result.stderr === "string" ? result.stderr.trim().split("\n").filter((line) => !/bubblewrap on PATH|bundled bubblewrap/.test(line)).at(-1) ?? "" : "";
-  return result.status === 0 ? null : result.error ? result.error.message : stderr || `exit ${result.status ?? result.signal}`;
+  return result.status === 0 ? null : ownWords(result.error ? result.error.message : stderr, environment) || `exit ${result.status ?? result.signal}`;
+}
+
+const MAX_WORDS = 300;
+/** A percent-encoded part of an address as it reads, or as it is when it isn't one. */
+const readable = (part) => {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+};
+const SECRET_NAME = /PASSW(?:OR)?D|AUTH|COOKIE|KEY|TOKEN|SECRET|CREDENTIAL/iu;
+/** The parts of an environment that must not be shown: a secret-named variable's value (a path that is there aside), an address with a sign-in in it and that sign-in. */
+function secretValues(environment) {
+  return Object.entries(environment)
+    .flatMap(([name, value]) => {
+      if (hasUrlCredentials(value)) {
+        const { username, password } = new URL(value);
+        return [value, `${username}:${password}`, password, readable(password), ...(password === "" ? [username] : [])];
+      }
+      return (isSecretEnvName(name) || SECRET_NAME.test(name)) && !(path.isAbsolute(value) && fs.existsSync(value)) ? [value, ...value.split(/\r?\n/u)] : [];
+    })
+    .filter((value) => value.length >= 6)
+    .toSorted((a, b) => b.length - a.length);
+}
+
+/**
+ * What a Codex or its wrapper said, for the app and the log: its own words only. It was started with
+ * the server's environment, which may hold keys, and may repeat one: each value of a secret there
+ * is taken out, then whatever looks like a credential (logRedact.mjs), and only then is it cut short.
+ */
+export function ownWords(line, environment) {
+  let text = String(line).replace(/\u001b\[[0-9;?]*[A-Za-z]/gu, "");
+  for (const value of secretValues(environment)) text = text.replaceAll(value, "[redacted]");
+  text = redactLogLine(text).trim();
+  return text.length > MAX_WORDS ? `${text.slice(0, MAX_WORDS)}…` : text;
 }
 
 /**
@@ -971,6 +1011,32 @@ export function codexProviderEnvironment(paths, { env = process.env, installDirs
   ];
 }
 
+const { providerProcessEnv } = await importKit("t3-adapter/providerEnv");
+
+/**
+ * The whole environment the server starts Codex with for the Codex Bots: the one place that builds
+ * it, for the launcher's own runs of the same `codex` (the sandbox trial, a wrapper's `--version`).
+ * So a check answers for the Codex the Bots run, and a wrapper keeps its files in the home it keeps
+ * them in for the server (`<state>/home`), never in the person's. The server's own first (env.mjs
+ * serverEnv, its `HOME`), then as T3 does: the instance's `environment` over it, its CLI install
+ * folders after PATH's, CODEX_HOME last. test/codexEnvironment.test.mjs compares it with T3's code.
+ *
+ * What the server adds and this leaves out: the server's own settings (NODE_PATH to its modules and
+ * T3CODE_*, which are for the server) and CODEX_INTERNAL_ORIGINATOR_OVERRIDE (the name `codex
+ * app-server` gives for its client; `sandbox` and `--version` have none).
+ * `pastStop: true`: PATH without the stop's folder (codexStopDir), to read the version of a Codex
+ * that is stopped too. Always, not only while the stop stands: the folder is empty otherwise, and an
+ * ensure that puts the stop in place would change the environment, so the version is read again.
+ */
+export function codexEnvironment(paths, { env = process.env, pastStop = false } = {}) {
+  const environment = codexProviderEnvironment(paths, { env }).map((entry) => (pastStop && entry.name === "PATH" ? { ...entry, value: builtFor(paths, env).value } : entry));
+  const server = { ...serverEnv({}, env), HOME: paths.serverHome ?? paths.homes?.[0] };
+  return { ...providerProcessEnv({ env: server, environment }), CODEX_HOME: paths.codexBotsDir };
+}
+
+/** codexEnvironment for a `--version` through a wrapper, else undefined (a native Codex is read with nothing of the server's). */
+const wrapperEnvironment = (paths, codex, env) => (codex?.wrapper === true ? codexEnvironment(paths, { env, pastStop: true }) : undefined);
+
 /**
  * Creates CODEX_HOME and writes its config.toml, AGENTS.md and the empty ZDOTDIR. It must run
  * before the instance is registered or enabled (Fable round 1 item 7): a wrapper may seed
@@ -981,7 +1047,8 @@ export function codexProviderEnvironment(paths, { env = process.env, installDirs
 export function ensureCodexBotsConfig(paths, { env = process.env, trial = true, freshTrial = false, trialRun, versionRun } = {}) {
   const ready = ensurePrepare(paths, { env, trial, freshTrial, versionRun });
   const sandboxProblem = ready.runTrial ? codexSandboxTrial({ ...ready.trialInput, ...(trialRun ? { run: trialRun, sleep: () => {} } : {}) }) : null;
-  return ensureFinish(paths, ready, sandboxProblem);
+  const stuck = sandboxProblem !== null && mayBeStuck(paths, ready.codex) && codexVersionLine(ready.codex.path, { wrapper: true, environment: ready.trialInput.environment, ...(versionRun ? { run: versionRun } : {}) }) === null;
+  return ensureFinish(paths, ready, sandboxProblem, stuck);
 }
 
 /** The ensure under way or queued, per control dir: ensures run one at a time. */
@@ -999,7 +1066,8 @@ export function ensureCodexBotsConfigAsync(paths, { env = process.env, trial = t
   const once = async () => {
     const ready = await ensurePrepareAsync(paths, { env, trial, freshTrial, versionRun });
     const sandboxProblem = ready.runTrial ? await codexSandboxTrialAsync({ ...ready.trialInput, ...(trialRun ? { run: trialRun } : {}), ...(trialSleep ? { sleep: trialSleep } : {}) }) : null;
-    return ensureFinish(paths, ready, sandboxProblem);
+    const stuck = sandboxProblem !== null && mayBeStuck(paths, ready.codex) && (await codexVersionLineAsync(ready.codex.path, { wrapper: true, environment: ready.trialInput.environment, ...(versionRun ? { run: versionRun } : {}) })) === null;
+    return ensureFinish(paths, ready, sandboxProblem, stuck);
   };
   const result = (ensures.get(key) ?? Promise.resolve()).then(once);
   const settled = result.then(
@@ -1021,7 +1089,7 @@ export function codexEnsureSettled(paths) {
 /** Everything an ensure does before its sandbox trial, CODEX_HOME's config.toml written; what the trial and the rest need. */
 function ensurePrepare(paths, options) {
   const codex = prepareCodex(paths, options);
-  const head = prepareFolders(paths, codex, installedCodexVersion(codex.codex, { env: options.env, ...(options.versionRun ? { run: options.versionRun } : {}) }));
+  const head = prepareFolders(paths, codex, installedCodexVersion(codex.codex, { env: options.env, environment: wrapperEnvironment(paths, codex.codex, options.env), ...(options.versionRun ? { run: options.versionRun } : {}) }));
   // Each Bot folder's own read denies (the other Bots' folders), before the scan reads them.
   head.problems.push(...ensureFolderConfigs(head.botFolders, { tempDirs: botFolderTempDirs(paths) }));
   return prepareTail(paths, head, scanCodexFolders(head.botFolders));
@@ -1033,7 +1101,8 @@ function ensurePrepare(paths, options) {
  */
 async function ensurePrepareAsync(paths, options) {
   const codex = prepareCodex(paths, options);
-  const codexVersion = options.versionRun ? installedCodexVersion(codex.codex, { env: options.env, run: options.versionRun }) : await installedCodexVersionAsync(codex.codex, { env: options.env });
+  const how = { env: options.env, environment: wrapperEnvironment(paths, codex.codex, options.env) };
+  const codexVersion = options.versionRun ? installedCodexVersion(codex.codex, { ...how, run: options.versionRun }) : await installedCodexVersionAsync(codex.codex, how);
   const head = await prepareFoldersAsync(paths, codex, codexVersion);
   head.problems.push(...(await ensureFolderConfigsAsync(head.botFolders, { tempDirs: botFolderTempDirs(paths) })));
   return prepareTailAsync(paths, head, await scanCodexFoldersAsync(head.botFolders));
@@ -1175,19 +1244,36 @@ function* tailSteps(paths, { env, trial, freshTrial, now, state, problems, built
   yield;
 
   // `trial: false` (the periodic ensure) keeps the last trial's answer, unless it was a failure:
-  // that one is tried again (RC3-04). `freshTrial` (Re-check) runs it even if one just failed.
+  // that one is tried again (RC3-04), or was for another environment (a home pointer's folder is
+  // there now, or gone). `freshTrial` (Re-check) runs it even if one just failed.
   // None while the bwrap Codex would run is refused: that is the answer, and the stop is in place.
   const refused = codexRefused(paths, built);
   const { arch, pins } = paths.sandboxTrials ?? {};
   writeCodexStop(paths, refused, { arch, pins });
   const refusedProblem = refused === null ? null : refusedCodexBwrapProblem(refused, { arch, pins });
-  const runTrial = refused === null && (trial || freshTrial || (isRecord(state.sandbox) && state.sandbox.available === false));
-  const trialInput = { codex, codexHome: paths.codexBotsDir, pathValue: codexPathValue(paths, built), home: paths.homes?.[0], configHash: sha256(rendered.text), fresh: freshTrial, extraEnv: Object.fromEntries(providerExtraEnvironment(env).map(({ name, value }) => [name, value])) };
+  const environment = codexEnvironment(paths, { env });
+  const tried = triedWith.get(path.resolve(paths.controlDir));
+  const runTrial = refused === null && (trial || freshTrial || (isRecord(state.sandbox) && state.sandbox.available === false) || (tried !== undefined && tried !== environmentDigest(environment)));
+  if (runTrial) triedWith.set(path.resolve(paths.controlDir), environmentDigest(environment));
+  const trialInput = { codex, environment, configHash: sha256(rendered.text), fresh: freshTrial };
   return { env, now, state, problems, codex, codexVersion, denies, botFolders, plants, hostSkills, managed, rendered, runTrial, trialInput, refusedProblem };
 }
 
-/** Everything an ensure does after its sandbox trial (`trialProblem`: its answer, null when none ran or it passed). */
-function ensureFinish(paths, { env, now, state, problems, codex, codexVersion, denies, botFolders, plants, hostSkills, managed, rendered, runTrial, refusedProblem }, trialProblem) {
+/** The environment (its digest) each install's last sandbox trial ran with, per control dir. */
+const triedWith = new Map();
+
+/** Whether OpenBots' own home can be why `codex` doesn't start: it is a wrapper, and that home is not the person's. */
+const mayBeStuck = (paths, codex) => codex?.wrapper === true && typeof paths.homes?.[0] === "string" && typeof paths.serverHome === "string" && path.resolve(paths.serverHome) !== path.resolve(paths.homes[0]);
+
+/** What to do about a wrapper that can't start for the Bots, for the log and the problems list (the app has its own words: bot-kit readiness/codex.ts). */
+const WRAPPER_STUCK = "the `codex` found is a wrapper that can't start with OpenBots' own home folder: name the folder it needs in OPEN_BOTS_HOME_POINTERS (docs/guide/install.md, \"A codex that looks for its files in your home\")";
+
+/**
+ * Everything an ensure does after its sandbox trial (`trialProblem`: its answer, null when none ran
+ * or it passed; `stuck`: the wrapper doesn't start at all with that environment, its `--version`
+ * included, so the sandbox is not what failed).
+ */
+function ensureFinish(paths, { env, now, state, problems, codex, codexVersion, denies, botFolders, plants, hostSkills, managed, rendered, runTrial, refusedProblem }, trialProblem, stuck = false) {
   const sandboxProblem = refusedProblem ?? trialProblem;
   let finalText = rendered.text;
   if (runTrial && codex?.wrapper) {
@@ -1196,7 +1282,7 @@ function ensureFinish(paths, { env, now, state, problems, codex, codexVersion, d
     finalText = again.text;
     writeManaged(paths.codexBotsDir, [CODEX_CONFIG_FILE], finalText, { mode: 0o600 });
   }
-  if (sandboxProblem) problems.push(`Codex sandbox unavailable: ${sandboxProblem}`);
+  if (sandboxProblem) problems.push(`Codex sandbox unavailable: ${sandboxProblem}${stuck ? `; ${WRAPPER_STUCK}` : ""}`);
 
   writeManaged(
     paths.controlDir,
@@ -1213,7 +1299,7 @@ function ensureFinish(paths, { env, now, state, problems, codex, codexVersion, d
         codex,
         codexVersion,
         // Without a trial (the periodic ensure, the last one fine) the last trial's answer stands.
-        sandbox: runTrial || refusedProblem !== null ? { available: sandboxProblem === null, problem: sandboxProblem, at: now, ...(refusedProblem === null ? {} : { refused: true }) } : isRecord(state.sandbox) ? state.sandbox : { available: null, problem: null },
+        sandbox: runTrial || refusedProblem !== null ? { available: sandboxProblem === null, problem: sandboxProblem, at: now, ...(refusedProblem === null ? {} : { refused: true }), ...(stuck ? { wrapperStuck: true } : {}) } : isRecord(state.sandbox) ? state.sandbox : { available: null, problem: null },
         lastEnsure: { problems, at: now },
       },
       null,
@@ -1234,8 +1320,11 @@ function ensureFinish(paths, { env, now, state, problems, codex, codexVersion, d
  */
 export function codexBotsVerify(paths, { env = process.env } = {}) {
   const state = readState(paths.controlDir);
-  return codexVerifyStatus(paths.controlDir, isRecord(state.codex) ? state.codex : null, { env });
+  return verifyStatus(paths, isRecord(state.codex) ? state.codex : null, env);
 }
+
+/** codexVerifyStatus for this install: a wrapper runs as the server's own Codex does. */
+const verifyStatus = (paths, codex, env) => codexVerifyStatus(paths.controlDir, codex, { env, environment: wrapperEnvironment(paths, codex, env) });
 
 /** What codexBotsInfo says about `$OPEN_BOTS_CODEX_NATIVE` (codexVerify.mjs codexNativeNote), or null. */
 function codexNativeReport(codex, env) {
@@ -1302,7 +1391,7 @@ export function codexBotsInfo(paths, { env = process.env } = {}) {
      */
     tooOld: state.codex ? recordedCodexTooOld(state.codexVersion) : null,
     /** The offline suite's last pass vs the installed binary (only `verified` allows "Allow this session" on commands). */
-    verified: { ...codexVerifyStatus(paths.controlDir, isRecord(state.codex) ? state.codex : null, { env }), command: codexVerifyCommand({ root: path.dirname(paths.controlDir), dev: paths.dev === true }) },
+    verified: { ...verifyStatus(paths, isRecord(state.codex) ? state.codex : null, env), command: codexVerifyCommand({ root: path.dirname(paths.controlDir), dev: paths.dev === true }) },
     sandbox: isRecord(state.sandbox) ? state.sandbox : { available: null, problem: null },
     readDenies: list(state.denies),
     hiddenSkills: list(state.hostSkills).length,

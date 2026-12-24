@@ -4,7 +4,7 @@
  * T3-UI approvals notice) are shown under the Codex approvals row (Settings › Models and usage › Codex).
  */
 import { normalizeCodexBotsInfo } from "@open-bots/bot-kit/control";
-import { CODEX_VERIFY_COMMAND, codexReadinessChecks, codexWarningsOf, codexReadinessWarnings, type ReadinessReport } from "@open-bots/bot-kit/readiness";
+import { CODEX_VERIFY_COMMAND, CODEX_WRAPPER_GUIDE, codexReadinessChecks, codexWarningsOf, codexReadinessWarnings, type ReadinessReport } from "@open-bots/bot-kit/readiness";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -72,5 +72,31 @@ describe("Codex readiness warnings are shown (FI-04)", () => {
     } finally {
       view.unmount();
     }
+  });
+});
+
+describe("a codex that is a wrapper and can't start for Bots", () => {
+  const row = (sandbox: Record<string, unknown>) => {
+    const input = codexInput({});
+    const probe = { state: "ok" as const, info: normalizeCodexBotsInfo({ codexHome: "/s/codex-bots", configPresent: true, sandbox }) };
+    const item = codexReadinessChecks({ ...input, probe }).find((check) => check.id === "codex-sandbox")!;
+    return render(createElement("ul", null, createElement(CheckRow, { item, info: null, environmentId: null, httpBaseUrl: null, codexWarnings: [] })));
+  };
+  const open = (view: ReturnType<typeof render>) => act(() => view.container.querySelector<HTMLButtonElement>("[data-check-toggle]")!.click());
+
+  it("says it plainly; opened, what to name, the wrapper's words and the guide's section; the sandbox's own failure has no such link", () => {
+    const stuck = row({ available: false, problem: "corp-tool: no install", wrapperStuck: true });
+    expect(stuck.container.textContent).toContain("Codex can't start");
+    if (stuck.container.querySelector("[data-testid=check-codex-sandbox-detail]") === null) open(stuck);
+    expect(stuck.container.querySelector("[data-check-toggle]")!.textContent).not.toMatch(/OPEN_BOTS_HOME_POINTERS|corp-tool/);
+    expect(stuck.container.querySelector("[data-testid=check-codex-sandbox-detail]")!.textContent).toMatch(/OPEN_BOTS_HOME_POINTERS.*The wrapper said: corp-tool: no install/);
+    const link = stuck.container.querySelector<HTMLAnchorElement>("[data-testid=check-codex-sandbox-guide]")!;
+    expect([link.href, link.target, link.rel]).toEqual([CODEX_WRAPPER_GUIDE, "_blank", "noreferrer"]);
+    stuck.unmount();
+    const plain = row({ available: false, problem: "bwrap: no user namespaces" });
+    if (plain.container.querySelector("[data-testid=check-codex-sandbox-detail]") === null) open(plain);
+    expect(plain.container.querySelector("[data-testid=check-codex-sandbox-detail]")).not.toBeNull();
+    expect(plain.container.querySelector("[data-testid=check-codex-sandbox-guide]")).toBeNull();
+    plain.unmount();
   });
 });

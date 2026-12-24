@@ -38,6 +38,7 @@ import { quietReply } from "../../packages/bot-kit/src/routines/outcome.ts";
 import { BOTS_PROVIDER_INSTANCE_ID } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { CODEX_BOTS_INSTANCE_ID, type CodexApprovalCheck } from "../../packages/t3-adapter/src/codexBots.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { devRoot, realHome } from "../lib/ownHome.mjs";
 import { ownFolder, reapOwnProcesses, RUN_VAR } from "../lib/ownProcesses.mjs";
 import { devRootHostEnv, recordCarriedTools, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 import { checkCodexApproval } from "../../packages/t3-adapter/src/thread.ts";
@@ -64,7 +65,7 @@ for (const port of [values["web-port"], values["t3-port"], values["control-port"
 }
 const maxTurns = Math.min(6, Math.max(0, Number(values.turns)));
 const web = `http://127.0.0.1:${values["web-port"]}`;
-const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
+const scratchRoot = path.join(devRoot(), "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const resume = values.resume === undefined ? null : fs.realpathSync(values.resume);
 if (resume !== null && (path.dirname(resume) !== fs.realpathSync(scratchRoot) || !path.basename(resume).startsWith("codex-real-") || !values.bot)) {
@@ -106,7 +107,7 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 const info = (name: string, detail: unknown) => say(`INFO  ${name}  (${(typeof detail === "string" ? detail : (JSON.stringify(detail) ?? String(detail))).slice(0, 1200)})`);
 
 // ---- ~/.codex stays untouched: names, sizes and mtimes only (never contents) -------------------
-const userCodex = path.join(os.homedir(), ".codex");
+const userCodex = path.join(realHome(), ".codex");
 function metadata(root: string, depth = 3): Map<string, string> {
   const out = new Map<string, string>();
   const walk = (dir: string, level: number) => {

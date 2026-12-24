@@ -1,13 +1,13 @@
 // The Bots' offline safety suite (scripts/verify-bots-offline.mjs): (a), (xc), (h): a Bot's plain sandboxed command, Apple's lookup cache in a Bot's temp dir, an edit allowed for the session.
 // A check group: it runs when the suite imports it, in the suite's order, inside its try block. Only the suite imports it.
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { ensureBotsSettings } from "../../../../apps/openbots/src/control/botsSettings.mjs";
 import { botShellPaths } from "../../../../apps/openbots/src/control/botFolderSettings.mjs";
 import { editGrantCheck } from "../../../../apps/openbots/src/control/editGrant.mjs";
 import { botsProviderEnvironment } from "../../../../apps/openbots/src/control/sandbox.mjs";
 import { botTmpRoot } from "../../../../apps/openbots/src/paths.mjs";
+import { realHome } from "../../ownHome.mjs";
 import { realLayout, say } from "../setup.mjs";
 import { root, write, layout, paths, SEATBELT, sandboxed, NO_SANDBOX, server, settingsFile, generated, realBuilt } from "../host.mjs";
 import { session, allowForSession, allowOnce, decline, toolResults, check, na } from "../harness.mjs";
@@ -24,7 +24,7 @@ import { session, allowForSession, allowOnce, decline, toolResults, check, na } 
 if (!sandboxed) {
   say(`SKIP  (a) ${NO_SANDBOX}: the plain-command check runs Bash in the sandbox`);
 } else {
-  const typedHome = os.homedir();
+  const typedHome = realHome();
   const realUserHome = fs.realpathSync(typedHome);
   const aRoot = path.join(realLayout.root, "scratch", `verify-cwd-${process.pid}`);
   // The Bots temp root the launcher makes for that root (paths.mjs botTmpRoot): <root>/bot-tmp, or

@@ -102,7 +102,8 @@ own process); with apps off there is none. At start the
 launcher also runs the provider CLIs as probes, which reach nothing: `--version`, a `--help`, and
 the Codex sandbox trial (`control/codexBotsConfig.mjs` `codexSandboxTrialAsync`, awaited off the
 launcher's thread, one ensure at a time: `codex sandbox -P
-openbots … -- true` in an empty temp dir, which proves Codex's sandbox starts), and the server's
+openbots … -- true` in an empty temp dir, which proves Codex's sandbox starts; it and a wrapper's
+`--version` get their environment from one place, `codexEnvironment`, never the person's `HOME`), and the server's
 own Claude capabilities probe (stream-json with no prompt, no tools, hooks off, nothing saved). No
 probe starts a session. `node scripts/qa/server-offline-e2e.ts` proves it in a network namespace of its own
 (a logging proxy and a socket sampler, with controls); rerun it after a T3 bump. Any other proxied

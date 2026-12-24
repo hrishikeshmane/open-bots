@@ -169,7 +169,7 @@ describe("Codex Bots while Codex would run a refused bwrap", linux, () => {
   it("a trial that passed in one bwrap doesn't answer for another", () => {
     const codex = { path: path.join(m.bin, "codex"), realpath: path.join(m.bin, "codex") };
     const answers = [{ status: 0, stderr: "" }, { status: 1, stderr: "bwrap: no" }];
-    const trial = () => codexSandboxTrial({ codex, codexHome: m.home, pathValue: m.bin, configHash: `h${serial}`, run: () => answers[0], sleep: () => {} });
+    const trial = () => codexSandboxTrial({ codex, environment: { PATH: m.bin, HOME: m.home, CODEX_HOME: m.home }, configHash: `h${serial}`, run: () => answers[0], sleep: () => {} });
     assert.equal(trial(), null);
     answers.shift();
     assert.equal(trial(), null, "the same one: the answer stands");
