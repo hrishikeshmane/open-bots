@@ -21,7 +21,7 @@ globalThis.ResizeObserver ??= class {
 
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn() }));
 vi.mock("../../connection/control", () => ({ launcherControlClient: () => null }));
-vi.mock("../../lib/bots", () => ({ botName: () => "Scout", modelOf: () => null, switchBotModel: vi.fn(), useBotDirectory: () => ({ records: [], environmentId: null }) }));
+vi.mock("../../lib/bots", () => ({ botName: () => "Scout", holdModelPick: vi.fn(), lastBotRecord: () => null, useShownModels: () => [], useBotDirectory: () => ({ records: [], environmentId: null }) }));
 vi.mock("../../lib/desktop", () => ({ providerSignIn: () => ({ kind: "none" }) }));
 vi.mock("../../lib/prefs", () => ({ writePrefs: vi.fn() }));
 vi.mock("../onboarding/ClaudeSignIn", () => ({ useSignInProbe: () => undefined }));

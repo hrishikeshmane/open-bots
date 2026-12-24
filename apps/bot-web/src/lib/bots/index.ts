@@ -25,6 +25,8 @@
  *   rememberSentDestinations(slug, keys)   where a draft went (known destinations, hashes)
  *   moveBotProvider          a Bot on a disallowed instance (codex) → the bots instance, one click
  *   switchBotModel           the chat's model switch: the edit save with only the model (bot.json too)
+ *   pickModel / pickFallback / holdModelPick, useShownModel(s) / useShownFallback
+ *                            the panel's picks: shown at once, saved behind (picks.ts, pickHolds.ts)
  *   botProviderProblem(id)   why a Bot may not run there (v1: claude-bots, plus the fake in dev)
  *   startBotChat / renameBotChat / archiveBotChat / deleteBotChat / titleChatFromFirstMessage
  *                            side chats (chatsCore.ts): never the home chat
@@ -91,6 +93,7 @@ export {
   type SaveReport,
   type SessionRestartReport,
 } from "./lifecycle";
+export { holdModelPick, pickFallback, pickModel, useShownFallback, useShownModel, useShownModels } from "./picks";
 export { lookAheadRoutineId, lookAheadToggles, markOffer, primarySlugOf, setPrimary } from "./primary";
 export { pendingSessionRestarts, restartBotSessions, restartSessionsForEdit, SessionRestarter } from "./sessions";
 export { canTidyUp, tidyUpChat, tidyUpUnavailable } from "./tidyUp";
