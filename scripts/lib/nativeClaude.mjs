@@ -163,6 +163,18 @@ export function nativeClaudeBin(nativePath, dir, pathValue) {
   return dir;
 }
 
+/**
+ * `pathValue`, the launcher's own PATH for the Bots, as it is: throws unless the `claude` it finds is the
+ * native binary. Register claude-bots with this PATH and no other: the launcher's look
+ * (control/providerPickup.mjs, 5 s after its start and every 30 s) puts its own back, and T3 ends every
+ * turn of an instance it rewrites ("The provider event stream closed unexpectedly").
+ */
+export function launcherClaudePath(nativePath, pathValue) {
+  const found = spawnSync("/bin/sh", ["-c", "command -v claude"], { encoding: "utf8", env: { PATH: pathValue } }).stdout.trim();
+  if (found === "" || realOf(found) !== realOf(nativePath)) throw new Error(`\`claude\` on the launcher's PATH for the Bots is ${found || "missing"}, not the native ${nativePath}: refusing (a wrapper may reach a real provider)`);
+  return pathValue;
+}
+
 /** The line that opens Claude Code's list of deferred tools, and the one that takes some back. */
 const DEFERRED_LIST = /^The following deferred tools are (now available|no longer available)\b[^\n]*:$/;
 const TOOL_NAME = /^[A-Za-z0-9_.:-]+$/;
