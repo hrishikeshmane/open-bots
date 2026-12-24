@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { failureWord, launcherCommand, parsePairing, startArgs } from "../src/launcher.mjs";
+import { failureWord, launcherCommand, parsePairing, startArgs, stopBots } from "../src/launcher.mjs";
 
 test("pair --json's line gives the link and the web app's origin", () => {
   const stdout = `noise\n${JSON.stringify({ openbots: "0.6.0", environmentId: "env-1", link: "http://127.0.0.1:5181/pair?host=x#token=abc" })}\n`;
@@ -41,4 +41,14 @@ test("a setup that stops says its status word too, so the app can say what to do
   assert.deepEqual([failed.ok, failed.word, failed.message], [false, "PORT_BUSY", "Port 4773 (the server; pid 7, python3) is in use by another program."]);
   const fine = await runSetup({ command: "/bin/sh", args: ["-c", "echo ok", "sh"], env: {} }, ["setup"]);
   assert.deepEqual([fine.ok, fine.word], [true, null]);
+});
+
+test("a stop that failed says what still runs once, and never sends a person to the command that just failed", async () => {
+  const launcher = (script) => ({ command: "/bin/sh", args: ["-c", script, "sh"], env: {} });
+  const left = await stopBots(launcher('echo "[openbots] error: OpenBots (pid 42) could not be stopped: it still runs" >&2; echo "[openbots] Stop the process the message names. (SERVER_NOT_STOPPED)" >&2; exit 1'));
+  assert.deepEqual(left, { ok: false, message: "OpenBots (pid 42) could not be stopped: it still runs", next: "The app quits anyway. If it stays, restart the computer." });
+  const other = await stopBots(launcher('echo "[openbots] error: the disk is full" >&2; echo "[openbots] Free up some space. (DISK_FULL)" >&2; exit 1'));
+  assert.deepEqual([other.message, other.next], ["the disk is full", "The app quits anyway; `openbots stop` in a terminal stops them."]);
+  assert.equal((await stopBots(launcher("exec sleep 20"), { timeoutMs: 200 })).message, "Stopping them took too long.");
+  assert.deepEqual(await stopBots(launcher("exit 0")), { ok: true });
 });

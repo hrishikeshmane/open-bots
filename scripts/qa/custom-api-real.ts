@@ -364,15 +364,18 @@ try {
   await page.close();
 } finally {
   chrome.close();
+  let stopped = true;
   try {
     openbots(["stop"]);
-  } catch {
-    // already stopped
+  } catch (error) {
+    stopped = false;
+    failures += 1;
+    process.stdout.write(`FAIL its OpenBots did not stop; kept ${scratchState}: ${String((error as { stderr?: unknown }).stderr ?? error).trim()}\n`);
   }
   api.close();
   mcp.close();
   squatter.close();
-  if (!values.keep) removeState(scratchState);
+  if (stopped && !values.keep) removeState(scratchState);
 }
 process.stdout.write(failures === 0 ? "all checks passed\n" : `${failures} check(s) failed\n`);
 if (failures > 0) process.exit(1);

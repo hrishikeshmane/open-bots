@@ -23,7 +23,7 @@ import { hostEnvFile } from "../serviceEnv.mjs";
 import { slowNotice } from "../slowNotice.mjs";
 import { SIGN_IN_BLOCKER, SIGN_IN_ENDED_BLOCKER, statusBlockers } from "../statusBlockers.mjs";
 import { currentServerLog, descriptor, fileSize, neverStarted, NOT_SET_UP, notRunningWords, notSetUp, ownEnvironmentId, readFrom, readPid, refuseConflictingPorts, sharedText, stateLine, supervisorAlive, t3Listener } from "./context.mjs";
-import { serviceCli } from "./lifecycle.mjs";
+import { leftPids, serviceCli } from "./lifecycle.mjs";
 
 /**
  * `status --bots`: the status and waiting digest (research 28 §5 item 1) from this install's
@@ -104,6 +104,7 @@ export async function status(cli) {
   const foreignHolder = listener?.supported && !listener.ok ? listener.reason : null;
   const foreign = env !== null && ((own !== null && env.environmentId !== own) || foreignHolder !== null);
   const running = alive && env !== null && !foreign;
+  const left = leftPids(cli);
   // The recorded ports are this install's; a flag or variable asking for others is said apart from them.
   const asked = portConflicts(cli.ports, cli.recordedPorts);
   const aside = cli.setAside.length > 0 ? `; not using ${cli.setAside.map((entry) => `${entry.source}=${entry.port}`).join(", ")} while it runs on these (unset ${cli.setAside.length === 1 ? "it" : "them"}, or \`${cli.layout.dev ? "npm run openbots --" : "openbots"} restart --port N\` to move it)` : "";
@@ -135,7 +136,7 @@ export async function status(cli) {
   }
   if (cli.values.json) {
     process.stdout.write(
-      `${JSON.stringify({ running, supervisorPid: alive ? pid : null, root: cli.layout.root, version: cli.version, installed: install?.version ?? null, ports: { t3: cli.t3Port, web: cli.webPort, control: cli.ctlPort, recorded: cli.recordedPorts }, service, hostSettings: cli.hostSettings, nativeSettings, serverHome: { path: cli.layout.serverHome, dedicated: cli.layout.dedicatedHome }, credentialDirs, blockers, channels, state, environment: foreign ? null : env }, null, 2)}\n`,
+      `${JSON.stringify({ running, supervisorPid: alive ? pid : null, left, root: cli.layout.root, version: cli.version, installed: install?.version ?? null, ports: { t3: cli.t3Port, web: cli.webPort, control: cli.ctlPort, recorded: cli.recordedPorts }, service, hostSettings: cli.hostSettings, nativeSettings, serverHome: { path: cli.layout.serverHome, dedicated: cli.layout.dedicatedHome }, credentialDirs, blockers, channels, state, environment: foreign ? null : env }, null, 2)}\n`,
     );
   } else if (running) {
     // Ids, pids and the server's own version are for --verbose, the dev stack (whose people stop it by pid) and --json.
@@ -169,6 +170,7 @@ export async function status(cli) {
   }
   // Apps on an old glibc run with OpenBots' own system libraries (executorCompat.mjs): nothing for a
   // person to do about it, so only with --verbose. Apps that don't run are a blocker above.
+  if (!cli.values.json && left.length > 0) show(`! still running from before: pid ${left.join(", ")}. \`openbots stop\` ends ${left.length === 1 ? "it" : "them"}`);
   const appsLine = cli.values.verbose === true ? managedAppsLine(cli.layout) : null;
   if (!cli.values.json) {
     if (appsLine) show(appsLine);

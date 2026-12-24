@@ -16,6 +16,7 @@ import { resolveLayout } from "../src/paths.mjs";
 import { freePorts } from "./freePorts.mjs";
 import { scratchDir } from "./scratch.mjs";
 import { baseEnv, BIN, cli, plantStandInServer } from "./standInServer.mjs";
+import { spawnStandIn } from "./standInSupervisor.mjs";
 
 const root = fs.realpathSync(scratchDir("openbots-busy-"));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -28,7 +29,7 @@ async function install({ port, listen = null, said = null }) {
   fs.mkdirSync(runDir);
   const marker = path.join(runDir, "supervisor.json");
   fs.writeFileSync(marker, JSON.stringify({ control: { port } }));
-  const child = spawn(process.execPath, ["-e", `const s = require("node:net").createServer(); ${listen === null ? "setInterval(() => {}, 1000); console.log('up');" : `s.listen(${listen}, "127.0.0.1", () => console.log("up"));`}`, marker], { stdio: ["ignore", "pipe", "inherit"] });
+  const child = spawnStandIn(marker, `const s = require("node:net").createServer(); ${listen === null ? "setInterval(() => {}, 1000); console.log('up');" : `s.listen(${listen}, "127.0.0.1", () => console.log("up"));`}`, { stdio: ["ignore", "pipe", "inherit"] });
   await new Promise((resolve) => child.stdout.once("data", resolve));
   fs.writeFileSync(path.join(runDir, "supervisor.pid"), `${child.pid}\n`);
   if (said !== null) fs.writeFileSync(path.join(runDir, "state.json"), JSON.stringify({ supervisorPid: child.pid, listeners: said }));

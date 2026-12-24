@@ -600,10 +600,11 @@ export function createRemoteCli(ctx) {
    * install made goes, so while nothing of ours holds the router's port, no phone's request (its
    * device token, its pairing exchange) can reach whatever program takes that port (security review
    * of M4). An on record turns off and is brought back by the next start (`resumeAfterStart`).
+   * Resolves whether it turned a phone URL off: null, or `{ back }`, whether the next start brings it back.
    */
   async function releaseForStop() {
     const stored = readRemote(controlDir);
-    if (stored === null || !stored.managed) return;
+    if (stored === null || !stored.managed) return null;
     const wasOn = stored.state === "on" || stored.state === "pending";
     if (wasOn) {
       // "Turned off…": a person's doing, so the launcher sends no remote-off push.
@@ -612,6 +613,7 @@ export function createRemoteCli(ctx) {
     }
     const clear = await releaseMappings(stored);
     updateRemote(controlDir, (current) => (current === null ? undefined : { ...current, managed: !clear }));
+    return wasOn ? { back: stored.layout === "one-origin" } : null;
   }
 
   /** After `openbots start`/`restart`: a phone URL `stop` took away comes back (the mapping, the self-test), or says why not. */

@@ -5,6 +5,7 @@
 import { assertSandboxed, chromeArgs, findBoxPid, findHeadlessShell, findPlaywright, findSandboxTools, killBox, loadPlaywright, seccompTrial, writeBox, writeManagedPrefs } from "./box.mjs";
 import { createBrowserInstaller, librariesSentence, missingLibrariesLater } from "./browserInstall.mjs";
 import { ensureComputerDirs } from "./paths.mjs";
+import { lookAt } from "../ownProcess.mjs";
 
 /** How long a readiness answer is kept. */
 export const READINESS_TTL_MS = 30_000;
@@ -105,24 +106,25 @@ export function createLocalProvider({ paths, playwright = null, trialWaitMs = 30
         context = await driver.chromium.launchPersistentContext(cp.profile, options);
       } catch (error) {
         // A launch that hung or failed leaves no box behind.
-        killBox(findBoxPid(cp.profile));
+        killBox(lookAt(findBoxPid(cp.profile)));
         // A fresh Ubuntu (WSL, a server image) lacks NSS or ALSA: say which libraries, and how to get them.
         const lacking = await libraries(chrome.executable);
         if (lacking.length > 0) throw new Error(`The browser for Bots ${librariesSentence(lacking).replace(/^it /, "")}.`, { cause: error });
         throw error;
       }
       const pid = findBoxPid(cp.profile);
+      const box = lookAt(pid);
       try {
         if (pid === null) throw new Error("the browser's box could not be found after it started");
         const trial = await seccompTrial(pid, { waitMs: trialWaitMs });
         trialPassed = true;
         const page = context.pages()[0] ?? (await context.newPage());
-        const opened = { context, page, pid, trial };
+        const opened = { context, page, pid, box, trial };
         open.set(botId, opened);
         return opened;
       } catch (error) {
         await Promise.race([context.close().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 2000))]);
-        killBox(pid);
+        killBox(box);
         throw error;
       }
     },
@@ -131,7 +133,7 @@ export function createLocalProvider({ paths, playwright = null, trialWaitMs = 30
       open.delete(botId);
       if (!opened) return;
       await Promise.race([opened.context.close().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 5000))]);
-      killBox(opened.pid);
+      killBox(opened.box);
     },
   };
 }

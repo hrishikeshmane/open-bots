@@ -39,6 +39,7 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { removeState } from "./removeState.mjs";
 import { signalGroup } from "../lib/ownProcesses.mjs";
+import { onInterrupt } from "../lib/onInterrupt.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -70,6 +71,10 @@ const FAKE = { instanceId: "fake", model: "default" };
 let exitCode = 0;
 // The Vite dev server for steps 7 and 8 (its own process group), stopped in `finally`.
 let devServer: ReturnType<typeof spawn> | null = null;
+onInterrupt(() => {
+  if (devServer !== null) signalGroup(devServer);
+  openbots("stop");
+});
 try {
   say(`private T3 on :${values["t3-port"]} (state ${scratch})`);
   openbots("start", "--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!);

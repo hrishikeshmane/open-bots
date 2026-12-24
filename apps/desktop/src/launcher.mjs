@@ -133,8 +133,20 @@ export function runSetup(launcher, args, { onLine = () => {}, env = {}, timeoutM
   });
 }
 
-/** `stop`: the server, the web app, the launcher API and a managed Executor. */
-export async function stopBots(launcher) {
-  const result = await run(launcher, ["stop"], 60_000);
-  return result.ok ? { ok: true } : { ok: false, message: errorText(result) };
+/**
+ * Longer than any stop: one that can't end something takes about 5 minutes at most (the phone URL
+ * 1, a service manager 3, OpenBots and its vault 1), and may first wait 3 for another command.
+ */
+const STOP_LIMIT_MS = 10 * 60_000;
+
+/**
+ * `stop`: the server, the web app, the launcher API and a managed Executor. When something is left
+ * it fails, and `message` and `next` are what the box says: what happened, then what to do.
+ */
+export async function stopBots(launcher, { timeoutMs = STOP_LIMIT_MS } = {}) {
+  const result = await run(launcher, ["stop"], timeoutMs);
+  if (result.ok) return { ok: true };
+  if (failureWord(result.stderr) === "SERVER_NOT_STOPPED") return { ok: false, message: errorText(result), next: "The app quits anyway. If it stays, restart the computer." };
+  const message = result.error?.killed ? "Stopping them took too long." : errorText(result);
+  return { ok: false, message, next: "The app quits anyway; `openbots stop` in a terminal stops them." };
 }

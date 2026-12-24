@@ -531,7 +531,7 @@ async function quitAndStopBots() {
   log("stopping the Bots, then quitting");
   if (tray !== null) tray.setToolTip(`${APP_NAME}: stopping your Bots…`);
   const result = await stopBots(launcher);
-  if (!result.ok) dialog.showErrorBox("OpenBots couldn't stop your Bots", `${result.message}\n\nThe app quits anyway; \`openbots stop\` in a terminal stops them.`);
+  if (!result.ok) dialog.showErrorBox("OpenBots couldn't stop your Bots", `${result.message}\n\n${result.next}`);
   app.quit();
 }
 

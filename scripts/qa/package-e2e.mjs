@@ -60,7 +60,7 @@ import { newerVersion as newerVersionOf } from "../../apps/openbots/src/install.
 import { SERVER_ENV } from "../../apps/openbots/src/runtime.mjs";
 import { repoRoot } from "../lib/common.mjs";
 import { removeState } from "./removeState.mjs";
-import { ownFolder, ownProcess, signalEach, treeOf } from "../lib/ownProcesses.mjs";
+import { ownFolder, ownProcess, signalEach, stillRuns, treeOf } from "../lib/ownProcesses.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -544,6 +544,18 @@ if (only.has("update") && openbots) {
     check("the running supervisor is the new version's", argv.includes(`${path.sep}versions${path.sep}${to}${path.sep}`));
     const same = openbotsFrom(launcherNow())(["update", next, "--sha256", sha256(next), "--yes"]);
     check("updating to the current version changes nothing", same.status === 0 && /already the current version/.test(same.stdout));
+    // A crash leaves the server running: an update (here back to the version before) and its start stop it.
+    if (process.platform === "linux") {
+      const recorded = () => JSON.parse(fs.readFileSync(path.join(home, "run", "state.json"), "utf8"));
+      const [server, supervisor] = [ownProcess(scratch, recorded().t3Pid), ownProcess(scratch, supervisorPid())];
+      const killed = signalEach([supervisor].filter((seen) => seen !== null), "SIGKILL").length === 1;
+      await sleep(1_000);
+      check("a killed supervisor leaves its server running", killed && server !== null && stillRuns(server));
+      const back = openbotsFrom(launcherNow())(["update", tarball, "--sha256", sha256(tarball), "--yes"], { timeout: 600_000 });
+      const started = openbotsFrom(launcherNow())(["start", "--quiet"]);
+      check("an update over it (back to the version before) switches", back.status === 0, `${back.stdout}${back.stderr}`.trim().split("\n").slice(-3).join(" | "));
+      check("… and the start after stops that server and comes up", started.status === 0 && server !== null && !stillRuns(server) && recorded().t3Pid !== server.pid, `${started.stdout}${started.stderr}`.trim().split("\n").slice(-3).join(" | "));
+    }
   }
 }
 
@@ -804,7 +816,10 @@ if (only.has("installer") && openbots && serverArchive !== null) {
 
 // Whatever is still running from this scratch home goes (by the pid it recorded).
 const leftover = supervisorPid();
-if (leftover !== null && alive(leftover) && openbots) openbots(["stop"]);
+if (leftover !== null && alive(leftover) && openbots) {
+  const stopped = openbots(["stop"]);
+  if (stopped.status !== 0) check("what still runs is stopped at the end", false, stopped.stderr.trim().split("\n")[0]);
+}
 say(`${results.filter((result) => result.ok).length}/${results.length} checks passed`);
 if (failed || values.keep) say(`scratch kept: ${scratch}`);
 else {

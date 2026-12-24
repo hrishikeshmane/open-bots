@@ -47,6 +47,7 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { launchChrome } from "./cdp.mjs";
 import { devRoot } from "../lib/ownHome.mjs";
 import { signalGroup } from "../lib/ownProcesses.mjs";
+import { onInterrupt } from "../lib/onInterrupt.mjs";
 
 // The stack that is already up: the dev root's, unless one is named.
 process.env.OPEN_BOTS_DEV_DIR ||= devRoot();
@@ -111,8 +112,7 @@ if (parts.has("dev") || parts.has("real")) {
       stdio: ["ignore", log, log],
     });
     process.on("exit", stopVite);
-    // An interrupted run stops it too: a signal ends Node without its exit hooks.
-    for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]] as const) process.once(signal, () => process.exit(code));
+    onInterrupt(stopVite);
     for (const started = Date.now(); identity === null; await new Promise((resolve) => setTimeout(resolve, 500))) {
       if (Date.now() - started > 180_000) {
         stopVite();

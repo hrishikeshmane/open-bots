@@ -190,8 +190,12 @@ try {
   say(`FAIL ${(error as Error).stack}`);
 } finally {
   idle.kill();
-  stop();
-  if (values.keep) say(`kept: ${root}`);
+  const stopped = stop().status === 0;
+  if (!stopped) {
+    failed = true;
+    say("FAIL its OpenBots did not stop");
+  }
+  if (values.keep || !stopped) say(`kept: ${root}`);
   else removeState(root);
 }
 say(`longest silence: ${Math.round(longest)} ms`);

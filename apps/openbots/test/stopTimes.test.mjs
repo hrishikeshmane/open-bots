@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { stopTimesLine } from "../src/cli/lifecycle.mjs";
 import { scratchDir } from "./scratch.mjs";
 import { until } from "./until.mjs";
+import { spawnStandIn } from "./standInSupervisor.mjs";
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "openbots.mjs");
 
@@ -35,7 +36,7 @@ describe("stop --verbose says how long each of its waits took", () => {
     const ready = path.join(base, "supervisor.ready");
     const child = `setTimeout(() => {}, ${childMs})`;
     const stand = `process.on("SIGTERM", () => setTimeout(() => { require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(child)}], { stdio: "ignore" }).unref(); process.exit(0); }, ${exitMs})); setInterval(() => {}, 1000); require("node:fs").writeFileSync(${JSON.stringify(ready)}, "");`;
-    const supervisor = spawn(process.execPath, ["-e", stand, path.join(layout.runDir, "supervisor.json")], { stdio: "ignore", detached: true });
+    const supervisor = spawnStandIn(path.join(layout.runDir, "supervisor.json"), stand, { stdio: "ignore", detached: true });
     fs.writeFileSync(path.join(layout.runDir, "supervisor.pid"), `${supervisor.pid}\n`);
     try {
       // Its handler is in place before the stop signals it.

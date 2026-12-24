@@ -10,6 +10,9 @@
 // (control/fsguard.mjs) is the same step for files inside a managed root.
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { endsWithArgs, isRecorded, lookAt } from "./ownProcess.mjs";
 
 /**
  * Replaces `file` in one step, a temp file renamed over it: a reader sees the old or the new text,
@@ -58,39 +61,67 @@ export function readPidFile(file) {
 const NAP = new Int32Array(new SharedArrayBuffer(4));
 
 /**
- * A process's argv as one string, from `ps` (macOS has no /proc): "" when `ps` names none (gone,
- * or in the middle of exec), null when `ps` itself can't be run.
+ * `pid` when it is the background process started with the config file `marker` (run/supervisor.json,
+ * run/sidecar.json), else null. Where neither /proc nor `ps` can be read, a live pid is trusted (it
+ * is only reported then: what signals one uses ourProcess).
  */
-function psArgs(pid, run) {
-  const result = run("/bin/ps", ["-ww", "-o", "args=", "-p", String(pid)], { encoding: "utf8", timeout: 5000, env: { PATH: "/usr/bin:/bin" } });
-  if (result.error) return null;
-  return result.status === 0 ? String(result.stdout ?? "").trim() : "";
+export function ourLivePid(pid, marker, options) {
+  const seen = look(pid, marker, options);
+  return seen === null ? null : pid;
 }
 
+/** The same as the process itself (ownProcess.mjs lookAt), to signal it; null also when it can't be told. */
+export function ourProcess(pid, marker, options) {
+  const seen = look(pid, marker, options);
+  return seen === UNREAD ? null : seen;
+}
+
+const UNREAD = Symbol("neither /proc nor ps can be read");
+
 /**
- * `pid` when it is alive and its argv names `marker` (the config file it was started with), else
- * null. An empty cmdline is a process in the middle of exec (spawn returns before the new image has
- * its argv, and a wrapper `node` script execs once more): looked at again for up to 200 ms; a
- * zombie or kernel thread stays empty and is not ours. No /proc (macOS): its argv from `ps`, so a
- * pid the system gave to another program since (after a restart, say) is never ours to stop; only
- * where `ps` can't run either is a live pid trusted.
+ * The background process records its pid and when it began in the state.json beside its config: with
+ * a record of this pid, only that very process is ours (ownProcess.mjs). Without one (it is still
+ * starting, or an older version wrote the file) its command line must end in its own script and that
+ * config, each an argument of its own, so an editor or a `tail` on the file never is. An empty
+ * command line is a process in the middle of exec (spawn returns before the new image has its argv,
+ * and a wrapper `node` script execs once more): looked at again for up to 200 ms.
  */
-export function ourLivePid(pid, marker, { platform = process.platform, run = spawnSync, procRoot = "/proc" } = {}) {
+function look(pid, marker, { run = spawnSync, procRoot = "/proc" } = {}) {
   if (pid === null) return null;
   try {
     process.kill(pid, 0);
   } catch {
     return null;
   }
-  for (let look = 0; ; look += 1) {
-    let cmdline;
-    try {
-      cmdline = fs.readFileSync(`${procRoot}/${pid}/cmdline`, "utf8");
-    } catch {
-      cmdline = platform === "linux" ? null : psArgs(pid, run);
-      if (cmdline === null) return pid;
-    }
-    if (cmdline !== "" || look >= 20) return cmdline.includes(marker) ? pid : null;
+  const name = path.basename(marker, ".json");
+  let record = null;
+  try {
+    record = JSON.parse(fs.readFileSync(path.join(path.dirname(marker), "state.json"), "utf8"));
+  } catch {
+    // none yet
+  }
+  const start = record?.[`${name}Pid`] === pid ? record[`${name}Started`] : null;
+  let unread = false;
+  const asked = (...args) => {
+    const result = run(...args);
+    // 1: no such process. Anything else: `ps` itself didn't work.
+    if (result.error || (result.status !== 0 && result.status !== 1)) unread = true;
+    return result;
+  };
+  for (let tries = 0; ; tries += 1) {
+    const seen = lookAt(pid, { procRoot, run: asked });
+    if (unread) return UNREAD;
+    if (typeof start === "string") return isRecorded(seen, start) ? seen : null;
+    const command = seen?.args ?? seen?.command ?? "";
+    if (command.length > 0 || tries >= 20) return startedWith(seen, name, marker) ? seen : null;
     Atomics.wait(NAP, 0, 0, 10);
   }
+}
+
+/** `… <somewhere>/<name>.mjs <marker>`, the end of the command line the launcher starts it with. */
+function startedWith(seen, name, marker) {
+  if (seen === null) return false;
+  if (seen.args === undefined) return seen.command.endsWith(`/${name}.mjs ${marker}`);
+  const script = seen.args.at(-2) ?? "";
+  return path.basename(script) === `${name}.mjs` && endsWithArgs(seen, [script, marker]);
 }

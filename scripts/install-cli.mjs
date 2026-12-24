@@ -60,6 +60,7 @@ export function uninstallShim({ file, ours, exists, status, remove, cacheDir = p
   if (!ours) return { ok: false, lines: [], why: `${file} was not written by install-cli; left alone` };
   const now = status();
   if (now?.running === true) return { ok: false, lines: [], why: `OpenBots is still running (supervisor pid ${now.supervisorPid ?? "?"}): run \`openbots stop\` first, then this again` };
+  if (now?.left?.length > 0) return { ok: false, lines: [], why: `something of OpenBots still runs (pid ${now.left.join(", ")}): run \`openbots stop\` first, then this again` };
   if (now?.service?.installed === true) return { ok: false, lines: [], why: `OpenBots' ${now.service.kind} service (${now.service.name}) would start it again at boot: run \`openbots service uninstall\` first, then this again` };
   remove();
   const lines = [`removed ${file}`];

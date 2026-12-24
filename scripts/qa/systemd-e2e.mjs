@@ -27,7 +27,10 @@
 //   5. … the supervisor the unit now runs is killed: back again; the unit's own process killed: back again
 //   6. `openbots stop`: it stops, and stays stopped (nothing running, nothing listening, still enabled)
 //   7. the user manager is stopped and started cold: OpenBots starts again by itself
-//   8. `openbots uninstall --yes`: the unit file and its link are gone, nothing is enabled, nothing
+//   8. a stop that really fails: the server's log folder is on a filesystem that is frozen (fsfreeze),
+//      so a thread of it waits in the kernel and outlives SIGKILL. `stop`, `uninstall --purge` and
+//      `reset` exit 1 with SERVER_NOT_STOPPED and delete nothing; after the thaw each works
+//   9. `openbots uninstall --yes`: the unit file and its link are gone, nothing is enabled, nothing
 //      runs, nothing listens, no crontab; a second cold start of the user manager starts nothing
 // No provider: a stand-in `claude` that knows only --version is first on the user's PATH.
 import "../lib/privateHome.mjs";
@@ -285,6 +288,81 @@ async function untilQuiet(timeoutMs = 60_000) {
   return now;
 }
 
+const held = path.join(scratch, "held");
+let frozen = false;
+const thaw = () => {
+  if (!frozen) return true;
+  frozen = false;
+  return sudo(["fsfreeze", "--unfreeze", held]).status === 0;
+};
+/** The threads of `pid` as root sees them: `{ state, files }` (files: what of the user's, or of the frozen filesystem, it has open). */
+function threadsOf(pid) {
+  const listed = sudo(["sh", "-c", 'for t in /proc/"$1"/task/*; do s=$(sed "s/^.*) //" "$t/stat" 2>/dev/null | cut -d" " -f1); [ -n "$s" ] && echo "$s" $(for f in "$t"/fd/*; do readlink "$f" 2>/dev/null; done | grep -E "^($2|$3)/" | sort -u); done; true', "sh", String(pid), home, held], { quiet: true });
+  return listed.stdout.split("\n").filter(Boolean).map((line) => ({ state: line[0], files: line.split(" ").slice(1) }));
+}
+const openIn = (threads) => [...new Set(threads.flatMap((each) => each.files))];
+/** Every file, folder and link of the install with its hash, but what a stop itself may write. */
+const everyFile = () => sudo(["sh", "-c", 'cd "$1" && { find . -type f -exec sha256sum {} +; find . -type d -o -type l; } | grep -vE " ?\\./run/(stopped|left\\.json|[^/]*\\.lock)" | sort', "sh", path.join(home, ".openbots")], { quiet: true }).stdout;
+
+/**
+ * A stop that fails for real. The server's log folder moves to a small filesystem of its own, which
+ * is then frozen: a write to it waits in the kernel, uninterruptible, so the server's thread that
+ * makes it outlives SIGKILL and the process stays, with the files it has open, until the thaw. (The chats'
+ * database it closes itself on SIGTERM, before that thread is waited for: seen on a runner.)
+ */
+async function heldServer() {
+  const t3Home = path.join(home, ".openbots", "t3");
+  const logs = path.join(t3Home, "userdata", "logs");
+  const image = path.join(scratch, "held.img");
+  check("[held] OpenBots is stopped to move its server's log folder", openbots(["stop"]).status === 0);
+  const made = [["truncate", "-s", "64M", image], ["mkfs.ext4", "-q", image], ["mkdir", held], ["mount", "-o", "loop", image, held], ["chown", `${user}:`, held]].every((args) => sudo(args).status === 0);
+  const moved = made && asUser("sh", ["-c", 'cp -R "$1" "$2/logs" && mv "$1" "$1.before" && ln -s "$2/logs" "$1"', "sh", logs, held]).status === 0;
+  if (!check("[held] the log folder is on a filesystem of its own", moved)) throw new Error("no filesystem to freeze");
+  check("[held] openbots start", openbots(["start", "--quiet"]).status === 0);
+  const up = await upUnderUnit("[held] started again");
+  if (up === null) throw new Error("not up on the moved log folder");
+  const server = Number(statusJson()?.state?.t3Pid);
+  const { ports } = await answers();
+  try {
+    frozen = sudo(["fsfreeze", "--freeze", held]).status === 0;
+    check("[held] that filesystem is frozen", frozen);
+    let threads = [];
+    // Each request is traced to the log folder within a second or so.
+    for (const by = Date.now() + 60_000; Date.now() < by && !threads.some((each) => each.state === "D"); await sleep(1_000)) {
+      await fetch(`http://127.0.0.1:${ports.t3}/`, { signal: AbortSignal.timeout(2_000) }).then((response) => response.text()).catch(() => {});
+      threads = threadsOf(server);
+    }
+    if (!check("[held] a thread of the real server waits in the kernel (state D)", threads.some((each) => each.state === "D"), `pid ${server}: ${threads.map((each) => each.state).join("")}`)) return;
+
+    check("[held] (witness) it has the chats' database open", openIn(threads).some((file) => file.endsWith("/statev2.sqlite")));
+    const from = Date.now();
+    const stopped = openbots(["stop", "--verbose"], { timeout: 600_000 });
+    check("[held] openbots stop exits 1 with SERVER_NOT_STOPPED and names the server", stopped.status === 1 && /\(SERVER_NOT_STOPPED\)/.test(stopped.stderr) && new RegExp(`pid [\\d, ]*\\b${server}\\b`).test(stopped.stderr) && !/OpenBots stopped/.test(stopped.stdout), `after ${Math.round((Date.now() - from) / 1000)} s: ${lastLines(`${stopped.stdout}${stopped.stderr}`)}`);
+    const after = threadsOf(server);
+    check("[held] … after SIGKILL that server is still there, with files open", after.some((each) => each.state === "D" && each.files.length > 0), `threads ${after.map((each) => each.state).join("") || "none"}; open: ${openIn(after).map((file) => file.replace(home, "~").replace(held, "<frozen>")).join(", ") || "none"}`);
+
+    const before = everyFile();
+    check("[held] (witness) the chats are among the files compared", before.split("\n").length > 50 && /statev2\.sqlite$/m.test(before), `${before.split("\n").length} lines`);
+    for (const [args, not] of [[["uninstall", "--yes"], "nothing was removed"], [["uninstall", "--yes", "--purge"], "nothing was removed"], [["reset", "--confirm", t3Home], "nothing was deleted"]]) {
+      const refused = openbots(args, { timeout: 600_000 });
+      check(`[held] openbots ${args.slice(0, 1).concat(args.includes("--purge") ? "--purge" : []).join(" ")} exits 1: ${not}`, refused.status === 1 && refused.stderr.includes(not) && /\(SERVER_NOT_STOPPED\)/.test(refused.stderr), lastLines(refused.stderr, 2));
+      check("[held] … and every file is as it was, the command and the unit too", everyFile() === before && userTest("-x", openbotsCmd) && userTest("-e", unitPath));
+    }
+    const again = openbots(["start"], { timeout: 600_000 });
+    check("[held] openbots start starts no second one", again.status === 1 && /\(SERVER_NOT_STOPPED\)/.test(again.stderr) && openbotsProcesses().filter((proc) => / serve --host /.test(proc.args)).every((proc) => proc.pid === server), lastLines(`${again.stdout}${again.stderr}`, 2));
+  } finally {
+    check("[held] the filesystem is thawed", thaw());
+  }
+  const now = openbots(["stop"], { timeout: 600_000 });
+  check("[held] once it can end, openbots stop exits 0", now.status === 0, lastLines(`${now.stdout}${now.stderr}`, 2));
+  const calm = await untilQuiet();
+  check("[held] … nothing of OpenBots runs and nothing listens", calm.procs.length === 0 && calm.listeners.length === 0, quietWords(calm));
+  const reset = openbots(["reset", "--confirm", t3Home]);
+  check("[held] … and openbots reset deletes the chats", reset.status === 0 && !userTest("-e", t3Home), lastLines(`${reset.stdout}${reset.stderr}`, 2));
+  sudo(["umount", held]);
+  check("[held] openbots start after the reset", openbots(["start", "--quiet"]).status === 0 && (await upUnderUnit("[held] after the reset")) !== null);
+}
+
 let failedEarly = false;
 try {
   // 2. Installed the way a person does: install.sh, which hands over to setup; setup's default
@@ -358,7 +436,10 @@ try {
   if (booted === null) throw new Error("not started by the user manager's cold start");
   check("… started by the manager itself, with no command of ours", booted.restarts === 0, `NRestarts ${booted.restarts}`);
 
-  // 8. Uninstall: everything of the service goes.
+  // 8. A server the system holds: a stop fails, and nothing is deleted.
+  await heldServer();
+
+  // 9. Uninstall: everything of the service goes.
   const removed = openbots(["uninstall", "--yes"]);
   fs.writeFileSync(path.join(artifacts, "uninstall.log"), `$ exit ${removed.status}\n${removed.stdout}${removed.stderr}`);
   check("openbots uninstall --yes", removed.status === 0 && /OpenBots is uninstalled/.test(removed.stdout), lastLines(`${removed.stdout}${removed.stderr}`, 4));
@@ -382,6 +463,7 @@ try {
   failedEarly = true;
   check("the run got to the end", false, error.message);
 } finally {
+  thaw(); // whatever happened: nothing on it can end before
   // What the manager and OpenBots wrote, for the run's artifacts (the home path as <home>).
   const keep = (name, text) => fs.writeFileSync(path.join(artifacts, name), String(text).replaceAll(home, "<home>"));
   keep("journal-openbots.service.log", sudo(["journalctl", "--no-pager", `_UID=${uid}`, "--user-unit", "openbots.service"], { quiet: true }).stdout);

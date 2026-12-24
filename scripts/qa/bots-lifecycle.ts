@@ -49,6 +49,7 @@ import { startAndEnd } from "../lib/startAndEnd.mjs";
 import { makePairing } from "./pairing.mjs";
 import { removeState } from "./removeState.mjs";
 import { signalGroup } from "../lib/ownProcesses.mjs";
+import { onInterrupt } from "../lib/onInterrupt.mjs";
 
 // The stack that is already up: the dev root's, unless one is named.
 process.env.OPEN_BOTS_DEV_DIR ||= devRoot();
@@ -93,6 +94,10 @@ const openbots = path.join(repo, "apps/openbots/bin/openbots.mjs");
 const env = { ...process.env, OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
 
 let vite: ReturnType<typeof spawn> | null = null;
+onInterrupt(() => {
+  if (vite !== null) signalGroup(vite);
+  if (privateState !== null) execFileSync(process.execPath, [openbots, "--dev", "stop"], { encoding: "utf8", env });
+});
 if (privateState !== null) {
   execFileSync(process.execPath, [openbots, "--dev", "start", "--no-web", "--port", values.port, "--control-port", values["control-port"]], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
   // Its own process group, so the end stops Vite and its children by the PID started here.
@@ -590,13 +595,15 @@ try {
   removeState(scratch);
   if (vite !== null) signalGroup(vite);
   if (privateState !== null) {
+    let stopped = true;
     try {
       execFileSync(process.execPath, [openbots, "--dev", "stop"], { encoding: "utf8", env });
     } catch {
-      // already stopped
+      stopped = false; // its own words are on stderr
+      process.exitCode = 1;
     }
-    if (!values.keep) removeState(privateState);
+    if (stopped && !values.keep) removeState(privateState);
   }
   process.stdout.write(`\n${passes.length} passed, ${failures.length} failed, ${sessions} browser sessions\n`);
-  process.exitCode = failures.length === 0 ? 0 : 1;
+  if (failures.length > 0) process.exitCode = 1;
 }
