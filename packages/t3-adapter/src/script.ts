@@ -38,12 +38,13 @@ import * as Stream from "effect/Stream";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
 
-import { toThreadChatView } from "./chatView.ts";
+import { toChatItem, toThreadChatView } from "./chatView.ts";
 import { requestOver, webSocketOver, type CreateConnection, type HttpAnswer, type HttpRequestInit } from "./checkedTransport.ts";
 import { runDraftTurn, type DraftTurnInput, type DraftTurnResult } from "./draftTurn.ts";
 import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
 import { userMessagesIn } from "./olderMessages.ts";
 import { gatedRespond } from "./approvalGate.ts";
+import { modelRefOf } from "./modelSelection.ts";
 import type { CodexApprovalCheck } from "./codexBots.ts";
 import { pendingApprovalTarget } from "./policy.ts";
 import { toProviderView } from "./providers.ts";
@@ -57,6 +58,7 @@ import { toThreadView, type ThreadItemView, type ThreadView } from "./threadView
 import {
   RUNTIME_MODES,
   type ApprovalDecision,
+  type ChatItem,
   type ModelRef,
   type ProviderInstanceInput,
   type ProviderView,
@@ -242,6 +244,9 @@ function makeClient(options: ScriptOptions) {
       rpc["orchestration.dispatchCommand"](command).pipe(Effect.asVoid, Effect.mapError(scriptError));
     const projection = (threadId: string) =>
       rpc["orchestration.getThreadProjection"]({ threadId: ThreadId.make(threadId) }).pipe(Effect.mapError(scriptError));
+    /** The thread's own record alone, without its runs, items or messages. */
+    const threadRecord = (threadId: string) =>
+      rpc["orchestration.getThreadProjection"]({ threadId: ThreadId.make(threadId), fields: [] }).pipe(Effect.mapError(scriptError));
     // T3 removed `scheduledTasks.list` (#26238): the live list's first value is the current one.
     const scheduledTasks = rpc["scheduledTasks.subscribe"]({}).pipe(
       Stream.runHead,
@@ -465,6 +470,7 @@ function makeClient(options: ScriptOptions) {
        * fails with word REFUSED and the gate's reason; nothing is sent.
        */
       respond: gatedRespond({
+        instance: (threadId) => threadRecord(threadId).pipe(Effect.map((current) => modelRefOf(current.thread.modelSelection).instanceId)),
         chat: (threadId) => projection(threadId).pipe(Effect.map((current) => toThreadChatView(current))),
         folder: Effect.fn("folder")(function* (threadId: string) {
           const projectId = (encodeProjection(yield* projection(threadId)) as { readonly thread?: { readonly projectId?: unknown } }).thread?.projectId;
@@ -608,6 +614,12 @@ function makeClient(options: ScriptOptions) {
        * and the routines pane read run outcomes from (bot-kit routines `runReplies`/`outcomeOfRun`).
        */
       threadChat: (threadId: string) => projection(threadId).pipe(Effect.map((current): ThreadChatView => toThreadChatView(current))),
+      /** One item of a thread as the chat shows it, or null when the server has none by that id. */
+      turnItem: (threadId: string, itemId: string) =>
+        rpc["orchestration.getTurnItem"]({ threadId: ThreadId.make(threadId), itemId: TurnItemId.make(itemId) }).pipe(
+          Effect.mapError(scriptError),
+          Effect.map(({ item }): ChatItem | null => (item === null ? null : toChatItem({ position: 0, visibility: "local", sourceThreadId: item.threadId, sourceItemId: item.id, item }))),
+        ),
       /** Every archived (non-deleted) thread on the server (T3 lists them apart from the shell). */
       listArchivedThreads: rpc["orchestration.getArchivedShellSnapshot"]({}).pipe(
         Effect.map((snapshot): ReadonlyArray<{ readonly id: string; readonly projectId: string }> =>
@@ -765,6 +777,8 @@ export interface ShellLookups {
   readonly runRoutineId: (threadId: string, runId: string) => Promise<string | null>;
   /** The thread's chat read model (recent runs and items), for run outcomes. */
   readonly threadChat: (threadId: string) => Promise<ThreadChatView>;
+  /** One item of a thread as its chat shows it, or null (the client's `turnItem`): for one item's status, not the whole chat. */
+  readonly turnItem: (threadId: string, itemId: string) => Promise<ChatItem | null>;
   /** Who made these older user messages (the client's `olderUserMessages`: T3's history pages). */
   readonly olderUserMessages: (threadId: string, messageIds: ReadonlyArray<string>) => Promise<ReadonlyMap<string, UserMessageOrigin>>;
   readonly routines: () => Promise<ReadonlyArray<RoutineView>>;
@@ -823,6 +837,7 @@ export function watchShell(
         pendingPreview: (threadId, requestId) => run(client.pendingPreview(threadId, requestId)),
         runRoutineId: (threadId, runId) => run(client.runRoutineId(threadId, runId)),
         threadChat: (threadId) => run(client.threadChat(threadId)),
+        turnItem: (threadId, itemId) => run(client.turnItem(threadId, itemId)),
         olderUserMessages: (threadId, messageIds) => run(client.olderUserMessages(threadId, messageIds)),
         routines: () => run(client.listScheduledTasks),
         respond: (threadId, requestId, decision) => run(client.respond(threadId, requestId, decision)).then(() => undefined),
