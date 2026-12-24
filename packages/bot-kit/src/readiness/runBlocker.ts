@@ -36,6 +36,12 @@ export const SANDBOX_UNREAD_BWRAP_SUMMARY = "Bots can't run commands: the sandbo
 /** Either of those two. */
 export const isRefusedBwrapSummary = (summary: string): boolean => summary === SANDBOX_OLD_BWRAP_SUMMARY || summary === SANDBOX_UNREAD_BWRAP_SUMMARY;
 
+/**
+ * The sandbox row's summary when the launcher's check of the tools ran out of time (`sandbox.timedOut`):
+ * nothing is known to be missing. Bots still run no command until a check has passed.
+ */
+export const SANDBOX_TIMED_OUT_SUMMARY = "Your Bots can't run commands yet: checking their sandbox took too long. This computer may be busy.";
+
 /** The launcher's words for a bwrap whose version it could not read (sandbox.mjs refusedBwrapWords). */
 export const UNREAD_BWRAP_MARK = "doesn't say its version";
 
@@ -88,6 +94,9 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
   }
   if (blocked.id === "sandbox" && blocked.summary === SANDBOX_NESTED_USERNS_SUMMARY) {
     return { checkId: "sandbox", title: "Bots can't run commands here", message: `${SANDBOX_NESTED_USERNS_SUMMARY} See ${NESTED_USERNS_GUIDE}.`, details: null, action: blocked.action, since: from };
+  }
+  if (blocked.id === "sandbox" && blocked.summary === SANDBOX_TIMED_OUT_SUMMARY) {
+    return { checkId: "sandbox", title: "The sandbox isn't ready", message: `${SANDBOX_TIMED_OUT_SUMMARY} Run ${blocked.commands[0] ?? "openbots setup"} on it to check again.`, details: null, action: blocked.action, since: from };
   }
   if (blocked.id === "sandbox" && isRefusedBwrapSummary(blocked.summary)) {
     const step = blocked.commands[0] ?? null;

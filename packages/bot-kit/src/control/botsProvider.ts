@@ -77,6 +77,8 @@ export interface BotsProviderInfo {
      * Null otherwise, and from an older launcher.
      */
     readonly fix?: SandboxFix | null;
+    /** True when all that is wrong is a check that ran out of time (nothing known to be missing); absent from an older launcher. */
+    readonly timedOut?: boolean;
   };
   /**
    * The bots T3 instance's launcher-managed variables: `PATH`, built by the launcher (its checked
@@ -404,6 +406,7 @@ export function normalizeBotsProviderInfo(raw: unknown): BotsProviderInfo {
       toolsBin: typeof sandbox.toolsBin === "string" ? sandbox.toolsBin : null,
       warnings: strings(sandbox.warnings),
       fix: sandboxFixOf(sandbox.fix),
+      timedOut: sandbox.timedOut === true && sandbox.available !== true,
     },
     providerEnvironment: records(info.providerEnvironment)
       .filter((entry) => typeof entry.name === "string" && typeof entry.value === "string")

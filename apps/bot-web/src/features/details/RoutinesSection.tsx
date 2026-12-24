@@ -80,18 +80,23 @@ const PANEL_MARKERS: ReadonlySet<RoutineMarker["kind"]> = new Set(["needs-you", 
 const DOT_KINDS: ReadonlySet<RoutineMarker["kind"]> = new Set(["needs-you", "missed", "overdue", "limit", "limit-paused"]);
 
 /**
- * A panel row's columns. The name comes first (dogfood day one: "Look ahe…" beside "Weekdays 8:30 AM"):
- * its column grows to the whole name; the when keeps at least 4.5rem (with a marker, 3.5rem and the
- * marker) and is cut instead (the row's title says it in full); a marker is short and never cut. A
- * paused row has no when: the name takes all but its word.
+ * A panel row's columns: the clock, then the name and the when (or, when only a short word follows,
+ * "Paused" or "Model unavailable", the name and that word: the name takes the rest).
  */
-export function panelRowColumns(marked: boolean, modelMissing: boolean, paused = false): string {
-  // Model unavailable or paused: a short word at the end, the name takes the rest.
-  if (modelMissing || paused) return "grid-cols-[1rem_minmax(0,1fr)_auto]";
-  return marked ? "grid-cols-[1rem_minmax(0,max-content)_minmax(auto,1fr)]" : "grid-cols-[1rem_minmax(0,max-content)_minmax(4.5rem,1fr)]";
+export function panelRowColumns(wordOnly: boolean): string {
+  return wordOnly ? "grid-cols-[1rem_minmax(0,1fr)_auto]" : "grid-cols-[1rem_minmax(0,1fr)]";
 }
 
-const WHEN = "truncate text-xs whitespace-nowrap text-muted-foreground tabular-nums";
+/**
+ * The name and the when beside it while both fit; else the when goes under the name, whole. The
+ * name comes first (dogfood day one: "Look ahe…" beside "Weekdays 8:30 AM"), and the time is never
+ * cut ("Weekdays 9:0…"). The name grows, so the when sits at the row's end on one line and under
+ * the name's start on two.
+ */
+const NAME_AND_WHEN = "flex min-w-0 flex-wrap items-center gap-x-2.5";
+const NAME = "min-w-0 max-w-full grow truncate text-15 text-foreground";
+
+const WHEN = "min-w-0 text-xs break-words text-muted-foreground tabular-nums";
 
 /**
  * A panel row's end: when it runs, and today's marker after it while one applies ("Weekdays
@@ -112,16 +117,14 @@ export function RoutineRowEnd(props: { readonly line: string; readonly marker: R
   const when = props.line.replace(/ · /g, " ");
   if (props.marker === null) {
     return (
-      <span className={cn("min-w-0 max-w-full justify-self-end", WHEN)} data-testid="routine-when">
+      <span className={cn("max-w-full", WHEN)} data-testid="routine-when">
         {when}
       </span>
     );
   }
   return (
-    // No min-w-0 here: the column's auto minimum is this cell's min-content, which is the marker and
-    // the when's 3.5rem (w-0 flex-1, so the when's text never counts and the name keeps the room).
-    <span className="flex items-center justify-end gap-1.5">
-      <span className={cn("w-0 min-w-14 flex-1 text-end", WHEN)} data-testid="routine-when">
+    <span className="flex max-w-full items-center gap-1.5">
+      <span className={WHEN} data-testid="routine-when">
         {when}
       </span>
       <Marker compact key={props.marker.kind} marker={props.marker} />
@@ -369,11 +372,18 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
             const title = `${routineTitle(routine.title)}: ${sentence}${zoneSuffix}.${ownChat ? " Runs in a fresh chat each time." : ""} ${marker.title}${costText !== null ? ` ${costTitle(cost)}` : ""}${modelMissing ? ` ${routine.enabled ? `Its model, ${routine.model.model}, isn't available on this computer: Claude would quietly use its own default, so OpenBots pauses it.` : `Paused: ${routine.model.model} isn't available on this computer.`} Open it and save it again to put it on the Bot's model, then resume it.` : ""}${madeBy !== null ? ` ${madeBy}.` : ""}`;
             if (panel) {
               // The panel's row (shell design §5, T3's SidebarThreadRow): a PANEL_ROW in its card, a clock in the Bot's colour,
-              // the name, the when on the right, and today's marker after it while one applies (RoutineRowEnd).
+              // the name, the when after it (under it where both don't fit), and today's marker while one applies (RoutineRowEnd).
               const marked = PANEL_MARKERS.has(marker.kind);
+              const wordOnly = modelMissing || marker.kind === "paused";
+              const name = (
+                <span className={NAME} data-testid="routine-name">
+                  {routineTitle(routine.title)}
+                </span>
+              );
+              const end = <RoutineRowEnd line={line} marker={marked ? marker : null} modelMissing={modelMissing} />;
               return (
                 <button
-                  className={cn(PANEL_ROW, "grid gap-2.5", panelRowColumns(marked, modelMissing, marker.kind === "paused"), fresh.has(routine.id) && "fresh-highlight")}
+                  className={cn(PANEL_ROW, "grid gap-2.5", panelRowColumns(wordOnly), fresh.has(routine.id) && "fresh-highlight")}
                   data-marker={marker.kind}
                   data-model-unavailable={modelMissing ? "" : undefined}
                   data-routine-id={routine.id}
@@ -384,10 +394,17 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
                   type="button"
                 >
                   <ClockIcon aria-hidden="true" className="size-4 shrink-0 text-bot" />
-                  <span className="min-w-0 truncate text-15 text-foreground" data-testid="routine-name">
-                    {routineTitle(routine.title)}
-                  </span>
-                  <RoutineRowEnd line={line} marker={marked ? marker : null} modelMissing={modelMissing} />
+                  {wordOnly ? (
+                    <>
+                      {name}
+                      {end}
+                    </>
+                  ) : (
+                    <span className={NAME_AND_WHEN}>
+                      {name}
+                      {end}
+                    </span>
+                  )}
                 </button>
               );
             }

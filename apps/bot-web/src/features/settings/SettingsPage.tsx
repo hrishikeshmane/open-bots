@@ -393,7 +393,7 @@ function ComputerPage() {
         // Grok's "Bot's computer": where the Bots run here, the sandbox and their MCP servers.
         <Folds id="bots-runtime" testId="settings-bots-runtime" title="Sandbox and tools">
           <Fold id="sandbox" summary={report.checks.find((item) => item.id === "sandbox")?.summary ?? null} title="Sandbox">
-            <div className="px-4 py-3"><SandboxPanel info={bots} /></div>
+            <div className="px-4 py-3"><SandboxPanel commands={report.checks.find((item) => item.id === "sandbox")?.commands ?? []} info={bots} /></div>
           </Fold>
           <Fold id="mcp" summary={report.checks.find((item) => item.id === "mcp")?.summary ?? null} title="Tool servers">
             <div className="px-4 py-3"><McpPanel info={bots} /></div>

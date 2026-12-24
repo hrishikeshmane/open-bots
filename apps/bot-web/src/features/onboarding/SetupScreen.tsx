@@ -7,7 +7,7 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import { isLockedDownCheck, LOCKED_DOWN_HINT, LOCKED_DOWN_SUMMARY, LOCKED_DOWN_TITLE } from "@open-bots/bot-kit/bots";
-import { botsClaudeNeed, firstSentence, isRefusedBwrapSummary, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, setupScreen, wizardTitle, type ReadinessCheck } from "@open-bots/bot-kit/readiness";
+import { botsClaudeNeed, firstSentence, isRefusedBwrapSummary, SANDBOX_APPARMOR_SUMMARY, SANDBOX_FOLDER_TOO_LONG_SUMMARY, SANDBOX_TIMED_OUT_SUMMARY, setupScreen, wizardTitle, type ReadinessCheck } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
@@ -44,7 +44,7 @@ const OLD_BWRAP_GUIDE = "https://github.com/hrishikeshmane/open-bots/blob/main/d
 const CONNECTED_HOLD_MS = 1200;
 
 /** Plain words for what blocks, by check (no plumbing words); anything else in its own title and summary. */
-const FIX_WORDS: Readonly<Record<string, { readonly title: string; readonly line: (check: ReadinessCheck) => string }>> = {
+const FIX_WORDS: Readonly<Record<string, { readonly title: string | ((check: ReadinessCheck) => string); readonly line: (check: ReadinessCheck) => string }>> = {
   server: { title: "Can't reach your computer", line: () => "OpenBots on your computer isn't answering. This page reconnects by itself once it is." },
   control: {
     title: "Connect this browser",
@@ -60,9 +60,11 @@ const FIX_WORDS: Readonly<Record<string, { readonly title: string; readonly line
           : "This browser reaches your chats, but not your Bots yet. Run this on your computer and open the link it prints.",
   },
   sandbox: {
-    title: "Your Bots' commands can't run safely yet",
+    title: (check) => (check.summary === SANDBOX_TIMED_OUT_SUMMARY ? "Your Bots' commands weren't checked in time" : "Your Bots' commands can't run safely yet"),
     line: (check) =>
-      check.summary === SANDBOX_APPARMOR_SUMMARY
+      check.summary === SANDBOX_TIMED_OUT_SUMMARY
+        ? "Your computer may be busy, so the safety check didn't finish. Run this on it to check again, and this page moves on by itself."
+        : check.summary === SANDBOX_APPARMOR_SUMMARY
         ? "Your computer's AppArmor blocks the sandbox they run in. Run this on it once, then openbots setup, and this page moves on by itself. It lets only OpenBots' own sandbox tool through."
         : check.summary === SANDBOX_FOLDER_TOO_LONG_SUMMARY
           ? `The folder OpenBots keeps its data in is too deep for the sandbox they run in. ${firstSentence(check.hint).replaceAll("`", "")}`
@@ -227,7 +229,7 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
     <section aria-labelledby="setup-fix-title" className="grid justify-items-center gap-4 text-center" data-check={check.id} data-testid="setup-fix">
       <div className="grid justify-items-center gap-1.5">
         <h1 className="text-20 font-semibold tracking-[-0.01em] text-strong max-md:text-22" id="setup-fix-title">
-          {check.action === "pair-control" && check.status === "warning" ? "Finish connecting this browser" : (words?.title ?? wizardTitle(check))}
+          {check.action === "pair-control" && check.status === "warning" ? "Finish connecting this browser" : (typeof words?.title === "function" ? words.title(check) : (words?.title ?? wizardTitle(check)))}
         </h1>
         <p className="max-w-[36ch] text-14 text-pretty break-words text-muted-foreground max-md:text-15">{words ? words.line(check) : [check.summary, check.hint].filter(Boolean).join(" ")}</p>
       </div>
@@ -257,7 +259,7 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
         <a className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14" data-testid="setup-fix-guide" href={STATE_DIR_GUIDE} rel="noreferrer" target="_blank">
           How to give it another folder
         </a>
-      ) : check.id === "sandbox" && !lockedDown ? (
+      ) : check.id === "sandbox" && !lockedDown && check.summary !== SANDBOX_TIMED_OUT_SUMMARY ? (
         <a className="rounded-md px-1 text-13 text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:text-14" data-testid="setup-fix-guide" href={SANDBOX_GUIDE} rel="noreferrer" target="_blank">
           If it says they can't run here, see the other ways
         </a>

@@ -13,6 +13,8 @@
  *   ticks(...)             the faint hour marks, hidden where a strong time sits
  *   quietPatch(...)        the `quietHours` patch the two time fields write, from any of the above
  */
+import { scheduleClock } from "../chat/schedule.ts";
+import { appLocale } from "../locale/index.ts";
 import type { QuietHours } from "./config.ts";
 
 export const DAY = 1440;
@@ -46,6 +48,25 @@ export function clockToMinutes(value: string): number | null {
 export function minutesToClock(minutes: number): string {
   const whole = mod(Math.round(minutes));
   return `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+/** 1350 as the app writes every time: "10:30 PM", or "22:30" where the person's locale has a 24-hour clock. */
+export const clockWords = (minutes: number, locale?: string): string => scheduleClock(minutesToClock(minutes), locale) ?? minutesToClock(minutes);
+
+/** Whether `locale`'s clock says AM and PM. */
+export const twelveHour = (locale: string = appLocale()): boolean => new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions().hour12 === true;
+
+/** An hour mark's words: "6 PM" (a mark is always on the hour), or "18:00". */
+const markWords = (minutes: number, locale: string): string =>
+  twelveHour(locale) ? new Intl.DateTimeFormat(locale, { hour: "numeric", timeZone: "UTC" }).format(Date.UTC(2026, 0, 1, 0, mod(Math.round(minutes)))) : clockWords(minutes, locale);
+
+/**
+ * What the labels need, in px at 16px text: half a strong time and half a shared one (how far each
+ * stays from the line's ends), how close two times may come before they share one, and the room a
+ * strong or shared time keeps clear of a mark's label. "10:30 PM" is wider than "22:30".
+ */
+export function labelRoom(locale?: string): { readonly half: number; readonly halfBoth: number; readonly merge: number; readonly clear: number; readonly clearBoth: number } {
+  return twelveHour(locale) ? { half: 32, halfBoth: 64, merge: 72, clear: 54, clearBoth: 86 } : { half: 22, halfBoth: 40, merge: MERGE_PX, clear: 40, clearBoth: 64 };
 }
 
 /** How long the window is, 0 to 1439 (0: start equals end, which holds nothing). */
@@ -146,33 +167,33 @@ export const roundSpan = (q: QuietSpan): QuietSpan => ({ start: mod(Math.round(q
 
 /**
  * The strong times under the handles, at pixel `x` on a line `width` wide: one each, or one shared
- * "11:30–13:30" when the handles are closer than MERGE_PX. Kept half a label from the line's ends.
+ * "11:30 AM–1:30 PM" when the handles are too close for two (`labelRoom`). Kept half a label from the line's ends.
  */
-export function timeLabels(q: QuietSpan, origin: number, width: number): ReadonlyArray<{ readonly key: "start" | "end" | "both"; readonly text: string; readonly x: number }> {
+export function timeLabels(q: QuietSpan, origin: number, width: number, locale?: string): ReadonlyArray<{ readonly key: "start" | "end" | "both"; readonly text: string; readonly x: number }> {
   const at = handlePositions(q, origin);
-  const edge = (x: number) => clamp(x, 22, Math.max(22, width - 22));
+  const room = labelRoom(locale);
+  const edge = (x: number, half: number) => clamp(x, half, Math.max(half, width - half));
   const [sx, ex] = [at.start * width, at.end * width];
-  const start = minutesToClock(q.start);
-  const end = minutesToClock(q.end);
-  if (Math.abs(ex - sx) < MERGE_PX) return [{ key: "both", text: `${start}–${end}`, x: edge((sx + ex) / 2) }];
+  const start = clockWords(q.start, locale);
+  const end = clockWords(q.end, locale);
+  if (Math.abs(ex - sx) < room.merge) return [{ key: "both", text: `${start}–${end}`, x: edge((sx + ex) / 2, room.halfBoth) }];
   return [
-    { key: "start", text: start, x: edge(sx) },
-    { key: "end", text: end, x: edge(ex) },
+    { key: "start", text: start, x: edge(sx, room.half) },
+    { key: "end", text: end, x: edge(ex, room.half) },
   ];
 }
 
 /**
  * The faint marks under the line: every `every` minutes from its start (180, or 360 on a phone),
- * the line's last one included. Hidden within 40px of a strong time (or its own `room`).
+ * the line's last one included. Hidden within a strong time's `labelRoom` (or its own `room`).
  */
-export function ticks(origin: number, width: number, every: number, strong: ReadonlyArray<number | { readonly x: number; readonly room: number }>): ReadonlyArray<{ readonly text: string; readonly x: number; readonly labelX: number }> {
+export function ticks(origin: number, width: number, every: number, strong: ReadonlyArray<number | { readonly x: number; readonly room: number }>, locale: string = appLocale()): ReadonlyArray<{ readonly text: string; readonly x: number; readonly labelX: number }> {
   const out: Array<{ readonly text: string; readonly x: number; readonly labelX: number }> = [];
   for (let m = 0; m <= DAY; m += every) {
     const x = (m / DAY) * width;
     const labelX = clamp(x, 18, Math.max(18, width - 18));
-    // A strong time keeps 40px clear of a mark's label; a merged range ("11:30–13:30") more, as `room` says.
-    if (strong.some((at) => (typeof at === "number" ? Math.abs(at - labelX) < 40 : Math.abs(at.x - labelX) < at.room))) continue;
-    out.push({ text: minutesToClock(origin + m), x, labelX });
+    if (strong.some((at) => (typeof at === "number" ? Math.abs(at - labelX) < labelRoom(locale).clear : Math.abs(at.x - labelX) < at.room))) continue;
+    out.push({ text: markWords(origin + m, locale), x, labelX });
   }
   return out;
 }
