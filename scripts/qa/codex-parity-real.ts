@@ -44,7 +44,7 @@ import { CODEX_BOTS_INSTANCE_ID, type CodexApprovalCheck } from "../../packages/
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { checkCodexApproval } from "../../packages/t3-adapter/src/thread.ts";
 import type { ChatItem, ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
-import { reapProcessesUnder } from "../lib/codexOffline.mjs";
+import { ownFolder, reapOwnProcesses } from "../lib/ownProcesses.mjs";
 import { devRootHostEnv, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 import { turnBudget, turnCap } from "../lib/turnBudget.mjs";
 import { removeState } from "./removeState.mjs";
@@ -88,7 +88,7 @@ const info = (name: string, detail: unknown) => say(`INFO  ${name}  (${(typeof d
 // ---- the private stack ---------------------------------------------------------------------------
 const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
-const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "codex-parity-")));
+const scratch = ownFolder(path.join(scratchRoot, "codex-parity-"));
 fs.chmodSync(scratch, 0o700);
 const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
@@ -581,7 +581,7 @@ try {
   }
   // A wrapper's detached OTel collectors (one per CODEX_HOME / CLAUDE_CONFIG_DIR) may outlive T3.
   await sleep(1000);
-  const reaped = reapProcessesUnder(scratch) as Array<number>;
+  const reaped = reapOwnProcesses(scratch);
   if (reaped.length > 0) info("stopped this run's leftover processes (wrapper OTel collectors)", reaped);
   const used = tokens();
   say(`TOKENS ${JSON.stringify(used)} over ${budget.used} real Codex turn(s)`);

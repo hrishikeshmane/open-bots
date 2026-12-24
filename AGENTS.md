@@ -51,7 +51,8 @@ The user runs two live T3 servers on this machine and is working in them (they a
    `preview_open({ …, profileId: "incognito" })` and close your tabs when done. Or use
    `scripts/qa/browser.mjs` (headless Chrome, fresh profile each run).
 7. **Kill only what you started**, by the PID you captured (`npm run openbots -- status` prints
-   ours). Never `pkill`/`killall` by name.
+   ours). Never `pkill`/`killall` by name. A script stops its own child with `child.kill()`, anything
+   else through `scripts/lib/ownProcesses.mjs` (`ownProcessesOnly.test.mjs` fails on any other way).
 
 ## Repo map
 

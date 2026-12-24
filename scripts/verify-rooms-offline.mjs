@@ -53,7 +53,7 @@ import { offlineSandboxTools, sandboxKind, writeSessionSettings } from "./lib/of
 import { importKit } from "../apps/openbots/src/kit.mjs";
 import { resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { blocksOfLines, BWRAP_MOUNT, bwrapMountCalls, bwrapRetrier } from "./lib/bwrapRetry.mjs";
-import { reapProcessesUnder } from "./lib/codexOffline.mjs";
+import { ownFolder, reapOwnProcesses } from "./lib/ownProcesses.mjs";
 import { fail, log } from "./lib/common.mjs";
 import { findNativeClaude, offlineEnv, scratchBaseOutsideHome, scratchHeader } from "./lib/nativeClaude.mjs";
 
@@ -89,7 +89,7 @@ log(`Claude Code ${native.version} (${native.path})`);
 const scratchBase = scratchBaseOutsideHome();
 if (scratchBase === null) fail(`the temp folder (${os.tmpdir()}) and /tmp are inside your home, where a session would read your own ~/.claude: set TMPDIR to a folder outside it`, 2);
 log(scratchHeader(scratchBase));
-const root = fs.realpathSync(fs.mkdtempSync(path.join(scratchBase, "openbots-rooms-offline-")));
+const root = ownFolder(path.join(scratchBase, "openbots-rooms-offline-"));
 fs.chmodSync(root, 0o700);
 // The Bots temp root holds the sandbox's sockets, so its path must stay short (botTmpTooLong): its
 // own private dir in $TMPDIR when that is short enough, else in /tmp (QA v0.5: a $TMPDIR of over 10
@@ -98,7 +98,7 @@ const shortRoot = (() => {
   for (const base of [os.tmpdir(), "/tmp"]) {
     let dir;
     try {
-      dir = fs.realpathSync(fs.mkdtempSync(path.join(base, "obro-")));
+      dir = ownFolder(path.join(base, "obro-"));
     } catch {
       continue;
     }
@@ -115,7 +115,7 @@ function cleanup() {
   for (const child of live) child.kill("SIGKILL");
   // What Claude started and left running: the sandbox's socat bridges outlive a session whose
   // sandbox failed to start (QA v0.5 bug 12: ten of them, an hour later). Only this run's, by environment.
-  const reaped = [...reapProcessesUnder(root), ...(shortRoot === null ? [] : reapProcessesUnder(shortRoot, { names: ["TMPDIR", "CLAUDE_CODE_TMPDIR"] }))];
+  const reaped = [...reapOwnProcesses(root), ...(shortRoot === null ? [] : reapOwnProcesses(shortRoot, { names: ["TMPDIR", "CLAUDE_CODE_TMPDIR"] }))];
   if (reaped.length > 0) log(`stopped ${reaped.length} leftover process(es) of this run (the sandbox's socat bridges): ${reaped.join(", ")}`);
   // They may still be writing into the scratch host for a moment: wait (up to 3 s) until they are gone.
   const deadline = Date.now() + 3000;

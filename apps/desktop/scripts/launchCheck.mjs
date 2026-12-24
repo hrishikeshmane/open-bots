@@ -42,6 +42,7 @@ import * as NodeUrl from "node:url";
 import * as NodeUtil from "node:util";
 
 import { homeChanges, launchEnv, MAC_DEFAULTS_DOMAIN, MAC_KEYCHAIN_SERVICE, macPreferencesFile, realHomes, snapshotHomes } from "./launchHome.mjs";
+import { groupOf, rememberedChild, signalEach, signalGroup } from "../../../scripts/lib/ownProcesses.mjs";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -174,25 +175,17 @@ say(`${executable} ${args.join(" ")} (state ${state})`);
 // Its own process group: an AppImage's runtime starts the app as its child, and both must go at the end.
 // Run from the scratch folder, so nothing the app leaves in its working directory lands in a checkout.
 const child = NodeChildProcess.spawn(executable, args, { env, cwd: scratch, stdio: ["ignore", "pipe", "pipe"], detached: true });
-/** Every process of the app's group, by pid (`ps`, the same on Linux and macOS). */
-function groupPids() {
-  const listed = NodeChildProcess.spawnSync("ps", ["-axo", "pid=,pgid="], { encoding: "utf8" });
-  if (listed.status !== 0) return [child.pid];
-  return listed.stdout
-    .split("\n")
-    .map((line) => line.trim().split(/\s+/).map(Number))
-    .filter(([pid, pgid]) => pgid === child.pid && pid !== process.pid)
-    .map(([pid]) => pid);
-}
-/** Ends what is left of the app, one process at a time, by the pids of the group this script started. */
+/** Every process of the app's group seen so far: kept, as the group can't be told once the app itself is gone. */
+const appProcesses = new Map();
+const noteApp = () => {
+  const now = groupOf(child);
+  for (const seen of now) appProcesses.set(`${seen.pid} ${seen.start}`, seen);
+  return now;
+};
+/** Ends what is left of the app, one process at a time. */
 const endApp = () => {
-  for (const pid of groupPids()) {
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch {
-      // gone already
-    }
-  }
+  noteApp();
+  signalEach([...appProcesses.values()], "SIGKILL");
 };
 /**
  * The app's main process. On Linux: the process of its group that is neither one of Chromium's
@@ -201,36 +194,23 @@ const endApp = () => {
  * the AppImage's own runtime, which only waits for the app. Elsewhere: the process this script started.
  */
 function mainProcesses() {
-  if (process.platform !== "linux") return [child.pid];
-  const pids = [];
-  for (const name of NodeFS.readdirSync("/proc").filter((entry) => /^\d+$/.test(entry))) {
+  if (process.platform !== "linux") return noteApp().filter((seen) => seen.pid === child.pid);
+  return noteApp().filter(({ pid }) => {
     try {
-      // /proc/<pid>/stat: "pid (comm) state ppid pgrp …"; comm may hold spaces, so read after the last ")".
-      const stat = NodeFS.readFileSync(`/proc/${name}/stat`, "utf8");
-      const pgrp = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[2]);
-      if (pgrp !== child.pid) continue;
-      const commandLine = NodeFS.readFileSync(`/proc/${name}/cmdline`, "utf8");
-      if (commandLine.includes("--type=") || commandLine.includes("crashpad")) continue;
-      if (executable.endsWith(".AppImage") && NodeFS.readlinkSync(`/proc/${name}/exe`) === executable) continue;
-      pids.push(Number(name));
+      const commandLine = NodeFS.readFileSync(`/proc/${pid}/cmdline`, "utf8");
+      if (commandLine.includes("--type=") || commandLine.includes("crashpad")) return false;
+      return !(executable.endsWith(".AppImage") && NodeFS.readlinkSync(`/proc/${pid}/exe`) === executable);
     } catch {
-      // ended meanwhile
+      return false; // ended meanwhile
     }
-  }
-  return pids;
+  });
 }
 /**
  * Quits the app as a person does: SIGTERM to its main process only, which closes its own helpers.
  * A SIGTERM to the whole group ends the GPU process first, and the main process then aborts.
  */
 function quitApp() {
-  for (const pid of mainProcesses()) {
-    try {
-      process.kill(pid, "SIGTERM");
-    } catch {
-      // gone already
-    }
-  }
+  signalEach(mainProcesses(), "SIGTERM");
 }
 let exited = null;
 child.on("exit", (code, signal) => (exited = { code, signal }));
@@ -240,6 +220,7 @@ for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => 
 /** Waits until `test()` is truthy, the app exits, or the time is up. */
 async function until(test, what) {
   while (Date.now() < deadline) {
+    noteApp();
     const value = await test();
     if (value) return value;
     if (exited !== null) throw new Error(`the app exited (${JSON.stringify(exited)}) while ${what}`);
@@ -339,23 +320,18 @@ try {
         resolve({ code, signal });
       });
     });
-    if (ended === null) {
-      try {
-        process.kill(-again.pid, "SIGKILL");
-      } catch {
-        // gone already
-      }
-    }
+    if (ended === null) signalGroup(again, "SIGKILL");
     return { ended, said };
   };
   const pathOf = async () => JSON.parse((await cdp(page, "Runtime.evaluate", { expression: "JSON.stringify({ path: location.pathname, hash: location.hash })", returnByValue: true })).result.value);
   const appPages = async () => (await pages()).filter((target) => target.url.startsWith(origin)).length;
   if (values["second-instance"]) {
     step = "launching the app a second time";
-    const mains = mainProcesses().join(",");
+    const mainPids = () => mainProcesses().map((seen) => seen.pid).join(",");
+    const mains = mainPids();
     const again = await launchAgain([]);
     check("a second launch hands over to the first and exits", again.ended?.code === 0 && exited === null, again.ended === null ? "still running after 60 s" : `exit ${JSON.stringify(again.ended)}; first app ${exited === null ? "still running" : `exited ${JSON.stringify(exited)}`}`);
-    check("… leaving one app with one window", mainProcesses().join(",") === mains && (await appPages()) === 1, `main process ${mains} -> ${mainProcesses().join(",")}, ${await appPages()} window(s)`);
+    check("… leaving one app with one window", mainPids() === mains && (await appPages()) === 1, `main process ${mains} -> ${mainPids()}, ${await appPages()} window(s)`);
   }
   if (values["deep-link"]) {
     step = "opening a link with a second launch";
@@ -382,13 +358,7 @@ try {
           resolve(code);
         });
       });
-      if (ended === null) {
-        try {
-          process.kill(-opener.pid, "SIGKILL");
-        } catch {
-          // gone already
-        }
-      }
+      if (ended === null) signalGroup(opener, "SIGKILL");
       const reached = await until(async () => output.slice(before).includes("[desktop] link: openbots://settings/general → /settings#general") && (await pathOf()).hash === "#general", "waiting for xdg-open's link to reach the open window").catch((error) => error.message);
       check("xdg-open openbots://settings/general reaches the open window (the scheme's handler is this app)", ended === 0 && reached === true && exited === null && (await appPages()) === 1, `handler ${handler || "none"}; xdg-open exit ${ended}${said.trim() ? ` (${said.trim().split("\n").at(-1).slice(0, 160)})` : ""}; ${reached === true ? `at ${JSON.stringify(await pathOf())}` : reached}`);
     }
@@ -421,7 +391,10 @@ try {
   step = "quitting the app";
   if (!quitByTray) quitApp();
   const quitBy = Date.now() + 30_000;
-  while (exited === null && Date.now() < quitBy) await NodeTimers.setTimeout(250);
+  while (exited === null && Date.now() < quitBy) {
+    noteApp();
+    await NodeTimers.setTimeout(250);
+  }
   // Ended by its own exit, never by a crash (Chromium's fatal errors end in SIGTRAP or SIGABRT).
   const crashed = exited !== null && ["SIGTRAP", "SIGABRT", "SIGSEGV", "SIGBUS", "SIGILL"].includes(exited.signal);
   if (values.tray) check("the tray's Quit, Keep Bots Running quits the app", quitByTray && exited !== null, exited === null ? "still running after 30 s" : JSON.stringify(exited));
@@ -549,7 +522,8 @@ try {
     check("OpenBots runs from the unit, on the app's binary as Node, with the app closed", exited !== null && isRunning() && unitExe !== null && unitExe === realOrSelf(shimTarget ?? ""), `unit pid ${unitPid}, exe ${unitExe}`);
     // As systemd stops a unit: SIGTERM to its process, which stops the supervisor first.
     if (unitPid) {
-      process.kill(unitPid, "SIGTERM");
+      const unit = rememberedChild(NodePath.join(managerDir, "process-openbots.service"));
+      if (unit !== null) signalEach([unit], "SIGTERM");
       const by = Date.now() + 40_000;
       while (Date.now() < by && NodeFS.existsSync(`/proc/${unitPid}`)) await NodeTimers.setTimeout(250);
     }
@@ -591,13 +565,7 @@ try {
   if (busMonitor !== null && busMonitor.exitCode === null) busMonitor.kill("SIGTERM");
   if (values.tray) NodeFS.writeFileSync(NodePath.join(artifacts, "sni-watcher.log"), watcherOutput);
   // The by-hand login item's command, if it is still up: only the process this script started.
-  if (byHand !== null && byHand.exitCode === null && byHand.signalCode === null) {
-    try {
-      process.kill(byHand.pid, "SIGTERM");
-    } catch {
-      // gone already
-    }
-  }
+  if (byHand !== null && byHand.exitCode === null && byHand.signalCode === null) byHand.kill("SIGTERM");
   if (NodeFS.existsSync(NodePath.join(bin, "openbots"))) {
     // With the service's stand-ins once they are in play: never the runner's own service manager.
     const stopped = NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["stop"], { env: serviceEnv ?? env, encoding: "utf8", timeout: 120_000 });

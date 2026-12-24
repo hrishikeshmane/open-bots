@@ -54,6 +54,7 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { hostFreeEnv } from "../lib/privateStack.mjs";
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
+import { ownFolder, ownProcess, signalEach } from "../lib/ownProcesses.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -110,7 +111,7 @@ if (!fs.existsSync("/proc/self/cmdline")) {
 }
 for (const port of Object.values(ports)) if (!(await portFree(port))) throw new Error(`port ${port} is in use: pick others`);
 
-const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "page-asks-first-")));
+const scratch = ownFolder(path.join(os.tmpdir(), "page-asks-first-"));
 const isolated = hostFreeEnv(scratch);
 // A server killed mid-run leaves its temp folders: they go with the scratch.
 const tmp = path.join(scratch, "tmp");
@@ -127,10 +128,10 @@ const DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAY
 const PDF = Buffer.from("%PDF-1.4\n%%EOF\n").toString("base64");
 
 /** The server this state records, when that pid still runs on this state's own folder. */
-const serverPid = (): number | null => {
+const serverProcess = () => {
   try {
     const pid = (JSON.parse(fs.readFileSync(path.join(scratch, "run", "state.json"), "utf8")) as { t3Pid?: number | null }).t3Pid ?? null;
-    return pid !== null && readText(`/proc/${pid}/cmdline`).split("\0").some((arg) => arg.startsWith(`${scratch}/`)) ? pid : null;
+    return readText(`/proc/${pid}/cmdline`).split("\0").some((arg) => arg.startsWith(`${scratch}/`)) ? ownProcess(scratch, pid) : null;
   } catch {
     return null;
   }
@@ -335,11 +336,11 @@ try {
   for (let round = 1; round <= Number(values.rounds); round += 1) {
     await until("both tabs to be connected", async () => (await first.page.evaluate(CONNECTED)) && (await second.page.evaluate(CONNECTED)) && first.sockets.count() > 0 && second.sockets.count() > 0, 90_000, 250);
     const other = await otherProgram(descriptor);
-    const server = serverPid();
+    const server = serverProcess();
     if (server === null) throw new Error("no server of this state is recorded");
     other.take();
     const began = Date.now();
-    process.kill(server, "SIGKILL");
+    signalEach([server], "SIGKILL");
     await other.listening();
     say(`round ${round}: the other program has the port ${Date.now() - began} ms after the server was killed`);
     const steps: Record<string, unknown> = {};
@@ -382,7 +383,7 @@ try {
     check(`taken ${round}: (witness) a bearer sent to it is seen`, other.asked().some((entry) => entry.path === "/witness" && entry.credential === "bearer"));
     const freed = Date.now();
     await other.stop();
-    await until("the server to be back", async () => (await environmentIdNow()) === environmentId && serverPid() !== null, 90_000, 20);
+    await until("the server to be back", async () => (await environmentIdNow()) === environmentId && serverProcess() !== null, 90_000, 20);
     const up = Date.now();
     const back = await until("the tabs to reconnect", async () => first.sockets.count() > 0 && second.sockets.count() > 0 && third.sockets.count() > 0 && (await first.page.evaluate(CONNECTED)), 400_000, 100).then(() => Date.now(), () => null);
     say(`round ${round}: port free, server up after ${up - freed} ms, the tabs back ${back === null ? "never" : `${back - up} ms later`}`);
@@ -498,13 +499,13 @@ try {
       }
       await sleep(1_500);
       const other = await otherProgram(descriptor);
-      const server = serverPid();
+      const server = serverProcess();
       if (server === null) throw new Error("no server of this state is recorded");
       questions = 0;
       tabs.push(await newTab(plainUrl));
       const held = await until("the relay to hold a yes of the seventh tab", () => holding > 0, 3_000, 5).catch(() => false);
       other.take();
-      process.kill(server, "SIGKILL");
+      signalEach([server], "SIGKILL");
       await other.listening();
       letGo();
       await sleep(4_000);
@@ -514,7 +515,7 @@ try {
       check("relay: a yes kept until the server had ended lets nothing go", carried.length === 0, tally(carried));
       await other.stop();
       await new Promise((resolve) => (relay.close(resolve), relay.closeAllConnections()));
-      await until("the server to be back", async () => (await environmentIdNow()) === environmentId && serverPid() !== null, 90_000, 20);
+      await until("the server to be back", async () => (await environmentIdNow()) === environmentId && serverProcess() !== null, 90_000, 20);
       for (const tab of tabs) await tab.page.close();
       await until("the page to be back", async () => first.sockets.count() > 0, 60_000, 100);
     }
@@ -613,7 +614,7 @@ try {
     await until("the page to be connected", async () => first.sockets.count() > 0 && (await first.page.evaluate(CONNECTED)), 90_000, 100);
     // The launcher starts a server again after one second only once it was well for a minute.
     await sleep(65_000);
-    const server = serverPid();
+    const server = serverProcess();
     if (server === null) throw new Error("no server of this state is recorded");
     let opened: number | null = null;
     const questions = new Map<string, { readonly from: number; to: number | null }>();
@@ -626,7 +627,7 @@ try {
       if (question !== undefined && method === "Network.loadingFinished") question.to = Date.now();
     });
     const killed = Date.now();
-    process.kill(server, "SIGKILL");
+    signalEach([server], "SIGKILL");
     const up = await until("the server to answer again", async () => ((await environmentIdNow()) === environmentId ? Date.now() : null), 120_000, 20);
     await until("the page's new socket", () => opened, 120_000, 5);
     stop();

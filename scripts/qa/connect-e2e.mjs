@@ -25,6 +25,7 @@ import { busyLocalPorts } from "../../apps/openbots/src/connect.mjs";
 import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
 import { launchChrome } from "./cdp.mjs";
 import { removeState } from "./removeState.mjs";
+import { signalEach, signalGroup, treeOf } from "../lib/ownProcesses.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -93,11 +94,7 @@ function cleanup() {
   for (const child of running) child.kill("SIGTERM");
   const stopped = remote(["stop"]);
   if (stopped.status !== 0) say(`remote stop: ${stopped.stderr.trim()}`);
-  try {
-    process.kill(-relay.pid, "SIGTERM");
-  } catch {
-    // gone
-  }
+  signalGroup(relay);
   if (values.keep) say(`kept ${scratch}`);
   else removeState(scratch);
 }
@@ -180,7 +177,7 @@ try {
 
   // 3. The tunnel drops (ssh dies); connect brings it back, the browser stays paired.
   const [tunnel] = tunnels();
-  process.kill(tunnel.pid, "SIGKILL");
+  signalEach(treeOf(run.child).filter((seen) => seen.pid === tunnel.pid), "SIGKILL");
   await run.until(/reconnected/, 60_000);
   check("a dropped tunnel comes back (with the backoff line)", /connection lost.*reconnecting in 1 s/.test(run.out), run.out);
   check("… through a new tunnel, and no new link", tunnels().length === 2 && openedLinks().length === 1);
