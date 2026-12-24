@@ -138,9 +138,17 @@ export function sandboxSetupLine({ support, why = null, release = {}, full = fal
   // The bwrap Claude Code runs is a distribution's OpenBots does not take, and no step is offered here:
   // only updating or removing it helps (after the AppArmor step above, the step's own copy runs instead).
   if (old) return `can't run safely here yet: ${old}, then \`openbots setup\` again`;
+  if (ranOutOfTime(why)) return `weren't checked in time (this computer may be busy): run \`openbots setup\` again${full ? ` (${detail})` : ""}`;
   const command = sandboxPackagesCommand(release, ...(has ? [has] : []));
   return `can't run safely here yet: ${command !== null ? `run \`${command.join(" ")}\`` : prebuilt ? `run \`openbots tools install\` (if it says they can't run here, see ${SANDBOX_GUIDE_URL})` : `see ${SANDBOX_GUIDE_URL}`}, then \`openbots setup\` again${full ? ` (${detail})` : ""}`;
 }
+
+/**
+ * Whether every reason OpenBots' own tools weren't taken is a trial that ran out of time (sandbox.mjs
+ * bwrapTrial, socatTrial; toolsCli.mjs joins them with "; "): that says nothing is missing or broken.
+ */
+const ranOutOfTime = (why) =>
+  why !== null && why.split("; ").every((reason) => /^(?:(?:bwrap|socat): )?(?:timed out after \d+ s$|the trial runner failed: .*\bETIMEDOUT\b|.* unix-socket relay \(.*\bETIMEDOUT\))/.test(reason));
 
 /** The no-root sandbox guide, as an address a person can open (a repo path means nothing outside a checkout). */
 export const SANDBOX_GUIDE_URL = "https://github.com/hrishikeshmane/open-bots/blob/main/docs/guide/sandbox-without-root.md";

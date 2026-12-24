@@ -540,6 +540,8 @@ export function executorCheck(input: Pick<ReadinessInput, "executor" | "cli">, i
       action: "ensure-bots",
     });
   }
+  // A start gets apps ready in the background: not answering yet is no fault to look at.
+  if (!status.reachable && status.turnOn?.state === "starting") return check({ ...base, status: "pending", summary: "Getting ready…" });
   if (!status.reachable) {
     return check({
       ...base,

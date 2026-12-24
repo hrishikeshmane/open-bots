@@ -155,7 +155,7 @@ export async function status(cli) {
     if (portsShown) show(`ports: ${portsLine}`);
   } else {
     if (unset) show(`${NOT_SET_UP} (${cli.values.verbose === true ? `it will use ${portsLine}; ` : ""}state ${homeShort(cli.layout.root)})`);
-    else show(cli.recordedPorts === null ? `not running: this install hasn't started yet (${cli.values.verbose === true ? `it will use ${portsLine}` : notRunningWhere}; state ${cli.layout.root})` : `not running (${notRunningWhere}; state ${cli.layout.root})`);
+    else show(cli.recordedPorts === null ? `not running: this install hasn't started yet (${cli.values.verbose === true ? `it will use ${portsLine}` : notRunningWhere}; state ${cli.layout.root})` : `not running (${notRunningWhere}; ${stateLine(cli)})`);
     stoppedDiskLine(cli, show);
   }
   // Apps on an old glibc run with OpenBots' own system libraries (executorCompat.mjs): nothing for a
