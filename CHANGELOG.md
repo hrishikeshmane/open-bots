@@ -44,6 +44,10 @@ version with rough edges.
   app and `openbots pair` got no answer for seconds after a start, and after each Bot you made or
   deleted. When OpenBots is up but busy, or still starting, `pair`, `restart` and `status` now say
   that and wait, instead of telling you to start it.
+- **A new install no longer says it is busy.** Getting connected apps ready kept OpenBots from
+  answering for seconds, and setup could stop at "running but busy". It answers all the way
+  through now; if setup does have to wait, its own progress line says so, and `openbots status`
+  says what it is waiting for after a second.
 - **From a clone, every next step names a command that works.** `npm run setup` ends with
   `openbots setup`, setup ends with `openbots open`, and `npm run install-cli` names your own
   shell's startup file (`~/.zshrc` for zsh, a Mac's own shell).
