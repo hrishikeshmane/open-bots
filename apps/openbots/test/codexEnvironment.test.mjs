@@ -340,6 +340,91 @@ describe("setup's look at a CLI, before OpenBots' own home is there", () => {
     }
   });
 
+  /** An npm install of `name` as npm lays it out: the package, its bin linked from `<prefix>/bin`. */
+  const npmInstalled = (base, command, name, bin, text) => {
+    const pkg = path.join(base, "prefix", "lib", "node_modules", ...name.split("/"));
+    const script = path.join(pkg, bin);
+    fs.mkdirSync(path.dirname(script), { recursive: true });
+    fs.mkdirSync(path.join(base, "prefix", "bin"), { recursive: true });
+    fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name, version: "0.200.0", type: "module", bin: { [command]: bin } }));
+    fs.writeFileSync(script, text, { mode: 0o755 });
+    const link = path.join(base, "prefix", "bin", command);
+    fs.symlinkSync(path.relative(path.dirname(link), script), link);
+    return { pkg, script, link };
+  };
+  const TELLS = '#!/usr/bin/env node\nconsole.log(`1.2.3 ${process.env.HOME}`);\n';
+  const NPM = [["codex", "@openai/codex", "bin/codex.js"], ["claude", "@anthropic-ai/claude-code", "cli.js"]];
+
+  it("gives the CLI's own npm launcher the empty home too, through npm's link and by its own path, with no node on PATH", () => {
+    for (const [command, name, bin] of NPM) {
+      const { base, env, home } = person();
+      const { script, link } = npmInstalled(base, command, name, bin, TELLS);
+      for (const file of [link, script]) {
+        const said = cliVersionLine(command, file, { env: { ...env, PATH: "/nowhere" } });
+        assert.match(said, /^1\.2\.3 \//, `${file} ran`);
+        assert.ok(!said.includes(home), said);
+      }
+    }
+  });
+
+  it("leaves everything that only looks like it the person's: another package, a script beside it, a shell script, and a link to each", () => {
+    for (const [command, name, bin] of NPM) {
+      const kinds = {
+        "another package": (base) => npmInstalled(base, command, "@corp/cli", bin, TELLS).link,
+        "the package's name in another CLI's": (base) => npmInstalled(base, command, name === "@openai/codex" ? "@anthropic-ai/claude-code" : "@openai/codex", bin, TELLS).link,
+        "another file of the package": (base) => {
+          const { pkg, link } = npmInstalled(base, command, name, bin, TELLS);
+          fs.writeFileSync(path.join(pkg, "mine.js"), TELLS, { mode: 0o755 });
+          fs.rmSync(link);
+          fs.symlinkSync(path.join(pkg, "mine.js"), link);
+          return link;
+        },
+        "a shell script in its place": (base) => npmInstalled(base, command, name, bin, '#!/bin/sh\necho "1.2.3 $HOME"\n').link,
+        "a wrapper script": (base) => {
+          const file = path.join(base, command);
+          fs.writeFileSync(file, '#!/bin/sh\necho "1.2.3 $HOME"\n', { mode: 0o755 });
+          return file;
+        },
+      };
+      for (const [kind, make] of Object.entries(kinds)) {
+        const { base, env, home } = person();
+        const file = make(base);
+        const link = path.join(base, "elsewhere", command);
+        fs.mkdirSync(path.dirname(link));
+        fs.symlinkSync(file, link);
+        const PATH = `${path.dirname(process.execPath)}:${env.PATH}`;
+        for (const each of [file, link]) assert.equal(cliVersionLine(command, each, { env: { ...env, PATH } }), `1.2.3 ${home}`, `${command}: ${kind}`);
+      }
+    }
+  });
+
+  it("leaves a version manager's shim the person's: a binary that finds the tool through their home", () => {
+    for (const command of ["codex", "claude"]) {
+      const { base, env, home } = person();
+      const homes = [];
+      const run = (_file, _args, options) => (homes.push(options.env.HOME === home), { status: 0, stdout: "x\n" });
+      const at = (name) => {
+        const file = path.join(base, name);
+        fs.writeFileSync(file, "\x7fELF stand-in", { mode: 0o755 });
+        return file;
+      };
+      const shim = path.join(base, "bin", command);
+      fs.mkdirSync(path.dirname(shim));
+      for (const manager of ["volta-shim", "mise"]) {
+        fs.rmSync(shim, { force: true });
+        fs.symlinkSync(at(manager), shim);
+        cliVersionLine(command, shim, { env, run });
+      }
+      // The tool itself, as its installers and releases name it.
+      for (const own of command === "codex" ? ["codex-x86_64-unknown-linux-musl", "0.200.0"] : ["claude.exe", "2.1.300"]) {
+        fs.rmSync(shim, { force: true });
+        fs.symlinkSync(at(own), shim);
+        cliVersionLine(command, shim, { env, run });
+      }
+      assert.deepEqual(homes, [true, true, false, false], command);
+    }
+  });
+
   it("leaves a wrapper the person's: it finds what it runs through it", () => {
     const { base, env, home } = person();
     fs.writeFileSync(path.join(home, "ok"), "");
@@ -390,7 +475,7 @@ describe("no way to start a Codex with the person's home by leaving something ou
     assert.deepEqual(files.flatMap((name) => problems(fs.readFileSync(path.join(SRC, "control", name), "utf8")).map((line) => `${name}: ${line}`)), []);
     const setup = fs.readFileSync(path.join(SRC, "setup.mjs"), "utf8");
     assert.deepEqual(problems(setup).filter((line) => /version/iu.test(line)), []);
-    assert.equal(setup.match(/"--version"/gu).length, 1, "one place in setup asks a CLI its version");
+    assert.equal(setup.match(/encoding: "utf8", timeout: 15_000/gu).length, 1, "one place in setup asks a CLI its version");
     assert.equal(problems("export function versionLine(file, { home = os.homedir(), run = spawnSync } = {}) {\n  return run(file);\n}\n").length, 1, "and it finds one");
   });
 });
