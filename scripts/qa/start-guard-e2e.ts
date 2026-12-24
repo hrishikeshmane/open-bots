@@ -35,6 +35,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
+import { QUIET_WAIT_MS } from "../../apps/openbots/src/limits/sessionRevoker.mjs";
 import { resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { removeState } from "./removeState.mjs";
 import { realHome } from "../lib/ownHome.mjs";
@@ -379,13 +380,18 @@ async function killedAtWork(state: string): Promise<void> {
   if (server === null) throw new Error("no server of this state is recorded");
   signalEach([server], "SIGKILL");
   await until("the server to start again", () => saidSince(state, from).some((line) => line.startsWith("server started")) || null, 30_000);
+  const back = Date.now();
   // Killed before `start` was done, it waits for the server that comes back.
   await starting;
   if (failed()) throw notStarted();
   await sleep(8_000);
+  // While the server starts again the launcher tries a revoke at growing intervals, and calls it a
+  // failure only after QUIET_WAIT_MS: until then an id still in its file is a wait.
+  const toRevoke = path.join(state, "run", "sessions-to-revoke.json");
+  while (fs.existsSync(toRevoke) && Date.now() < back + QUIET_WAIT_MS) await sleep(50);
   const said = saidSince(state, from);
   check("working: the log says no failure to revoke", !said.some((line) => /could not be revoked|before its old session/.test(line)), timedSince(state, from));
-  check("working: nothing is left to revoke", !fs.existsSync(path.join(state, "run", "sessions-to-revoke.json")), readText(path.join(state, "run", "sessions-to-revoke.json")));
+  check("working: nothing is left to revoke", !fs.existsSync(toRevoke), { left: readText(toRevoke), log: timedSince(state, from) });
 }
 
 /** The launcher's words when its server ends: its exit, the restart, and each open watch that broke (killed only: a stop closes them). */
