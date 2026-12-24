@@ -35,6 +35,7 @@ import { hostFreeEnv } from "../lib/privateStack.mjs";
 import { launchChrome } from "./cdp.mjs";
 import { fullChrome } from "./fullChrome.mjs";
 import { removeState } from "./removeState.mjs";
+import { signalEach } from "../lib/ownProcesses.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -572,7 +573,7 @@ try {
     await Promise.all(windows.map((tab) => tab.page.send("Inspector.enable", {})));
     await goes("crashed", async (tab) => {
       if (tab !== holder) throw new Error("another window holds the first stream now");
-      process.kill(pid, "SIGKILL");
+      if (signalEach(chrome!.processes().filter((seen) => seen.pid === pid), "SIGKILL").length === 0) throw new Error("the window's process is not under this run's browser");
     }, 2_000);
     // Chrome's own word for it: this window's process, and no other's.
     const word = await within(2_000, async () => crashed.size > 0);

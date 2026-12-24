@@ -29,7 +29,7 @@ import { BOTS_PROVIDER_INSTANCE_ID } from "../../packages/t3-adapter/src/botsIns
 import { CODEX_BOTS_INSTANCE_ID } from "../../packages/t3-adapter/src/codexBots.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
-import { reapProcessesUnder } from "../lib/codexOffline.mjs";
+import { ownFolder, reapOwnProcesses } from "../lib/ownProcesses.mjs";
 import { devRootHostEnv, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -68,7 +68,7 @@ const info = (name: string, detail: unknown) => say(`INFO  ${name}  (${(typeof d
 // ---- the private stack (real runs: under the dev root, Codex refuses a CODEX_HOME under /tmp) --------
 const scratchRoot = real ? path.join(os.homedir(), "opne-bots-dev", "scratch") : os.tmpdir();
 fs.mkdirSync(scratchRoot, { recursive: true });
-const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "redirect-e2e-")));
+const scratch = ownFolder(path.join(scratchRoot, "redirect-e2e-"));
 fs.chmodSync(scratch, 0o700);
 const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
 if (real && fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
@@ -439,7 +439,7 @@ try {
     // already stopped
   }
   await sleep(1000);
-  const reaped = reapProcessesUnder(scratch) as Array<number>;
+  const reaped = reapOwnProcesses(scratch);
   if (reaped.length > 0) info("stopped this run's leftover processes", reaped);
   if (!values.keep) removeState(scratch);
   else say(`kept ${scratch}`);

@@ -44,6 +44,7 @@ import { seedSandboxTools } from "../lib/privateStack.mjs";
 import { QUARANTINE, applyQuarantine, quarantineProblems } from "./e2eQuarantine.mjs";
 import { skipSaid, suiteEnd } from "./e2eEnd.mjs";
 import { scratchLeftOf, suiteLeftLine } from "./removeState.mjs";
+import { stopTree } from "../lib/ownProcesses.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
@@ -277,37 +278,6 @@ async function settled(lane, ms = 20_000) {
   return busyPorts(lane);
 }
 
-/**
- * Stops a child this run started and everything that child started, one PID at a time, children
- * first. Never a process group: a group can hold more than this run started.
- */
-function stopTree(pid) {
-  let table = "";
-  try {
-    table = execFileSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" });
-  } catch {
-    // no listing: stop the child alone
-  }
-  const children = new Map();
-  for (const line of table.split("\n")) {
-    const [child, parent] = line.trim().split(/\s+/).map(Number);
-    if (Number.isInteger(child) && Number.isInteger(parent)) children.set(parent, [...(children.get(parent) ?? []), child]);
-  }
-  const order = [];
-  const walk = (id) => {
-    for (const child of children.get(id) ?? []) walk(child);
-    order.push(id);
-  };
-  walk(pid);
-  for (const id of order) {
-    try {
-      process.kill(id, "SIGTERM");
-    } catch {
-      // gone already
-    }
-  }
-}
-
 const results = [];
 const leftLine = (row) => suiteLeftLine(row.script, row.scratchLeft);
 /** One line per script: `FAIL    dock-e2e.ts  312s  4 of 103 failed  load 9→14`. */
@@ -325,11 +295,7 @@ function run(command, args, options, logFile, minutes) {
     const log = fs.openSync(logFile, "w");
     const child = spawn(command, args, { ...options, stdio: ["ignore", log, log], detached: true });
     const timer = setTimeout(() => {
-      try {
-        stopTree(child.pid);
-      } catch {
-        // gone already
-      }
+      stopTree(child);
       resolve({ code: null, timedOut: true });
     }, minutes * 60_000);
     child.on("exit", (code) => {
@@ -367,13 +333,7 @@ async function runOne(script, lane) {
   const started = Date.now();
   const loadAtStart = os.loadavg()[0];
   const { code, timedOut } = await run(process.execPath, [path.join(here, script), ...argsFor(script, lane, shots)], { cwd: repo, env }, logFile, special.minutes ?? Number(values["timeout-min"]));
-  if (server) {
-    try {
-      stopTree(server.pid);
-    } catch {
-      // gone already
-    }
-  }
+  if (server) stopTree(server);
   let stopped = [];
   if ((await busyPorts(lane)).length > 0) stopped = await stopStacksOf(logFile, env, lane, scriptTmp);
   const left = await settled(lane);
