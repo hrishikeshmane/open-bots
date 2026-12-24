@@ -28,7 +28,7 @@ import { PERSONA_FILES, PROTECTED_DIRS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIE
 import { joinEntries, renderToml, splitToml, tomlString } from "./codexToml.mjs";
 import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexVerifyCommand, codexVerifyStatus, installedCodexVersion, installedCodexVersionAsync, recordedCodexTooOld } from "./codexVerify.mjs";
 import { executorDenyPaths } from "./executor.mjs";
-import { ensureRoot, isPlaceholder, readManaged, removeManaged, writeManaged, writeManagedAsync } from "./fsguard.mjs";
+import { ensureRoot, isPlaceholder, plainRootThere, readManaged, removeManaged, writeManaged, writeManagedAsync } from "./fsguard.mjs";
 import { botsPath, findOnPath, homePointers, refusedCodexBwrap, refusedCodexBwrapProblem, refusedRecordedBwrap, sandboxToolsBin } from "./sandbox.mjs";
 import { providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
@@ -701,8 +701,8 @@ export function renderCodexBotsConfig(managed, existingText = "") {
 
 const sha256 = (text) => crypto.createHash("sha256").update(text).digest("hex");
 
-function readText(root, segments, maxBytes = 1024 * 1024) {
-  const read = readManaged(root, segments, { maxBytes });
+function readText(root, segments, maxBytes = 1024 * 1024, { makeRoot = true } = {}) {
+  const read = readManaged(root, segments, { maxBytes, makeRoot });
   return read === null ? null : read.toString("utf8");
 }
 
@@ -1259,10 +1259,9 @@ export function codexBotsStopped(paths) {
 
 export function codexBotsInfo(paths, { env = process.env } = {}) {
   ensureRoot(paths.controlDir);
-  const present = fs.existsSync(paths.codexBotsDir);
-  if (present) ensureRoot(paths.codexBotsDir);
+  const present = fs.existsSync(paths.codexBotsDir) && plainRootThere(paths.codexBotsDir);
   const state = readState(paths.controlDir);
-  const config = present ? readText(paths.codexBotsDir, [CODEX_CONFIG_FILE]) : null;
+  const config = present ? readText(paths.codexBotsDir, [CODEX_CONFIG_FILE], undefined, { makeRoot: false }) : null;
   const list = (value) => (Array.isArray(value) ? value : []);
   const exists = (name) => {
     try {
