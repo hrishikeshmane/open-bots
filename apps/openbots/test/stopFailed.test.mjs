@@ -266,6 +266,10 @@ describe("a stop that failed deletes nothing", { concurrency: 3 }, () => {
     try {
       const server = await it.start();
       const { versionsDir } = appPaths(it.layout);
+      // The packed launcher hands over to the installed one: here that is the launcher under test.
+      const installed = path.join(versionsDir, "1.0.0", "bin", "openbots.mjs");
+      fs.rmSync(installed);
+      fs.symlinkSync(path.resolve(import.meta.dirname, "..", "bin", "openbots.mjs"), installed);
       for (const version of ["0.9.0", "1.1.0"]) fs.cpSync(path.join(versionsDir, "1.0.0"), path.join(versionsDir, version), { recursive: true });
       switchCurrent(it.layout, "1.0.0");
       const here = { layout: it.layout, ...runFiles(it.layout) };
