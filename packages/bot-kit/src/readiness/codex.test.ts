@@ -1,7 +1,10 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vite-plus/test";
 
 import { normalizeCodexBotsInfo } from "../control/codexBots.ts";
-import { CODEX_VERIFY_COMMAND, codexBotBlocker, codexReadinessChecks, codexReadinessWarnings, codexRunBlocker, codexWarningsOf, type CodexReadinessInput } from "./codex.ts";
+import { CODEX_VERIFY_COMMAND, CODEX_WRAPPER_GUIDE, codexBotBlocker, codexReadinessChecks, codexReadinessWarnings, codexRunBlocker, codexWarningsOf, type CodexReadinessInput } from "./codex.ts";
 
 const status = (over: Partial<CodexReadinessInput["status"]> = {}): CodexReadinessInput["status"] => ({
   instanceId: "codex-bots",
@@ -82,6 +85,46 @@ describe("codexReadinessChecks", () => {
     const checks = codexReadinessChecks(input({ probe: { state: "ok", info: info({ sandbox: { available: false, problem: "bwrap: no user namespaces" } }) } }));
     expect(byId(checks)["codex-sandbox"]).toMatchObject({ status: "error" });
     expect(codexRunBlocker(checks)).toMatchObject({ checkId: "codex-sandbox" });
+  });
+  it("says what to do about a wrapper that can't start for Bots, in plain words; the setting, its own words and the guide are in the opened row", () => {
+    const checks = codexReadinessChecks(input({ probe: { state: "ok", info: info({ sandbox: { available: false, problem: "corp-tool: no install in /s/home/.corp-tool", wrapperStuck: true } }) } }));
+    const row = byId(checks)["codex-sandbox"]!;
+    expect(row).toMatchObject({ status: "error", title: "Codex can't start", action: "refresh-codex-bots", guide: CODEX_WRAPPER_GUIDE });
+    expect(row.summary).toBe("Your Codex needs one more setting before Bots can use it.");
+    expect(row.hint).toMatch(/OPEN_BOTS_HOME_POINTERS in config\/host\.env.*Claude Bots are not affected.*The wrapper said: corp-tool: no install in \/s\/home\/\.corp-tool$/);
+    expect(`${row.summary} ${row.hint}`).not.toMatch(/sandbox|namespaces|CODEX_HOME/i);
+    // A chat says it in a line, and a refused message in less; it never blocks the report, so Claude Bots go on.
+    expect(codexRunBlocker(checks)).toMatchObject({
+      title: "Codex can't start",
+      message: "Your Codex needs one more setting before Bots can use it. See Settings › Models and usage › Codex.",
+      alone: "Codex can't start. See Settings › Models and usage › Codex.",
+    });
+    expect(row.blocking).toBe(false);
+    expect(byId(codexReadinessChecks(input({ probe: { state: "ok", info: info({ sandbox: { available: false, problem: "bwrap: no user namespaces" } }) } })))["codex-sandbox"]!.guide).toBeUndefined();
+  });
+  it("never says a blocker's title again under it, and says it where it stands alone", () => {
+    const sandbox = (over: Record<string, unknown>) => input({ probe: { state: "ok", info: info({ sandbox: { available: false, problem: "bwrap: no user namespaces", ...over } }) } });
+    const blockers = [
+      sandbox({}),
+      sandbox({ refused: true }),
+      sandbox({ wrapperStuck: true }),
+      input({ status: status({ configured: false }) }),
+      input({ status: status({ enabled: false }) }),
+      input({ instanceProblem: "another binaryPath" }),
+      input({ status: status({ authenticated: false, authStatus: "unauthenticated" }) }),
+    ].map((report) => codexRunBlocker(codexReadinessChecks(report))!);
+    expect(new Set(blockers.map((blocker) => blocker.checkId))).toEqual(new Set(["codex-sandbox", "codex-bots-instance", "codex-bots-login"]));
+    for (const blocker of blockers) {
+      expect(blocker.message).not.toContain(blocker.title);
+      expect(blocker.alone!.split(blocker.title)).toHaveLength(2);
+    }
+    expect(blockers[0]).toMatchObject({ message: "Unavailable: bwrap: no user namespaces. See Settings › Models and usage › Codex.", alone: "Codex sandbox unavailable: bwrap: no user namespaces. See Settings › Models and usage › Codex." });
+  });
+  it("sends the wrapper's guide to a section that is there", () => {
+    const [file, anchor] = CODEX_WRAPPER_GUIDE.split("/blob/main/")[1]!.split("#");
+    const guide = readFileSync(new URL(`../../../../${file}`, import.meta.url), "utf8");
+    const anchors = [...guide.matchAll(/^#+ (.+)$/gm)].map((heading) => heading[1]!.toLowerCase().replace(/[^\w\- ]/g, "").replace(/ /g, "-"));
+    expect(anchors).toContain(anchor);
   });
   it("says every Codex Bot is stopped, with the launcher's words, when the sandbox tool Codex would run is refused", () => {
     const problem = "/usr/bin/bwrap is 0.9.0, older than 0.12.0, and Codex would run it for the Bots' commands: update this computer's bubblewrap package";

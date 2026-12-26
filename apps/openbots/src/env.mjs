@@ -46,6 +46,17 @@ export function cleanEnv(extra = {}, source = process.env) {
 }
 
 /**
+ * What the server runs with (supervisor.mjs), and so what every provider CLI it starts begins from:
+ * cleanEnv without `ELECTRON_RUN_AS_NODE`, which is for the programs that run the desktop app's
+ * binary (set per child, as T3 does): never the server's, or a Bot's Electron program would start
+ * as Node.
+ */
+export function serverEnv(extra = {}, source = process.env) {
+  const { ELECTRON_RUN_AS_NODE: _electron, ...env } = cleanEnv(extra, source);
+  return env;
+}
+
+/**
  * The variables a person sets, each with the older name it replaces. Both names keep working;
  * help text and errors say the new one. Set to two different values, they are refused rather
  * than one silently winning (a QA script that sets the old name must not reach the install a

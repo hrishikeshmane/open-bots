@@ -20,7 +20,7 @@ import { createProviderSync } from "./control/providerPickup.mjs";
 import { lookAtServer } from "./control/browserProof.mjs";
 import { stopEnsures } from "./control/botsSettingsThread.mjs";
 import { startControlServer } from "./control/server.mjs";
-import { cleanEnv } from "./env.mjs";
+import { cleanEnv, serverEnv } from "./env.mjs";
 import { freeBytes } from "./diskSpace.mjs";
 import { preloadKits } from "./kitPreload.mjs";
 import { writeWhole } from "./pidFile.mjs";
@@ -143,12 +143,9 @@ function launch() {
   fs.writeSync(log, `\n=== ${new Date().toISOString()} starting ${config.command} ${config.args.join(" ")}\n`);
   const startedAt = Date.now();
   t3StartedAtIso = new Date(startedAt).toISOString();
-  // ELECTRON_RUN_AS_NODE is for the programs that run the desktop app's binary (set per child,
-  // as T3 does): never the server's, or a Bot's Electron program would start as Node.
-  const { ELECTRON_RUN_AS_NODE: _electron, ...serverEnv } = cleanEnv(config.extraEnv ?? {});
   child = spawn(config.command, config.args, {
     cwd: config.t3Home,
-    env: serverEnv,
+    env: serverEnv(config.extraEnv ?? {}),
     stdio: ["ignore", log, log],
   });
   serverRun = randomUUID();

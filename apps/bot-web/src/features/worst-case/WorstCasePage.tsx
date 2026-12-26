@@ -43,7 +43,8 @@ const ONLY = new URLSearchParams(window.location.search).get("only")?.split(",")
 function Surface(props: { readonly id: string; readonly title: string; readonly className?: string; readonly children: ReactNode }) {
   if (ONLY !== null && !ONLY.includes(props.id)) return null;
   return (
-    <section className={cn("grid min-w-0 content-start gap-2", props.className)} data-surface={props.id} data-testid={`worst-${props.id}`}>
+    // One column that may be narrower than what is in it: a row that cuts its own text (the setup row) else widens the page.
+    <section className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-2", props.className)} data-surface={props.id} data-testid={`worst-${props.id}`}>
       <h2 className="text-13 font-medium text-muted-foreground">{props.title}</h2>
       {props.children}
     </section>

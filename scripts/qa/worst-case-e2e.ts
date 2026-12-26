@@ -7,6 +7,8 @@
 //         (Windows-style) scrollbars: one PNG per surface and an audit per page (horizontal
 //         scroll, text escaping its surface, text cut with no ellipsis, truncation with no way to
 //         read it, RTL text laid out left to right) plus how long each dataset takes to render.
+//         Then once at 1440 and 390 with the setup row over the roster, as while Bots can't run: the
+//         run fails (exit 1) when the row doesn't show or the page is then wider than its window.
 //   real  the running app with two throwaway Bots: `breakui-<60-char name>` (its chat gets every
 //         worst-case message through the fake agent's echo, its out/ 1,000 files) and `breakui-j`
 //         (renamed through "J", emoji, Arabic and CJK names in its bot.json): sidebar, header pill,
@@ -15,7 +17,7 @@
 // The Bots are listed in --manifest (reused by the next run); --cleanup deletes them at the end.
 // Each browser revokes its own pairing session when it closes (`openbots sessions --revoke`).
 //
-//   node scripts/qa/worst-case-e2e.ts --web-port 5271 --out DIR [--port P --control-port C] [--only dev,real]
+//   node scripts/qa/worst-case-e2e.ts --web-port 5271 --out DIR [--port P --control-port C] [--only dev,setup-row,real]
 //     [--envs 1440-light,390-light] [--manifest FILE] [--cleanup]
 //     (--only none --cleanup --manifest FILE: delete the Bots only)
 //   DIR/report.json   per page: the audit and timings; DIR/<part>-<env>-<dataset>-<surface>.png
@@ -57,7 +59,7 @@ const { values } = parseArgs({
   options: {
     "web-port": { type: "string" },
     out: { type: "string" },
-    only: { type: "string", default: "dev,real" },
+    only: { type: "string", default: "dev,setup-row,real" },
     envs: { type: "string" },
     manifest: { type: "string" },
     cleanup: { type: "boolean", default: false },
@@ -98,7 +100,7 @@ const stopVite = () => {
   vite = null;
 };
 const serveDev = `OPEN_BOTS_WEB_PORT=${values["web-port"]} OPEN_BOTS_DEFAULT_SERVER_URL=${serverUrl} OPEN_BOTS_VITE_WATCH=0 npm run dev:web`;
-if (parts.has("dev") || parts.has("real")) {
+if (parts.has("dev") || parts.has("setup-row") || parts.has("real")) {
   let identity = await getJson(`${web}/openbots.json`);
   const held = identity !== null || (await fetch(web, { signal: AbortSignal.timeout(5_000) }).then(() => true, () => false));
   if (!held) {
@@ -126,7 +128,7 @@ if (parts.has("dev") || parts.has("real")) {
     missing(`the web app on ${web} names ${typeof identity?.defaultServerUrl === "string" ? identity.defaultServerUrl : "no server"}, not ${serverUrl}, so \`pair\` would refuse its link (NOT_THIS_INSTALL). Stop it and leave port ${values["web-port"]} free (this script then starts the right one), or start it as: ${serveDev}`);
   }
   // `vp preview` (the production build) answers with its build's service worker setting; `/dev/worst-case` is dev only.
-  if (parts.has("dev") && "serviceWorker" in identity) missing(`the web app on ${web} is a production build (\`preview\`), which has no /dev/worst-case. Leave port ${values["web-port"]} free, or start a dev server: ${serveDev}`);
+  if ((parts.has("dev") || parts.has("setup-row")) && "serviceWorker" in identity) missing(`the web app on ${web} is a production build (\`preview\`), which has no /dev/worst-case. Leave port ${values["web-port"]} free, or start a dev server: ${serveDev}`);
 }
 
 interface Env {
@@ -342,6 +344,58 @@ async function devPart(page: any, env: Env) {
   }
 }
 
+/** The dev page wide and narrow with the setup row ("Finish setting up · Next: …") over the roster, as while Bots can't run. */
+const SETUP_ROW_AT = new Set(["1440-light", "390-light"]);
+
+/**
+ * The same page while the launcher says the sandbox is missing: its answer is changed on the way to
+ * the page (nothing in the stack is). The one part that fails the run: the row must show, and the
+ * page must be no wider than its window.
+ */
+async function setupRowPart(page: any, env: Env) {
+  await useEnv(page, env);
+  let changed = 0;
+  let refused: string | null = null;
+  let over = false;
+  const settleRequest = async (params: { requestId: string; request: { method: string; url: string }; responseStatusCode?: number; responseHeaders?: Array<{ name: string; value: string }> }) => {
+    const { requestId } = params;
+    try {
+      if (over || params.request.method !== "GET" || params.responseStatusCode !== 200) return await page.send("Fetch.continueRequest", { requestId });
+      const headers = (params.responseHeaders ?? []).filter(({ name }) => !/^(?:content-length|content-encoding|etag)$/i.test(name));
+      // The launcher's stream carries the same answer and never ends, so it can't be changed here. As
+      // from a launcher that has none (404), the app then reads each answer with its own GET.
+      if (new URL(params.request.url).pathname === "/v1/stream") return await page.send("Fetch.fulfillRequest", { requestId, responseCode: 404, responseHeaders: headers, body: "" });
+      const { body, base64Encoded } = await page.send("Fetch.getResponseBody", { requestId });
+      const info = JSON.parse(Buffer.from(body, base64Encoded ? "base64" : "utf8").toString("utf8"));
+      const altered = { ...info, sandbox: { ...info.sandbox, available: false, required: true, missing: ["bwrap (not found)", "socat (not found)"], fix: null } };
+      await page.send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: headers, body: Buffer.from(JSON.stringify(altered)).toString("base64") });
+      changed += 1;
+    } catch (error) {
+      // The page may have gone away with its request; kept for a run that changed none.
+      refused = (error as Error).message;
+    }
+  };
+  page.on((message: { method?: string; params?: any }) => {
+    if (message.method === "Fetch.requestPaused" && message.params) void settleRequest(message.params);
+  });
+  await page.send("Fetch.enable", { patterns: ["*/v1/bots-provider*", "*/v1/stream*"].map((urlPattern) => ({ urlPattern, requestStage: "Response" })) });
+  try {
+    await page.goto(`${web}/dev/worst-case?data=worst`);
+    const shown = await page.waitFor("[data-surface=sidebar] [data-testid=roster-readiness]", { timeout: 30_000 }).then(() => true, () => false);
+    await settle(page);
+    const audit = await page.evaluate(AUDIT);
+    const row = await page.evaluate(`document.querySelector("[data-surface=sidebar] [data-testid=roster-readiness]")?.textContent ?? null`);
+    const shot = await shoot(page, "[data-surface=sidebar]", `dev-${env.id}-setup-row-sidebar.png`);
+    const ok = shown && changed > 0 && audit.pageOverflowX <= 0;
+    if (!ok) process.exitCode = 1;
+    report.pages.push({ part: "dev", env: env.id, mode: "worst", surface: "setup-row", ok, row, shown, changed, refused, audit, shots: [shot] });
+    process.stdout.write(`${ok ? "PASS" : "FAIL"}  [dev] ${env.id}: with the setup row shown (${JSON.stringify(row)}) the page is no wider than its window (${audit.pageOverflowX} px over ${audit.viewport}; row in view ${shown}; answers changed ${changed}${refused === null ? "" : `, last refusal: ${refused}`})\n`);
+  } finally {
+    over = true;
+    await page.send("Fetch.disable");
+  }
+}
+
 // ---- part 2: the real app with two throwaway Bots --------------------------------------------
 
 interface Manifest {
@@ -480,13 +534,14 @@ report.bots = manifest?.bots.map((bot) => bot.slug) ?? null;
 try {
   // One browser per kind: a mouse, a mouse with classic scrollbars (a launch flag), a phone.
   for (const [phone, scrollbars] of [[false, false], [false, true], [true, false]] as const) {
-    if (!parts.has("dev") && !parts.has("real")) break;
+    if (!parts.has("dev") && !parts.has("setup-row") && !parts.has("real")) break;
     const group = envs.filter((env) => (env.phone === true) === phone && (env.scrollbars === true) === scrollbars);
     if (group.length === 0) continue;
     const { chrome, page, session } = await browser(phone, scrollbars);
     try {
       for (const env of group) {
         if (parts.has("dev")) await devPart(page, env);
+        if (parts.has("setup-row") && SETUP_ROW_AT.has(env.id)) await setupRowPart(page, env);
         if (manifest && parts.has("real")) await realPart(page, env, manifest);
       }
     } finally {

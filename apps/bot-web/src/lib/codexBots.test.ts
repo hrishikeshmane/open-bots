@@ -56,6 +56,7 @@ describe("codexSendRefusal (Fable round 2)", () => {
   it("refuses a Codex Bot's send while T3's codex-bots entry drifted or the sandbox is gone", () => {
     expect(codexSendRefusal(blocker("codex-bots-instance"))).toBe("Not sent: codex-bots-instance message");
     expect(codexSendRefusal(blocker("codex-sandbox"))).toBe("Not sent: codex-sandbox message");
+    expect(codexSendRefusal({ ...blocker("codex-sandbox"), alone: "Codex can't start. See Settings." })).toBe("Not sent: Codex can't start. See Settings.");
   });
   it("leaves a missing login to T3, and sends with no blocker", () => {
     expect(codexSendRefusal(blocker("codex-bots-login"))).toBeNull();
