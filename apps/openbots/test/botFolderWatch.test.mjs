@@ -17,6 +17,8 @@ import { controlPaths } from "../src/control/config.mjs";
 import { BOTS_SETTINGS_ID_ENV, botsSettingsId, botsSettingsState } from "../src/control/botsGate.mjs";
 import { createProviderPickup } from "../src/control/providerPickup.mjs";
 import { removeSeatFolder } from "../src/control/roomSeats.mjs";
+import { startControlServer } from "../src/control/server.mjs";
+import { ensureControlToken } from "../src/control/token.mjs";
 import { importKit } from "../src/kit.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { scratchDir } from "./scratch.mjs";
@@ -546,6 +548,120 @@ describe("something that keeps moving a folder doesn't keep ending everybody's c
       assert.ok(Object.keys(readFolderChanges(host.paths).held).length > 0);
     } finally {
       host.watch.stop();
+    }
+  });
+});
+
+describe("a Bot made while OpenBots runs is watched from its first ensure on, not from the next look", () => {
+  const make = async (host, slug) => {
+    createBotFolder(host.paths, slug);
+    fs.writeFileSync(path.join(host.folder(slug), "bot.json"), "{}\n");
+    await host.ensure();
+    host.calls.ensures = 0;
+    await host.watch.start();
+  };
+
+  it("its .claude moved before any look ends the open chats", async () => {
+    const host = await machine();
+    try {
+      await make(host, "gamma");
+      await nap(5);
+      fs.renameSync(host.dir(host.folder("gamma")), `${host.dir(host.folder("gamma"))}.gone`);
+      await nap(30);
+      await host.look();
+      assert.deepEqual([host.calls.ensures, host.calls.ends], [1, 1]);
+      assert.ok(keepsOut(host, host.folder("gamma"), host.alpha));
+    } finally {
+      host.watch.stop();
+    }
+  });
+
+  it("its file lost before any look asks for one at once", { skip: process.platform !== "linux" }, async () => {
+    const host = await machine();
+    try {
+      await make(host, "gamma");
+      await nap(300);
+      host.calls.asked = 0;
+      fs.rmSync(host.file(host.folder("gamma")));
+      for (let waited = 0; waited < 4_000 && host.calls.asked === 0; waited += 20) await nap(20);
+      assert.equal(host.calls.asked, 1);
+    } finally {
+      host.watch.stop();
+    }
+  });
+
+  it("deleted and made again by the launcher, the new one is the one watched", async () => {
+    const host = await machine();
+    try {
+      await make(host, "gamma");
+      removeBotFolder(host.paths, "gamma");
+      await make(host, "gamma");
+      await host.look();
+      assert.equal(host.calls.ends, 0, "the launcher's own work");
+      await make(host, "delta");
+      removeBotFolder(host.paths, "delta");
+      await make(host, "delta");
+      await nap(5);
+      fs.renameSync(host.dir(host.folder("delta")), `${host.dir(host.folder("delta"))}.gone`);
+      await nap(30);
+      await host.look();
+      assert.equal(host.calls.ends, 1);
+    } finally {
+      host.watch.stop();
+    }
+  });
+
+  it("a move of one already known isn't taken for how it was", async () => {
+    const host = await machine({ offline: true });
+    try {
+      fs.renameSync(host.dir(host.alpha), `${host.dir(host.alpha)}.gone`);
+      await make(host, "gamma"); // its ensure puts alpha's folder there again, before any look
+      await host.look();
+      assert.equal(host.calls.ends, 1);
+    } finally {
+      host.watch.stop();
+    }
+  });
+
+  it("in the launcher itself: a Bot made by the app, its .claude moved at once", { skip: process.platform !== "linux" }, async () => {
+    const root = fs.realpathSync(scratchDir("openbots-folder-watch-"));
+    const paths = controlPaths(resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(root, "dev") } }), { home: root, env: {} });
+    ensureBotsSettings(paths, { env: ENV });
+    const token = ensureControlToken(paths.controlDir);
+    fs.mkdirSync(path.dirname(paths.t3SettingsFile), { recursive: true });
+    fs.writeFileSync(paths.t3SettingsFile, JSON.stringify({ providerInstances: { "claude-bots": { driver: "claudeAgent", enabled: true, config: {}, environment: [] } } }));
+    // One look after 5 s and none in the hour after it.
+    const server = await startControlServer({ port: 0, paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, providerSync: async () => {}, pickupEveryMs: 3_600_000 });
+    try {
+      const answer = await fetch(`http://127.0.0.1:${server.address().port}/v1/bots/gamma/folder`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: "{}" });
+      assert.equal(answer.status, 200);
+      const dir = path.join(paths.projectsDir, "gamma", ".claude");
+      const id = botsSettingsId(paths);
+      fs.renameSync(dir, `${dir}.gone`);
+      // The write that puts the file back takes the new id a moment later.
+      for (let waited = 0; waited < 12_000 && botsSettingsId(paths) === id; waited += 20) await nap(20);
+      assert.notEqual(botsSettingsId(paths), id, "the chats open before it end");
+      assert.ok(fs.existsSync(path.join(dir, "settings.json")));
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it("a first install, with no folder for Bots yet: the disk is asked once there is one", async () => {
+    const root = fs.realpathSync(scratchDir("openbots-folder-watch-"));
+    const paths = controlPaths(resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(root, "dev") } }), { home: root, env: {} });
+    const [asked, log] = [[], []];
+    const watch = createBotFolderWatch({ paths, everyMs: 0, log: (line) => log.push(line), reported: (dir) => (asked.push(fs.existsSync(dir)), fs.existsSync(dir)) });
+    try {
+      await watch.start();
+      fs.mkdirSync(paths.projectsDir, { recursive: true });
+      createBotFolder(paths, "alpha");
+      ensureBotsSettings(paths, { env: ENV });
+      await watch.start();
+      await watch.look({ ensure: async () => {}, endChats: () => {} });
+      assert.deepEqual([asked, log], [[true], []]);
+    } finally {
+      watch.stop();
     }
   });
 });

@@ -211,6 +211,10 @@ export function createBotFolderWatch({ paths, onChange = () => {}, log = () => {
 
   const unwatched = (list) => list.filter((folder) => known.has(folder) && (!watches.has(folder) || !trusted));
   let trusted = null;
+  /** Asked again until the Bots' folder is there: a first install starts without it. */
+  const askTrusted = () => {
+    if (trusted === null && fs.existsSync(paths.projectsDir)) trusted = reported(paths.projectsDir);
+  };
   const lookAtUnwatched = () => {
     clearTimeout(timer);
     if (stopped || everyMs <= 0) return;
@@ -227,15 +231,19 @@ export function createBotFolderWatch({ paths, onChange = () => {}, log = () => {
   };
 
   return {
-    /** Takes note of the folders as they are, before the first look: a chat may open sooner. Puts nothing right. */
+    /**
+     * Takes note of the folders it doesn't know yet, as they are: before the first look, and after each ensure of
+     * the launcher's (server.mjs), so that a new Bot is watched before its first chat. Puts nothing right, and
+     * one it knows stays as known: moved meanwhile, it is the next look's.
+     */
     async start() {
       if (stopped) return;
-      trusted ??= reported(paths.projectsDir);
+      askTrusted();
       await compare(folders()).catch((error) => log(`Bot folders: ${error?.message ?? error}`));
     },
     async look({ ensure, endChats }) {
       if (stopped || !fs.existsSync(paths.claudeBotsDir)) return { moved: [], wrong: [], ended: false };
-      trusted ??= reported(paths.projectsDir);
+      askTrusted();
       // Never in the middle of an ensure of this process: its files are written before its record of them.
       await settingsSettled(paths);
       dirty = false;

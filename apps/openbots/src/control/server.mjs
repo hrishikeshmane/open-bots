@@ -463,6 +463,8 @@ export async function startControlServer({
   // the lock is free, right before the write (botsSettings.mjs ensureBotsSettingsWhenFree).
   /** Set once there is a pickup: a write that found the Bots' settings gone has it end their old sessions now, not at its next look. */
   let sessionsOutdated = () => {};
+  /** Set with it: takes note of the Bot folders an ensure just wrote (botFolderWatch.mjs `start`). */
+  let foldersWritten = async () => {};
   const ensure = async (options = {}, { probe } = {}) => {
     let t3GuardProbe;
     const id = botsSettingsId(paths);
@@ -476,6 +478,7 @@ export async function startControlServer({
     });
     guardRecheck?.after(t3GuardProbe);
     if (id !== null && id !== botsSettingsId(paths)) sessionsOutdated();
+    await foldersWritten();
     return result;
   };
   /**
@@ -669,6 +672,7 @@ export async function startControlServer({
       : null;
   codexTimer?.unref();
   // Claude Code and Codex installed, updated or moved while this runs: the Bots instances follow (providerPickup.mjs).
+  const folderWatch = providerSync === null ? null : createBotFolderWatch({ paths, onChange: () => pickup?.tick(), log });
   const pickup =
     providerSync === null
       ? null
@@ -679,12 +683,13 @@ export async function startControlServer({
           sync: providerSync,
           everyMs: pickupEveryMs,
           log,
-          folders: createBotFolderWatch({ paths, onChange: () => pickup?.tick(), log }),
+          folders: folderWatch,
           // A rewrite of an instance ends its turns under way: an update that only adds waits for them (the live shell says).
           busy: (instanceId) => instanceBusy(rulesAnswerer?.shell?.() ?? null, instanceId),
         });
   pickup?.start();
   sessionsOutdated = () => void pickup?.tick();
+  if (folderWatch !== null && pickupEveryMs > 0) foldersWritten = () => folderWatch.start();
   // Every Bot locked down and Bot folders removed by hand: the same ensure an in-app delete runs, once
   // the folders it counts changed (lockdownRecount.mjs: it looks while locked down only, writes nothing else).
   const recount =

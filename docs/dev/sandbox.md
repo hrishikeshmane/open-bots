@@ -387,7 +387,8 @@ another Bot's shell home (`verify:bots-offline` (fr) and `scripts/qa/folder-rule
 compares each file's inode, change time and size with what the last ensure recorded
 (`control/bot-folders.json`), reads only what differs, and has the ensure write it again when it is
 gone, can't be used, or lacks one rule of ours. An edit that keeps ours is no loss. A watch on the
-folder asks for that look at once. An open chat takes the file up by itself in 2 to 3 s (measured,
+folder asks for that look at once; a new Bot's folder is watched from the launcher's write that made its
+file (`server.mjs` `ensure`). An open chat takes the file up by itself in 2 to 3 s (measured,
 Claude Code 2.1.335 and 2.1.352). Every ensure and Set up repair the same way: what can't be used (cut,
 a link, no file, not readable, over 2 MiB) is moved aside as `settings.json.<why>`, never over an older
 copy and never through a link (`control/botFolderRepair.mjs`), and said for a day.
