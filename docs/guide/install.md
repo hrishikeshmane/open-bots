@@ -267,7 +267,8 @@ it has started; before that, at a terminal, it is `setup`, so a setup stopped ha
 - **From a release file, by hand.** OpenBots isn't on the npm registry. The installer is the
   short way; the long way is the same steps yourself. Download `openbots-<version>.tgz` and
   `SHA256SUMS` from [the releases page](https://github.com/hrishikeshmane/open-bots/releases),
-  check the file with `sha256sum -c SHA256SUMS --ignore-missing`, then
+  check the file with `grep ' openbots-<version>.tgz$' SHA256SUMS | sha256sum -c -` (on a Mac
+  `… | shasum -a 256 -c -`), then
   `npx --no-update-notifier --yes --package=./openbots-<version>.tgz openbots` from its folder in
   a terminal (the `./` matters: npm 11 runs a bare tarball path as a file; `--no-update-notifier`
   keeps npm's own "new version of npm" notice from coming after OpenBots' last line, for this one
