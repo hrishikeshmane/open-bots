@@ -471,8 +471,12 @@ try {
     const ledger = await control.handoffs.list(senders[1]!.slug);
     const record = ledger.ok ? ledger.value.records.find((entry) => entry.id === waiting.no) : undefined;
     check("starters: handoff: its record says the other Bot stopped, not that it is done", typeof record?.reason === "string" && record.reason !== "", { state: record?.state, reason: record?.reason });
-    const lines = await control.rooms.log(room);
-    check("starters: group-chat: the group chat says the turn failed", lines.ok && lines.value.some((line: any) => /stopped with an error/.test(JSON.stringify(line))), lines.ok ? lines.value.slice(-2) : lines.error);
+    // The room writes its line once the run is over and its tokens were looked for: waited for, as every end here is.
+    const from = Date.now();
+    let lines = await control.rooms.log(room);
+    const saysFailed = () => lines.ok && lines.value.some((line: any) => /stopped with an error/.test(JSON.stringify(line)));
+    for (; Date.now() - from < 60_000 && !saysFailed(); lines = await control.rooms.log(room)) await sleep(300);
+    check("starters: group-chat: the group chat says the turn failed", saysFailed(), saysFailed() ? `${((Date.now() - from) / 1000).toFixed(1)} s after the rest` : lines.ok ? lines.value.slice(-2) : lines.error);
     const digest = await api("GET", "/v1/status/bots");
     const mine = digest.bots.find((each: any) => each.slug === bot.slug || each.id === bot.slug);
     check("starters: the status digest says that Bot is failing", mine?.health === "failing", mine);

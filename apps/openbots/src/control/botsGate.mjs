@@ -208,7 +208,7 @@ export function gateSettings(paths, id, { node = runningNode(nodeCommand()) } = 
   const args = [inGate(paths, "hook.cjs"), settingsFile(paths), recordFile(paths), inGate(paths, STATE_FILE), id].map(quote).join(" ");
   // 0 goes on, 2 is the hook's own stop with its words; anything else (no script, no Node, killed) is a stop with ours.
   const command = `n=${quote(node)}; [ -x "$n" ] || n=node; PATH="$PATH:/usr/bin:/bin" NODE_OPTIONS= NODE_PATH= "$n" ${args}; c=$?; [ "$c" = 0 ] && exit 0; [ "$c" = 2 ] || echo ${quote(GATE_FAILED)} >&2; exit 2`;
-  // Claude Code lets a call go on when a hook runs out of its time: the hook's own deadline is 5 s.
+  // Claude Code lets a call go on when a hook runs out of its time: the hook's own deadline is far under it (45 s, DEADLINE_MS).
   const hooks = [{ type: "command", command, timeout: 600 }];
   return { disableAllHooks: false, hooks: { UserPromptSubmit: [{ hooks }], PreToolUse: [{ matcher: "*", hooks }] } };
 }
