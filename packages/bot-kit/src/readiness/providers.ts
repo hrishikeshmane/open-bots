@@ -5,6 +5,7 @@
  */
 import type { BotsProviderStatus } from "@open-bots/t3-adapter/types";
 
+import { CODEX_CANT_START } from "./codex.ts";
 import type { ReadinessCheck, ReadinessReport } from "./reportTypes.ts";
 import type { ReadinessAction } from "./runFailure.ts";
 
@@ -91,7 +92,8 @@ function codexRow(checks: ReadonlyArray<ReadinessCheck>, status: BotsProviderSta
   if (instance.status === "todo") return { ...base, dot: "disabled", headline: "Not set up", detail: null, action: instance.action === "ensure-codex-bots" ? "ensure-codex-bots" : null };
   if (instance.status === "off") return { ...base, dot: "disabled", headline: "Off", detail: instance.summary, action: null };
   if (instance.status === "error") return { ...base, dot: "error", headline: "Needs attention", detail: instance.summary, action: instance.action === "ensure-codex-bots" ? "ensure-codex-bots" : null };
-  if (sandbox?.status === "error") return { ...base, dot: "error", headline: "Needs attention", detail: sandbox.summary, action: "refresh-codex-bots" };
+  // Closed on a phone the line shares its two lines with Re-check: a wrapper that can't start is said by its title.
+  if (sandbox?.status === "error") return { ...base, dot: "error", headline: "Needs attention", detail: sandbox.title === CODEX_CANT_START ? CODEX_CANT_START : sandbox.summary, action: "refresh-codex-bots" };
   if (login?.status === "ok") return { ...base, dot: "ready", headline: `Signed in · ${codexLoginLabel(status ?? {})}`, detail: null, action: null };
   if (login?.status === "error") return { ...base, dot: "warning", headline: "Not signed in", detail: null, action: "refresh-codex-bots" };
   return { ...base, dot: "warning", headline: "Set up", detail: login?.summary ?? null, action: login?.action === "refresh-codex-bots" ? "refresh-codex-bots" : null };

@@ -122,6 +122,7 @@ import { createLockdownRecount, RECOUNT_EVERY_MS } from "./lockdownRecount.mjs";
 import { T3_ALLOWED_TOOLS } from "./botsPolicy.mjs";
 import { createT3Guard, ensureGuardToken, GUARD_SCOPES, guardBearer, MAX_HOOK_INPUT_BYTES, NONCE_HEADER, probeT3Guard, signVerdict, t3GuardInstall } from "./t3Guard/api.mjs";
 import { createGuardRecheck, RECHECK_AFTER_MS } from "./t3Guard/recheck.mjs";
+import { botsSettingsId } from "./botsGate.mjs";
 import { loadPersonaKit } from "../limits/kit.mjs";
 import { refreshAgentsFilesInTurns } from "./personaRefresh.mjs";
 import { assertManagedRoots } from "./config.mjs";
@@ -459,8 +460,11 @@ export async function startControlServer({
    */
   // Another process's ensure (the CLI's) is waited for off this thread; the probes are taken once
   // the lock is free, right before the write (botsSettings.mjs ensureBotsSettingsWhenFree).
+  /** Set once there is a pickup: a write that found the Bots' settings gone has it end their old sessions now, not at its next look. */
+  let sessionsOutdated = () => {};
   const ensure = async (options = {}, { probe } = {}) => {
     let t3GuardProbe;
+    const id = botsSettingsId(paths);
     const result = await ensureBotsSettingsWhenFree(paths, {
       ...options,
       prepare: async () => {
@@ -470,6 +474,7 @@ export async function startControlServer({
       },
     });
     guardRecheck?.after(t3GuardProbe);
+    if (id !== null && id !== botsSettingsId(paths)) sessionsOutdated();
     return result;
   };
   /**
@@ -677,6 +682,7 @@ export async function startControlServer({
           busy: (instanceId) => instanceBusy(rulesAnswerer?.shell?.() ?? null, instanceId),
         });
   pickup?.start();
+  sessionsOutdated = () => void pickup?.tick();
   // Every Bot locked down and Bot folders removed by hand: the same ensure an in-app delete runs, once
   // the folders it counts changed (lockdownRecount.mjs: it looks while locked down only, writes nothing else).
   const recount =

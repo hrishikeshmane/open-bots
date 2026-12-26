@@ -10,6 +10,7 @@
 // Bot's private memory included), every other room's dir and every sibling seat, in every spelling,
 // and a write deny of its ROOM.md (`seatDenyPlan`). A home Bot gets no deny of the rooms root: a read
 // there from a home chat falls outside its working directories and asks (Fable rooms r1, R17 #2).
+// Its shell is kept out by the hidden home on Linux, by name on macOS (botFolderSettings.mjs otherFolderDenies).
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";

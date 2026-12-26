@@ -154,6 +154,10 @@
 //       none) or write the git files at its root (.gitmodules, .gitattributes, .lfsconfig), by git
 //       or by python; on macOS that is Seatbelt refusing paths below the denied `.git` too. Control:
 //       with the bots settings' denies of those paths taken out, some of the same writes land;
+//   (ba) a Bot's shell reads, lists and writes nothing in another Bot's folder (memory, persona,
+//       rules, out/, inbox/) or a group chat's, nor a group chat's Bot in a home Bot's, its sibling's
+//       or another room's, while it works in its own; a look that did not run whole is failed.
+//       Controls (macOS): without the denies its own file names, the same look reads and lists them;
 //   (xc) macOS: a Bot's python3 and git (Apple's xcrun stand-ins) print no "couldn't create cache
 //       file" warning: its shell env file sets xcrun_db in its own temp dir. Control: without that
 //       line they print it (what a Mac shows if Apple drops xcrun_db); (xc-other) another Bot's
@@ -168,6 +172,13 @@
 //       too; control: without them every file reads. A Bot made on a deleted Bot's name gets
 //       nothing of its project dir (the create removes it, or refuses 409 transcripts_kept), and a
 //       folder made outside the create does not load a leftover Claude memory/ (auto-memory off).
+//   (gate) with the instance's launch args (botsGate.mjs) no turn reaches the model while the Bots'
+//       settings are gone, cut, or lack a deny, the guard's hook, the mark's hook or the sandbox, nor while the
+//       gate's own state, hook or marks folder is gone, whatever hooks a Bot folder's own settings turn off or bring; a healthy turn
+//       runs. Controls: without the gate the model is asked
+//       and a command runs outside the sandbox. (gate-own) a Bot cannot bring that about: every card
+//       allowed, neither a command nor a Write, Edit or Read changes or reads `claude-bots/`,
+//       `codex-bots/` or the gate's files, or leaves a mark of its own there (control: without the settings the same command deletes one).
 // macOS: the sandboxed checks run under Seatbelt (sandbox-exec, built in) instead of being skipped;
 // a check of a Linux-only mechanism (bubblewrap's mounts, namespaces, argument limit, the tools dir,
 // 127.0.0.2) is printed N/A with its reason and counted apart; (n) adds the Mac's own network checks
@@ -197,6 +208,7 @@ try {
   await import("./lib/botsOffline/checks/botFiles.mjs");
   await import("./lib/botsOffline/checks/tools.mjs");
   await import("./lib/botsOffline/checks/otherBots.mjs");
+  await import("./lib/botsOffline/checks/botsApart.mjs");
   await import("./lib/botsOffline/checks/secrets.mjs");
   await import("./lib/botsOffline/checks/tempDirs.mjs");
   await import("./lib/botsOffline/checks/shellStart.mjs");
@@ -206,6 +218,7 @@ try {
   await import("./lib/botsOffline/checks/scale.mjs");
   await import("./lib/botsOffline/checks/readOnly.mjs");
   await import("./lib/botsOffline/checks/sizeLimit.mjs");
+  await import("./lib/botsOffline/checks/gate.mjs");
   await import("./lib/botsOffline/checks/placeholders.mjs");
 } finally {
   api.close();

@@ -101,6 +101,79 @@ naming a folder of the person's that sets it, 2.1.352 still ran `/usr/bin/bwrap`
 24.04 runner with Ubuntu's 0.9.0; that variable would also replace the machine's own policy folder).
 Only a root-owned copy ahead of it, or removing the distribution's package, does.
 
+## Without the settings, nothing starts
+
+The sandbox, the denies and the guard are all in one file, `claude-bots/settings.json`. Without it Claude
+Code runs all the same, in no sandbox and with none of our denies. So a check outside that file stops
+every turn while it is missing or doesn't hold (`botsGate.mjs`, "the gate"):
+
+- The `claude-bots` instance's launch args are `--settings "<state>/control/bots-gate/gate.json"`. That
+  file holds two hooks (`UserPromptSubmit`, and `PreToolUse` on `*`) that run `hook.cjs` beside it.
+- The hook lets a call go on only when `settings.json` holds every rule on the launcher's own record of its
+  last write (`bots-settings.state.json`, `managed`), is in the folder it was written to, and is the one
+  the session started with (`state.json`'s id). It asks the launcher nothing. Its own failure is a stop.
+- A file that is right says nothing about what an open session holds. `claude-bots` renamed away for two
+  seconds and back is the same folder with the same file, and a chat open meanwhile then ran with no rule
+  and no sandbox, for good (2.1.335). So `settings.json` carries a hook too, on the same two events: it
+  leaves the call's input as a mark in `bots-gate/marks`. Claude Code runs it only while the session holds
+  those settings, and starts it beside the gate's. The gate waits for a mark with exactly the bytes it was
+  given itself (they name the session and the call), up to 22 seconds, takes it away, and lets the call go
+  on. No mark is a stop, and a note (`lapsed`) that has the next look take a new id. A mark is asked for
+  only when the launcher's record says the settings leave them (`gateMark`), so an older OpenBots put back
+  runs as before; the start of a newer one adds the hook before the server is up.
+- The mark names the version of the settings its session holds: a digest of all of them but that hook,
+  which carries it. A session can lose sight of the file and keep its rules (the folder moved for 50 ms: it
+  never saw a later write), and is stopped by its old version. A version the launcher replaced stays good for
+  6 seconds from the write that replaced it, for calls of sessions that haven't read the new one yet.
+  The version about to be written goes into `state.json` before the settings, the record after them, so a
+  launcher that ends in between stops no session.
+- Another hand's edit keeps the hook and its version. Claude Code reads a changed file again after about a
+  second (1.9 s at most in what was measured; 0.4 to 0.6 s of it after its own `ConfigChange` hooks, which
+  is why those can't say what a session holds). So a call waits until the file has been still for 6
+  seconds, and is stopped when that takes over 15. The launcher's own writes need no wait. A session that has
+  lost sight of the file misses a hand edit until the pickup's next look (30 s) takes it into the version.
+- An edit that drops a deny, the sandbox, one of its paths or hosts, or a hook of ours stops the next call and
+  is never taken in as a version.
+- An edit that takes away what makes a Bot ask stops the next call too: one of our ask rules gone, a
+  connector or computer allow that isn't ours, auto mode no longer off (`cardsHold`). An ask rule gone and the
+  send allowed together would run it with no card. An ensure restores exactly these, so the pickup's next
+  look does it by itself, with a new id. A connector just granted is never taken for another hand's: the
+  version about to be written is in `state.json` before the settings.
+- What else of ours an edit changes (the default mode, the MCP allowlist, a shell variable) is in force
+  until that look puts it back. The default mode has no effect: the server names each session's mode. What a person adds
+  stays theirs, `sandbox.excludedCommands` too: `policy.escapes` names it.
+- A Bot folder's own `.claude/settings.json` or `settings.local.json` can't turn the gate off: its
+  `disableAllHooks` loses to the one in the launch args, and a hook there that answers "allow" doesn't lift
+  the gate's stop (`verify:bots-offline` (gate), with a control).
+- Limit: while our settings hold, such an "allow" hook does run calls with no card: a file written outside
+  the Bot's folder where no rule names the path, a write inside it, a command in the sandbox. An ask rule
+  still asks, and a deny and the sandbox still hold. It is a person's own hook: a Bot can't write its own
+  `.claude`, and a bundle can't carry one. A skill's hook counts once a person typed it, a helper's while it
+  runs in a trusted folder. Not tried: a plugin a person turned on, hooks added to the shared settings.
+- An ensure that finds the settings as it would write them leaves the file alone. A vendor's `claude` may
+  lay it out again at each start; the two would take turns otherwise.
+- The folder is known by its inode and the time it was made. Whether the disk keeps that time is tried
+  when the folder is recorded (its mode set to what it is, which moves the other time); where it doesn't,
+  a file made in the folder then stands for it. On ext4 a folder deleted and made again at once mostly has
+  the old inode.
+- Settings written again reach new sessions only. So an ensure that finds none that hold takes a new id,
+  which is also the instance variable `OPEN_BOTS_SETTINGS_ID`: the pickup rewrites the instance, the
+  server ends the old sessions, and the next message in a chat starts one with the settings. That write waits
+  for a reply that is being written, a minute at most: the new id already stops each further call of it.
+- The pickup (every 30 seconds) writes the settings when they are missing or no longer ask as above. One that
+  lost a deny, the sandbox or a hook is left alone, the Bots stay stopped, and Set up writes it.
+- The server records such a turn as completed, with a notice. `t3-adapter` `gateStop.ts` reads it as the
+  failed run it is.
+- Codex Bots: `-c default_permissions="openbots"` in the launch args. A `config.toml` without that profile
+  starts no session.
+
+It costs about 100 ms a tool call (median, most of it Node starting), measured with a stub model at one and
+three chats.
+
+What stays open: the settings taken away between a call's check and the call itself. Claude Code takes
+about a second to let settings go, and the call starts within milliseconds of its check. A command that
+waited on a card while they went doesn't run: it was to run in the sandbox, and there is none.
+
 ## Codex Bots
 
 Codex (0.166.0, measured, and its public source) runs the first `bwrap` on its PATH, whoever owns it,
@@ -266,6 +339,30 @@ writes one: past the limit every Bot gets the lock-down (no tools, the sandbox s
 a new Bot is refused sooner, at 400 Bots or when the Bots' settings would pass 1.75 MiB. What
 grows them is each Bot folder's root files, listed by path because the Linux sandbox skips glob
 entries. Details and proof: [bots.md](bots.md) "How many Bots".
+
+## Other Bots' folders on a Mac
+
+Seatbelt lets the hidden home win over a Bot's own folder, so on macOS the bots settings re-allow the
+projects dir, the rooms root and the Bots' temp root by name. That opens every Bot's folder to every
+Bot's shell, and only a deny *below* the allow holds there (an equal path loses to it). So each home
+Bot's own `.claude/settings.json` denies its sandbox every other entry of the projects dir and the
+rooms root by its resolved path (`control/botFolderSettings.mjs` `otherFolderDenies`); a group
+chat's seat has its own list (`control/roomSeats.mjs` `seatDenyPlan`). None on Linux, whose files
+`apps/openbots/test/linuxRulesSame.test.mjs` holds byte for byte.
+
+- **Measured** (macOS 15 and 26 on Apple silicon, macOS 15 on Intel, Claude Code 2.1.352): without
+  them a home Bot's shell read and listed other Bots' folders and seats; writes were refused already.
+- **Still open:** the roots themselves list, so a shell sees the names of Bots and group chats. An
+  allow of the roots' children only (`<root>/*`), or one only in the Bot's own file, broke the Bot's
+  own folder. The denies stand in the Bot's own file: without that file they are gone.
+- **Size.** The profile is one argument of `sandbox-exec`, and macOS takes about 1 MB of arguments
+  and environment. With 300 Bots and 200 seats on short paths it was 682 KB for a home Bot (612 KB
+  without the denies) and 730 KB for a seat. Every path is in it several times, so long folder paths
+  reach the limit with fewer Bots. These denies have a bound of their own
+  (`MAX_OTHER_FOLDER_PROFILE_BYTES`, then the folder's lock-down); past macOS's limit every command
+  fails with E2BIG and none runs unsandboxed.
+
+Proof: `verify:bots-offline` (ba), with its controls on a Mac; `apps/openbots/test/macBotsApart.test.mjs`.
 
 ## A Bot folder's `.git`
 

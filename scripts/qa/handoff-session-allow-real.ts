@@ -17,7 +17,6 @@
 //   node scripts/qa/handoff-session-allow-real.ts [--provider claude|codex|both] [--t3-port 4895 --control-port 4896] [--dry-run] [--keep]
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -32,6 +31,7 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { checkApprovalDecision } from "../../packages/t3-adapter/src/thread.ts";
 import type { ChatPendingApproval, ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 import { removeState } from "./removeState.mjs";
+import { devRoot } from "../lib/ownHome.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -48,12 +48,12 @@ for (const port of [values["t3-port"], values["control-port"]]) {
 }
 const providers = values.provider === "both" ? ["claude", "codex"] : [values.provider!];
 const maxTurns = Number(process.env.OPEN_BOTS_QA_MAX_TURNS ?? 6);
-const scratchRoot = path.join(os.homedir(), "opne-bots-dev", "scratch");
+const scratchRoot = path.join(devRoot(), "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "handoff-real-")));
 fs.chmodSync(scratch, 0o700);
 // The sandbox tools (bwrap, socat and their manifest) from the dev install: the sandbox is required (rules-e2e does the same).
-const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
+const devTools = path.join(devRoot(), "tools");
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
 const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 delete env.OPEN_BOTS_T3_HOME;
