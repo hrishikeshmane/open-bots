@@ -1491,7 +1491,8 @@ are disabled in dev (Codex would also run thread-title generation).
   `$HOME` alone gives "A default keychain could not be found", with the link `security
   find-generic-password` reads and `add-generic-password -U` writes the login keychain), and the bots
   settings re-allow the Bot roots inside the denied home (Seatbelt lets the home deny win over the
-  session's working dir, unlike bubblewrap). `OPEN_BOTS_DEDICATED_HOME=0` turns it off.
+  session's working dir, unlike bubblewrap; each folder's own file denies it the other Bots' folders by
+  name, docs/dev/sandbox.md "Other Bots' folders on a Mac"). `OPEN_BOTS_DEDICATED_HOME=0` turns it off.
   `GET /v1/bots-provider` `serverHome: { path, dedicated }`; readiness adds an info line when T3 uses
   the user's own `HOME`.
 - **What it needs, by env only** (sandbox.mjs `homePointers`, part of the managed instance
