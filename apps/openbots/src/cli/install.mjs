@@ -32,17 +32,21 @@ export function runningVersion(cli) {
 }
 
 /**
- * Runs `restart()`; the pid of something that ran before and still runs after it, else null: the
- * supervisor, its server, or any of the group that supervisor led which the restart left on record
- * (what a new version's own start left has another leader, and isn't what ran before).
+ * Runs `restart()`; the pid of something that ran before and still runs after it, else null. Before:
+ * the supervisor, its server and what an earlier stop left on record, each by its pid and start; and
+ * the rest of the group that supervisor led, which the restart may leave on record. Anything else on
+ * record after it is what the restart itself started: with nothing running before (a rollback from a
+ * version that stopped all its own), all of it is.
  */
 export async function stillRunsAfter(cli, restart) {
-  const supervisor = ourProcess(readPid(cli), path.join(cli.layout.runDir, "supervisor.json"));
+  const { runDir } = cli.layout;
+  const supervisor = ourProcess(readPid(cli), path.join(runDir, "supervisor.json"));
   const server = orphanedT3(cli);
+  const before = [supervisor, server, ...stillLeft(runDir)].filter((seen) => seen !== null);
   const leader = supervisor?.pid ?? server?.leader ?? null;
   await restart();
-  const recorded = [orphanedT3(cli), ...stillLeft(cli.layout.runDir)].filter((seen) => seen !== null && (leader === null || seen.pgid === leader));
-  return [supervisor, server, ...recorded].find((seen) => seen !== null && isRecorded(lookAt(seen.pid), seen.start))?.pid ?? null;
+  const group = leader === null ? [] : [orphanedT3(cli), ...stillLeft(runDir)].filter((seen) => seen?.pgid === leader);
+  return [...before, ...group].find((seen) => isRecorded(lookAt(seen.pid), seen.start))?.pid ?? null;
 }
 
 export async function runInstall(cli, command) {
