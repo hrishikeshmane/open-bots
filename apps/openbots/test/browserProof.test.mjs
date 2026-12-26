@@ -129,6 +129,15 @@ describe("a page asks who holds the server's port, and gets an answer only its o
     assert.equal(await ask(mine.token, { since: { nonce, mark: crypto.randomBytes(32).toString("base64url") } }), "yes");
     assert.equal(await ask(other.token, { origin: OTHER_WEB, since: first.since }), "yes");
     assert.equal(await ask(browsers.issue({ agent: "Firefox/140 Linux", origin: WEB }).token, { since: first.since }), "yes");
+    // Nor is another mark's: a program between them that puts one it asked for itself in this question's place.
+    run = "run 2";
+    const own = await raw({ id: mine.id, nonce: NONCE });
+    const relay = async (url, init) => fetch(url, { ...init, body: JSON.stringify({ ...JSON.parse(init.body), since: { nonce: NONCE, mark: own.body.mark } }), headers: { ...init.headers, origin: WEB } });
+    assert.equal(await ask(mine.token, { since: first.since, answer: relay }), "unproved");
+    assert.equal(await ask(mine.token, { answer: relay }), "unproved");
+    // Nor can it hand back another mark than the launcher gave.
+    assert.equal(await ask(mine.token, { answer: async (url, init) => new Response(JSON.stringify({ ...(await (await fetch(url, { ...init, headers: { ...init.headers, origin: WEB } })).json()), mark: own.body.mark })) }), "unproved");
+    run = "run 1";
     for (const since of [{ nonce }, { nonce, mark: "short" }, null, "x"]) assert.equal((await raw({ id: mine.id, nonce: NONCE, since })).status, 400, JSON.stringify(since));
   });
 
@@ -152,10 +161,11 @@ describe("a page asks who holds the server's port, and gets an answer only its o
 
   it("the stored hash is not itself the key, and each answer has a proof of its own", async () => {
     holds = "no";
-    const { proof } = (await raw({ id: mine.id, nonce: NONCE })).body;
+    const { proof, mark, ...rest } = (await raw({ id: mine.id, nonce: NONCE })).body;
+    assert.deepEqual(rest, {}, "no time of the launcher's own: a page goes by its own clock alone");
     holds = "yes";
     const hash = crypto.createHash("sha256").update(mine.token.split(".")[1]).digest();
-    const fields = { origin: WEB, id: mine.id, launcherPort: port, serverPort: SERVER_PORT, nonce: NONCE };
+    const fields = { origin: WEB, id: mine.id, launcherPort: port, serverPort: SERVER_PORT, nonce: NONCE, mark };
     assert.equal(proof, proofOf(proofKey(hash), { ...fields, answer: "no" }));
     for (const answer of ANSWERS.filter((entry) => entry !== "no")) assert.notEqual(proof, proofOf(proofKey(hash), { ...fields, answer }));
     for (const answer of ANSWERS) assert.notEqual(proof, proofOf(hash, { ...fields, answer }));

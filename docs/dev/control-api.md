@@ -78,8 +78,9 @@ local request, JSON, from an allowed Origin; a phone's gets 403 `local_only`, on
 
 - **The key** is HKDF-SHA256 (no salt, info `openbots-browser-proof/v1`) of the SHA-256 of the
   browser's own secret, which both sides have. The stored hash is never itself a key.
-- **The proof** is base64url HMAC-SHA256 over seven lines: that label, the Origin, the id, the
-  launcher's port, the server's port, the nonce and the answer. The answer is not sent beside it: the
+- **The proof** is base64url HMAC-SHA256 over ten lines: that label, the Origin, the id, the
+  launcher's port, the server's port, the nonce, the nonce and the mark of the `since` it answers (empty
+  without one), the `mark` it gives, and the answer. The answer is not sent beside it: the
   page tries each of `yes`, `still` (below), `no` (nobody holds the port: the server is down or starting), `taken`
   (another program does) and `ended` (this browser was signed out). A proof that fits none is no yes.
 - **`mark` and `since`:** `mark` stands for the server process that runs now, as an HMAC with a key of

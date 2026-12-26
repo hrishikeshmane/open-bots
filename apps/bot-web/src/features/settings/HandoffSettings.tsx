@@ -9,6 +9,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@op
 import { useEffect, useMemo, useState } from "react";
 
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
+import { useLauncherBack } from "../../connection/launcherGate";
 import { saveHandoffSettings, useHandoffSettings } from "../../lib/handoffs";
 import { Fold, Folds, Row, SELECT, Section, SwitchRow } from "./rows";
 
@@ -26,6 +27,7 @@ export function HandoffSettings() {
   // The roster's Turn back on (or a Stop) changes the shared switch: this shows it at once.
   const settings = useHandoffSettings() ?? read;
   const [error, setError] = useState<string | null>(null);
+  const back = useLauncherBack(settings === null && error !== null);
   const [ledgerWarning, setLedgerWarning] = useState<string | null>(null);
   useEffect(() => {
     if (control === null) return;
@@ -35,12 +37,13 @@ export function HandoffSettings() {
       if (result.ok) {
         setSettings(result.value.settings);
         setLedgerWarning(result.value.ledgerWarning);
+        setError(null);
       } else setError(result.error);
     });
     return () => {
       live = false;
     };
-  }, [control]);
+  }, [control, back]);
   if (control === null) return null;
   const save = async (patch: { readonly paused?: boolean; readonly caps?: Partial<Settings["caps"]> }) => {
     const result = await saveHandoffSettings(patch);

@@ -14,7 +14,9 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
-/** How long a command waits. Once a try has failed it is counted from the connection's start, so while a server is down each press says so soon. */
+import { onLiveClock } from "./askingClock.ts";
+
+/** How long a command waits, whatever is asked meanwhile. Once a try has failed it is counted from the connection's start, so while a server is down each press says so soon. */
 export const FIRST_CONNECTION_MS = 15_000;
 
 /** No session yet, and a try is under way or comes next. T3 counts sessions from 1: a try carries the number it would get. */
@@ -50,7 +52,7 @@ export const layerFirstConnection = Layer.effect(
       );
     });
     const run: EnvironmentRegistry.EnvironmentRegistry["Service"]["run"] = Effect.fnUntraced(function* <A, E, R>(environmentId: EnvironmentId, effect: Effect.Effect<A, E, R>) {
-      return yield* registry.run(environmentId, Effect.andThen(connected(environmentId), effect));
+      return yield* registry.run(environmentId, Effect.andThen(onLiveClock(connected(environmentId)), effect));
     });
     return EnvironmentRegistry.EnvironmentRegistry.of({ ...registry, run });
   }),

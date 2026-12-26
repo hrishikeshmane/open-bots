@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { heldGrant } from "./editGrant.ts";
-import { HELD_ASK_MS, HeldEdits, heldEditText, type AllowEditAsk } from "./heldEdits.ts";
+import { HELD_ASK_MS, HeldEdits, heldEditText, NO_WORD_MS, type AllowEditAsk } from "./heldEdits.ts";
 import { CLAUDE_SESSION_WIDE } from "./policy.ts";
 import { makeAnswerCard, redirectPlan } from "./thread.ts";
 import type { AllowEditAnswer, ApprovalDecision, HeldEdit } from "./types.ts";
@@ -80,6 +80,35 @@ describe("a person's Allow of an edit, held at the launcher", () => {
     expect(asks.length).toBe(3);
     // Heard in between, the count starts again.
     expect((await edits.allow("k", asked, launcher({ state: "unknown" }, { state: "unknown" }, RUNS, { state: "unknown" }, { state: "unknown" }, SENT).send)).kind).toBe("sent");
+  });
+
+  it("no word from the launcher for half a minute ends the press: it hangs up, the card says so, and nothing is asked later", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const edits = held();
+      const quiet = launcher();
+      const outcome = edits.allow("k", asked, quiet.send);
+      await vi.advanceTimersByTimeAsync(NO_WORD_MS - 1);
+      expect(quiet.asks[0]!.signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await outcome).toEqual({ kind: "not-sent", note: { kind: "unsure" } });
+      expect([edits.note("k")?.kind, quiet.asks.length, quiet.asks[0]!.signal.aborted]).toEqual(["unsure", 1, true]);
+      // Lost answers that take long each are held to the same time, by the clock.
+      const asks: Array<number> = [];
+      const slow = edits.allow("k", asked, async () => (asks.push(Date.now()), vi.setSystemTime(Date.now() + NO_WORD_MS), { state: "unknown" }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await slow).toEqual({ kind: "not-sent", note: { kind: "unsure" } });
+      expect(asks).toHaveLength(1);
+      // A wait the launcher speaks of goes on.
+      const told = launcher();
+      const waits = edits.allow("k", asked, (ask) => (told.asks.length > 0 ? told.send(ask) : (told.asks.push(ask), new Promise((resolve) => setTimeout(() => resolve(RUNS), 20_000)))));
+      await vi.advanceTimersByTimeAsync(20_000 + NO_WORD_MS - 1_000);
+      expect(edits.note("k")?.kind).toBe("waiting");
+      edits.takeBack("k");
+      expect(await waits).toEqual({ kind: "taken-back" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a card that is gone was answered elsewhere; after a lost answer it may have been this one", async () => {

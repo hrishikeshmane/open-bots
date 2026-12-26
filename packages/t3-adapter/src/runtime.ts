@@ -42,6 +42,7 @@ import { Atom } from "effect/reactivity";
 import * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
 
+import { makeQuestionsOut, type QuestionsOut } from "./askingClock.ts";
 import { makeServerGate, openGate, type AskFirst, type ServerGate } from "./askFirst.ts";
 import { layerFirstConnection } from "./firstConnection.ts";
 import { layerWithStorage, type KeyValueStorage } from "./storage.ts";
@@ -102,12 +103,12 @@ function openSocket(url: string, protocols?: string | Array<string>): WebSocket 
   return socket;
 }
 
-function gateOf(host: T3Host): ServerGate {
+function gateOf(host: T3Host, questions: QuestionsOut): ServerGate {
   const doFetch: typeof globalThis.fetch = host.fetch ?? ((input, init) => globalThis.fetch(input, init));
-  return host.askFirst === undefined ? openGate({ fetch: doFetch, openSocket }) : makeServerGate({ askFirst: host.askFirst, fetch: doFetch, openSocket });
+  return host.askFirst === undefined ? openGate({ fetch: doFetch, openSocket }) : makeServerGate({ askFirst: host.askFirst, fetch: doFetch, openSocket, during: questions.during });
 }
 
-function hostLayer(host: T3Host, gate: ServerGate) {
+function hostLayer(host: T3Host, gate: ServerGate, questions: QuestionsOut) {
   const layerHttpClient = layerRemoteHttpClient(gate.fetch);
 
   /**
@@ -241,6 +242,7 @@ function hostLayer(host: T3Host, gate: ServerGate) {
     Layer.provideMerge(layerFirstConnection),
     Layer.provideMerge(Connection.layerWithOptions({ usageLimitSources: true })),
     Layer.provideMerge(Layer.mergeAll(layerTransport, layerPlatform, layerCrypto)),
+    Layer.provideMerge(questions.layer),
   );
 }
 
@@ -253,8 +255,9 @@ function hostLayer(host: T3Host, gate: ServerGate) {
  * client-runtime atoms, which area modules map to plain types.
  */
 export function makeT3Runtime(host: T3Host) {
-  const gate = gateOf(host);
-  const atomRuntime = Atom.runtime(hostLayer(host, gate));
+  const questions = makeQuestionsOut();
+  const gate = gateOf(host, questions);
+  const atomRuntime = Atom.runtime(hostLayer(host, gate, questions));
   const catalog = createEnvironmentCatalogAtoms(atomRuntime);
   const shell = createEnvironmentShellAtoms(atomRuntime);
   // The shell keeps only the newest settled chats (#24723): these read the older ones in pages.

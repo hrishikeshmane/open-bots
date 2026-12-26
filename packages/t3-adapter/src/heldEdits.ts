@@ -15,6 +15,8 @@ export const HELD_ASK_MS = 2_000;
 /** Lost answers in a row before the card says it isn't known. Asking again is safe: the launcher sends once per card. */
 const LOST_MAX = 3;
 const PAUSE_MS = 250;
+/** Without a word from the launcher for this long a press is over: it hangs up, and the card says it isn't known. */
+export const NO_WORD_MS = 30_000;
 
 export interface AllowEditAsk {
   readonly bot: string;
@@ -139,6 +141,14 @@ export class HeldEdits {
     this.say(key, null);
     const signal = press.hangUp.signal;
     const hungUp = new Promise<null>((resolve) => signal.addEventListener("abort", () => resolve(null), { once: true }));
+    let heard = Date.now();
+    let noWord: ReturnType<typeof setTimeout> | undefined;
+    const waitForWord = () => {
+      heard = Date.now();
+      clearTimeout(noWord);
+      noWord = setTimeout(() => press.hangUp.abort(), NO_WORD_MS);
+    };
+    waitForWord();
     let lost = 0;
     // The first ask doesn't wait, so what is in the way is said at once.
     let waitMs = 0;
@@ -149,10 +159,13 @@ export class HeldEdits {
     try {
       for (;;) {
         const from = Date.now();
+        // By the clock, not the timer: that one comes late in a hidden tab, or after the computer slept.
+        if (press.how === null && from - heard >= NO_WORD_MS) return settle({ kind: "not-sent", note: { kind: "unsure" } });
         const answer = await Promise.race([hungUp, send({ ...ask, waitMs, signal }).catch((): AllowEditAnswer => ({ state: "unknown" }))]);
         // Sent in the very moment it was taken back: said as it is.
         if (answer?.state === "sent") return settle({ kind: "sent", session: answer.session });
-        if (answer === null || press.how !== null) return { kind: press.how ?? "taken-back" };
+        if (answer === null && press.how === null) return settle({ kind: "not-sent", note: { kind: "unsure" } });
+        if (answer === null || press.how !== null) return { kind: press.how! };
         if (answer.state === "unknown") {
           lost += 1;
           if (lost >= LOST_MAX) return settle({ kind: "not-sent", note: { kind: "unsure" } });
@@ -162,6 +175,7 @@ export class HeldEdits {
         switch (answer.state) {
           case "waiting":
             lost = 0;
+            waitForWord();
             this.say(key, { kind: "waiting", command: answer.command?.command ?? null, threadId: answer.command?.threadId ?? null });
             // The launcher waits, not this page: a hidden tab's timers run once a minute.
             if (waitMs > 0 && Date.now() - from < PAUSE_MS) await Promise.race([hungUp, this.sleep(PAUSE_MS)]);
@@ -180,6 +194,7 @@ export class HeldEdits {
         }
       }
     } finally {
+      clearTimeout(noWord);
       if (this.presses.get(key) === press) this.presses.delete(key);
     }
   }
