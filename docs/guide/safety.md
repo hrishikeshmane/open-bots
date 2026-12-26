@@ -119,6 +119,13 @@ and how to check each claim yourself.
 - **Handoffs carry nothing but text and files.** The Bot that receives a handoff runs with its own
   folder, apps and approvals. Its cards for that handoff offer only Allow once and Deny, no saved rule
   answers them, and its answer waits for you before it goes back. See [Handoffs](handoffs.md).
+- **A Bot's commands stay out of the other Bots' folders.** On Linux and on a Mac, a command a Claude
+  Bot runs can't read, list or change anything in another Bot's folder or a group chat's. On Linux
+  the sandbox hides your whole home folder and gives back only the Bot's own. On a Mac each other
+  folder is denied by name, which leaves two differences:
+  - A command can still see the names of your Bots and group chats, not what is in them.
+  - The list of names has a limit, and long folder paths reach it sooner. Past it the Bot's commands
+    don't run, or the Bot can't use any tool, until you delete Bots or group chats you no longer use.
 - **Bots in a group chat keep apart.** In a group chat each Bot works in a folder of its own. It can't read the
   other Bots' files, other group chats or your private memory (`USER.md`, `MEMORY.md`), and it has no
   apps there. See [Group chats](rooms.md).

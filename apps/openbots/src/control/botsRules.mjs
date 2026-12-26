@@ -379,7 +379,11 @@ export function managedRules(
   // macOS: Seatbelt lets the user-home denyRead win over a Bot session's working dir (measured on
   // 2.1.319: `cat` of a file in the Bot folder "Operation not permitted"), where bubblewrap binds
   // it back. So the Bot folders' roots and the Bots temp root are re-allowed by name; the denies
-  // inside them (persona files, .openbots-tmp) still hold there (measured).
+  // inside them (persona files, .openbots-tmp) still hold there (measured). That opens every Bot's
+  // folder to every Bot's shell, so each folder's own file denies it the others by name
+  // (botFolderSettings.mjs otherFolderDenies, roomSeats.mjs seatDenyPlan). Not narrower here: an
+  // allow only in the Bot's own file, or of the roots' children (`<root>/*`), broke the Bot's own
+  // folder ("Operation not permitted", measured on Claude Code 2.1.352).
   if (userHome.length > 0 && (paths.platform ?? process.platform) === "darwin") {
     readAllowed.push(...[paths.projectsDir, paths.roomsDir, paths.botTmpDir].filter((dir) => typeof dir === "string").flatMap(homeSpellings));
   }

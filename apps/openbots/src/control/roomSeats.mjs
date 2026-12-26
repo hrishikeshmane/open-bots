@@ -10,12 +10,14 @@
 // Bot's private memory included), every other room's dir and every sibling seat, in every spelling,
 // and a write deny of its ROOM.md (`seatDenyPlan`). A home Bot gets no deny of the rooms root: a read
 // there from a home chat falls outside its working directories and asks (Fable rooms r1, R17 #2).
+// Its shell is kept out by the hidden home on Linux, by name on macOS (botFolderSettings.mjs otherFolderDenies).
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { canonicalPath } from "../paths.mjs";
 import { botFolderTempDirs } from "./botTempDirs.mjs";
+import { folderIsFresh } from "./freshFolders.mjs";
 import { assertSegment, ensureRoot, readManaged, removeManaged, resolveManaged, writeManaged } from "./fsguard.mjs";
 
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
@@ -295,6 +297,7 @@ export function strangersIn(paths, room) {
 
 /** Removes a seat's folder (fsguard, never through a link). */
 export function removeSeatFolder(paths, room, bot) {
+  folderIsFresh(seatFolder(paths, room, bot));
   return removeManaged(paths.roomsDir, [room, bot], { recursive: true });
 }
 
