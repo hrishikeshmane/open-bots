@@ -24,11 +24,11 @@ import { scratchDir } from "./scratch.mjs";
 const ENV = { PATH: "/usr/bin:/bin" };
 const nap = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Two Bots and a group chat's Bot, ensured, and a watch on them; `offline`: a watch that never tells. */
-async function machine({ offline = false, clock = null, bots = ["alpha", "beta"], ...options } = {}) {
+/** Two Bots and a group chat's Bot, ensured, and a watch on them; `offline`: a watch that never tells; `platform`: whose rules are written. */
+async function machine({ offline = false, platform = process.platform, clock = null, bots = ["alpha", "beta"], ...options } = {}) {
   const root = fs.realpathSync(scratchDir("openbots-folder-watch-"));
   const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(root, "dev") } });
-  const paths = controlPaths(layout, { home: root, env: {} });
+  const paths = { ...controlPaths(layout, { home: root, env: {} }), platform };
   const folder = (slug) => path.join(layout.projectsDir, slug);
   for (const slug of bots) {
     fs.mkdirSync(folder(slug), { recursive: true });
@@ -305,6 +305,78 @@ describe("through the launcher's look, with the Bots' gate: one write a look, an
   });
 });
 
+describe("a person's own entry added to a file is no loss", () => {
+  for (const platform of ["linux", "darwin"]) {
+    for (const who of ["alpha", "seat"]) {
+      it(`${who === "seat" ? "a group chat Bot's" : "a home Bot's"} file, ${platform}`, async () => {
+        const host = await machine({ platform });
+        try {
+          const value = JSON.parse(fs.readFileSync(host.file(host[who]), "utf8"));
+          value.permissions.deny.push("WebSearch");
+          fs.writeFileSync(host.file(host[who]), JSON.stringify(value));
+          await nap(20);
+          await host.look();
+          assert.equal(host.calls.ensures, 0);
+        } finally {
+          host.watch.stop();
+        }
+      });
+    }
+  }
+});
+
+describe("on a Mac the denies of the other Bots' and group chats' folders are ours too", () => {
+  const change = (host, at, edit) => {
+    const value = JSON.parse(fs.readFileSync(host.file(at), "utf8"));
+    edit(value.sandbox.filesystem);
+    fs.writeFileSync(host.file(at), JSON.stringify(value, null, 2));
+  };
+  const denied = (host, at) => JSON.parse(fs.readFileSync(host.file(at), "utf8")).sandbox.filesystem.denyRead;
+
+  for (const [who, at, lost] of [
+    ["a home Bot's deny of another Bot's folder", (host) => host.alpha, (host) => host.beta],
+    ["a home Bot's deny of a group chat", (host) => host.alpha, (host) => path.dirname(host.seat)],
+    ["a group chat Bot's deny of the Bots' folders", (host) => host.seat, (host) => path.dirname(host.alpha)],
+  ]) {
+    it(`${who}, taken out, is written again, once, and ends no chat`, async () => {
+      const host = await machine({ platform: "darwin" });
+      try {
+        const [folder, entry] = [at(host), lost(host)];
+        assert.ok(denied(host, folder).includes(entry), "control: it is there");
+        change(host, folder, (filesystem) => { filesystem.denyRead = filesystem.denyRead.filter((each) => each !== entry); });
+        await nap(20);
+        await host.look();
+        assert.deepEqual([host.calls.ensures, host.calls.ends], [1, 0]);
+        assert.ok(denied(host, folder).includes(entry));
+        await host.look();
+        assert.equal(host.calls.ensures, 1, "once");
+      } finally {
+        host.watch.stop();
+      }
+    });
+  }
+
+  it("a person's own deny deeper inside a Bot's folder is theirs: added, kept by a write and taken out again, it is no loss", async () => {
+    const host = await machine({ platform: "darwin" });
+    try {
+      const theirs = path.join(host.beta, "private");
+      change(host, host.alpha, (filesystem) => { filesystem.denyRead.push(theirs); });
+      await nap(20);
+      await host.look();
+      assert.equal(host.calls.ensures, 0, "added");
+      await host.ensure();
+      assert.ok(denied(host, host.alpha).includes(theirs), "kept");
+      const written = host.calls.ensures;
+      change(host, host.alpha, (filesystem) => { filesystem.denyRead = filesystem.denyRead.filter((each) => each !== theirs); });
+      await nap(20);
+      await host.look();
+      assert.deepEqual([host.calls.ensures - written, host.calls.ends], [0, 0], "taken out");
+    } finally {
+      host.watch.stop();
+    }
+  });
+});
+
 describe("a .claude that was moved ends the open chats", () => {
   for (const offline of [false, true]) {
     for (const [name, move] of MOVES) {
@@ -479,10 +551,11 @@ describe("something that keeps moving a folder doesn't keep ending everybody's c
 });
 
 describe("the launcher's own work ends no chat", () => {
-  for (const offline of [false, true]) {
-    it(`an ensure, a new Bot, one deleted and made again, a group chat made, removed and made again${offline ? ", with no watch" : ""}`, async () => {
-      const host = await machine({ offline });
+  for (const [offline, platform] of [[false], [true], [false, "darwin"], [true, "darwin"]]) {
+    it(`an ensure, a new Bot, one deleted and made again, a group chat made, removed and made again${offline ? ", with no watch" : ""}${platform ? ", on a Mac, where each changes every other Bot's file" : ""}`, async () => {
+      const host = await machine({ offline, platform });
       try {
+        const files = () => [host.alpha, host.beta].map((at) => fs.readFileSync(host.file(at), "utf8")).join();
         const step = async (name, act) => {
           await act();
           await nap(20);
@@ -491,8 +564,10 @@ describe("the launcher's own work ends no chat", () => {
         };
         const seat = path.join(host.paths.roomsDir, "later", "beta");
         await step("an ensure", host.ensure);
+        const before = files();
         await step("a new Bot, looked at before its ensure", () => createBotFolder(host.paths, "gamma"));
         await step("its ensure", host.ensure);
+        if (platform) assert.ok(!before.includes('/gamma"') && files().split('/gamma"').length === 3, "both the others' files name it now");
         await step("a Bot deleted", () => removeBotFolder(host.paths, "gamma"));
         await step("the same name again", () => createBotFolder(host.paths, "gamma"));
         await step("deleted and made between two looks", () => { removeBotFolder(host.paths, "gamma"); createBotFolder(host.paths, "gamma"); });
@@ -502,6 +577,9 @@ describe("the launcher's own work ends no chat", () => {
         await step("made again", async () => { fs.mkdirSync(seat, { recursive: true }); await host.ensure(); });
         await step("removed and made between two looks", async () => { removeSeatFolder(host.paths, "later", "beta"); fs.mkdirSync(seat, { recursive: true }); await host.ensure(); });
         assert.ok(keepsOut(host, seat, host.alpha));
+        const wrote = host.calls.ensures;
+        await host.look();
+        assert.equal(host.calls.ensures, wrote, "and nothing is left to put right");
       } finally {
         host.watch.stop();
       }

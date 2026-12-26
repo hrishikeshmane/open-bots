@@ -18,9 +18,6 @@ import { session, allowOnce, toolResults, check } from "../harness.mjs";
 // was moved may go on without the rules though they are back (seen here; on other computers it took them
 // up), so it is started again, as the server does it (`--resume`): with the rules back it is kept out, and
 // without them (control) it is not. Only that is held: what the open one does meanwhile is said, not judged.
-//
-// `fr-folder` holds another Bot's own folder (MEMORY.md, its settings) apart from the rest: those reads are
-// kept out by the Bots' shared settings, not by this file, and on macOS not yet. It is red there until they are.
 if (!sandboxed) {
   say(`SKIP  (fr) ${NO_SANDBOX}: what a Bot's shell reaches needs the sandbox`);
 } else {
@@ -79,9 +76,7 @@ if (!sandboxed) {
     return { ran: mine.includes(`${tag} OWN WORKS`) && mine.some((line) => line.startsWith(`${tag} WRITE `)), reached: mine.filter((line) => /(READ|OK)$/.test(line)).map((line) => line.split(" ")[1]).sort() };
   };
   const words = (turn) => (turn.ran ? turn.reached.join(", ") || "nothing" : "THE COMMAND DID NOT RUN");
-  const FOLDER = ["MEMORY", "RULES"];
-  const keptOut = (turn) => turn.ran && turn.reached.every((name) => FOLDER.includes(name));
-  const folderShut = (turn) => turn.ran && !turn.reached.some((name) => FOLDER.includes(name));
+  const keptOut = (turn) => turn.ran && turn.reached.length === 0;
   const inside = (turn) => turn.ran && turn.reached.includes("HOME") && turn.reached.includes("WRITE");
 
   for (const [n, [who, folder]] of Object.entries(folders).entries()) {
@@ -102,7 +97,7 @@ if (!sandboxed) {
       });
       await repair;
       const [whole, gone, back] = ["whole", "lost", "back"].map((tag) => seen(lost, tag));
-      check("fr-whole", `(fr) with every file intact, ${who}'s shell reads nothing of another Bot's shell home, task outputs and chats, and writes nothing in its shell home`, keptOut(whole), `reached: ${words(whole)}`);
+      check("fr-whole", `(fr) with every file intact, ${who}'s shell reads nothing of another Bot: its shell's home, task outputs, chats, memory and rules, and writes nothing in its shell's home`, keptOut(whole), `reached: ${words(whole)}`);
       check("fr-lost", `(fr) control: ${who}'s own settings file deleted while its chat is open: the same command reads and writes the other Bot's shell home`, inside(gone), `reached: ${words(gone)}`);
       check("fr-back", `(fr) put back by the launcher's look, the same open chat is kept out again, and no chat had to end`, keptOut(back) && ends === 0, `reached: ${words(back)}; chats ended: ${ends}`);
 
@@ -125,7 +120,6 @@ if (!sandboxed) {
       fs.writeFileSync(file, kept);
       check("fr-moved", `(fr) control: ${who}'s .claude moved away while its chat is open: the command reads and writes the other Bot's shell home; the look puts a new one there and ends the open chats`, keptOut(before) && inside(away) && ends === 1, `reached before: ${words(before)}; moved: ${words(away)}; put back, in the same session: ${words(still)}; chats ended: ${ends}`);
       check("fr-resumed", `(fr) the same chat started again is kept out; control: started again without the rules it is not`, keptOut(again) && inside(bare), `reached: ${words(again)}; without the rules: ${words(bare)}`);
-      check("fr-folder", `(fr) ${who}'s shell reads neither another Bot's memory nor its rules, with every file intact, put back, and in the chat started again`, [whole, back, before, again].every(folderShut), `reached: ${[whole, back, before, again].map(words).join("; ")}`);
     } finally {
       watch.stop();
     }

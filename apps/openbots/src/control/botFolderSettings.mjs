@@ -185,10 +185,12 @@ export function existingTempEntries(paths) {
 export function folderFacts(paths, botFolders) {
   const real = new Map();
   const keys = new Map();
+  const seats = new Set();
   for (const folder of botFolders) {
     if (real.has(folder)) continue;
     real.set(folder, canonicalPath(folder));
     keys.set(folder, transcriptDirNames(folder));
+    if (seatOf(paths, folder) !== null) seats.add(folder);
   }
   const bases = projectsBases(paths);
   const temps = botClaudeTempDirs(paths);
@@ -203,6 +205,9 @@ export function folderFacts(paths, botFolders) {
     tempDirPrefixes: temps.map((temp) => `${temp}/`),
     real: (folder) => real.get(folder) ?? canonicalPath(folder),
     keys: (folder) => keys.get(folder) ?? transcriptDirNames(folder),
+    isSeat: (folder) => (real.has(folder) ? seats.has(folder) : seatOf(paths, folder) !== null),
+    // The resolved projects dir and rooms root, for otherFolderDenies.
+    roots: [paths.projectsDir, paths.roomsDir].filter((dir) => typeof dir === "string").map(canonicalPath),
     // `path.join(dir, name)`, without normalizing the dir again for each of the many keys a plan
     // joins: for a plain name under one of these dirs the two are the same string.
     join: (dir, name) => (plainName(name) && normal.has(dir) ? `${dir}/${name}` : path.join(dir, name)),
@@ -284,6 +289,44 @@ export function botFolderTempPlan(paths, folder, botFolders, existing = existing
   return { dirs, sandboxDirs, rules: dirs.flatMap((dir) => [`Read(/${dir}/**)`, `Edit(/${dir}/**)`, `Write(/${dir}/**)`]), truncated: keys.length - kept.length };
 }
 
+/**
+ * macOS only: every other Bot's folder and every group chat's, by its own resolved path, which a
+ * home Bot's sandbox is denied to read. The bots settings re-allow the projects dir and the rooms
+ * root by name there (botsRules.mjs managedRules: Seatbelt lets the hidden home win over a Bot's
+ * own folder), so without these a Bot's shell read and listed every other Bot's folder and every
+ * seat (measured on macOS 15 and 26 with Claude Code 2.1.352; writes were refused already, nothing
+ * there is in its write list). Each names the most specific path, below the allow: a deny of the
+ * roots themselves loses to it. Every entry there now, not only Bots' (a deleted Bot's leftovers, a
+ * folder someone made), and the Bot folders of this ensure, made yet or not. None on Linux, where
+ * the hidden home holds and each would be a bwrap mount. A room seat has its own (seatDenyPlan).
+ */
+export function otherFolderDenies(paths, folder, botFolders, facts = folderFacts(paths, botFolders), entries = botAndRoomEntries(facts)) {
+  if (!onMac(paths) || facts.isSeat(folder)) return [];
+  const own = facts.real(folder);
+  const homes = botFolders.filter((other) => !facts.isSeat(other)).map(facts.real);
+  return unique([...homes, ...entries]).filter((dir) => dir !== own);
+}
+
+/**
+ * What otherFolderDenies may add to a home Bot's Seatbelt profile. Claude Code hands the whole
+ * profile to sandbox-exec as one argument, and macOS takes about 1 MB of arguments and environment
+ * (past it every command fails with E2BIG: nothing runs, no sandbox is dropped). Measured with 300
+ * Bots and 200 seats: 612 KB before these denies, 682 KB with them. Past this the folder gets its
+ * lock-down, never a shorter list. The rest of the profile grows with every Bot's path too, so long
+ * paths can meet macOS's own limit first.
+ */
+export const MAX_OTHER_FOLDER_PROFILE_BYTES = 256 * 1024;
+
+/** The bytes `dirs` add to the profile: each is named three times (denied, denied again below the allow, not to be moved), each on a line of its own (`  (subpath "…")`). */
+export const otherFolderProfileBytes = (dirs) => dirs.reduce((total, dir) => total + 3 * (Buffer.byteLength(JSON.stringify(dir)) + 14), 0);
+
+const onMac = (paths) => (paths.platform ?? process.platform) === "darwin";
+
+/** Every entry of the projects dir and of the rooms root now, by its resolved root (one read per ensure). */
+function botAndRoomEntries(facts) {
+  return facts.roots.flatMap((root) => entriesOf(root).map((name) => path.join(root, name)));
+}
+
 /** The Read denies Bot folder `folder` gets (botFolderDenyPlan's rules). */
 export function botFolderReadDenies(paths, folder, botFolders, existing) {
   return botFolderDenyPlan(paths, folder, botFolders, existing).rules;
@@ -300,6 +343,15 @@ function managedRule(facts, rule) {
 /** A sandbox denyRead or denyWrite entry this module wrote (a dir in the Bots' temp). */
 function managedDenyRead(facts, entry) {
   return typeof entry === "string" && facts.tempDirPrefixes.some((prefix) => entry.startsWith(prefix));
+}
+
+/**
+ * A home Bot's denyRead entry otherFolderDenies writes: a direct child of the projects dir or the
+ * rooms root, never the Bot's own folder. A deny of anything deeper (the person's own, of a folder
+ * inside a Bot's) is theirs and stays.
+ */
+function managedOtherFolder(facts, folder, entry) {
+  return typeof entry === "string" && facts.roots.includes(path.dirname(entry)) && entry !== facts.real(folder);
 }
 
 function lstatOrNull(file) {
@@ -484,10 +536,11 @@ export function removeBotShellEnv(paths, slug) {
 }
 
 /** What in a folder's file is the launcher's: `ownRule` (a deny) and `ownEntry` (a sandbox list's); `locked`: the file is the folder's lock-down. */
-function ownIn(paths, facts, { isSeat, seatBases, locked }) {
+function ownIn(paths, facts, folder, { seatBases, locked }) {
+  const isSeat = facts.isSeat(folder);
   return {
     ownRule: (rule) => rule === COMPUTER_OFF_DENY || rule === LEGACY_COMPUTER_OFF_DENY || managedRule(facts, rule) || (isSeat && seatManagedRule(paths, rule, seatBases)) || (locked && LOCKDOWN_RULES.has(rule)),
-    ownEntry: (entry) => managedDenyRead(facts, entry) || (isSeat && seatManagedEntry(paths, entry, seatBases)),
+    ownEntry: (entry) => managedDenyRead(facts, entry) || (isSeat ? seatManagedEntry(paths, entry, seatBases) : onMac(paths) && managedOtherFolder(facts, folder, entry)),
   };
 }
 
@@ -511,7 +564,7 @@ export function folderRulesCheck(paths) {
   return (folder, record) => {
     const read = readSettings(path.join(folder, ".claude", SETTINGS));
     if (read.problem || read.value === null) return false;
-    return oursIn(read.value, ownIn(paths, facts, { isSeat: seatOf(paths, folder) !== null, seatBases, locked: record.locked === true })) === record.ours;
+    return oursIn(read.value, ownIn(paths, facts, folder, { seatBases, locked: record.locked === true })) === record.ours;
   };
 }
 
@@ -561,6 +614,8 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
   // Read once for this ensure (folderFacts), then by every folder's plan below.
   const facts = folderFacts(paths, botFolders);
   const seatBases = seatManagedBases(paths);
+  const mac = onMac(paths);
+  const everyFolder = mac ? botAndRoomEntries(facts) : [];
   /** Room seats whose deny plans were cut by a cap (Fable rooms r1 change 5): the room host won't wake them. */
   const seatsTruncated = [];
   /** Folders whose settings would be larger than Claude reads: written as the folder's lock-down. */
@@ -574,12 +629,13 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
     truncated = Math.max(truncated, plan.truncated);
     tempTruncated = Math.max(tempTruncated, temp.truncated);
     // A room seat: also the projects dir, the other rooms and its siblings, and its ROOM.md (roomSeats.mjs, R3).
-    const isSeat = seatOf(paths, folder) !== null;
-    const seat = isSeat ? seatDenyPlan(paths, folder, seats) : { rules: [], sandboxRead: [], sandboxWrite: [], truncated: 0 };
+    const isSeat = facts.isSeat(folder);
+    // A home Bot on macOS: every other Bot's folder and group chat (otherFolderDenies; nothing on Linux).
+    const seat = isSeat ? seatDenyPlan(paths, folder, seats) : { rules: [], sandboxRead: otherFolderDenies(paths, folder, botFolders, facts, everyFolder), sandboxWrite: [], truncated: 0 };
     if (isSeat && (plan.truncated > 0 || temp.truncated > 0 || seat.truncated > 0)) seatsTruncated.push(folder);
     const denies = [...plan.rules, ...temp.rules, ...seat.rules, ...(isSeat ? seatOwnSessionRules(paths, folder) : []), ...(computerOff.has(path.basename(folder)) ? [COMPUTER_OFF_DENY] : [])];
     // The last ensure's lock-down of this folder (wasLocked) is ours too: replaced, never kept as the person's own.
-    const { ownRule, ownEntry } = ownIn(paths, facts, { isSeat, seatBases, locked: wasLocked.has(folder) });
+    const { ownRule, ownEntry } = ownIn(paths, facts, folder, { seatBases, locked: wasLocked.has(folder) });
     const dir = path.join(folder, ".claude");
     const file = path.join(dir, SETTINGS);
     const unprotected = "other Bots' transcripts and temp dirs not denied to this Bot by name (still blocked by blockReadsOutsideWorkingDirectories), and its shell has no home of its own";
@@ -654,7 +710,8 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
     else delete next.env;
     let text = `${JSON.stringify(next, null, 2)}\n`;
     // Never a file Claude would ignore (it would drop every deny above): the folder's lock-down instead.
-    if (Buffer.byteLength(text) > MAX_SETTINGS_BYTES) {
+    // The same when its denies of the others' folders would outgrow a Mac's sandbox profile.
+    if (Buffer.byteLength(text) > MAX_SETTINGS_BYTES || (!isSeat && otherFolderProfileBytes(seat.sandboxRead) > MAX_OTHER_FOLDER_PROFILE_BYTES)) {
       text = `${JSON.stringify(folderLockdown(shell), null, 2)}\n`;
       lockedFolders.push(folder);
       // A seat so: not woken either (the room host reads seatsTruncated), never left with a stale file.
@@ -663,7 +720,7 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
     const right = (version) => {
       const locked = lockedFolders.at(-1) === folder;
       const env = shell === null ? null : fs.lstatSync(shell.envFile, { bigint: true, throwIfNoEntry: false });
-      files[folder] = { version, ours: oursIn(locked ? folderLockdown(shell) : next, ownIn(paths, facts, { isSeat, seatBases, locked })), ...(env ? { env: fileVersionOf(env), envFile: shell.envFile } : {}), ...(locked ? { locked } : {}) };
+      files[folder] = { version, ours: oursIn(locked ? folderLockdown(shell) : next, ownIn(paths, facts, folder, { seatBases, locked })), ...(env ? { env: fileVersionOf(env), envFile: shell.envFile } : {}), ...(locked ? { locked } : {}) };
     };
     // Unchanged: the text read is the text to write (as written by the last ensure), or the value read writes it.
     if (existing.value !== null && (existing.text === text || `${JSON.stringify(existing.value, null, 2)}\n` === text)) {

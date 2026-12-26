@@ -340,6 +340,30 @@ a new Bot is refused sooner, at 400 Bots or when the Bots' settings would pass 1
 grows them is each Bot folder's root files, listed by path because the Linux sandbox skips glob
 entries. Details and proof: [bots.md](bots.md) "How many Bots".
 
+## Other Bots' folders on a Mac
+
+Seatbelt lets the hidden home win over a Bot's own folder, so on macOS the bots settings re-allow the
+projects dir, the rooms root and the Bots' temp root by name. That opens every Bot's folder to every
+Bot's shell, and only a deny *below* the allow holds there (an equal path loses to it). So each home
+Bot's own `.claude/settings.json` denies its sandbox every other entry of the projects dir and the
+rooms root by its resolved path (`control/botFolderSettings.mjs` `otherFolderDenies`); a group
+chat's seat has its own list (`control/roomSeats.mjs` `seatDenyPlan`). None on Linux, whose files
+`apps/openbots/test/linuxRulesSame.test.mjs` holds byte for byte.
+
+- **Measured** (macOS 15 and 26 on Apple silicon, macOS 15 on Intel, Claude Code 2.1.352): without
+  them a home Bot's shell read and listed other Bots' folders and seats; writes were refused already.
+- **Still open:** the roots themselves list, so a shell sees the names of Bots and group chats. An
+  allow of the roots' children only (`<root>/*`), or one only in the Bot's own file, broke the Bot's
+  own folder. The denies stand in the Bot's own file: without that file they are gone.
+- **Size.** The profile is one argument of `sandbox-exec`, and macOS takes about 1 MB of arguments
+  and environment. With 300 Bots and 200 seats on short paths it was 682 KB for a home Bot (612 KB
+  without the denies) and 730 KB for a seat. Every path is in it several times, so long folder paths
+  reach the limit with fewer Bots. These denies have a bound of their own
+  (`MAX_OTHER_FOLDER_PROFILE_BYTES`, then the folder's lock-down); past macOS's limit every command
+  fails with E2BIG and none runs unsandboxed.
+
+Proof: `verify:bots-offline` (ba), with its controls on a Mac; `apps/openbots/test/macBotsApart.test.mjs`.
+
 ## A Bot folder's `.git`
 
 A shell must not make a `.git` in a Bot folder (Claude runs `git` there outside the sandbox at every

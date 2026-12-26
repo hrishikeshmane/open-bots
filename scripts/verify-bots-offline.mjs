@@ -158,8 +158,11 @@
 //       chat's Bot: with them the shell reaches nothing of another Bot; its settings file deleted
 //       under an open chat, put back, and the same chat is kept out again; its .claude moved away,
 //       and only the chat started again (--resume) is. Controls: after each loss, and started again
-//       without the rules, the same command reads and writes the other Bot's shell home. (fr-folder)
-//       is another Bot's own folder, its memory and rules: kept out by the shared settings, on macOS not yet;
+//       without the rules, the same command reads and writes the other Bot's shell home;
+//   (ba) a Bot's shell reads, lists and writes nothing in another Bot's folder (memory, persona,
+//       rules, out/, inbox/) or a group chat's, nor a group chat's Bot in a home Bot's, its sibling's
+//       or another room's, while it works in its own; a look that did not run whole is failed.
+//       Controls (macOS): without the denies its own file names, the same look reads and lists them;
 //   (xc) macOS: a Bot's python3 and git (Apple's xcrun stand-ins) print no "couldn't create cache
 //       file" warning: its shell env file sets xcrun_db in its own temp dir. Control: without that
 //       line they print it (what a Mac shows if Apple drops xcrun_db); (xc-other) another Bot's
@@ -210,6 +213,7 @@ try {
   await import("./lib/botsOffline/checks/botFiles.mjs");
   await import("./lib/botsOffline/checks/tools.mjs");
   await import("./lib/botsOffline/checks/otherBots.mjs");
+  await import("./lib/botsOffline/checks/botsApart.mjs");
   await import("./lib/botsOffline/checks/secrets.mjs");
   await import("./lib/botsOffline/checks/tempDirs.mjs");
   await import("./lib/botsOffline/checks/folderRules.mjs");
