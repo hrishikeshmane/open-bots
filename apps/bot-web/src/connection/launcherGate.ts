@@ -134,6 +134,8 @@ async function prove(key: Key, signal?: AbortSignal | null, until = Date.now() +
 
 export function launcherFetch(key: Key, until?: number): typeof globalThis.fetch {
   return (input, init) => {
+    // Also where nothing is asked first: the press may have waited in the call before this one.
+    if (until !== undefined && Date.now() >= until) return Promise.reject(new LauncherNotProved("late"));
     // At once: a page that goes away has no later turn for its last word.
     if (!checked(key)) return noted(key, input, init?.signal, fetch(input, init));
     if (known.has(keyOf(key))) return noted(key, input, init?.signal, fetch(addressOf(input), init));

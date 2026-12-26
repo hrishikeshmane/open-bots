@@ -195,6 +195,24 @@ describe("a launcher that is slow", () => {
     expect(sent).toHaveLength(1);
   });
 
+  it("past that time its next call isn't sent either where nothing is asked first: the stream is open, or it is a phone's", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const ended = (await askForStream(key)).opened();
+    await vi.waitFor(() => expect(state.asked).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const until = Date.now() + WAIT_MS;
+    const press = (one: typeof key) => launcherFetch(one, until)(`${one.url}/v1/rules`, { method: "POST" });
+    const both = [key, { ...key, device: true }];
+    vi.setSystemTime(until - 1);
+    for (const one of both) await press(one);
+    expect(sent).toHaveLength(2);
+    vi.setSystemTime(until);
+    for (const one of both) await expect(press(one)).rejects.toMatchObject({ name: "LauncherNotProved", late: true });
+    expect(sent).toHaveLength(2);
+    expect(state.asked).toHaveLength(2);
+    ended();
+  });
+
   it("nor is it sent when the yes comes first after the computer slept past that time", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     state.waitMs = 1_000;
