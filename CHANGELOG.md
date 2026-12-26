@@ -376,7 +376,6 @@ version with rough edges.
   usually within a minute, and so is a rule that makes a Bot ask before an app sends something; for any
   other change of OpenBots' rules, choose Set up. The check adds about a tenth of a second to
   each step a Claude Bot takes.
-
 - **A server that stops takes OpenBots' own keys to it with it.** If the chat server crashed and
   another program on this computer took its port at that moment, it could be sent OpenBots' own key
   to the server, which worked for up to a day. Now each connection is checked before the key is
@@ -483,10 +482,18 @@ version with rough edges.
   network at all. Either way it can't reach OpenBots itself ([Safety](docs/guide/safety.md)).
 - **A Bot and git.** A Bot's own folder is never a repository. On Linux it can make one in a
   folder inside it; on a Mac only in its temporary folder ([Safety](docs/guide/safety.md)).
-- **On stock Ubuntu 24.04** Bots' commands need one AppArmor step, which setup names. OpenBots
-  never runs sudo.
+- **Use it on a computer only you use.** A security review of how a browser signs in is not finished.
+- **On Ubuntu 23.10 and later, Bots run no commands**, and a Bot's own browser doesn't start. They chat,
+  edit files in their folder and use apps. The step with `sudo` that setup names lets connected apps
+  send, change and delete; commands still don't run after it
+  ([why](docs/guide/troubleshooting.md#every-command-a-bot-runs-fails)). OpenBots never runs sudo.
+- **On Linux arm64**, Bots run commands only with a `bubblewrap` of 0.12.0 or newer from your
+  distribution, or one you build.
+- **A very slow OpenBots** (more than about 5 seconds to answer) can leave a page unconnected, or some
+  settings unloaded. Reload the page once the computer is less busy.
 - **Not tried by a person yet:** always-on across a real reboot on Linux, the Linux desktop app on
   a real desktop, the Mac app's menu-bar item, opening at login and global shortcut, Safari on a
   Mac, an iPhone or an iPad, and Windows 10 or 11. Larger text and finger sizes were checked in
-  Chrome at phone and tablet shapes. Every test ran against a stand-in model, not a real one.
+  Chrome at phone and tablet shapes. This version's tests ran against a stand-in model and stand-in
+  apps, not a real Claude account, Gmail or Slack.
 - **Not on the npm registry.** Releases come from GitHub only.

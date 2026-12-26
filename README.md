@@ -10,7 +10,7 @@
 </p>
 
 AI Bots that run on your own computer.
-Each Bot has its own job, memory and apps, plus browser use and computer use.
+Each Bot has its own job, memory and apps, and on Linux its own browser.
 There's no OpenBots subscription. Bots run on the Claude Code or Codex subscription you already have.
 A desktop app for Mac and Linux, a web app that installs on your phone, and a CLI, all included. On Windows it runs through WSL 2 (tried on GitHub's Windows Server runner, not yet by a person on Windows 11).
 
@@ -63,13 +63,20 @@ It keeps its data in `~/.openbots`, as an installed copy does, and `openbots sto
 moves it to the newest code. More in [From a checkout](docs/guide/install.md#from-a-checkout); to
 work on OpenBots itself, see [Contributing](CONTRIBUTING.md).
 
-OpenBots 0.6.0-alpha.13 is an early test version (an alpha), with rough edges. Testing it? Start with [the beta guide](docs/beta.md).
+### Before you install
+
+OpenBots 0.6.0-alpha.13 is an early test version (an alpha), with rough edges.
+
+- **Use it on a computer only you use.** A security review of how a browser signs in is not finished.
+- **On Ubuntu 23.10 and later, Bots run no commands.** They chat, edit files and use apps. Ubuntu's own protection stops the sandbox their commands need ([why](docs/guide/troubleshooting.md#every-command-a-bot-runs-fails)).
+
+[The testing guide](docs/beta.md) has the rest of what doesn't work yet, and how to report a problem.
 
 ## What you can do
 
 - Chat with your Bots on your computer or phone. [Chats](docs/guide/chat.md)
 - Connect about 1,800 apps, like Gmail, Notion and Linear. [Connected apps](docs/guide/connectors.md)
-- Give a Bot its own browser (on Linux today, not yet on a Mac). [A Bot's own browser](docs/guide/computer.md)
+- Give a Bot its own browser (on Linux today, not yet on a Mac or on Ubuntu as it ships). [A Bot's own browser](docs/guide/computer.md)
 - Run jobs on a schedule. [Routines](docs/guide/routines.md)
 - See what needs you, what's working and what's done, across every Bot. [Tasks](docs/guide/chat.md#tasks-everything-waiting-working-and-done-today)
 - Put several Bots in one group chat. [Group chats](docs/guide/rooms.md)

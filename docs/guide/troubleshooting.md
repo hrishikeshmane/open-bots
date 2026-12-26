@@ -169,6 +169,10 @@ when the disk filled can show Working until there is room: press Stop, and it st
 room again; the next message goes through. The Bots' settings are only ever replaced whole,
 so a full disk leaves the last good ones in place.
 
+**A page doesn't connect, or some settings stay unloaded, on a very busy computer.**
+OpenBots took more than about 5 seconds to answer. Reload the page once the computer is less busy;
+`openbots status` says whether OpenBots runs. If it keeps happening, tell us, with `openbots logs`.
+
 **Setup says Bots' commands "can't run safely from a folder this deep".**
 OpenBots' state folder's path is too long for the sandbox's sockets (`openbots setup --verbose` says
 by how much, for the `bot-tmp` folder inside it; a link in it counts as the real path). Pick a state
@@ -184,10 +188,10 @@ until a check has passed.
 **Setup says Bots' commands "can't run safely here yet", the app's first screen (or Settings › Computer › Sandbox and tools › Sandbox) flags the sandbox, or a Bot's reply fails with "The sandbox isn't ready" (`TOOLS_MISSING` under Details).** Your Bots run no
 commands until it is fixed; with `bwrap` or `socat` missing altogether they don't start either.
 On Linux, `bwrap` or `socat` is missing or doesn't work, and OpenBots' own copies couldn't stand in
-(they are Linux x64 only). Setup's line names the command for your distro when it knows your package
-manager (`openbots setup --verbose` adds the reason). Install them
-(`sudo apt install bubblewrap socat` or `sudo dnf install bubblewrap socat`), or without root follow
-[the sandbox without root](sandbox-without-root.md). `openbots tools status` shows what's wrong.
+(they are Linux x64 only). On Linux x64, run `openbots tools install` (`openbots setup --verbose` adds
+the reason). Elsewhere, install your distro's `bubblewrap` and `socat` if its `bubblewrap` is 0.12.0 or
+newer: OpenBots refuses an older one, so on Debian 12 and Ubuntu 20.04 to 26.04 that package doesn't
+help. Otherwise build them ([the sandbox without root](sandbox-without-root.md)). `openbots tools status` shows what's wrong.
 Then `openbots restart`; Set up notices on its own. On a Mac there is nothing to install: start
 OpenBots from a plain Terminal or its service, not from inside another sandbox
 ([On a Mac](install.md#on-a-mac)). On Ubuntu 23.10 or later, setup's line names one `sudo sh …` step
@@ -337,8 +341,9 @@ installed it), then **Re-check** on the **Codex** row in **Settings › Models a
 `openbots setup`). Claude Bots are not affected.
 
 **Codex cards only offer Allow once.**
-Run `npm run verify:codex-bots-offline` in the checkout (no model call). Run it again after every
-Codex update.
+That is the default, and everything works with it. To get **Allow this session** too, run
+`npm run verify:codex-bots-offline` in a clone of the repository, as [Codex Bots](codex-bots.md#set-it-up)
+says (no model call), and again after every Codex update.
 
 **Bots can't use their tools, and the app says "Too many Bots to keep apart".**
 OpenBots keeps every Bot apart from the others by name, and that list has a size limit. Past it,
@@ -404,7 +409,12 @@ is 1). That stops OpenBots' own bubblewrap and Ubuntu's alike, so installing Ubu
 doesn't help (and the one in Ubuntu 24.04 lacks the fix for
 [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx)).
 
-Run the one command setup prints, once. It looks like this (the path is your install's):
+**What works on such an Ubuntu today.** Your Bots chat, edit files in their folder and read from your
+apps. They run no commands, and a Bot's own browser doesn't start. The step below changes one thing: with
+it, a connected app may also send, change and delete. Commands still fail after it
+([Every command a Bot runs fails](#every-command-a-bot-runs-fails)), so skip it if you don't need that.
+
+To do it, run the one command setup prints, once. It looks like this (the path is your install's):
 
 ```sh
 sudo sh ~/.openbots/app/current/src/control/apparmor/apparmor-setup.sh
