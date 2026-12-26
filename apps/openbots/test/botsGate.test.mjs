@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
-import { botsLaunchArgs, botsSettingsId, botsSettingsState, botsSettingsTouched, finishGate, GATE_FAILED, GATE_DIR, prepareGate, runningNode, WAS_MAX } from "../src/control/botsGate.mjs";
+import { botsLaunchArgs, botsSettingsId, botsSettingsState, botsSettingsTouched, finishGate, GATE_DIR, GATE_FAILED, GATE_NO_NODE, prepareGate, runningNode, WAS_MAX } from "../src/control/botsGate.mjs";
 import { writeInstalled } from "../src/control/connectors.mjs";
 import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
 import { botsProviderInfo } from "../src/control/botsProviderInfo.mjs";
@@ -20,6 +20,9 @@ import { CODEX_LAUNCH_ARGS } from "../src/control/codexBotsConfig.mjs";
 import { epoch, folderIdentity, inFolder, QUIET_MS, takeMark, tellsBirth, ticks } from "../src/control/botsGateRules.cjs";
 import { STATE_FILE as RECORD_FILE, UNSANDBOXED_CONNECTORS_CONFIRM } from "../src/control/botsSettingsState.mjs";
 import { controlPaths } from "../src/control/config.mjs";
+import { BOTS_SETTINGS_LOCK } from "../src/control/botsSettingsState.mjs";
+import { createProviderPickup } from "../src/control/providerPickup.mjs";
+import { tryAcquireLock } from "../src/lock.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { launcherT3Settings } from "../src/t3Settings.mjs";
 
@@ -192,7 +195,7 @@ describe("the Bots' gate", { concurrency: 6 }, () => {
     const none = path.join(h.root, "no-node");
     fs.mkdirSync(none);
     const without = await run(command, "PreToolUse", { PATH: none });
-    assert.deepEqual([without.goesOn, without.status, without.said.endsWith(GATE_FAILED)], [false, 2, true]);
+    assert.deepEqual([without.goesOn, without.status, without.said.endsWith(GATE_NO_NODE)], [false, 2, true]);
   });
 
   it("holds with quotes, spaces and a $ in the paths", async () => {
@@ -406,6 +409,31 @@ describe("a call's mark", { concurrency: 6 }, () => {
       assert.ok((await run(h.command(), "PreToolUse", ENV, { late })).goesOn, `${late} ms`);
       assert.equal(botsSettingsState(h.paths), "ok");
     }));
+  });
+
+  it("left long before the gate's own start (that one was late), it still counts for its call, once, and only by its own settings", async () => {
+    const h = host();
+    /** The settings' hook now, the gate's `ms` later. */
+    const lateGate = async (input, ms) => {
+      await hook(h.mark(), input, ENV);
+      const at = (Date.now() - ms) / 1000;
+      for (const name of marks(h)) fs.utimesSync(h.gate(`marks/${name}`), at, at);
+    };
+    const input = callInput();
+    await lateGate(input, 40_000);
+    assert.ok((await run(h.command(), "PreToolUse", ENV, { held: false, input })).goesOn);
+    assert.deepEqual(marks(h), [], "used up");
+    assert.equal((await run(h.command(), "PreToolUse", ENV, { held: false, input })).goesOn, false, "not twice");
+    // A prompt that doesn't say which one it is: the same words again may be another one.
+    const words = JSON.stringify({ session_id: "s-1", hook_event_name: "UserPromptSubmit", prompt: "yes" });
+    await lateGate(words, 40_000);
+    assert.equal((await run(h.command(), "UserPromptSubmit", ENV, { held: false, input: words })).goesOn, false);
+    const other = host();
+    const old = callInput();
+    await hook(other.mark(), old, ENV);
+    other.write("a");
+    other.state((s) => (s.was = s.was.map((each) => ({ ...each, at: each.at - QUIET_MS }))));
+    assert.equal((await run(other.command(), "PreToolUse", ENV, { held: false, input: old })).goesOn, false, "left under settings replaced since");
   });
 
   it("is one call's alone: not another chat's, not another call's, not an older one, not twice", () => {
@@ -879,6 +907,79 @@ describe("the launcher's Node, as people have it", { concurrency: 4 }, () => {
   }
 });
 
+describe("the Node the launcher runs on, removed under it", () => {
+  it("the next look names another one and ends the chats that still name the old one; with none, the words say what to do", async () => {
+    const h = host({ setUp: false });
+    const node = (dir) => {
+      const file = path.join(dir, "bin", "node");
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, `#!/bin/sh\nexec ${quoted(process.execPath)} "$@"\n`, { mode: 0o755 });
+      return file;
+    };
+    const was = process.env.OPEN_BOTS_NODE;
+    const gone = node(path.join(h.root, "node-1"));
+    process.env.OPEN_BOTS_NODE = gone;
+    try {
+      h.ensure();
+      const named = () => /^n='([^']*)'/.exec(h.command())[1];
+      assert.equal(named(), gone);
+      const [old, id] = [h.command(), botsSettingsId(h.paths)];
+      fs.mkdirSync(path.dirname(h.paths.t3SettingsFile), { recursive: true });
+      fs.writeFileSync(h.paths.t3SettingsFile, JSON.stringify({ providerInstances: { "claude-bots": { driver: "claudeAgent", enabled: true, config: { homePath: h.paths.claudeBotsDir, launchArgs: botsLaunchArgs(h.paths) }, environment: [{ name: "OPEN_BOTS_SETTINGS_ID", value: id, sensitive: false }] } } }));
+      const sent = [];
+      const pickup = createProviderPickup({ paths: h.paths, env: ENV, installDirs: [], everyMs: 0, platform: "darwin", ensureBots: async () => h.ensure(), ensureCodex: async () => {}, sync: async ({ upserts }) => void sent.push(...upserts) });
+      fs.rmSync(gone);
+      const stopped = await run(old, "PreToolUse", { PATH: path.join(h.root, "none") });
+      assert.deepEqual([stopped.goesOn, stopped.said], [false, GATE_NO_NODE], "never on without the check");
+      assert.doesNotMatch(GATE_NO_NODE, /Set up|Settings/, "no button brings a Node back");
+      // One is brought back (or was there all along): the next look finds it.
+      node(path.join(h.paths.root, "node-runtime", "v99.0.0"));
+      await pickup.tick();
+      assert.notEqual(named(), gone);
+      fs.accessSync(named(), fs.constants.X_OK);
+      assert.ok((await run(h.command(), "PreToolUse", ENV)).goesOn);
+      assert.notEqual(botsSettingsId(h.paths), id, "a chat open meanwhile keeps the old command, so it is ended");
+      assert.equal(sent[0]?.instance.environment.find((entry) => entry.name === "OPEN_BOTS_SETTINGS_ID")?.value, botsSettingsId(h.paths));
+      const [now, settled] = [botsSettingsId(h.paths), h.command()];
+      h.ensure();
+      assert.deepEqual([botsSettingsState(h.paths), botsSettingsId(h.paths), h.command()], ["ok", now, settled], "once");
+    } finally {
+      if (was === undefined) delete process.env.OPEN_BOTS_NODE;
+      else process.env.OPEN_BOTS_NODE = was;
+    }
+  });
+});
+
+describe("a start while another process holds the settings", () => {
+  const busy = (h) => {
+    const release = tryAcquireLock(path.join(h.paths.controlDir, BOTS_SETTINGS_LOCK));
+    try {
+      prepareGate(h.paths, { lockWaitMs: 100 });
+    } finally {
+      release();
+    }
+  };
+  it("goes on, and the gate still stops what it must", async () => {
+    const h = host();
+    busy(h);
+    assert.ok((await run(h.command())).goesOn);
+    fs.rmSync(h.settings);
+    await stops(h.command(), GONE, "settings gone");
+  });
+
+  it("where no mark is asked for yet, no session can start until the settings were written", () => {
+    const h = host();
+    const record = JSON.parse(fs.readFileSync(h.record, "utf8"));
+    delete record.managed.gateMark;
+    fs.writeFileSync(h.record, JSON.stringify(record));
+    busy(h);
+    assert.equal(fs.existsSync(h.gate("gate.json")), false, "the server starts no session without it");
+    assert.equal(botsSettingsState(h.paths), "moved", "so the next look writes");
+    h.ensure();
+    assert.deepEqual([fs.existsSync(h.gate("gate.json")), botsSettingsState(h.paths)], [true, "ok"]);
+  });
+});
+
 describe("an install from before the gate", () => {
   it("gets it at its next start, before the server: launch args, id and files, and the start's own write leaves the id", async () => {
     const h = host();
@@ -923,11 +1024,10 @@ describe("an install from before the gate", () => {
     fs.rmSync(h.settings);
     const { said } = await run(h.command(), "UserPromptSubmit");
     assert.ok(said.startsWith(GATE_STOP_MARK));
-    assert.ok(GATE_FAILED.startsWith(GATE_STOP_MARK));
+    for (const words of [GATE_FAILED, GATE_NO_NODE]) assert.equal(gateStopWords(`UserPromptSubmit operation blocked by hook:\n[${h.command()}]: ${words}\n\n\nOriginal prompt: hello`), words);
     assert.equal(gateStopWords(`UserPromptSubmit operation blocked by hook:\n${said}\n\n\nOriginal prompt: hello`), said);
     const kit = await import("../../../packages/bot-kit/src/chat/providerErrors.ts");
     const { GATE_STOP_CODE } = await import("../../../packages/t3-adapter/src/gateStop.ts");
     assert.equal(kit.GATE_STOP_CODE, GATE_STOP_CODE);
-    assert.equal(gateStopWords(`UserPromptSubmit operation blocked by hook:\n[${h.command()}]: ${GATE_FAILED}\n\n\nOriginal prompt: hello`), GATE_FAILED);
   });
 });

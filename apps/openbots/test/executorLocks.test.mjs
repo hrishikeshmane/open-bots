@@ -396,7 +396,7 @@ describe("lock.mjs: pid reuse after a reboot, and a nested acquire", () => {
       age(file, 5_000);
       const release = Lock.tryAcquireLock(file);
       assert.ok(release, "another boot's lock is stale, whatever its time says");
-      assert.match(fs.readFileSync(file, "utf8"), new RegExp(` ${bootId}\\n$`), "a lock names its boot");
+      assert.match(fs.readFileSync(file, "utf8"), new RegExp(` ${bootId} \\d+@${bootId}\\n$`), "a lock names its boot");
       release();
     } finally {
       sleeper.kill();

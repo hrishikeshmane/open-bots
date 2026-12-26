@@ -38,6 +38,8 @@ const started = Date.now();
 let event = null;
 /** This call's mark, once its input is read: one not needed is taken away all the same. */
 let clear = () => {};
+/** How long before this check its mark may have been left: this hook may be the late one (Node starts slower than `cat`). */
+let freshMs;
 function stop(reason) {
   try {
     clear();
@@ -63,7 +65,7 @@ const unread = setTimeout(() => stop(BROKEN), INPUT_MS);
 
 // Required here, not at the top: a rules file that is gone is a stop like any other.
 const path = require("node:path");
-const { epoch, fileVersion, heldSettings, inFolder, QUIET_MS, readSettings, recordedRules, takeMark, ticks } = require("./rules.cjs");
+const { epoch, fileVersion, heldSettings, inFolder, MARK_KEPT_MS, QUIET_MS, readSettings, recordedRules, takeMark, ticks } = require("./rules.cjs");
 const [settingsFile, recordFile, stateFile, id] = process.argv.slice(2);
 const gate = path.dirname(stateFile);
 const begun = ticks();
@@ -142,7 +144,7 @@ const lapsed = () => {
 };
 /** The call's mark, then the rest. */
 function marked(input, since) {
-  const version = takeMark(marksDir, input, started);
+  const version = takeMark(marksDir, input, started, freshMs);
   if (version !== null) {
     until = Date.now() + LOOK_AGAIN_MS;
     return settled(version, input, ticks());
@@ -200,6 +202,7 @@ process.stdin.on("end", () => {
   // What makes a mark this call's. (An older Claude Code names no prompt_id: its session, its words and the
   // time then do, and a mark is used once.)
   if (typeof call?.session_id !== "string" || (event !== "UserPromptSubmit" && typeof call.tool_use_id !== "string")) stop(BROKEN);
-  clear = () => void takeMark(marksDir, input, started);
+  if (typeof call.tool_use_id === "string" || typeof call.prompt_id === "string") freshMs = MARK_KEPT_MS;
+  clear = () => void takeMark(marksDir, input, started, freshMs);
   look(input);
 });
