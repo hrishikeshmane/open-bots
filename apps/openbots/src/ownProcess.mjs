@@ -95,6 +95,20 @@ export function hasEnded(pid, { run = spawnSync, procRoot = "/proc" } = {}) {
 /** When the process `pid` began, as a record keeps it, or null. */
 export const startOf = (pid, options) => lookAt(pid, options)?.start ?? null;
 
+let own;
+/** When this process began, as startOf says it, also for the first process of a container (pid 1, which lookAt never gives); null when it can't be told. */
+export function ownStart() {
+  if (own === undefined) {
+    try {
+      const boot = bootId("/proc");
+      own = hasProc("/proc") ? `${fromStat(fs.readFileSync("/proc/self/stat", "utf8")).start}${boot === "" ? "" : `@${boot}`}` : startOf(process.pid);
+    } catch {
+      own = null;
+    }
+  }
+  return own;
+}
+
 /** Whether `seen` is the process a record names by `start` (without a boot id on either side, by the time alone). */
 export function isRecorded(seen, start) {
   if (seen === null || typeof start !== "string" || start === "") return false;

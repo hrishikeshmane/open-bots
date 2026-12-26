@@ -9,7 +9,10 @@
 // not what we inspected (someone re-took it meanwhile) it is put back. A lock taken before this
 // boot is stale whatever its pid: after a power cut pids start again, so an unrelated process may
 // own that number now. Linux names the boot (its boot_id, the lock's fourth field), which no clock
-// change moves; elsewhere the lock's time is compared with the boot time.
+// change moves; elsewhere the lock's time is compared with the boot time. Since the boot a number can be
+// given out again too, in a container at every start of it: so a lock says when its holder began (its fifth
+// field, ownProcess.mjs), and one whose number now belongs to another process is stale. A lock without that
+// (an older version's), or a holder that can't be looked at, counts as held.
 //
 // `withLock` holds a lock for the async calls `fn` makes: one of them acquiring the same file again
 // throws at once, where it would wait for itself.
@@ -39,6 +42,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { hasEnded, isRecorded, lookAt, ownStart } from "./ownProcess.mjs";
 import { StatusError } from "./statusWords.mjs";
 
 /** A lock younger than this is held even if its content looks stale (clock skew, pid reuse). */
@@ -67,14 +71,14 @@ export function pidAlive(pid) {
   }
 }
 
-/** { raw, pid, ageMs, at, boot } of the current lock (`at`: when it was taken, its third field else its mtime; `boot`: its boot_id), or null when there is none. */
+/** { raw, pid, ageMs, at, boot, start } of the current lock (`at`: when it was taken, its third field else its mtime; `boot`: its boot_id; `start`: when its holder began), or null when there is none. */
 function inspect(file) {
   let stat;
   try {
     stat = fs.statSync(file);
   } catch (error) {
     if (error.code === "ENOENT") return null;
-    return { raw: null, pid: null, ageMs: 0, at: Date.now(), boot: null };
+    return { raw: null, pid: null, ageMs: 0, at: Date.now(), boot: null, start: null };
   }
   let raw = null;
   try {
@@ -85,7 +89,22 @@ function inspect(file) {
   const fields = raw ? raw.trim().split(/\s+/) : [];
   const pid = Number(fields[0]) || null;
   const at = Date.parse(fields[2] ?? "");
-  return { raw, pid, ageMs: Date.now() - stat.mtimeMs, at: Number.isFinite(at) ? at : stat.mtimeMs, boot: fields[3] ?? null };
+  return { raw, pid, ageMs: Date.now() - stat.mtimeMs, at: Number.isFinite(at) ? at : stat.mtimeMs, boot: fields[3] === undefined || fields[3] === NO_BOOT ? null : fields[3], start: fields[4] ?? null };
+}
+
+/** In the boot's place where the system names none. */
+const NO_BOOT = "-";
+/** The last lock looked at and its answer: a wait asks many times a second, and on a Mac each look runs `ps`. */
+let looked = { raw: null, until: 0, another: false };
+/** Whether the lock's pid is known to belong to another process now, or to one that has ended (nobody collected it yet). */
+function heldByAnother({ raw, pid, start }) {
+  if (start === null) return false;
+  if (pid === process.pid) return ownStart() !== null && ownStart() !== start;
+  if (looked.raw !== raw || performance.now() >= looked.until) {
+    const seen = lookAt(pid);
+    looked = { raw, until: performance.now() + 2_000, another: seen === null ? hasEnded(pid) : !isRecorded(seen, start) };
+  }
+  return looked.another;
 }
 
 function isStale(holder) {
@@ -94,7 +113,7 @@ function isStale(holder) {
     return holder.ageMs > UNREADABLE_STALE_MS;
   }
   if (BOOT_ID !== null && holder.boot !== null ? holder.boot !== BOOT_ID : holder.at < Date.now() - os.uptime() * 1000 - BOOT_SLACK_MS) return true;
-  return holder.pid !== process.pid && !pidAlive(holder.pid);
+  return (holder.pid !== process.pid && !pidAlive(holder.pid)) || heldByAnother(holder);
 }
 
 /** Moves a stale lock out of the way; returns false if the lock changed under us. */
@@ -128,7 +147,7 @@ function steal(file, inspected) {
 
 /** Tries once. Returns a release function, or null when the lock is held. */
 export function tryAcquireLock(file) {
-  const content = `${process.pid} ${crypto.randomUUID()} ${new Date().toISOString()}${BOOT_ID ? ` ${BOOT_ID}` : ""}\n`;
+  const content = `${process.pid} ${crypto.randomUUID()} ${new Date().toISOString()} ${BOOT_ID ?? NO_BOOT}${ownStart() === null ? "" : ` ${ownStart()}`}\n`;
   const tmp = `${file}.${process.pid}-${crypto.randomUUID()}.tmp`;
   fs.writeFileSync(tmp, content, { mode: 0o600 });
   try {
