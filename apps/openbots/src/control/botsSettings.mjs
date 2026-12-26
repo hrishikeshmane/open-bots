@@ -66,6 +66,7 @@ import { isLockTimeout, lockTimeout, tryAcquireLock, waitForLockFree, withLockSy
 import { ensuresStopped, inTurn, notWriting, runInThread, settingsIdleNow, whileWriting } from "./botsSettingsThread.mjs";
 import { buildBotsSettings } from "./botsSettingsMerge.mjs";
 import { botsProviderInfo } from "./botsProviderInfo.mjs";
+import { beginGate, finishGate, markSettings } from "./botsGate.mjs";
 import { MAC_DEV_TOOLS_MISSING, macDeveloperTools } from "../macDevTools.mjs";
 
 // Names the verify suites (scripts/verify-*.mjs), the T3 guard's late import (t3Guard/helpers.mjs)
@@ -492,15 +493,19 @@ function ensureOnce(paths, { askRules, options: optionsPatch, env = process.env,
   const droppedHistory = [...(Array.isArray(state.droppedSettings) ? state.droppedSettings.filter(isRecord) : []), ...droppedSettings].slice(
     -MAX_DROPPED_SETTINGS_HISTORY,
   );
-  const settingsText = (value) => `${JSON.stringify(value, null, 2)}\n`;
-  const fullText = settingsText(buildBotsSettings(base, state.managed, rules));
-  const fullBytes = Buffer.byteLength(fullText);
+  /** The settings for `held` rules over `found`: the text, and those rules with the command of the mark's hook (botsGate.mjs), which the record keeps. */
+  const settingsFor = (found, held) => {
+    const { settings, command } = markSettings(paths, buildBotsSettings(found, state.managed, held));
+    return { text: `${JSON.stringify(settings, null, 2)}\n`, rules: { ...held, gateMark: command } };
+  };
+  const full = settingsFor(base, rules);
+  const fullBytes = Buffer.byteLength(full.text);
   // Never a file Claude would ignore (CLAUDE_SETTINGS_MAX_BYTES): it would take the sandbox, every
   // deny and the guard with it, and a Bot's shell would run unsandboxed. Over the limit, or with
   // Bot folders past the scan's cap (they would get no literal denies), the lock-down instead
   // (botsRules.mjs lockdownRules): the found file's own entries kept if it fits, else without them,
   // else the minimal one. The person is told why (lockdownProblem, readiness).
-  let written = { text: fullText, rules };
+  let written = full;
   if (fullBytes > maxSettingsBytes || scan.truncated) {
     // The last try is the last resort (lastResortRules): a constant under LAST_RESORT_MAX_BYTES, so
     // one of the four always fits.
@@ -512,16 +517,22 @@ function ensureOnce(paths, { askRules, options: optionsPatch, env = process.env,
     ];
     for (const { found, minimal, lastResort } of tries) {
       const locked = lastResort ? lastResortRules(rules) : lockdownRules(paths, rules, { minimal });
-      const text = settingsText(buildBotsSettings(found === null ? null : structuredClone(found), state.managed, locked));
-      written = { text, rules: locked };
-      if (Buffer.byteLength(text) <= maxSettingsBytes) break;
+      written = settingsFor(found === null ? null : structuredClone(found), locked);
+      if (Buffer.byteLength(written.text) <= maxSettingsBytes) break;
     }
     problems.push(scan.truncated ? `Every Bot is stopped from using tools: there are more than ${scan.folders.length} Bot folders, more than OpenBots can keep apart. Delete Bots you no longer use, and they work again.` : lockdownProblem(fullBytes, maxSettingsBytes));
   }
   // Tests only: everything is read and computed, nothing written yet (test/botsSettingsWriters.test.mjs).
   beforeWrite?.();
-  // Written fresh, so 0600 again even if a wrapper rewrote it 0644.
-  writeManaged(paths.claudeBotsDir, [SETTINGS_FILE], written.text, { mode: 0o600 });
+  // Sessions that ran while there were no settings (or none Claude reads) stay stopped (botsGate.mjs).
+  beginGate(paths, existing.value, written.rules.gateMark);
+  // Written only when it says something else: each write has every open session read it again, and a wrapper
+  // that lays it out in its own way would take turns with this. 0600 again even if one rewrote it 0644.
+  const settingsPath = path.join(paths.claudeBotsDir, SETTINGS_FILE);
+  const same = isRecord(existing.value) && JSON.stringify(existing.value) === JSON.stringify(JSON.parse(written.text));
+  if (!same) writeManaged(paths.claudeBotsDir, [SETTINGS_FILE], written.text, { mode: 0o600 });
+  else if ((fs.statSync(settingsPath).mode & 0o777) !== 0o600) fs.chmodSync(settingsPath, 0o600);
+  finishGate(paths, JSON.parse(written.text));
   const lastScrub = { removed: scrubbed.removed, at: now };
   writeManaged(
     paths.controlDir,
@@ -550,7 +561,7 @@ function ensureOnce(paths, { askRules, options: optionsPatch, env = process.env,
         // Bot folders written as their own lock-down (their settings would be larger than Claude reads).
         folderLockdown: { folders: folderSettings.lockedFolders ?? [], at: now },
         // The full settings' size against Claude's limit (the create's refusal and readiness read it: settingsSizeOf).
-        settingsSize: { bytes: fullBytes, written: Buffer.byteLength(written.text), limit: maxSettingsBytes, createLimit: BOTS_SETTINGS_CREATE_LIMIT - (CLAUDE_SETTINGS_MAX_BYTES - maxSettingsBytes), locked: written.rules !== rules, folders: botFolders.length, at: now },
+        settingsSize: { bytes: fullBytes, written: Buffer.byteLength(written.text), limit: maxSettingsBytes, createLimit: BOTS_SETTINGS_CREATE_LIMIT - (CLAUDE_SETTINGS_MAX_BYTES - maxSettingsBytes), locked: written !== full, folders: botFolders.length, at: now },
         lastEnsure: { problems, at: now },
       },
       null,

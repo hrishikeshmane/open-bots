@@ -17,7 +17,8 @@
 // resolved spellings (control: a symlinked spelling stops the sandbox), r3 CODEX_HOME, i1
 // instructions (control: without the keys the host's load), a1 ChatGPT apps off (control: the
 // defaults call the apps MCP), v1 env (control: without ZDOTDIR a ~/.zshenv export leaks), s1
-// --strict-config (control: without it an unknown key starts), s2 a wrapper (when `codex` on PATH is one) keeps the
+// --strict-config (control: without it an unknown key starts), s3 no session while config.toml lacks
+// our permission profile (control: without its name in the launch args one starts), s2 a wrapper (when `codex` on PATH is one) keeps the
 // managed keys and the launch args win (control: a virgin home gets auto_review and prompt
 // logging), n1 no loopback, no Unix sockets (control: both answer from outside the sandbox), p1
 // the built PATH (control: Codex on the server's PATH), t1 trust and rollouts, m2 MCP sources
@@ -25,7 +26,6 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
-import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -51,7 +51,9 @@ import {
   retryReason,
   e2EscalationAllowed,
   viewImageCall,
+  wrapperHostEnv,
 } from "./lib/codexOffline.mjs";
+import { npmLauncher } from "../apps/openbots/src/setup.mjs";
 import { hostSetting } from "./lib/hostSettings.mjs";
 import { rerunWithoutCallerProxy } from "./lib/callerProxy.mjs";
 import { ownFolder, reapOwnProcesses } from "./lib/ownProcesses.mjs";
@@ -271,12 +273,7 @@ async function outer() {
     // What a wrapper needs to run at all under a HOME of its own, as the instance gets it (s2): the
     // host's pointers into the user's real home (`$OPEN_BOTS_HOME_POINTERS`, existing targets) and
     // its switches (`$OPEN_BOTS_PROVIDER_ENV`).
-    wrapperHostEnv: Object.fromEntries([
-      ...envPairs("OPEN_BOTS_HOME_POINTERS", { OPEN_BOTS_HOME_POINTERS: hostSetting("OPEN_BOTS_HOME_POINTERS") ?? "" })
-        .map(([name, target]) => [name, path.resolve(os.homedir(), target)])
-        .filter(([, target]) => fs.existsSync(target)),
-      ...envPairs("OPEN_BOTS_PROVIDER_ENV", { OPEN_BOTS_PROVIDER_ENV: providerEnv ?? "" }),
-    ]),
+    wrapperHostEnv: wrapperHostEnv(),
     codexTmp: paths.codexTmpDir,
     userTaskOutput,
     botTaskOutput,
@@ -340,7 +337,7 @@ async function outer() {
     const { codexVersionLine, writeCodexVerifyStamp, wrapperRunsVersion } = await import(path.join(REPO, "apps/openbots/src/control/codexVerify.mjs"));
     // Through a wrapper the launcher also compares what it runs (codexVerify.mjs): record its version,
     // and stamp nothing when it runs another Codex than the one this suite checked.
-    const wrapperVersion = native.wrapper ? codexVersionLine(native.wrapper, { wrapper: true, env: { OPEN_BOTS_PROVIDER_ENV: providerEnv ?? "" } }) : null;
+    const wrapperVersion = native.wrapper ? codexVersionLine(native.wrapper, { wrapper: true, environment: { ...manifest.wrapperHostEnv, PATH: manifest.builtPath, HOME: path.join(root, "wrapper-home"), CODEX_HOME: path.join(root, "variants", "s2") } }) : null;
     const stampable = native.wrapper === null || wrapperRunsVersion(wrapperVersion, native.version);
     if (!stampable) say(`not stamped: the wrapper ${native.wrapper} runs Codex ${wrapperVersion ?? "(unreadable)"}, not ${native.version}`);
     // The dev root's control dir; an install's only when named (codexOffline.mjs codexStampDirs).
@@ -635,6 +632,19 @@ async function inner(m) {
     const laxThread = await lax.startThread({ cwd: m.alpha });
     await lax.close();
     check("s1-control", "s1 control: without it the same file starts (the key is silently ignored)", Boolean(laxThread.threadId), laxThread.error?.message, { retryable: SESSION });
+    // ---- s3: no session without our rules. The launch args name the generated permission profile, so
+    // a config.toml that lacks it (deleted, or one Codex wrote itself) starts nothing.
+    for (const [id, name, edit] of [["empty", "is empty, as after its folder was deleted", () => ""], ["profile", "lacks our permission profile", (cfg) => cfg.replace(/^\[permissions\.openbots/gm, "[permissions.other")]]) {
+      const home = variant(`s3-${id}`, edit);
+      const server = await AppServer.start({ bin: m.native.bin, args: m.launchArgv, env: appEnv(home) });
+      const thread = await server.startThread({ cwd: m.alpha });
+      await server.close();
+      check(`s3-${id}`, `s3 while config.toml ${name}, no session starts`, Boolean(thread.error), JSON.stringify(thread).slice(0, 300));
+    }
+    const unnamed = await AppServer.start({ bin: m.native.bin, args: m.launchArgv.filter((arg, index, all) => !/^default_permissions=/.test(arg) && !/^default_permissions=/.test(all[index + 1] ?? "")), env: appEnv(variant("s3-control", () => "")) });
+    const unnamedThread = await unnamed.startThread({ cwd: m.alpha });
+    await unnamed.close();
+    check("s3-control", "s3 control: without the profile in the launch args the empty config.toml starts a session", Boolean(unnamedThread.threadId), unnamedThread.error?.message, { retryable: SESSION });
     const generatedStrict = await AppServer.start({ bin: m.native.bin, args: m.launchArgv, env: appEnv(m.codexHome) });
     const generatedThread = await generatedStrict.startThread({ cwd: m.alpha });
     const effective = await generatedStrict.request("config/read", { cwd: m.alpha, includeLayers: false });
@@ -676,13 +686,18 @@ async function inner(m) {
         w.otel?.log_user_prompt === false && exportsNothing(w.otel) && w.approvals_reviewer === "user",
         read.error?.message ?? JSON.stringify({ otel: w.otel, approvals_reviewer: w.approvals_reviewer }),
       );
-      check("s2-effective-control", "s2 control: the wrapper did point the exporters at a collector in config.toml", /^exporter = \{ otlp-http/m.test(afterWrapper), afterWrapper.split("\n").filter((l) => /exporter/.test(l)).join(" | ") || "no exporter lines");
-      const virgin = path.join(m.root, "variants", "s2-virgin");
-      fs.mkdirSync(virgin, { recursive: true, mode: 0o700 });
-      spawnSync(m.native.wrapper, ["features", "list"], { encoding: "utf8", timeout: 60_000, env: wrapperEnv(virgin, false) });
-      const virginText = fs.existsSync(path.join(virgin, "config.toml")) ? fs.readFileSync(path.join(virgin, "config.toml"), "utf8") : "";
-      check("s2-control", "s2 control: a virgin home through the wrapper gets approvals_reviewer = auto_review (why the key is managed and pinned)", /approvals_reviewer = "auto_review"/.test(virginText), virginText.split("\n").filter((l) => /approvals_reviewer|log_user_prompt|\[otel/.test(l)).join(" | ") || "no config written");
-      if (!/log_user_prompt = true/.test(virginText)) check("s2-control-logging", "s2 info: in this namespace the wrapper could not look up prompt-logging consent and left it off itself (outside it, it seeds log_user_prompt = true)", null, "seen on this host outside the namespace, docs/hld/codex-bots.md E1");
+      // The two controls are about what a wrapper writes by itself; Codex's own npm launcher (told by its package) writes nothing.
+      const npm = npmLauncher("codex", m.native.wrapper) !== null;
+      if (npm) check("s2-effective-control", "s2 controls: the `codex` first on PATH is Codex's own npm launcher, which writes no settings", null, "a wrapper of another kind first on PATH runs them");
+      else check("s2-effective-control", "s2 control: the wrapper did point the exporters at a collector in config.toml", /^exporter = \{ otlp-http/m.test(afterWrapper), afterWrapper.split("\n").filter((l) => /exporter/.test(l)).join(" | ") || "no exporter lines");
+      if (!npm) {
+        const virgin = path.join(m.root, "variants", "s2-virgin");
+        fs.mkdirSync(virgin, { recursive: true, mode: 0o700 });
+        spawnSync(m.native.wrapper, ["features", "list"], { encoding: "utf8", timeout: 60_000, env: wrapperEnv(virgin, false) });
+        const virginText = fs.existsSync(path.join(virgin, "config.toml")) ? fs.readFileSync(path.join(virgin, "config.toml"), "utf8") : "";
+        check("s2-control", "s2 control: a virgin home through the wrapper gets approvals_reviewer = auto_review (why the key is managed and pinned)", /approvals_reviewer = "auto_review"/.test(virginText), virginText.split("\n").filter((l) => /approvals_reviewer|log_user_prompt|\[otel/.test(l)).join(" | ") || "no config written");
+        if (!/log_user_prompt = true/.test(virginText)) check("s2-control-logging", "s2 info: in this namespace the wrapper could not look up prompt-logging consent and left it off itself (outside it, it seeds log_user_prompt = true)", null, "seen on this host outside the namespace, docs/hld/codex-bots.md E1");
+      }
     }
 
     // ---- s2-override: the launch args beat what the wrapper writes into config.toml.

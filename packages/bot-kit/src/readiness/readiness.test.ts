@@ -1013,10 +1013,12 @@ describe("executorCheck (connectors)", () => {
     expect(optional.hint).toMatch(/Set the sandbox back to required \(Settings › Computer › Sandbox and tools\)/);
     expect(optional.hint).not.toMatch(/Install/);
     // Settings that run commands outside the sandbox: the remedy is removing them.
-    const escaping = normalizeBotsProviderInfo({ options: { sandbox: "required" }, sandbox: { available: true, missing: [], required: true }, connectors: { sandboxed: false, nonReadAllowed: false, escapes: ["sandbox.excludedCommands"] } });
-    const escaped = executorCheck({ executor: ok, cli: "openbots" }, escaping);
-    expect(escaped.summary).toMatch(/apps are read-only: the sandbox has exceptions$/);
-    expect(escaped.hint).toMatch(/Remove sandbox\.excludedCommands from the bots settings\.json/);
+    for (const key of ["sandbox.excludedCommands", "sandbox.network.allowUnixSockets"]) {
+      const escaping = normalizeBotsProviderInfo({ options: { sandbox: "required" }, sandbox: { available: true, missing: [], required: true }, connectors: { sandboxed: false, nonReadAllowed: false, escapes: [key] } });
+      const escaped = executorCheck({ executor: ok, cli: "openbots" }, escaping);
+      expect(escaped.summary).toMatch(/apps are read-only: the sandbox has exceptions$/);
+      expect(escaped.hint).toContain(`Remove ${key} from the bots settings.json`);
+    }
   });
 
   // check-host's finding on every managed install: Executor keeps keys.json 0600 for the owner's user.
@@ -1150,7 +1152,7 @@ describe("run failures a readiness blocker explains (QA-045)", () => {
   it("puts any other blocker of Bot sessions in the same words, the sandbox first", () => {
     const check = (id: string, title: string, summary: string) => ({ id, group: "bots" as const, title, status: "error" as const, summary, hint: null, commands: [], action: null, blocking: true });
     const login = botRunBlocker({ blocked: [check("bots-login", "Bots login", "Not logged in.")] });
-    expect(login).toMatchObject({ checkId: "bots-login", message: "Bots login: Not logged in. See Settings › Models and usage." });
+    expect(login).toMatchObject({ checkId: "bots-login", title: "Bots login", message: "Not logged in. See Settings › Models and usage.", alone: "Bots login: Not logged in. See Settings › Models and usage." });
     const both = botRunBlocker({ blocked: [check("bots-login", "Bots login", "Not logged in."), check("sandbox", "Bash sandbox", "Bot sessions refuse to start")] });
     expect(both?.checkId).toBe("sandbox");
     // The server and launcher checks stop everything, not a run: not a run's cause.

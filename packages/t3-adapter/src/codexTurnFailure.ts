@@ -14,6 +14,7 @@
  */
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
 
+import { GATE_STOP_CODE } from "./gateStop.ts";
 import type { ThreadChatView } from "./types.ts";
 
 type Projection = OrchestrationV2ThreadProjection;
@@ -133,17 +134,22 @@ function overlay(projection: Rewritten, caches: Caches): Rewritten | null {
   };
 }
 
-/** A run the launcher stopped for a Codex failure: the run and Codex's message. */
-export interface CodexRunFailure {
+/**
+ * A run that failed though the shell row says otherwise, with what it failed on: one the launcher
+ * stopped for a Codex failure (the row: `interrupted`), or one the Bots' gate stopped (gateStop.ts; `completed`).
+ */
+export interface RunFailure {
   readonly runId: string;
   readonly message: string;
+  /** Set when the row should carry it (the gate's: its line is its own). */
+  readonly code?: string;
 }
 
 /**
  * The thread's latest run (by ordinal), when it is such a stop: what the shell can't say (its row
  * has the status `interrupted` and the provider session's error, never the stop's reason).
  */
-export function latestRunCodexFailure(projection: Pick<Projection, "runs" | "turnItems">): CodexRunFailure | null {
+export function latestRunCodexFailure(projection: Pick<Projection, "runs" | "turnItems">): RunFailure | null {
   const latest = projection.runs.filter((run) => run.status !== "queued").reduce<Run | null>((best, run) => (best === null || run.ordinal > best.ordinal ? run : best), null);
   if (latest === null || latest.status !== "interrupted") return null;
   for (const item of projection.turnItems) {
@@ -155,22 +161,23 @@ export function latestRunCodexFailure(projection: Pick<Projection, "runs" | "tur
 }
 
 /** The same from a chat view (the overlay made the run failed, with the error item it reads back). */
-export function codexRunFailureOfChat(chat: Pick<ThreadChatView, "runs" | "items">): CodexRunFailure | null {
+export function runFailureOfChat(chat: Pick<ThreadChatView, "runs" | "items">): RunFailure | null {
   const latest = chat.runs.filter((run) => run.status !== "queued").reduce<ThreadChatView["runs"][number] | null>((best, run) => (best === null || run.ordinal > best.ordinal ? run : best), null);
   if (latest === null || latest.status !== "failed") return null;
-  const codes = Object.values(CODEX_TURN_FAILURE_CODES);
+  const codes = [...Object.values(CODEX_TURN_FAILURE_CODES), GATE_STOP_CODE];
   const item = chat.items.findLast((candidate) => candidate.kind === "error" && candidate.runId === latest.id);
-  return item?.kind === "error" && item.code !== null && codes.includes(item.code) ? { runId: latest.id, message: item.message } : null;
+  if (item?.kind !== "error" || item.code === null || !codes.includes(item.code)) return null;
+  return { runId: latest.id, message: item.message, ...(item.code === GATE_STOP_CODE ? { code: item.code } : {}) };
 }
 
 /**
- * A shell row (or anything shaped like one) as the failure says: its latest run failed with Codex's
+ * A shell row (or anything shaped like one) as the failure says: its latest run failed with that
  * message as the error, the roster's "Model not available" and the digest's failed run. Unchanged
- * unless the row's latest run is that stopped run.
+ * unless the row's latest run is that run, and over.
  */
-export function withCodexRunFailure<T extends { readonly status: string; readonly latestRunId?: string | null; readonly lastError: string | null }>(summary: T, failure: CodexRunFailure | null | undefined): T {
-  if (failure == null || summary.status !== "interrupted" || summary.latestRunId !== failure.runId) return summary;
-  return { ...summary, status: "failed", lastError: failure.message };
+export function withRunFailure<T extends { readonly status: string; readonly latestRunId?: string | null; readonly lastError: string | null }>(summary: T, failure: RunFailure | null | undefined): T {
+  if (failure == null || (summary.status !== "interrupted" && summary.status !== "completed") || summary.latestRunId !== failure.runId) return summary;
+  return { ...summary, status: "failed", lastError: failure.message, ...(failure.code === undefined ? {} : { lastErrorCode: failure.code }) };
 }
 
 /** One-shot `createCodexTurnFailureOverlay` (no memory), for scripts and tests. */

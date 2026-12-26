@@ -125,6 +125,19 @@ describe("settleGroup: what is left of a group once its leader exited", () => {
     }
   });
 
+  it("never signals a group whose members our leader did not start: its number was used again", async () => {
+    const { pgid, member } = await leftover("setInterval(() => {}, 1000)");
+    const { sent, kill } = recording();
+    try {
+      assert.deepEqual(await settleGroup(pgid, { settleMs: 100, kill, mine: () => false }), []);
+      assert.deepEqual(await settleGroup(pgid, { settleMs: 100, kill, mine: () => null }), [member], "can't be told: named, not signalled");
+      assert.deepEqual(sent, []);
+      assert.equal(gone(member), false);
+    } finally {
+      await stop(member);
+    }
+  });
+
   it("never signals when the id is reused between two looks, even after its wait ran out", async () => {
     // Our group's last member exits and a stranger takes the id as the wait runs out: the look just
     // before the signal sees a live process with that pid.
@@ -136,7 +149,7 @@ describe("settleGroup: what is left of a group once its leader exited", () => {
       looks += 1;
       if (looks <= 3) throw esrch(); // our leader is gone
     };
-    assert.deepEqual(await settleGroup(5150, { settleMs: 20, termMs: 20, killMs: 20, step: 10, kill, members: () => [5151] }), []);
+    assert.deepEqual(await settleGroup(5150, { settleMs: 20, termMs: 20, killMs: 20, step: 10, kill, mine: () => true, members: () => [5151] }), []);
     assert.deepEqual(sent, []);
   });
 
@@ -146,9 +159,9 @@ describe("settleGroup: what is left of a group once its leader exited", () => {
       if (signal !== 0) return void sent.push(signal);
       if (pid > 0) throw esrch(); // the leader is gone; the group answers
     };
-    assert.deepEqual(await settleGroup(5150, { settleMs: 20, termMs: 20, killMs: 20, step: 10, kill, members: () => [5151, 5152] }), [5151, 5152]);
+    assert.deepEqual(await settleGroup(5150, { settleMs: 20, termMs: 20, killMs: 20, step: 10, kill, mine: () => true, members: () => [5151, 5152] }), [5151, 5152]);
     assert.deepEqual(sent, ["SIGTERM", "SIGKILL"]);
-    assert.equal(await settleGroup(5150, { settleMs: 20, termMs: 20, killMs: 20, step: 10, kill, members: () => null }), null);
+    assert.equal(await settleGroup(5150, { settleMs: 20, termMs: 20, killMs: 20, step: 10, kill, mine: () => true, members: () => null }), null);
   });
 
   it("signals nothing more once what is there is someone else's (EPERM), and names it", async () => {
@@ -158,7 +171,7 @@ describe("settleGroup: what is left of a group once its leader exited", () => {
       if (signal !== 0) sent.push(signal);
       throw Object.assign(new Error("not permitted"), { code: "EPERM" });
     };
-    assert.deepEqual(await settleGroup(5150, { settleMs: 20, step: 10, members: () => [5151], kill }), [5151]);
+    assert.deepEqual(await settleGroup(5150, { settleMs: 20, step: 10, members: () => [5151], kill, mine: () => true }), [5151]);
     assert.deepEqual(sent, ["SIGTERM"]);
   });
 });

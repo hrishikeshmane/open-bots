@@ -8,6 +8,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { SHELL_TOOLS } from "../src/control/botsPolicy.mjs";
+import { unmarked } from "../src/control/botsGateRules.cjs";
 import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
 import { OPTIONS_FILE } from "../src/control/botsSettingsState.mjs";
 import { controlPaths } from "../src/control/config.mjs";
@@ -38,7 +39,9 @@ describe("the Bots' settings while Claude Code would run a refused bwrap", { ski
       const without = JSON.parse(open);
       for (const tool of SHELL_TOOLS) assert.ok(shut.permissions.deny.includes(tool), `${tool}, ${says}`);
       shut.permissions.deny = shut.permissions.deny.filter((rule) => !SHELL_TOOLS.includes(rule));
-      assert.deepEqual(shut, without, "the deny is the only difference");
+      // But the mark's hook, which names the version of the settings.
+      assert.notDeepEqual(shut.hooks, without.hooks);
+      assert.deepEqual(unmarked(shut), unmarked(without), "the deny is the only difference");
       assert.equal(written("bubblewrap 0.12.0"), open);
     }
   });

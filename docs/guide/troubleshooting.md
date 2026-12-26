@@ -32,6 +32,7 @@ private-word scan, so only people building OpenBots from source meet them. The w
 | `SERVER_NOT_RUNNING` | OpenBots isn't running here (it was stopped, or this install never started), so the command had nothing to talk to. | Start OpenBots: `openbots start` (`openbots status` says what is up). |
 | `NOTHING_TO_RESTART` | You ran `openbots restart` on an install that has never started. | Start it first: `openbots start`. |
 | `SERVER_UNHEALTHY` | OpenBots' server didn't start, or it is up but doesn't answer as it should; a start that fails this way stops everything it began. | Read `openbots logs`, then `openbots restart`. |
+| `SERVER_NOT_STOPPED` | A process of OpenBots still runs and could not be ended (the system is holding it, on a disk that doesn't answer for example), so the command did not go on: `start` and `restart` started no second one, `update` kept the version you had, `uninstall` and `reset` deleted nothing, `stop` ended the rest. The message names it. | Stop the process the message names (`kill -9 <pid>`; if it stays, restart the computer), then run the command again. |
 | `SERVER_COMMAND_FAILED` | A command OpenBots gave its own server (for example while pairing a browser) failed. | Run the command again with `--verbose`, and read `openbots logs`. |
 | `DISK_FULL` | The disk that holds OpenBots' state folder is full, so the server couldn't save anything. | Free up some space on the disk the message names, then run the command again (`openbots status` says how much is left). |
 | `SETTINGS_SET_ASIDE` | The server's settings file was cut off (a full disk, or the computer stopped, while it was written) or isn't JSON, so OpenBots moved it aside and started on its defaults. | OpenBots kept the cut file beside it (`<name>.cut-<time>`, named in the message; `openbots status` and Settings › Advanced › Diagnostics name it until it's gone) and started on its defaults: set your Bots up again in the app, copy back anything else you need from that file, then delete it. |
@@ -478,6 +479,29 @@ tools yet, so those two are the ways there.
 On Ubuntu with its user-namespace restriction on (the default), setup prints the step in
 [Ubuntu: AppArmor blocks the sandbox](#ubuntu-apparmor-blocks-the-sandbox) instead, which puts the
 same copies in the same folder (but see the next section: on that road every command still fails today).
+
+## A Bot says its safety settings are missing or changed
+
+What a Bot may do on your computer is written in `~/.openbots/claude-bots/settings.json`. If that file is
+gone, or a rule OpenBots wrote is missing from it, your Claude Bots start nothing: not from a chat, a
+routine, a group chat or a channel. The message stays in the chat, with **Try again**.
+
+- **The file or its folder was deleted.** OpenBots writes it again by itself, usually within a minute.
+  Then press **Try again**. The same goes for a file or folder you moved away and put back: a chat that
+  was open meanwhile takes the rules up again by itself.
+- **A rule that makes a Bot ask first was taken out, or an app allowed by hand.** OpenBots puts its own
+  rules back by itself, usually within a minute, and keeps what else you added. Then press **Try again**.
+- **Another of OpenBots' rules was changed.** OpenBots leaves the file as it is. Choose **Set up** in Settings › Models and
+  usage › Claude: it puts OpenBots' rules back and keeps what you added.
+
+A routine that came due meanwhile says it failed, and runs at its next time.
+
+After a change of your own to that file, the next step a Bot takes can wait about six seconds: OpenBots
+lets every open chat read it first. If the chat says the settings **keep changing**, another program writes
+the file again every few seconds; find that one and stop it.
+
+If the chat says OpenBots can't write in its own folder, the disk is probably full. Make room, then press
+**Try again**.
 
 ## Codex Bots are stopped
 

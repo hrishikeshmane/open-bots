@@ -16,7 +16,7 @@ import { writeWhole } from "../pidFile.mjs";
  * launcher no longer sends is removed from the instance. The names of `$OPEN_BOTS_HOME_POINTERS`
  * and `$OPEN_BOTS_PROVIDER_ENV` are managed too while they are set (extraEnvironmentNames).
  */
-export const MANAGED_BOTS_ENVIRONMENT = Object.freeze(["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR", "CLAUDE_CODE_TMPDIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"]);
+export const MANAGED_BOTS_ENVIRONMENT = Object.freeze(["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR", "CLAUDE_CODE_TMPDIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "OPEN_BOTS_SETTINGS_ID"]);
 
 /**
  * The provider variables the owner's Claude Code reaches Claude with, by name: the switches
@@ -28,10 +28,10 @@ export const isProviderEnvName = (name) =>
   /^(CLAUDE_CODE_USE_(BEDROCK|VERTEX|FOUNDRY|MANTLE)|CLAUDE_CODE_SKIP_(BEDROCK|VERTEX|FOUNDRY)_AUTH|AWS_[A-Z0-9_]+|ANTHROPIC_[A-Z0-9_]+|CLOUD_ML_REGION|VERTEX_REGION_[A-Z0-9_]+|GOOGLE_CLOUD_PROJECT|GOOGLE_APPLICATION_CREDENTIALS)$/.test(name);
 
 /** A provider variable that holds a credential: stored as sensitive, so T3 never shows its value to a client. */
-const isSecretEnvName = (name) => (/(KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS?)($|_)/.test(name) && name !== "GOOGLE_APPLICATION_CREDENTIALS") || name === "ANTHROPIC_CUSTOM_HEADERS";
+export const isSecretEnvName = (name) => (/(KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS?)($|_)/.test(name) && name !== "GOOGLE_APPLICATION_CREDENTIALS") || name === "ANTHROPIC_CUSTOM_HEADERS";
 
 /** A URL that carries a user name or password (a gateway address with its credential in it). */
-const hasUrlCredentials = (value) => {
+export const hasUrlCredentials = (value) => {
   try {
     const url = new URL(value);
     return url.username !== "" || url.password !== "";

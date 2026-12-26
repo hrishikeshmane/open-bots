@@ -185,7 +185,7 @@ describe("the Codex sandbox trial in the launcher", () => {
     const bin = path.join(dir, "codex");
     fs.writeFileSync(bin, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     const codex = { path: bin, realpath: bin, wrapper: false };
-    const base = { codexHome: dir, pathValue: "/usr/bin:/bin", sleep: async () => {} };
+    const base = { environment: { PATH: "/usr/bin:/bin", HOME: dir, CODEX_HOME: dir }, sleep: async () => {} };
     assert.equal(await codexSandboxTrialAsync({ ...base, codex: null }), "no `codex` on the server's PATH");
     assert.match(await codexSandboxTrialAsync({ ...base, codex: { ...codex, realpath: path.join(dir, "gone") } }), /^cannot stat .*gone: ENOENT$/);
     assert.match(await codexSandboxTrialAsync({ ...base, codex: { ...codex, path: path.join(dir, "gone") }, configHash: "missing" }), /ENOENT/);

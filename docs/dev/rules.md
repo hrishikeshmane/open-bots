@@ -102,7 +102,8 @@ own process); with apps off there is none. At start the
 launcher also runs the provider CLIs as probes, which reach nothing: `--version`, a `--help`, and
 the Codex sandbox trial (`control/codexBotsConfig.mjs` `codexSandboxTrialAsync`, awaited off the
 launcher's thread, one ensure at a time: `codex sandbox -P
-openbots … -- true` in an empty temp dir, which proves Codex's sandbox starts), and the server's
+openbots … -- true` in an empty temp dir, which proves Codex's sandbox starts; it and a wrapper's
+`--version` get their environment from one place, `codexEnvironment`, never the person's `HOME`), and the server's
 own Claude capabilities probe (stream-json with no prompt, no tools, hooks off, nothing saved). No
 probe starts a session. `node scripts/qa/server-offline-e2e.ts` proves it in a network namespace of its own
 (a logging proxy and a socket sampler, with controls); rerun it after a T3 bump. Any other proxied
@@ -480,6 +481,14 @@ where the code holds it today.
   (`control/roomStore.mjs` `ROOM_SEARCH.sliceMs`: 893 ms blocked before, 18 ms after).
   A program it waits for runs through `control/childAnswer.mjs`, never `spawnSync`: getting Executor
   ready held it 5 to 6 s in all on a first start (`test/executorAside.test.mjs`).
+- **A recorded pid is signalled only while it is still that process** (`apps/openbots/src/ownProcess.mjs`):
+  the record keeps when it began beside the pid, both are read again right before each signal, and a
+  group is signalled only when everyone in it was started by ours. Never by a command line that merely
+  names our folder: someone's editor or `tail` does too.
+- **A stop says whether all of ours is gone, and what deletes, switches versions or starts another one
+  goes on only then** (`cli/lifecycle.mjs` `stopUnlocked`, `control/executorSidecar.mjs`). Why:
+  `uninstall` and `reset` deleted files a server that would not end still had open. What is left keeps
+  a record (`leftBehind.mjs`), so the next command finds it.
 - **A file another process reads is replaced whole, by rename** (`pidFile.mjs` `writeWhole`, or
   `fsguard.mjs` `writeManaged` inside a managed root), and so is one the next start reads. Why: a file
   rewritten in place can be read empty, and a full disk mid-write left a cut server `settings.json`

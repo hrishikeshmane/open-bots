@@ -4,6 +4,8 @@
 // database meanwhile. `openbots stop` waits for the group, not only for the supervisor's pid.
 import { spawnSync } from "node:child_process";
 
+import { groupIsOurs } from "./ownProcess.mjs";
+
 /** How long `stop` waits for the group after its leader exited, before it signals what is left. */
 export const GROUP_SETTLE_MS = 10_000;
 /** After SIGTERM, how long before SIGKILL; after SIGKILL, how long before it says what is left. */
@@ -56,9 +58,12 @@ export function groupMembers(pgid, run = spawnSync) {
  * id means our group emptied and that id now belongs to a new process, which may lead a group of its
  * own (someone's editor, a build) under the same number. So before every look that could lead to a
  * signal, and again right before each signal: a live process with pid `pgid` means nothing of ours is
- * left, and nothing is signalled. `onSignal(name)` is told each signal it sent (stop's timings).
+ * left, and nothing is signalled. Nor when anyone in the group was not started by our leader (`mine`,
+ * ownProcess.mjs groupIsOurs): the group emptied, and another took its number and lost its leader too.
+ * Where that can't be told, nothing is signalled and what is there is named.
+ * `onSignal(name)` is told each signal it sent (stop's timings).
  */
-export async function settleGroup(pgid, { settleMs = GROUP_SETTLE_MS, termMs = TERM_GRACE_MS, killMs = KILL_GRACE_MS, kill = process.kill, members = groupMembers, sleep = nap, step = 100, onSignal = () => {} } = {}) {
+export async function settleGroup(pgid, { settleMs = GROUP_SETTLE_MS, termMs = TERM_GRACE_MS, killMs = KILL_GRACE_MS, kill = process.kill, members = groupMembers, mine = (id) => groupIsOurs(id, null), sleep = nap, step = 100, onSignal = () => {} } = {}) {
   if (!Number.isInteger(pgid) || pgid <= 1) return [];
   // "gone": no process of ours is in the group (it emptied, or its id is someone else's now).
   const gone = () => alive(pgid, kill) || !groupAlive(pgid, kill);
@@ -72,6 +77,8 @@ export async function settleGroup(pgid, { settleMs = GROUP_SETTLE_MS, termMs = T
   if (await until(settleMs)) return [];
   for (const [signal, grace] of [["SIGTERM", termMs], ["SIGKILL", killMs]]) {
     if (gone()) return [];
+    const ours = mine(pgid);
+    if (ours !== true) return ours === null ? members(pgid) : [];
     try {
       kill(-pgid, signal);
     } catch (error) {

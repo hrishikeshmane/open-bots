@@ -3,7 +3,7 @@
 // copy's first moments. Each case sends a REAL SIGINT to a child Node and reads what it printed and
 // how it ended.
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -11,6 +11,7 @@ import { after, describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 
 import { firstWord, handedExit, SETUP_STOPPED, setupStoppedLine } from "../src/setupInterrupt.mjs";
+import { spawnStandIn } from "./standInSupervisor.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ob-setup-interrupt-"));
@@ -151,7 +152,7 @@ describe("Ctrl-C in setup once OpenBots is running", () => {
     assert.match(before.stdout, new RegExp(`^${SETUP_STOPPED.replace(/[.]/g, "\\.")}$`, "m"));
     assert.doesNotMatch(before.stdout, /keeps running/);
 
-    const supervisor = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", path.join(runDir, "supervisor.json")], { stdio: "ignore" });
+    const supervisor = spawnStandIn(path.join(runDir, "supervisor.json"), "setInterval(() => {}, 1000)", { stdio: "ignore" });
     const gone = new Promise((resolve) => supervisor.once("exit", resolve));
     try {
       fs.writeFileSync(path.join(runDir, "supervisor.pid"), `${supervisor.pid}\n`);

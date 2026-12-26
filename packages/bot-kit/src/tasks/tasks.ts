@@ -368,7 +368,7 @@ export function buildTasks(input: TasksInput): Tasks {
     if (chat !== null && busy.has(chat.id) && nothingSince) continue;
     const message = latest && chat ? preview(chat.id) : undefined;
     const marker = message && !message.fromUser ? replyMarker(message.text) : null;
-    const outcome: DoneOutcome = routine.lastRunStatus === "failed" || marker?.kind === "failure" ? "failed" : latest && chat !== null && STOPPED.has(chat.status) ? "stopped" : marker?.kind === "quiet" ? "quiet" : "ok";
+    const outcome: DoneOutcome = routine.lastRunStatus === "failed" || marker?.kind === "failure" || (latest && chat?.status === "failed") ? "failed" : latest && chat !== null && STOPPED.has(chat.status) ? "stopped" : marker?.kind === "quiet" ? "quiet" : "ok";
     const unread = latest && chat !== null && deriveAttention(chat).unread;
     done.push({ key: `routine:${routine.id}`, slug: bot.slug, threadId: chatOf(bot.slug, threadId), room: null, line: routine.title, at, routineId: routine.id, outcome, unread });
   }

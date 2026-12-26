@@ -45,6 +45,7 @@ import { refreshGrants } from "./control/grants.mjs";
 import { compatTools } from "./executorCompat.mjs";
 import { ensureExecutorRuntime } from "./executorFetch.mjs";
 import { REPO_ROOT } from "./paths.mjs";
+import { leftWords } from "./processGroup.mjs";
 import { wordOf } from "./statusWords.mjs";
 
 const DEFAULT_FIXTURE = path.join(REPO_ROOT, "packages", "connectors-mcp", "integration", "fake-executor.json");
@@ -186,10 +187,12 @@ export function managedAppsLine(layout, { compat = executorCompat(), hostProblem
   return `apps: ${sidecarStatus(paths, config).running ? compatWords(compat) : `stopped; they run with OpenBots' own system libraries here (glibc ${compat.glibc})`}`;
 }
 
+/** Stops a managed Executor. Resolves `{ gone, pids, group }`, as the launcher's own stop does (cli/lifecycle.mjs stopUnlocked). */
 export async function stopManagedExecutor(layout, say) {
   const paths = controlPaths(layout);
   const result = await stopSidecar(paths);
   if (result.stopped) say(`stopped Executor (sidecar pid ${result.pid})`);
+  return { gone: result.gone, pids: result.pids, group: result.pid ?? null };
 }
 
 /**
@@ -362,6 +365,7 @@ export async function executorCommand(sub, values, layout, { say, die, bindError
         // port (followAddress, at the next start): their bundles come from its catalog.
         const stopped = await stopSidecar(paths);
         if (stopped.stopped) say(`stopped Executor on port ${portOf(kept.url)} (sidecar pid ${stopped.pid})`);
+        else if (!stopped.gone) say(leftWords(stopped.pids, stopped.pid));
         say(`apps moved from port ${portOf(kept.url)} to ${portOf(config.url)}: \`openbots executor start\` starts them there, and every Bot's apps follow`);
       } else if (config.mode === "managed") say("start it with `openbots executor start` (or `openbots start`)");
       if (config.mode === "external") {
@@ -398,6 +402,7 @@ export async function executorCommand(sub, values, layout, { say, die, bindError
     }
     case "stop": {
       const result = await stopSidecar(paths);
+      if (!result.gone) die(result.pids === null ? leftWords(null, result.pid) : `Executor (pid ${result.pids.join(", ")}) could not be stopped: ${result.pids.length === 1 ? "it still runs" : "they still run"}`, "SERVER_NOT_STOPPED");
       say(result.stopped ? `stopped (sidecar pid ${result.pid})` : "not running");
       return;
     }
@@ -424,14 +429,15 @@ export async function executorCommand(sub, values, layout, { say, die, bindError
     case "off": {
       const fake = readExecutorConfig(paths, { dev }).config?.mode === "fake";
       const release = fake ? await holdFakeExecutor(layout, { say }) : () => {};
-      let removed;
+      let result;
       try {
-        ({ removed } = await turnOffExecutor(paths, { by: "openbots executor off", log: say }));
+        result = await turnOffExecutor(paths, { by: "openbots executor off", log: say });
       } finally {
         release();
       }
       reapply(paths);
-      say(`${removed ? "Executor config removed (its data and keys stay in place); Bots keep their grants but their adapters can't reach it" : "Executor was not set up"}. Apps stay off until you turn them on: \`openbots executor setup\`, or Connect apps in the web app`);
+      if (!result.gone) say(leftWords(result.pids, result.pid));
+      say(`${result.removed ? "Executor config removed (its data and keys stay in place); Bots keep their grants but their adapters can't reach it" : "Executor was not set up"}. Apps stay off until you turn them on: \`openbots executor setup\`, or Connect apps in the web app`);
       return;
     }
     default:
