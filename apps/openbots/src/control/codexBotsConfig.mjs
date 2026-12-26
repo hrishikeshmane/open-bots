@@ -858,7 +858,8 @@ const readable = (part) => {
     return part;
   }
 };
-const SECRET_NAME = /PASSW(?:OR)?D|AUTH|COOKIE|KEY|TOKEN|SECRET|CREDENTIAL/iu;
+/** The short words only as a whole one between underscores or at an end (never PATH or COMPAT), and `PWD` only beside another: alone it is the folder a shell is in. */
+const SECRET_NAME = /PASSW(?:OR)?D|AUTH|COOKIE|KEY|TOKEN|SECRET|CREDENTIAL|(?:^|_)(?:PAT|PASSPHRASE|DSN)(?:_|$)|_PWD(?:_|$)|^PWD_/iu;
 /** The parts of an environment that must not be shown: a secret-named variable's value (a path that is there aside), an address with a sign-in in it and that sign-in. */
 function secretValues(environment) {
   return Object.entries(environment)
