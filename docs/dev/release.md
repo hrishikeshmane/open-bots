@@ -59,7 +59,9 @@ release is never replaced: the workflow refuses to upload over one.
 
 To bump the version, change `version` in `apps/openbots/package.json`,
 `apps/bot-web/package.json` and `apps/desktop/package.json` (and `apps/desktop/package-lock.json`'s
-two copies of it), and the "OpenBots <version>" line in the README, which a test keeps in step.
+two copies of it), and the "OpenBots <version>" line in the README, which a test keeps in step. No test keeps the
+`--version <version>` install line in step: change it in the README and in
+`docs/guide/troubleshooting.md` too.
 
 ### Why the scan runs on your machine
 

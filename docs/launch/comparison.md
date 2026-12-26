@@ -84,7 +84,7 @@ A template, "not published as a package to depend on" ([README](https://github.c
 
 ## Where OpenBots is behind
 
-- **Maturity.** Unreleased, with no users or community yet. OpenBot has 40 contributors ([repo](https://github.com/CopilotKit/OpenBot)) and OpenClaw 3,580 ([repo](https://github.com/openclaw/openclaw)).
+- **Maturity.** A first alpha, with no users or community yet. OpenBot has 40 contributors ([repo](https://github.com/CopilotKit/OpenBot)) and OpenClaw 3,580 ([repo](https://github.com/openclaw/openclaw)).
 - **Phone.** No native app. Push needs an ntfy topic and is off until configured. rakazo ([App Store](https://apps.apple.com/app/rakazo/id6801531099)), OpenMausBot ([repo](https://github.com/milind-soni/OpenMausBot)) and OpenClaw ([nodes](https://github.com/openclaw/openclaw/blob/43b0c02/docs/nodes/index.md)) ship phone apps.
 - **Channels and voice.** None. OpenClaw has 28 channel plugins ([channels](https://github.com/openclaw/openclaw/blob/75f1e1b1/docs/channels/index.md)), Hermes about 30 platforms ([messaging](https://github.com/NousResearch/hermes-agent/blob/311155fa/website/docs/user-guide/messaging/index.md)).
 - **Teams.** No rooms, group chats or Bot-to-Bot work. All six have some form of it (table above).

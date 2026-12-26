@@ -40,6 +40,8 @@ OpenBots 0.6.0-alpha.13 is an early test version (an alpha), with rough edges.
 curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh
 ```
 
+If it says GitHub's release list didn't answer, name the version: `curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh -s -- --version 0.6.0-alpha.13`
+
 It takes about a minute. At a desktop it then opens OpenBots in that computer's browser, signed in. Over SSH, or on a server with no desktop, it prints a one-time sign-in link instead: from your own computer, `openbots connect you@your-server` opens it there ([without installing OpenBots there too](docs/guide/install.md#from-your-laptop)). Later, `openbots update` moves to the newest release.
 
 Your Bots run on your Claude plan. If [Claude Code](https://code.claude.com/) isn't signed in on this computer yet, the first screen connects Claude for you.
