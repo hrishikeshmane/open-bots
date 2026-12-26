@@ -106,9 +106,10 @@ that was cut off runs nothing. What it does for a person is in
 - **Which release.** GitHub's `releases/latest` page (the newest stable one; no API quota), else
   the first non-draft entry of the API's release list (while there are only prereleases), or
   `--version`. GitHub's API answers one address 60 times an hour, and an office shares one: when it
-  refuses (403 or 429), the version's name comes from the repository's `releases.atom` instead, and
-  every check after it is the same. The feed also names a tag whose release is still a draft; the
-  installer then says that version has no release.
+  refuses or doesn't answer, the repository's `releases.atom` names the versions instead. The highest
+  one is taken whose `SHA256SUMS` lists the file and whose file is there, since the feed also names
+  bare tags and drafts. Every check after the lookup is the same. If the feed gives none either, one
+  line says to pass `--version`.
 - **Node.** The one the install already runs on, else a `node` on `PATH` that is at least
   `NODE_MIN` (the launcher's `MIN_NODE`, 24.13.1), else `NODE_VERSION` from nodejs.org into
   `<state>/node-runtime/v<version>/`, checked against the sha256 values in the script. Linux x64
@@ -137,8 +138,7 @@ No argument picks the highest version newer than the installed one out of the AP
 stable releases only while the installed version is stable, any release while it is a prerelease.
 A stable install falls back to `releases/latest` when the list doesn't answer (the API limits
 anonymous requests per address).
-A prerelease install takes the newest version `releases.atom` names when the list refuses its address
-(`feedReleases`).
+A prerelease install finds it through `releases.atom` as `install.sh` does (`newestByFeed`).
 
 ## The desktop app
 

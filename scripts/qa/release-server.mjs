@@ -14,7 +14,7 @@
 // DIR/refused.json, while it exists, maps the start of a path to the status it is refused with:
 // {"/api/": 403} is GitHub's API to an address that asked 60 times in an hour. Anything else is a
 // 404. Every request is appended to DIR/requests.log ("GET <path>"), so a caller
-// can tell what was downloaded. It prints "listening <url>" once it is up.
+// can tell what was downloaded ("HEAD <path>": only asked whether it is there). It prints "listening <url>" once it is up.
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
@@ -50,7 +50,7 @@ const server = http.createServer((request, response) => {
     response.end('{"message":"refused"}');
     return;
   }
-  const file = request.method === "GET" ? fileFor(request.url ?? "/") : null;
+  const file = ["GET", "HEAD"].includes(request.method ?? "") ? fileFor(request.url ?? "/") : null;
   let body = null;
   try {
     if (file !== null) body = fs.readFileSync(file);

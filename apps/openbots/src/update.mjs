@@ -192,8 +192,7 @@ const getJson = async (download, url, what) => {
     throw new Error(`couldn't reach ${new URL(url).host} for ${what} (${error?.proxied ? error.message : (error?.cause?.code ?? error?.message ?? error)}): check the connection, then run \`openbots update\` again`);
   }
   if (response.status === 404) return null;
-  const refused = response.status === 403 || response.status === 429;
-  if (!response.ok) throw Object.assign(new Error(`${new URL(url).host} answered HTTP ${response.status} for ${what}${refused ? " (GitHub limits how often one address may ask: wait a while, or name the version: `openbots update <version>`)" : ""}`), { refused });
+  if (!response.ok) throw new Error(`${new URL(url).host} answered HTTP ${response.status} for ${what}${response.status === 403 || response.status === 429 ? " (GitHub limits how often one address may ask: wait a while, or name the version: `openbots update <version>`)" : ""}`);
   try {
     return JSON.parse(await response.text());
   } catch {
@@ -202,27 +201,47 @@ const getJson = async (download, url, what) => {
 };
 
 /**
- * The versions the repository's releases feed names (`<web>/releases.atom`: Atom, no API quota), in
- * newestRelease's shape: entries that link this repository's own release page, tagged with a release
- * version. Names only. It also lists a tag whose release isn't published yet; that one's download
- * then answers 404, which is said.
+ * The versions the repository's releases feed names (`<web>/releases.atom`: Atom, no API quota),
+ * highest first: links to this repository's own release pages whose tag is a release version. Names
+ * only: the feed also names a bare tag and a release that is still a draft (releaseThere).
  */
-export function feedReleases(text, web) {
+export function feedVersions(text, web) {
   const page = `${web}/releases/tag/v`;
-  return [...String(text).matchAll(/^\s*<link rel="alternate" type="text\/html" href="([^"]*)"\/>\s*$/gm)]
+  const versions = [...String(text).matchAll(/^\s*<link rel="alternate" type="text\/html" href="([^"]*)"\/>\s*$/gm)]
     .map((match) => match[1])
     .filter((href) => href.startsWith(page) && isReleaseVersion(href.slice(page.length)))
-    .map((href) => ({ tag_name: `v${href.slice(page.length)}`, draft: false, prerelease: href.slice(page.length).includes("-") }));
+    .map((href) => href.slice(page.length));
+  return [...new Set(versions)].toSorted((a, b) => (newerVersion(a, b) ? -1 : newerVersion(b, a) ? 1 : 0));
 }
 
-/** The feed's releases, or [] when it doesn't answer (the caller then says why the list didn't). */
-async function readFeed(download, web) {
+/** Whether release `version` is there with the package: its SHA256SUMS lists the tarball and the tarball is there. False when one isn't; throws when GitHub doesn't say. */
+async function releaseThere(download, web, version) {
+  const base = `${web}/releases/download/v${version}`;
+  const name = `openbots-${version}.tgz`;
+  const ask = async (file, method) => {
+    const response = await download(`${base}/${file}`, { method, redirect: "follow", signal: AbortSignal.timeout(60_000) });
+    if (!response.ok && response.status !== 404) throw new Error(`HTTP ${response.status}`);
+    return response;
+  };
+  if (listedSum(await (await ask("SHA256SUMS", "GET")).text(), name) === null) return false; // a 404's page lists nothing
+  return (await ask(name, "HEAD")).ok;
+}
+
+/**
+ * The newest version `installed` (a prerelease) could move to by the feed, or the newest there is
+ * when none is newer; null when the feed names nothing or GitHub doesn't say.
+ */
+async function newestByFeed(download, web, installed) {
   try {
     const response = await download(`${web}/releases.atom`, { headers: { Accept: "application/atom+xml" }, redirect: "follow", signal: AbortSignal.timeout(60_000) });
-    return response.ok ? feedReleases(await response.text(), web) : [];
+    if (!response.ok) return null;
+    for (const version of feedVersions(await response.text(), web)) {
+      if (!newerVersion(version, installed) || (await releaseThere(download, web, version))) return version;
+    }
   } catch {
-    return [];
+    // The caller says why the list didn't answer.
   }
+  return null;
 }
 
 /** The sha256 a SHA256SUMS text lists for `name` (`<64 hex>  <name>`, or ` *<name>`), else null. */
@@ -238,7 +257,7 @@ export function listedSum(text, name) {
  * The release `openbots update [spec]` installs, from `releaseSource(env)`: `spec` a version (that
  * release), or nothing (the newest one `pickRelease` allows; GitHub's newest stable, by its
  * `releases/latest`, when the list doesn't answer and `installed` is stable; the feed's, when the
- * list refuses this address and `installed` is a prerelease). Its tarball's sha256
+ * list doesn't answer and `installed` is a prerelease). Its tarball's sha256
  * comes from the release's SHA256SUMS, so the tarball is checked before anything of it runs
  * (a missing line is refused: HASH_MISMATCH).
  * `{ version: null, newest }` (nothing newer; `newest`: the newest release there is, or null for
@@ -253,10 +272,10 @@ export async function resolveRelease({ spec = null, installed, env = process.env
       newest = newestRelease(await getJson(download, `${source.api}/releases?per_page=30`, "the release list"), installed);
     } catch (error) {
       if (String(installed).includes("-")) {
-        // A prerelease install: when the API won't answer this address again yet, the feed names the
-        // versions. The release it leads to is checked like any other.
-        newest = error?.refused === true ? newestRelease(await readFeed(download, source.web), installed) : null;
-        if (newest === null) throw error;
+        // A prerelease install: when the API doesn't answer this address, the feed names the versions.
+        // The release it leads to is checked like any other.
+        newest = await newestByFeed(download, source.web, installed);
+        if (newest === null) throw error.message.includes("`openbots update <version>`") ? error : new Error(`${error.message}, or name the version: \`openbots update <version>\``);
       } else {
         // A stable install: GitHub's own page for its newest stable release, which no API quota limits.
         const latest = await getJson(download, `${source.web}/releases/latest`, "the newest release");
