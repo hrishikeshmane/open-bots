@@ -3,10 +3,9 @@
 What changed for people using OpenBots, newest first. Contributors: the decisions behind these
 are in [docs/build/](docs/build/PLAN.md).
 
-## 0.6.0-alpha.13 (not released yet)
+## 0.6.0-alpha.13
 
-No release has been published yet: this is what the first one will hold. Until it is out, run
-OpenBots from a clone ([README](README.md#run-it-from-a-clone)). It's an alpha: an early test
+The first release ([README](README.md#install) has how to install it). It's an alpha: an early test
 version with rough edges.
 
 ### Installing and updating
@@ -382,7 +381,6 @@ version with rough edges.
   usually within a minute, and so is a rule that makes a Bot ask before an app sends something; for any
   other change of OpenBots' rules, choose Set up. The check adds about a tenth of a second to
   each step a Claude Bot takes.
-
 - **A server that stops takes OpenBots' own keys to it with it.** If the chat server crashed and
   another program on this computer took its port at that moment, it could be sent OpenBots' own key
   to the server, which worked for up to a day. Now each connection is checked before the key is
@@ -489,10 +487,20 @@ version with rough edges.
   network at all. Either way it can't reach OpenBots itself ([Safety](docs/guide/safety.md)).
 - **A Bot and git.** A Bot's own folder is never a repository. On Linux it can make one in a
   folder inside it; on a Mac only in its temporary folder ([Safety](docs/guide/safety.md)).
-- **On stock Ubuntu 24.04** Bots' commands need one AppArmor step, which setup names. OpenBots
-  never runs sudo.
+- **Use it on a computer only you use.** If other people have their own accounts on it, one of them
+  could get at your OpenBots. We are changing how the browser connects before we recommend it for
+  shared computers.
+- **On Ubuntu 23.10 and later, Bots run no commands**, and a Bot's own browser doesn't start. They chat,
+  edit files in their folder and use apps. The step with `sudo` that setup names lets connected apps
+  send, change and delete; commands still don't run after it
+  ([why](docs/guide/troubleshooting.md#every-command-a-bot-runs-fails)). OpenBots never runs sudo.
+- **On Linux arm64**, Bots run commands only with a `bubblewrap` of 0.12.0 or newer from your
+  distribution, or one you build.
+- **If OpenBots takes more than 5 seconds to answer every time**, for example on a very overloaded
+  computer, the page can't connect until it is faster.
 - **Not tried by a person yet:** always-on across a real reboot on Linux, the Linux desktop app on
   a real desktop, the Mac app's menu-bar item, opening at login and global shortcut, Safari on a
   Mac, an iPhone or an iPad, and Windows 10 or 11. Larger text and finger sizes were checked in
-  Chrome at phone and tablet shapes. Every test ran against a stand-in model, not a real one.
+  Chrome at phone and tablet shapes. This version's tests ran against a stand-in model and stand-in
+  apps, not a real Claude account, Gmail or Slack.
 - **Not on the npm registry.** Releases come from GitHub only.

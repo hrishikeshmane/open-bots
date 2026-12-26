@@ -10,15 +10,12 @@
 </p>
 
 AI Bots that run on your own computer.
-Each Bot has its own job, memory and apps, plus browser use and computer use.
+Each Bot has its own job, memory and apps, and on Linux its own browser.
 There's no OpenBots subscription. Bots run on the Claude Code or Codex subscription you already have.
+Already use Claude Code? OpenBots uses that sign-in.
 A desktop app for Mac and Linux, a web app that installs on your phone, and a CLI, all included. On Windows it runs through WSL 2 (tried on GitHub's Windows Server runner, not yet by a person on Windows 11).
 
 ## Install
-
-**No release is published yet.** The downloads and the one-line installer below work from the first
-release on; until then they find nothing to install. To try OpenBots today, run it from a clone of
-this repository: [Run it from a clone](#run-it-from-a-clone).
 
 **Desktop app.** Download it and open it. It needs nothing else installed.
 
@@ -36,14 +33,14 @@ curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/insta
 
 It takes about a minute. At a desktop it then opens OpenBots in that computer's browser, signed in. Over SSH, or on a server with no desktop, it prints a one-time sign-in link instead: from your own computer, `openbots connect you@your-server` opens it there ([without installing OpenBots there too](docs/guide/install.md#from-your-laptop)). Later, `openbots update` moves to the newest release.
 
-Your Bots run on your Claude plan. Already use [Claude Code](https://code.claude.com/)? OpenBots uses its sign-in. If not, the first screen connects Claude for you.
+Your Bots run on your Claude plan. If [Claude Code](https://code.claude.com/) isn't signed in on this computer yet, the first screen connects Claude for you.
 Use Codex and not Claude? The first screen shows the steps (**Use it instead?**): sign Codex in once for your Bots (`CODEX_HOME=~/.openbots/codex-bots codex login` in a terminal), press **Not now**, then make a Bot with **New Bot › Start blank** and pick **Bots (Codex)**. [Codex Bots](docs/guide/codex-bots.md)
 The Mac app isn't signed by Apple yet, so the first time macOS says "OpenBots" Not Opened: click **Done**, not Move to Trash, then **Open Anyway** in System Settings › Privacy & Security ([step by step](docs/guide/install.md#open-it-on-a-mac)). Or install the app from a terminal, which skips that: `curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh -s -- --app`.
 Everything else is in [Install in detail](docs/guide/install.md).
 
 ### Run it from a clone
 
-Until the first release, this is the way in. You need git, Node 26.14.0 (the version in `.nvmrc`)
+For the newest code, or to change OpenBots. You need git, Node 26.14.0 (the version in `.nvmrc`)
 and corepack, on Linux or a Mac:
 
 ```sh
@@ -63,13 +60,20 @@ It keeps its data in `~/.openbots`, as an installed copy does, and `openbots sto
 moves it to the newest code. More in [From a checkout](docs/guide/install.md#from-a-checkout); to
 work on OpenBots itself, see [Contributing](CONTRIBUTING.md).
 
-OpenBots 0.6.0-alpha.13 is an early test version (an alpha), with rough edges. Testing it? Start with [the beta guide](docs/beta.md).
+### Before you install
+
+OpenBots 0.6.0-alpha.13 is an early test version (an alpha), with rough edges.
+
+- **Use it on a computer only you use.** If other people have their own accounts on it, one of them could get at your OpenBots. We are changing how the browser connects before we recommend it for shared computers.
+- **On Ubuntu 23.10 and later, Bots run no commands.** They chat, edit files and use apps. Ubuntu's own protection stops the sandbox their commands need ([why](docs/guide/troubleshooting.md#every-command-a-bot-runs-fails)).
+
+[The testing guide](docs/beta.md) has the rest of what doesn't work yet, and how to report a problem.
 
 ## What you can do
 
 - Chat with your Bots on your computer or phone. [Chats](docs/guide/chat.md)
 - Connect about 1,800 apps, like Gmail, Notion and Linear. [Connected apps](docs/guide/connectors.md)
-- Give a Bot its own browser (on Linux today, not yet on a Mac). [A Bot's own browser](docs/guide/computer.md)
+- Give a Bot its own browser (on Linux today, not yet on a Mac or on Ubuntu as it ships). [A Bot's own browser](docs/guide/computer.md)
 - Run jobs on a schedule. [Routines](docs/guide/routines.md)
 - See what needs you, what's working and what's done, across every Bot. [Tasks](docs/guide/chat.md#tasks-everything-waiting-working-and-done-today)
 - Put several Bots in one group chat. [Group chats](docs/guide/rooms.md)

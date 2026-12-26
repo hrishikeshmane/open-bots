@@ -22,14 +22,14 @@ AGENTS.md first.
 
 ## Read this first
 
-OpenBots is in a private beta with a small team and little review time. Opening a pull request does
+OpenBots is an early alpha with a small team and little review time. Opening a pull request does
 not mean we review or merge it. We may close it, ask for a smaller scope, or build the idea
 another way later.
 
 Focused bug fixes, reliability fixes and performance work are the most likely to land. New
 features, rewrites and unrelated cleanup are the least likely, unless we agreed on them first.
 
-Report bugs in issues. Search the open issues and [the beta guide](docs/beta.md) before you start.
+Report bugs in issues. Search the open issues and [the testing guide](docs/beta.md) before you start.
 
 ## Agree on the problem before you build
 

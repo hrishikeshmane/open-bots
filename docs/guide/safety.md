@@ -3,6 +3,10 @@
 The [README](../../README.md) has the short version. This page has all of it,
 and how to check each claim yourself.
 
+**Use it on a computer only you use.** If other people have their own accounts on it, one of them could
+get at your OpenBots. We are changing how the browser connects before we recommend it for shared
+computers.
+
 ## How the pieces fit
 
 ```
@@ -11,7 +15,7 @@ and how to check each claim yourself.
       ▼                                 ▼
  ┌─────────────────────────┐    ┌────────────────────────────────────────────┐
  │ chat server             │◀───│ openbots launcher                          │
- │ npm, pinned,            │    │ runs it and Executor; owns the Bots'       │
+ │ pinned,                 │    │ runs it and Executor; owns the Bots'       │
  │ unmodified              │    │ settings, grants and state; sends push;    │
  │ 127.0.0.1:4773          │    │ caps automatic runs. API on 127.0.0.1:4779 │
  └───────────┬─────────────┘    └────────────────────────────────────────────┘
@@ -26,7 +30,7 @@ and how to check each claim yourself.
 ```
 
 - **The chat server** owns chats, durable runs, approvals, schedules and usage. OpenBots doesn't
-  patch it. It's an open-source project OpenBots builds on (see the README's Credits).
+  patch it. It's an open-source project OpenBots builds on (named in [NOTICES.md](../../NOTICES.md)).
 - **The web app** (`apps/bot-web`) talks to the server through one adapter package, the only code
   that imports the server's client packages.
 - **The launcher** (`apps/openbots`) does what the server can't from a browser: it writes files
@@ -65,8 +69,8 @@ and how to check each claim yourself.
   you install it or opt out. Its only
   way out is Claude Code's proxy, which refuses the server, Executor and the launcher on this
   machine (`127.0.0.1`, `localhost`, `0.0.0.0`, `::1`, `::`) and asks before the first connection to
-  any other host. On Linux with Claude Code 2.1.296 the sandbox's link to that proxy does not come
-  up, so a Bot's shell has no outbound network at all (checked offline the way the server runs a
+  any other host. On Linux the sandbox's link to that proxy does not come up, so a Bot's shell
+  has no outbound network at all (checked offline with Claude Code 2.1.352, the way the server runs a
   Bot session). On a Mac (checked offline with Claude Code 2.1.345) that link works: a Bot's shell
   connects nowhere directly, not even to a port or a socket on this computer, and reaches another
   host only through the proxy, once you allow that host on a card. That includes this computer's
@@ -177,7 +181,7 @@ and a level that runs a kind of request without a card runs a bad one too.
 | Per-Bot apps | The "Can access" line on every Bot, and the per-Bot activity log. |
 | Bots are files you own | `ls ~/.openbots/projects/<bot>/`: `bot.json`, persona files, `USER.md`, `MEMORY.md`. |
 | Codex Bots are locked down | `npm run verify:codex-bots-offline` in a checkout ([Codex Bots](codex-bots.md)). |
-| The server is unmodified and pinned | `t3-pin.json`, `npm run lockstep`, `npm run t3:bump`. The open-source server OpenBots runs on ships about 50 commits a day. OpenBots pins one nightly and imports its client code in exactly one package, so an upgrade is one tested bump. |
+| The server is unmodified and pinned | `t3-pin.json`, `npm run lockstep`, `npm run t3:bump`. The open-source server OpenBots runs on ships about 50 commits a day. OpenBots pins one release of it and imports its client code in exactly one package, so an upgrade is one tested bump. |
 
 ### The Claude Code Connect Claude installs
 
@@ -326,7 +330,7 @@ Every day:
 
 Once:
 
-- `npm run setup` downloads the pinned server and the packages it builds with (npm and GitHub);
+- `openbots setup` downloads the pinned server from GitHub, and the installer a Node from nodejs.org when yours is missing or old (from a clone, `npm run setup` also downloads the packages it builds with, from npm);
 - the pinned Executor release (checked by sha256) the first time OpenBots starts (unless you turned apps off);
 - Claude Code from `downloads.claude.ai`, only when **Connect Claude** installs it because this computer has none ([what is checked](#the-claude-code-connect-claude-installs));
 - on an old-glibc host, Debian's glibc packages and patchelf;
