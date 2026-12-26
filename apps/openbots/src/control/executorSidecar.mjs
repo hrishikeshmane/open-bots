@@ -21,8 +21,10 @@ import * as path from "node:path";
 
 import { APP_DIR } from "../paths.mjs";
 import { cleanEnv } from "../env.mjs";
+import { endLeft, noteLeft, settleAndNote, stillLeft } from "../leftBehind.mjs";
 import { withLock } from "../lock.mjs";
-import { ourLivePid, readPidFile, writeWhole } from "../pidFile.mjs";
+import { isRecorded, lookAt, signalOurs } from "../ownProcess.mjs";
+import { ourLivePid, ourProcess, readPidFile, writeWhole } from "../pidFile.mjs";
 import { DEFAULT_CATALOG_URL, executorDirs, probeExecutor, readAppsOff, readExecutorConfig, removeExecutorConfig, validateLocalOrigin, writeAppsOff, writeExecutorConfig } from "./executor.mjs";
 import { GuardError } from "./fsguard.mjs";
 import { readAllowedOrigins } from "./token.mjs";
@@ -52,7 +54,7 @@ function runFiles(paths) {
   return { ...dirs, pidFile: path.join(dirs.runDir, "sidecar.pid"), stateFile: path.join(dirs.runDir, "state.json"), configFile: path.join(dirs.runDir, "sidecar.json") };
 }
 
-/** The sidecar's pid when it is alive and provably ours (its argv names our sidecar config). */
+/** The sidecar's pid when it is alive and provably ours (pidFile.mjs). */
 function livePid(files) {
   return ourLivePid(readPidFile(files.pidFile), files.configFile);
 }
@@ -228,6 +230,8 @@ function startUnlocked(paths, files, given) {
   const { config } = readExecutorConfig(paths, { dev: paths.dev === true });
   if (config?.mode !== "managed") return { started: false, declined: "off", config: null };
   if (livePid(files) !== null) return { started: false, declined: null, config };
+  const left = leftRunning(files).map(({ pid }) => pid);
+  if (left.length > 0) throw notStopped(left);
   const runtime = given ?? lastRuntime(files);
   for (const dir of [files.runDir, path.dirname(files.logFile), config.dataDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const keys = managedKeyStorage(paths, config);
@@ -245,31 +249,60 @@ function startUnlocked(paths, files, given) {
   return { started: true, declined: null, config };
 }
 
-/** Under the lock: stops the sidecar (its process group: the sidecar and Executor). */
+/** With no sidecar alive: what still runs of it, an Executor whose sidecar died without stopping it included (by pid and start, state.json). */
+function leftRunning(files) {
+  let state = null;
+  try {
+    state = JSON.parse(fs.readFileSync(files.stateFile, "utf8"));
+  } catch {
+    // none
+  }
+  const left = stillLeft(files.runDir);
+  const child = lookAt(state?.childPid);
+  return isRecorded(child, state?.childStarted) && !left.some((each) => each.pid === child.pid) ? [...left, child] : left;
+}
+
+/** What still runs of a vault whose sidecar is gone (lookAt's), for `openbots status`: [] while its sidecar lives. */
+export function vaultLeft(paths) {
+  const files = runFiles(paths);
+  return livePid(files) === null ? leftRunning(files) : [];
+}
+
+/** Why no Executor is started: the one before still has the vault open. */
+const notStopped = (pids) => Object.assign(new GuardError(503, `Apps were not started again: they still run from before${pids === null ? "" : ` (pid ${pids.join(", ")})`}`, "executor_not_stopped"), { word: "SERVER_NOT_STOPPED" });
+
+/**
+ * Under the lock: stops the sidecar (its process group: the sidecar and Executor). `{ stopped, pid,
+ * gone, pids }`: `gone` and `pids` as the launcher's own stop answers (cli/lifecycle.mjs
+ * stopUnlocked); what is left keeps its record.
+ */
 async function stopUnlocked(files) {
   const pid = livePid(files);
   if (pid === null) {
+    noteLeft(files.runDir, leftRunning(files));
+    const pids = await endLeft(files.runDir);
     fs.rmSync(files.pidFile, { force: true });
-    return { stopped: false };
+    return { stopped: false, gone: pids.length === 0, pids };
   }
+  // It leads a group of its own. Looked at again right before each signal: only ever our sidecar.
   const signal = (name) => {
-    try {
-      process.kill(-pid, name);
-    } catch {
-      try {
-        process.kill(pid, name);
-      } catch {
-        // gone
-      }
-    }
+    const seen = ourProcess(pid, files.configFile);
+    if (seen !== null) signalOurs(seen, name, { leader: pid });
   };
   signal("SIGTERM");
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline && livePid(files) !== null) await sleep(250);
-  if (livePid(files) !== null) signal("SIGKILL");
+  if (livePid(files) !== null) {
+    signal("SIGKILL");
+    const killed = Date.now() + 2_000;
+    while (Date.now() < killed && livePid(files) !== null) await sleep(100);
+    if (livePid(files) !== null) return { stopped: false, pid, gone: false, pids: [pid] };
+  }
+  const pids = await settleAndNote(files.runDir, pid, { settleMs: 2_000 });
   fs.rmSync(files.pidFile, { force: true });
   fs.rmSync(files.stateFile, { force: true });
-  return { stopped: true, pid };
+  const gone = pids !== null && pids.length === 0;
+  return { stopped: gone, pid, gone, pids };
 }
 
 /** After the lock: waits until Executor answers `probe`, its sidecar dies, or `timeoutMs` passes; then its status. */
@@ -297,7 +330,7 @@ export async function startSidecar(paths, { runtime, probe, timeoutMs = 120_000,
 
 export async function stopSidecar(paths, { log } = {}) {
   // Nothing was ever started here (its pidfile and lock live in run/): nothing to stop or make.
-  if (!fs.existsSync(runFiles(paths).runDir)) return { stopped: false };
+  if (!fs.existsSync(runFiles(paths).runDir)) return { stopped: false, gone: true, pids: [] };
   return withSidecar(paths, stopUnlocked, log);
 }
 
@@ -306,7 +339,8 @@ export async function restartSidecar(paths, { runtime, probe, timeoutMs = 60_000
   const begun = await withSidecar(
     paths,
     async (files) => {
-      await stopUnlocked(files);
+      const { gone, pids } = await stopUnlocked(files);
+      if (!gone) throw notStopped(pids);
       return startUnlocked(paths, files, runtime);
     },
     log,
@@ -348,16 +382,16 @@ export async function setUpUnlessTurnedOff(paths, offBefore, setUp) {
 /**
  * Apps off (`openbots executor off`): stops the sidecar, removes executor.json and records the
  * owner's off, in one hold, so a start waiting for the lock finds no config and declines.
- * `{ stopped, pid, removed }`.
+ * `{ stopped, pid, gone, pids, removed }`: off holds also when what ran could not be stopped.
  */
 export async function turnOffExecutor(paths, { by, log } = {}) {
   return withSidecar(
     paths,
     async (files) => {
-      const { stopped, pid = null } = await stopUnlocked(files);
+      const { pid = null, ...stop } = await stopUnlocked(files);
       const removed = removeExecutorConfig(paths);
       writeAppsOff(paths, by);
-      return { stopped, pid, removed };
+      return { ...stop, pid, removed };
     },
     log,
   );

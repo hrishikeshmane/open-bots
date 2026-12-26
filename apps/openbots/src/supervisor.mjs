@@ -23,6 +23,7 @@ import { startControlServer } from "./control/server.mjs";
 import { cleanEnv } from "./env.mjs";
 import { freeBytes } from "./diskSpace.mjs";
 import { preloadKits } from "./kitPreload.mjs";
+import { startOf } from "./ownProcess.mjs";
 import { writeWhole } from "./pidFile.mjs";
 import { createErrorBudget, ERROR_EXIT_CODE, ERROR_WINDOW_MS } from "./errorBudget.mjs";
 import { ROTATE_EVERY_MS, rotateLogs } from "./logRotate.mjs";
@@ -70,6 +71,9 @@ const MAX_BACKOFF_MS = 30_000;
 const HEALTHY_AFTER_MS = 60_000;
 
 let child = null;
+/** When this process and the server it runs began: beside their pids in state.json, they say which processes those are (ownProcess.mjs). */
+const supervisorStarted = startOf(process.pid);
+let t3Started = null;
 let stopping = false;
 let backoffMs = MIN_BACKOFF_MS;
 let restarts = 0;
@@ -106,7 +110,9 @@ function note(message) {
 function writeState(extra = {}) {
   const state = {
     supervisorPid: process.pid,
+    supervisorStarted,
     t3Pid: child?.pid ?? null,
+    t3Started: child === null ? null : t3Started,
     t3Url: config.t3Url,
     webUrl: config.webRoot ? `http://${config.webHost}:${config.webPort}` : null,
     t3Home: config.t3Home,
@@ -151,6 +157,7 @@ function launch() {
     env: serverEnv,
     stdio: ["ignore", log, log],
   });
+  t3Started = child.pid === undefined ? null : startOf(child.pid);
   serverRun = randomUUID();
   fs.closeSync(log);
   writeState();
@@ -237,7 +244,8 @@ function closeAll(exitCode) {
   void computerHost?.close().catch((error) => note(`could not close the computer host: ${error?.message ?? error}`));
   const done = () => {
     try {
-      fs.rmSync(statePath, { force: true });
+      // A server that is still there after SIGKILL keeps its record: the next command finds it by that.
+      if (child === null) fs.rmSync(statePath, { force: true });
       fs.rmSync(config.pidFile, { force: true });
     } finally {
       process.exit(exitCode);
