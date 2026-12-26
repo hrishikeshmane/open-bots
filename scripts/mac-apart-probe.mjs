@@ -12,6 +12,8 @@ import { botShellPaths } from "../apps/openbots/src/control/botFolderSettings.mj
 
 if (!sandboxed) throw new Error("no sandbox");
 const BIG = process.env.PROBE === "big";
+// The fix's own settings as the launcher writes them, at the most Bots a host takes. No other row before it: padding once stayed in the shared file.
+const CAP = process.env.PROBE === "cap";
 const real = (dir) => fs.realpathSync(dir);
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const short = (text) => String(text).replaceAll(real(root), "<r>").replaceAll(root, "<s>").replace(/\s+/g, " ");
@@ -156,8 +158,16 @@ const many = (bots, seats, perRoom) => {
 };
 let code = 0;
 try {
-  const { shared } = ensure(BIG ? "short paths, 3 Bots and 3 seats" : "small");
-  if (!BIG) {
+  if (CAP) {
+    many(397, 197, 8);
+    const now = ensure("400 Bots and 200 seats, the fix as written");
+    await row("400+200", "main", "home Bot", F.own, HOME, now.shared);
+    await row("400+200", "main", "group chat's Bot", F.seat, SEAT, now.shared);
+  }
+  const { shared } = CAP ? {} : ensure(BIG ? "short paths, 3 Bots and 3 seats" : "small");
+  if (CAP) {
+    // done above
+  } else if (!BIG) {
     // Why A says nothing, first; its raw answers are printed.
     await row("small", "A", "home Bot", F.own, HOME, shared);
     await row("small", "A", "group chat's Bot", F.seat, SEAT, shared);

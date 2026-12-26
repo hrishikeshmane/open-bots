@@ -269,8 +269,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [probe]
-        os: [macos-15-intel, macos-15, macos-26]
+        suite: [bots-offline, rooms-offline]
+        os: [macos-15]
     env:
       OPEN_BOTS_DEV: "1"
       OPEN_BOTS_DEV_DIR: /private/tmp/ob
@@ -317,3 +317,7 @@ jobs:
             *) echo "unknown suite $SUITE"; exit 2 ;;
           esac
           node scripts/qa/offline-suites.mjs run --log "$RUNNER_TEMP/$SUITE.log" --summary "$GITHUB_STEP_SUMMARY" -- node "$@"
+      # THROWAWAY: the fix's own settings at 400 Bots and 200 seats, in the same job.
+      - name: 400 Bots and 200 seats
+        if: always() && matrix.suite == 'rooms-offline'
+        run: PROBE=cap PROBE_SHORT=1 node scripts/mac-apart-probe.mjs --claude "$RUNNER_TEMP/providers/claude/bin/claude" --ports 5400-5499
