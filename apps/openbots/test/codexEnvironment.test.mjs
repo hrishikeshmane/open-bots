@@ -332,6 +332,12 @@ describe("the words of a failed check", () => {
     assert.ok(!long.includes("sk-ant") && long.length <= 301, long);
   });
 
+  it("the short names of a secret count as whole words only: a folder, a search path or a switch stays readable", () => {
+    const value = "plain-planted-words";
+    for (const name of ["PAT", "GH_PAT", "PAT_GITHUB", "CORP_PAT_FILE", "gh_pat", "PASSPHRASE", "SSH_PASSPHRASE", "DSN", "DATABASE_DSN", "DB_PWD", "MYSQL_PWD", "PWD_DB", "CORP_PWD_1"]) assert.equal(ownWords(`said ${value} here`, { [name]: value }), "said [redacted] here", name);
+    for (const name of ["PATH", "GOPATH", "CORP_PATH", "PATTERN", "PWD", "OLDPWD", "GLIBC_COMPAT", "COMPAT", "CORP_PATCH", "DSNAME"]) assert.equal(ownWords(`said ${value} here`, { [name]: value }), `said ${value} here`, name);
+  });
+
   it("reach the app, the launcher's file and its log without one, though the wrapper prints its whole environment", async () => {
     const m = machine(() => '/usr/bin/env | tr "\\n" " " >&2\nexit 7', { setting: () => ({ ANTHROPIC_API_KEY: KEY, CORP_PASSWD: "hunter2-planted" }) });
     const info = await ensureCodexBotsConfigAsync(m.paths, { env: m.env, trialSleep: async () => {} });
