@@ -12,6 +12,7 @@
 AI Bots that run on your own computer.
 Each Bot has its own job, memory and apps, and on Linux its own browser.
 There's no OpenBots subscription. Bots run on the Claude Code or Codex subscription you already have.
+Already use Claude Code? OpenBots uses that sign-in.
 A desktop app for Mac and Linux, a web app that installs on your phone, and a CLI, all included. On Windows it runs through WSL 2 (tried on GitHub's Windows Server runner, not yet by a person on Windows 11).
 
 ## Install
@@ -32,7 +33,7 @@ curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/insta
 
 It takes about a minute. At a desktop it then opens OpenBots in that computer's browser, signed in. Over SSH, or on a server with no desktop, it prints a one-time sign-in link instead: from your own computer, `openbots connect you@your-server` opens it there ([without installing OpenBots there too](docs/guide/install.md#from-your-laptop)). Later, `openbots update` moves to the newest release.
 
-Your Bots run on your Claude plan. Already use [Claude Code](https://code.claude.com/)? OpenBots uses its sign-in. If not, the first screen connects Claude for you.
+Your Bots run on your Claude plan. If [Claude Code](https://code.claude.com/) isn't signed in on this computer yet, the first screen connects Claude for you.
 Use Codex and not Claude? The first screen shows the steps (**Use it instead?**): sign Codex in once for your Bots (`CODEX_HOME=~/.openbots/codex-bots codex login` in a terminal), press **Not now**, then make a Bot with **New Bot › Start blank** and pick **Bots (Codex)**. [Codex Bots](docs/guide/codex-bots.md)
 The Mac app isn't signed by Apple yet, so the first time macOS says "OpenBots" Not Opened: click **Done**, not Move to Trash, then **Open Anyway** in System Settings › Privacy & Security ([step by step](docs/guide/install.md#open-it-on-a-mac)). Or install the app from a terminal, which skips that: `curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh -s -- --app`.
 Everything else is in [Install in detail](docs/guide/install.md).
