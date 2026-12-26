@@ -305,6 +305,80 @@ describe("a stop that failed deletes nothing", { concurrency: 3 }, () => {
     }
   });
 
+  /** An update from 1.0.0 to 1.1.0 that never comes up; `restart(version)` stands in for that version's own restart. */
+  const failingUpdate = (it, restart) => {
+    const { versionsDir } = appPaths(it.layout);
+    fs.cpSync(path.join(versionsDir, "1.0.0"), path.join(versionsDir, "1.1.0"), { recursive: true });
+    switchCurrent(it.layout, "1.0.0");
+    const here = { layout: it.layout, ...runFiles(it.layout) };
+    const asked = [];
+    const updating = runUpdate({
+      layout: it.layout,
+      say: () => {},
+      fetch: () => ({ version: "1.1.0", dir: null, cleanup() {} }),
+      install: () => {},
+      check: () => true,
+      confirm: async () => true,
+      running: () => true,
+      runningVersion: () => runningVersion(here),
+      healthy: (version) => (asked.push(version), version === "1.0.0"),
+      restart: (version) => stillRunsAfter(here, () => restart(version)),
+    });
+    return { updating, asked };
+  };
+
+  it("a rollback from a version that stopped all it began: the server it started is not one that stayed", async () => {
+    const it = await install();
+    try {
+      const first = await it.start();
+      let back = null;
+      const { updating, asked } = failingUpdate(it, async (version) => {
+        if (version === "1.1.0") assert.equal((await it.cli("stop")).status, 0);
+        else back = await it.start();
+      });
+      assert.deepEqual(await updating, { outcome: "rolled-back", from: "1.0.0", to: "1.1.0" });
+      assert.deepEqual(asked, ["1.1.0", "1.0.0"], "it looks whether the old version came back");
+      assert.ok(!runs(first) && runs(back));
+      assert.equal(currentVersion(it.layout), "1.0.0");
+    } finally {
+      await it.end();
+    }
+  });
+
+  it("a rollback beside a server the new version left, which can't be ended, names that one", async () => {
+    const it = await install();
+    try {
+      await it.start();
+      let left = null;
+      const { updating, asked } = failingUpdate(it, async (version) => {
+        if (version === "1.1.0") {
+          assert.equal((await it.cli("stop")).status, 0);
+          left = await it.start();
+          await it.crash();
+        } else assert.match((await it.keeps(left.pid, "restart", "--no-web")).stderr, /no second one was started/);
+      });
+      await assert.rejects(updating, (error) => error.word === "SERVER_NOT_STOPPED" && error.message === `OpenBots 1.1.0 (pid ${left.pid}) did not stop: it still runs, so 1.0.0 was not started again. 1.0.0 is the current version`);
+      assert.deepEqual(asked, ["1.1.0"]);
+      assert.ok(runs(left));
+    } finally {
+      await it.end();
+    }
+  });
+
+  it("an update sees what an earlier stop left on record, with no supervisor or server before it", async () => {
+    const it = await install();
+    try {
+      fs.mkdirSync(it.run, { recursive: true });
+      const here = { layout: it.layout, ...runFiles(it.layout) };
+      const seen = it.keep(lookAt(spawn("sleep", ["120"], { stdio: "ignore", detached: true }).pid));
+      const record = () => fs.writeFileSync(path.join(it.run, "left.json"), JSON.stringify([{ pid: seen.pid, start: seen.start }]));
+      assert.equal(await stillRunsAfter(here, record), null, "left by the restart itself");
+      assert.equal(await stillRunsAfter(here, () => {}), seen.pid, "on record before it");
+    } finally {
+      await it.end();
+    }
+  });
+
   it("an update never prunes the version a leftover server runs", async () => {
     const it = await install();
     try {

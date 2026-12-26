@@ -32,7 +32,7 @@ import { ensureRoot, isPlaceholder, plainRootThere, readManaged, removeManaged, 
 import { botsPath, findOnPath, homePointers, refusedCodexBwrap, refusedCodexBwrapProblem, refusedRecordedBwrap, sandboxToolsBin } from "./sandbox.mjs";
 import { hasUrlCredentials, isSecretEnvName, providerExtraEnvironment } from "./sandboxProviderEnv.mjs";
 import { serverEnv } from "../env.mjs";
-import { importKit } from "../kit.mjs";
+import { requireKit } from "../kit.mjs";
 import { redactLogLine } from "../logRedact.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
 import { codexComputerServer, computerBotSteps, computerRoot, ensureComputerRoot } from "../computer/enable.mjs";
@@ -858,7 +858,8 @@ const readable = (part) => {
     return part;
   }
 };
-const SECRET_NAME = /PASSW(?:OR)?D|AUTH|COOKIE|KEY|TOKEN|SECRET|CREDENTIAL/iu;
+/** The short words only as a whole one between underscores or at an end (never PATH or COMPAT), and `PWD` only beside another: alone it is the folder a shell is in. */
+const SECRET_NAME = /PASSW(?:OR)?D|AUTH|COOKIE|KEY|TOKEN|SECRET|CREDENTIAL|(?:^|_)(?:PAT|PASSPHRASE|DSN)(?:_|$)|_PWD(?:_|$)|^PWD_/iu;
 /** The parts of an environment that must not be shown: a secret-named variable's value (a path that is there aside), an address with a sign-in in it and that sign-in. */
 function secretValues(environment) {
   return Object.entries(environment)
@@ -1012,8 +1013,6 @@ export function codexProviderEnvironment(paths, { env = process.env, installDirs
   ];
 }
 
-const { providerProcessEnv } = await importKit("t3-adapter/providerEnv");
-
 /**
  * The whole environment the server starts Codex with for the Codex Bots: the one place that builds
  * it, for the launcher's own runs of the same `codex` (the sandbox trial, a wrapper's `--version`).
@@ -1032,6 +1031,7 @@ const { providerProcessEnv } = await importKit("t3-adapter/providerEnv");
 export function codexEnvironment(paths, { env = process.env, pastStop = false } = {}) {
   const environment = codexProviderEnvironment(paths, { env }).map((entry) => (pastStop && entry.name === "PATH" ? { ...entry, value: builtFor(paths, env).value } : entry));
   const server = { ...serverEnv({}, env), HOME: paths.serverHome ?? paths.homes?.[0] };
+  const { providerProcessEnv } = requireKit("t3-adapter/providerEnv");
   return { ...providerProcessEnv({ env: server, environment }), CODEX_HOME: paths.codexBotsDir };
 }
 
