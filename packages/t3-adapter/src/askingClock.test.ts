@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Scheduler from "effect/Scheduler";
 import * as TestClock from "effect/testing/TestClock";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -84,6 +85,23 @@ describe("a limit on the server's answer", () => {
         expect(over()).toBe(true);
       }),
     ));
+});
+
+it("a sleep that gives way just before it waits for the answer isn't left asleep when that answer comes meanwhile", async () => {
+  const asleep: Array<number> = [];
+  for (let steps = 1; steps <= 80; steps += 1) {
+    const questions = makeQuestionsOut();
+    let woke = false;
+    await Effect.gen(function* () {
+      const out = question();
+      void questions.during(out.asked);
+      yield* Effect.forkChild(Effect.sleep(100).pipe(Effect.map(() => void (woke = true)), Effect.provideService(Scheduler.MaxOpsBeforeYield, steps)), { startImmediately: true });
+      yield* out.answer();
+      for (let turns = 0; turns < 3; turns += 1) yield* onLiveClock(TestClock.adjust(200)).pipe(Effect.andThen(Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 0)))));
+    }).pipe(Effect.provide(questions.layer.pipe(Layer.provideMerge(TestClock.layer()))), Effect.runPromise);
+    if (!woke) asleep.push(steps);
+  }
+  expect(asleep).toEqual([]);
 });
 
 it("a sleep with little left doesn't wake again and again while a question is out", () => {

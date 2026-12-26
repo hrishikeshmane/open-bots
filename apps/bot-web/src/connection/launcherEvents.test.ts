@@ -543,6 +543,11 @@ describe("a tab that isn't seen, or has no place", () => {
     await tab.pass(300);
     expect(tab.standing().trouble).toBe("stuck");
     expect(asked).toHaveLength(1);
+    // Its half minute over, it asks anew; what is in the way is said all the while.
+    for (let at = 0; at < 8; at += 1) {
+      await tab.pass(4_000);
+      expect(tab.standing().trouble, `${at}`).toBe("stuck");
+    }
     off();
   });
 

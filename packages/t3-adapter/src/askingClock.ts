@@ -32,6 +32,8 @@ export function makeQuestionsOut(): QuestionsOut {
       turns.delete(told);
       resume(Effect.void);
     };
+    // Asked again here: the last question may have ended since the sleeper looked, and nobody would tell it.
+    if (out === 0) return void resume(Effect.void);
     turns.add(told);
     return Effect.sync(() => void turns.delete(told));
   });

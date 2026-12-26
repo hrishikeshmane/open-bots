@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 const OWN = `obb_brw_${"a".repeat(16)}.${"s".repeat(43)}`;
 const state = vi.hoisted(() => ({
-  controls: {} as Record<string, { url: string; token: string; device: boolean; away?: boolean }>,
+  controls: {} as Record<string, { url: string; token: string; device: boolean }>,
   answers: {} as Record<string, string>,
   asked: [] as Array<{ launcherUrl: string; token: string; origin: string; serverPort: number; since?: unknown }>,
   upgraded: [] as Array<string>,
@@ -22,7 +22,6 @@ const state = vi.hoisted(() => ({
   waitMs: 0,
 }));
 vi.mock("@open-bots/bot-kit/control", () => ({
-  PROOF_FRESH_MS: 5_000,
   isOwnBrowserToken: (token: string) => token.startsWith("obb_"),
   askServerPort: async (question: (typeof state.asked)[number]) => {
     state.asked.push(question);
@@ -65,7 +64,7 @@ afterEach(() => vi.restoreAllMocks());
 describe("before anything goes to the server on this computer", () => {
   it("asks its launcher about that server's port, and only a yes lets it go", async () => {
     expect(await refusal()).toBe("sent");
-    expect(state.asked).toEqual([{ launcherUrl: "http://127.0.0.1:4779", token: OWN, origin: window.location.origin, serverPort: 4773, since: undefined, away: undefined }]);
+    expect(state.asked).toEqual([{ launcherUrl: "http://127.0.0.1:4779", token: OWN, origin: window.location.origin, serverPort: 4773, since: undefined }]);
     for (const answer of ["no", "taken", "ended", "unproved", "silent", "busy"]) {
       state.answers = { [OWN]: answer };
       expect(await refusal()).toBe(answer);
@@ -85,12 +84,6 @@ describe("before anything goes to the server on this computer", () => {
     state.asked = [];
     await askServer(SERVER, second);
     expect(state.asked[0]?.since).toBeUndefined();
-  });
-
-  it("the question says when the launcher is behind a tunnel", async () => {
-    state.controls = { env: { ...saved(), away: true } };
-    await askServer(SERVER);
-    expect(state.asked[0]).toMatchObject({ away: true });
   });
 
   it("says when nobody answered, which is not a no", async () => {
@@ -281,34 +274,34 @@ describe("a launcher that takes long to say who has the port", () => {
     }
   };
 
-  it("shows after 3 s and reads as silent after 5, between its yeses too, until one comes quickly", () =>
+  it("shows after 3 s; with no answer in time it reads as silent, between its tries too, until one comes quickly", () =>
     shown(async (read, pass) => {
       await act(async () => void (await askServer(SERVER)));
       expect(read()).toBe("yes false");
-      state.waitMs = 6_000;
-      void askServer(SERVER);
+      Object.assign(state, { waitMs: 5_000, answers: { [OWN]: "late" } });
+      const tries = () => void askServer(SERVER).catch(() => undefined);
+      tries();
       await pass(2_999);
       expect(read()).toBe("yes false");
       await pass(1);
       expect(read()).toBe("yes true");
       await pass(2_000);
       expect(read()).toBe("silent true");
-      await pass(1_000);
-      void askServer(SERVER);
+      tries();
       await pass(100);
       expect(read()).toBe("silent true");
-      state.waitMs = 10;
-      await pass(6_000);
-      void askServer(SERVER);
+      await pass(5_000);
+      Object.assign(state, { waitMs: 10, answers: {} });
+      tries();
       await pass(10);
       expect(read()).toBe("yes false");
     }));
 
   it("a slow no says no: that is more than how long it took", () =>
     shown(async (read, pass) => {
-      Object.assign(state, { waitMs: 6_000, answers: { [OWN]: "taken" } });
+      Object.assign(state, { waitMs: 4_000, answers: { [OWN]: "taken" } });
       askServer(SERVER).catch(() => undefined);
-      await pass(6_000);
+      await pass(4_000);
       expect(read()).toBe("taken false");
     }));
 

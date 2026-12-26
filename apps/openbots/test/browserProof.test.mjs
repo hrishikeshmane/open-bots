@@ -129,6 +129,15 @@ describe("a page asks who holds the server's port, and gets an answer only its o
     assert.equal(await ask(mine.token, { since: { nonce, mark: crypto.randomBytes(32).toString("base64url") } }), "yes");
     assert.equal(await ask(other.token, { origin: OTHER_WEB, since: first.since }), "yes");
     assert.equal(await ask(browsers.issue({ agent: "Firefox/140 Linux", origin: WEB }).token, { since: first.since }), "yes");
+    // Nor is another mark's: a program between them that puts one it asked for itself in this question's place.
+    run = "run 2";
+    const own = await raw({ id: mine.id, nonce: NONCE });
+    const relay = async (url, init) => fetch(url, { ...init, body: JSON.stringify({ ...JSON.parse(init.body), since: { nonce: NONCE, mark: own.body.mark } }), headers: { ...init.headers, origin: WEB } });
+    assert.equal(await ask(mine.token, { since: first.since, answer: relay }), "unproved");
+    assert.equal(await ask(mine.token, { answer: relay }), "unproved");
+    // Nor can it hand back another mark than the launcher gave.
+    assert.equal(await ask(mine.token, { answer: async (url, init) => new Response(JSON.stringify({ ...(await (await fetch(url, { ...init, headers: { ...init.headers, origin: WEB } })).json()), mark: own.body.mark })) }), "unproved");
+    run = "run 1";
     for (const since of [{ nonce }, { nonce, mark: "short" }, null, "x"]) assert.equal((await raw({ id: mine.id, nonce: NONCE, since })).status, 400, JSON.stringify(since));
   });
 
@@ -152,10 +161,11 @@ describe("a page asks who holds the server's port, and gets an answer only its o
 
   it("the stored hash is not itself the key, and each answer has a proof of its own", async () => {
     holds = "no";
-    const { proof } = (await raw({ id: mine.id, nonce: NONCE })).body;
+    const { proof, mark, ...rest } = (await raw({ id: mine.id, nonce: NONCE })).body;
+    assert.deepEqual(rest, {}, "no time of the launcher's own: a page goes by its own clock alone");
     holds = "yes";
     const hash = crypto.createHash("sha256").update(mine.token.split(".")[1]).digest();
-    const fields = { origin: WEB, id: mine.id, launcherPort: port, serverPort: SERVER_PORT, nonce: NONCE };
+    const fields = { origin: WEB, id: mine.id, launcherPort: port, serverPort: SERVER_PORT, nonce: NONCE, mark };
     assert.equal(proof, proofOf(proofKey(hash), { ...fields, answer: "no" }));
     for (const answer of ANSWERS.filter((entry) => entry !== "no")) assert.notEqual(proof, proofOf(proofKey(hash), { ...fields, answer }));
     for (const answer of ANSWERS) assert.notEqual(proof, proofOf(hash, { ...fields, answer }));
@@ -264,42 +274,6 @@ describe("a page asks who holds the server's port, and gets an answer only its o
     assert.deepEqual(await statuses(known), [200, 429]);
     assert.deepEqual(await statuses(unknown), [200, 429]);
     assert.equal(await ask(browsers.issue({ agent: "Chrome/140 Linux", origin: WEB }).token), "yes");
-  });
-});
-
-describe("a page that waits says how old an answer may be, so each says when it was made", () => {
-  it("at the time before the look at the port, signed with everything else the answer says", async () => {
-    let began = 0;
-    const slow = await startControlServer({ port: 0, paths, launcherVersion: "test", t3Version: "test", dev: true, ensureOnStart: false, browsers, serverPort: { port: SERVER_PORT, look: async () => ((began = Date.now()), await new Promise((resolve) => setTimeout(resolve, 60)), { seen: "yes", run: "run 1" }) } });
-    try {
-      const launcherPort = slow.address().port;
-      let said;
-      assert.equal(await ask(mine.token, { launcherPort, answer: async (url, init) => ((said = { nonce: JSON.parse(init.body).nonce, ...(await (await fetch(url, { ...init, headers: { ...init.headers, origin: WEB } })).json()) }), new Response(JSON.stringify(said))) }), "yes");
-      assert.ok(said.at <= began, `${said.at} ${began}`);
-      const fields = { origin: WEB, id: mine.id, launcherPort, serverPort: SERVER_PORT, nonce: said.nonce, answer: "yes", at: said.at };
-      const key = proofKey(crypto.createHash("sha256").update(mine.token.split(".")[1]).digest());
-      assert.equal(said.dated, proofOf(key, fields));
-      for (const other of [{ origin: OTHER_WEB }, { id: "x" }, { launcherPort: 1 }, { serverPort: "launcher" }, { nonce: NONCE }, { answer: "still" }, { at: said.at + 1 }]) assert.notEqual(said.dated, proofOf(key, { ...fields, ...other }), JSON.stringify(other));
-    } finally {
-      slow.close();
-      slow.closeAllConnections();
-    }
-  });
-
-  it("a slow launcher's late yes counts; one kept for six seconds doesn't, nor the key goes by it", { timeout: 30_000 }, async () => {
-    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-    const real = async (url, init) => new Response(await (await fetch(url, { ...init, signal: undefined, headers: { ...init.headers, origin: WEB } })).text());
-    const [slow, kept] = await Promise.all([
-      ask(mine.token, { answer: async (url, init) => (await wait(6_000), real(url, init)) }),
-      ask(mine.token, {
-        answer: async (url, init) => {
-          const yes = await real(url, init);
-          await wait(6_000);
-          return yes;
-        },
-      }),
-    ]);
-    assert.deepEqual([slow, kept], ["yes", "late"]);
   });
 });
 

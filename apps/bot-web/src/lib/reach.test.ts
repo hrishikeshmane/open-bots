@@ -46,7 +46,7 @@ describe("who has the server's port (connection/serverPort.ts)", () => {
     expect(taken).toMatchObject({ title: "Another program is using OpenBots' port", command: "openbots status" });
     expect(taken.body).toContain("Another program listens on port 4773");
     const silent = reachCopy("launcher-silent", { local: true, waiting: null, ports });
-    expect(silent.body).toContain("Its port 4779 doesn't answer here");
+    expect(silent.body).toContain("Its port 4779 doesn't answer here, or takes more than 5 seconds each time");
     expect(silent.body).toContain("`-L 4779:127.0.0.1:4779`");
     expect(silent.command).toBeUndefined();
     // Not known any more, or another program's port: it says both, how to tell, and never that the port is silent.

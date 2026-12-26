@@ -22,12 +22,12 @@
  * slow poll instead, and a store following a topic falls back to its own beat there.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { makeControlClient, PROOF_FRESH_MS, type ControlResult } from "@open-bots/bot-kit/control";
+import { makeControlClient, PROOF_TIMEOUT_MS, type ControlResult } from "@open-bots/bot-kit/control";
 import { Atom } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
 
 import { launcherControlClient, readLauncherControl, useLauncherControl, type LauncherControl } from "./control";
-import { askForStream } from "./launcherGate";
+import { askForStream, LauncherNotProved } from "./launcherGate";
 import { limited, wantPlace, type PlaceState } from "./launcherPlaces";
 
 /** A topic's answer on the wire: the GET's result. */
@@ -267,13 +267,14 @@ function makeHub(initial: LauncherControl): Hub {
   async function run(mine: AbortController, topics: ReadonlyArray<string>, once: boolean) {
     let silence: ReturnType<typeof setTimeout> | null = null;
     let ended = () => {};
+    let late = false;
     const heard = () => {
       if (silence !== null) clearTimeout(silence);
       silence = setTimeout(() => mine.abort(), SILENCE_MS);
     };
     const from = performance.now();
-    // The launcher's own proof comes in a moment; past a fresh one's age something is in the way.
-    if (!once && limited(control)) setTrouble("stuck", PROOF_FRESH_MS);
+    // The launcher's own proof comes in a moment: a question that found no answer in its time says something is in the way.
+    if (!once && limited(control)) setTrouble("stuck", PROOF_TIMEOUT_MS);
     try {
       const key = current();
       const asked = await askForStream(key, mine.signal);
@@ -318,7 +319,8 @@ function makeHub(initial: LauncherControl): Hub {
           if (changed) return reconnect();
         }
       }
-    } catch {
+    } catch (error) {
+      late = error instanceof LauncherNotProved && error.late;
       // offline, the launcher restarting or refusing the stream (a 503, a token it no longer takes), or a silent stream
     } finally {
       ended();
@@ -329,7 +331,7 @@ function makeHub(initial: LauncherControl): Hub {
     abort = null;
     streaming = "";
     // It answered, if only with a no: nothing keeps this tab from the launcher.
-    if (!once) setTrouble(null);
+    if (!once) setTrouble(late && limited(control) ? "stuck" : null);
     dispatch({ type: "lost" });
     // Meanwhile each topic is read on its own: its value, or the GET's own failure (unreachable, a refused token).
     readAll();

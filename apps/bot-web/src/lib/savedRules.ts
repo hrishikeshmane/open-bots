@@ -16,7 +16,7 @@ import type { ThreadChatView } from "@open-bots/t3-adapter";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { launcherControlClient, useIsPhoneCredential } from "~/connection/control";
-import { useLauncherBack } from "~/connection/launcherGate";
+import { useLauncherBack, WAIT_MS } from "~/connection/launcherGate";
 
 /** The only instance whose cards rules answer in this step (the launcher's RULES_INSTANCE_ID). */
 export const RULES_INSTANCE_ID = "claude-bots";
@@ -382,7 +382,8 @@ export function useThreadRules(threadId: string, chat: ThreadChatView | null, bo
       const offer = offers.get(requestId);
       const exact = offer?.exact ?? null;
       if (exact === null) return "This card has no rule to save";
-      const made = await saveCardRule(control, botSlug, { threadId, requestId }, { ...offer!, exact }, edit);
+      // One press: its calls together wait for a slow launcher no longer than one would.
+      const made = await saveCardRule(launcherControlClient(undefined, Date.now() + WAIT_MS) ?? control, botSlug, { threadId, requestId }, { ...offer!, exact }, edit);
       if (!made.saved) return made.failure;
       const { paused } = made;
       setOffers((current) => {

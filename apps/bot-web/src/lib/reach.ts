@@ -385,7 +385,7 @@ export function reachCopy(
       const title = waiting ? `${waiting} is waiting, but this page can't reach all of OpenBots` : reachCause("launcher-silent", options.local)!;
       const port = options.ports ? ` ${options.ports.launcher}` : "";
       const forward = options.ports ? `, with \`-L ${options.ports.launcher}:127.0.0.1:${options.ports.launcher}\`` : "";
-      return { title, body: `Its port${port} doesn't answer here, so this page can't check the server and sends it nothing. OpenBots tabs open since before the last update can be in its way: close or reload them. Through an SSH tunnel, forward that port too${forward}. Otherwise restart OpenBots.` };
+      return { title, body: `Its port${port} doesn't answer here, or takes more than 5 seconds each time, so this page can't check the server and sends it nothing. OpenBots tabs open since before the last update can be in its way: close or reload them. Through an SSH tunnel, forward that port too${forward}. Otherwise restart OpenBots.` };
     }
     case "launcher-unproved": {
       const title = waiting ? `${waiting} is waiting, but OpenBots doesn't recognize this browser` : reachCause("launcher-unproved", options.local)!;

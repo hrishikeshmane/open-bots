@@ -15,7 +15,7 @@ vi.mock("@open-bots/bot-kit/control", () => ({
     return { answer: state.answers.shift() ?? (question.since ? "still" : "yes"), since: { nonce: "n", mark: "m" } };
   },
 }));
-const { askForStream, LauncherNotProved, launcherFetch, onLauncherBack } = await import("./launcherGate");
+const { askForStream, LauncherNotProved, launcherFetch, onLauncherBack, WAIT_MS } = await import("./launcherGate");
 
 let port = 6_000;
 let key = { url: "", token: OWN, device: false };
@@ -36,7 +36,7 @@ describe("a call that carries this browser's launcher key", () => {
   it("goes only after that launcher's yes, and asks again for the next call", async () => {
     await call();
     await call();
-    expect(state.asked).toEqual([0, 1].map(() => ({ launcherUrl: key.url, token: OWN, origin: window.location.origin, serverPort: "launcher", since: undefined, away: undefined })));
+    expect(state.asked).toEqual([0, 1].map(() => ({ launcherUrl: key.url, token: OWN, origin: window.location.origin, serverPort: "launcher", since: undefined })));
     expect(sent).toHaveLength(2);
   });
 
@@ -160,9 +160,50 @@ describe("a launcher that is slow", () => {
     expect([state.asked, sent]).toEqual([[], []]);
   });
 
-  it("the question says when the launcher is behind a tunnel", async () => {
-    await launcherFetch({ ...key, away: true })(`${key.url}/v1/bots`);
-    expect(state.asked[0]).toMatchObject({ away: true });
+  it("each call waits half a minute at most, then fails and is never sent, whatever comes later", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    Object.assign(state, { answers: Array.from({ length: 9 }, () => "late"), waitMs: 5_000 });
+    const ended: Array<string> = [];
+    const press = (name: string) => void call({ method: "POST" }).then(() => ended.push(`${name} sent`), (error: Error) => ended.push(`${name} ${error.name}`));
+    press("first");
+    await vi.advanceTimersByTimeAsync(20_000);
+    press("second");
+    await vi.advanceTimersByTimeAsync(WAIT_MS - 20_001);
+    expect(ended).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ended).toEqual(["first LauncherNotProved"]);
+    // The next answer is a yes: only the one that still waits goes.
+    state.answers = [];
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(ended).toEqual(["first LauncherNotProved", "second sent"]);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("a press of several calls has that time once for them all", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    Object.assign(state, { answers: ["late", "late", "late", "yes", "late", "late", "late"], waitMs: 5_000 });
+    const until = Date.now() + WAIT_MS;
+    const ended: Array<string> = [];
+    const press = async () => {
+      for (const one of ["first", "second"]) await launcherFetch(key, until)(`${key.url}/v1/rules`).then(() => ended.push(one), (error: Error) => ended.push(`${one} ${error.name}`));
+    };
+    void press();
+    await vi.advanceTimersByTimeAsync(WAIT_MS - 1);
+    expect(ended).toEqual(["first"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ended).toEqual(["first", "second LauncherNotProved"]);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("nor is it sent when the yes comes first after the computer slept past that time", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    state.waitMs = 1_000;
+    const one = call().then(() => "sent", (error: Error) => error.name);
+    await vi.advanceTimersByTimeAsync(500);
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await one).toBe("LauncherNotProved");
+    expect(sent).toEqual([]);
   });
 
   it("a stream's second question is asked again too, until the stream ended", async () => {
@@ -196,5 +237,42 @@ describe("a launcher that is back", () => {
     await call();
     off();
     expect(times).toBe(1);
+  });
+
+  it("the same path gone a second time is told a second time", async () => {
+    let up = true;
+    vi.stubGlobal("fetch", async () => (up ? new Response("{}") : Promise.reject(new TypeError("Failed to fetch"))));
+    let times = 0;
+    const off = onLauncherBack(() => (times += 1));
+    for (const answers of [false, true, false, true]) {
+      up = answers;
+      await call().catch(() => undefined);
+    }
+    off();
+    expect(times).toBe(2);
+  });
+
+  it("a path that never gets through beside one that is answered: told once, and once more when a new stream is open", async () => {
+    const down = new Set(["/v1/pages", "/v1/files"]);
+    vi.stubGlobal("fetch", async (url: string | URL) => {
+      if (down.has(new URL(String(url)).pathname)) throw new TypeError("Failed to fetch");
+      return new Response("{}");
+    });
+    const read = (path: string) => launcherFetch(key)(`${key.url}${path}`).catch(() => undefined);
+    let times = 0;
+    // As the pages do: what failed is read again when it is told.
+    const off = onLauncherBack(() => {
+      if ((times += 1) < 20) void read("/v1/files").then(() => read("/v1/pages"));
+    });
+    await Promise.all([read("/v1/files"), read("/v1/pages")]);
+    down.delete("/v1/pages");
+    await read("/v1/health");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(times).toBe(1);
+    await (await askForStream(key)).fetch(`${key.url}/v1/stream`);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    // Its files failed again since, which is news after a new stream; their next failure isn't.
+    expect(times).toBe(3);
+    off();
   });
 });

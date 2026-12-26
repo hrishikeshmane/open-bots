@@ -302,6 +302,9 @@ The page loads, but the port it checks the server through doesn't answer. OpenBo
 before the last update can be in its way: close or reload them, and the page goes on by itself. Through your own SSH
 tunnel, forward all three ports with the same numbers (`openbots connect` does): the page names the
 one that is missing. On the computer itself, run `openbots stop`, then `openbots start`.
+OpenBots has 5 seconds to answer there. If your computer is slow for a while, the page connects by itself
+once it is quicker. If OpenBots takes longer every time, the page can't connect: close what keeps the
+computer busy, or restart OpenBots.
 
 **The app says "OpenBots doesn't recognize this browser".**
 Either OpenBots no longer knows this browser (one you haven't used for 60 days is forgotten), or

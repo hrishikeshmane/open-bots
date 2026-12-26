@@ -20,7 +20,7 @@
  * A server anywhere else (a phone, another computer: through remote access) is never asked about:
  * the launcher's gate checks that road itself.
  */
-import { askServerPort, isOwnBrowserToken, PROOF_FRESH_MS, type ProofSince, type ServerPortAnswer } from "@open-bots/bot-kit/control";
+import { askServerPort, isOwnBrowserToken, type ProofSince, type ServerPortAnswer } from "@open-bots/bot-kit/control";
 import { onIpv4, onThisComputer, savedServers, type Asked } from "@open-bots/t3-adapter";
 import { useSyncExternalStore } from "react";
 
@@ -44,7 +44,7 @@ export class ServerNotProved extends Error {
   }
 }
 
-type Key = Pick<LauncherControl, "url" | "token" | "away">;
+type Key = Pick<LauncherControl, "url" | "token">;
 /** The pairing under way: the key it was given, which nothing saves until the server is known, its end, and whether this browser had a sign-in that it may replace. */
 let pairing: { readonly key: Key; readonly over: Promise<void>; readonly replaces: boolean } | null = null;
 
@@ -126,7 +126,7 @@ async function ask(url: string, before: Yes | null = null, forPairing = false, a
   const serverPort = Number(port || 80);
   const one = async (key: Key): Promise<Heard> => {
     const since = before?.token === key.token ? (before.since ?? undefined) : undefined;
-    const question = askServerPort({ launcherUrl: onIpv4(key.url), token: key.token, origin: window.location.origin, serverPort, since, away: key.away });
+    const question = askServerPort({ launcherUrl: onIpv4(key.url), token: key.token, origin: window.location.origin, serverPort, since });
     // A pairing's own is about its key: no screen shows it.
     const reply = await asking(forPairing && pairing !== null ? question : timed(url, question));
     return { answer: reply.answer, yes: isYes(reply.answer) ? { token: key.token, since: reply.since } : null };
@@ -178,11 +178,11 @@ async function ask(url: string, before: Yes | null = null, forPairing = false, a
   return not(mixed ? "unproved" : best);
 }
 
-/** A question out for this long shows: as long as T3 gives the server for its own first answer. Past PROOF_FRESH_MS the launcher counts as silent. */
+/** A question out for this long shows: as long as T3 gives the server for its own first answer. */
 const SLOW_MS = 3_000;
 type Asking = <A>(question: Promise<A>) => Promise<A>;
-/** How slow the launcher is about a port: by its last answer, or by the one still to come. */
-const slow = new Map<string, "slow" | "silent">();
+/** The ports the launcher was slow about: by its last answer, or by the one still to come. */
+const slow = new Set<string>();
 const changed = () => {
   for (const listener of listeners) listener();
 };
@@ -190,22 +190,16 @@ const changed = () => {
 async function timed<A>(url: string, asked: Promise<A>): Promise<A> {
   const host = hostOf(url);
   let took = false;
-  const timers = [
-    setTimeout(() => {
-      took = true;
-      if (slow.has(host)) return;
-      slow.set(host, "slow");
-      changed();
-    }, SLOW_MS),
-    setTimeout(() => {
-      slow.set(host, "silent");
-      changed();
-    }, PROOF_FRESH_MS),
-  ];
+  const timer = setTimeout(() => {
+    took = true;
+    if (slow.has(host)) return;
+    slow.add(host);
+    changed();
+  }, SLOW_MS);
   try {
     return await asked;
   } finally {
-    for (const timer of timers) clearTimeout(timer);
+    clearTimeout(timer);
     if (!took && slow.delete(host)) changed();
   }
 }
@@ -254,12 +248,10 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
-/** A launcher this slow reads as silent, between its yeses too: the page can't use it yet. */
-const answerAt = (host: string): PortAnswer | null => (slow.get(host) === "silent" ? "silent" : (answers.get(host) ?? null));
 export function useServerPort(url: string | null | undefined): PortAnswer | null {
   return useSyncExternalStore(
     subscribe,
-    () => (url && URL.canParse(url) ? answerAt(hostOf(url)) : null),
+    () => (url && URL.canParse(url) ? (answers.get(hostOf(url)) ?? null) : null),
     () => null,
   );
 }

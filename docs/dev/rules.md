@@ -350,12 +350,17 @@ or a no: nothing is sent.
   carries the key goes through `launcherControlClient()` or `launcherFetch(key)`, never a plain `fetch`
   or a client of its own. While the event stream is open to the launcher process that answered, calls
   ask nothing.
-- **A slow launcher is waited for; an old answer is not believed.** A question gets 30 s, and a caller that
-  still waits then asks again with a new nonce. A port nobody holds and a wrong proof end it at once. An answer
-  that took 5 s or more counts only when the launcher signed, less than 5 s ago, that it began to look
-  (`at`, `dated`). Without that a program that had the port when the question came could pass it on once
-  OpenBots runs, keep the yes, and hand it over after OpenBots ended. `LATE_COUNTS` in bot-kit
-  `control/serverProof.ts` is the one switch: `false`, and no answer after 5 s counts.
+- **An answer counts for 5 s after the page asked, by the page's own two clocks, and never later**
+  (`PROOF_TIMEOUT_MS`), however good its proof. The time is read last, after the proof was checked. Don't
+  take a later one by a time the launcher gives: that is another clock. So **a launcher that takes longer
+  than 5 s every time never connects**; the page says that its port takes too long.
+- **A launcher that is slow for a while is asked again**, with a new nonce, while someone waits. Each call
+  waits 30 s at most (`WAIT_MS`), and a press that takes several calls has that once for them all. Then it
+  fails and is never sent: what a person pressed must not happen minutes later. An Allow of an edit with
+  no word from the launcher for 30 s ends the same way (`heldEdits.ts`), and its card says so.
+- **A read that failed goes again once when the launcher is back** (`onLauncherBack`). A path that fails
+  again tells nobody, until a new event stream is open: else one path that never gets through and one that
+  does would call each other's readers without end.
 - **The connection's own limits stand still while the page asks** (`packages/t3-adapter/src/askingClock.ts`):
   they measure the server (3 s for its first answer), and the launcher may take longer to say who it is. Tell
   the adapter of the question itself only, never of a wait for something else, and give every question an end.
@@ -379,10 +384,6 @@ or a no: nothing is sent.
 - **The launcher's port has the same moment** between its proof and the key. And a link's one-time
   ticket, a code typed on the Connect page and the old shared key's one swap go there without a proof:
   the browser has no key of its own yet to check one with.
-- **A tunnel made by hand to a computer whose clock is wrong.** A late answer's age is read off two clocks
-  there. With the far one ahead by up to 30 s, an answer can count that much longer than 5 s, 30 s at most (a
-  question's whole time). `openbots connect` says in its link that it is a tunnel (`away`), and no late answer
-  counts there; a browser it connected before this rule doesn't have that mark until it is connected again.
 - **A reload while OpenBots is stopped.** A program on the web app's port can then serve its own page
   on our address, and that page can read both keys from the browser's storage. (Read in the code, not
   tried.)
