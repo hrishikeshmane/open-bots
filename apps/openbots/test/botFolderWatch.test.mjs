@@ -222,7 +222,7 @@ describe("through the launcher's look, with the Bots' gate: one write a look, an
     store({ driver: "claudeAgent", enabled: true, config: {}, environment: [] });
     const server = [];
     const pickup = createProviderPickup({
-      paths: host.paths, kits, env: { PATH: `${bin}:/usr/bin:/bin` }, installDirs: [], everyMs: 0, refusedBwrap: () => null, refusedCodexBwrap: () => null,
+      paths: host.paths, kits, env: { PATH: `${bin}:/usr/bin:/bin` }, installDirs: [], everyMs: 0, refusedCodexBwrap: () => null,
       ensureBots: host.ensure, ensureCodex: () => {}, folders: host.watch, log: (line) => host.calls.log.push(line),
       sync: async ({ upserts }) => {
         for (const { instance } of upserts) {
