@@ -13,7 +13,7 @@ import { t3 } from "./client";
 import { setLauncherControl, type LauncherControl } from "./control";
 import { savedBeside, whilePairing } from "./serverPort";
 
-export async function pairServer(input: PairInput, key: Pick<LauncherControl, "url" | "token"> | null): Promise<CommandResult<EnvironmentId>> {
+export async function pairServer(input: PairInput, key: Pick<LauncherControl, "url" | "token" | "away"> | null): Promise<CommandResult<EnvironmentId>> {
   const result = await whilePairing(key, async () => {
     const paired = await runCommand(t3.servers.pair, input);
     if (key === null || !paired.ok) return paired;

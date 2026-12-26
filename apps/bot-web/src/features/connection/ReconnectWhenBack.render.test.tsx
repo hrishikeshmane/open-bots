@@ -9,7 +9,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-const state: { health: string; reachable: boolean | null; url: string } = { health: "connected", reachable: null, url: "http://127.0.0.1:4773" };
+const state: { asking?: true; health: string; reachable: boolean | null; url: string } = { health: "connected", reachable: null, url: "http://127.0.0.1:4773" };
 const listeners = new Set<() => void>();
 const set = (next: Partial<typeof state>) => {
   Object.assign(state, next);
@@ -28,7 +28,7 @@ const subscribe = await makeSubscribe();
 vi.mock("./health", () => ({
   useActiveServer: () => {
     const health = subscribe(() => state.health) as string;
-    return { environment: { environmentId: "env", label: "my-laptop", httpBaseUrl: state.url }, health: { state: health, label: health, detail: null, rawDetail: null, retryAt: null } };
+    return { environment: { environmentId: "env", label: "my-laptop", httpBaseUrl: state.url }, health: { state: health, label: health, detail: null, rawDetail: null, retryAt: null, asking: state.asking } };
   },
 }));
 const probedWhen: Array<boolean> = [];
@@ -53,7 +53,7 @@ const { ReconnectWhenBack, retryWhenBack } = await import("./ReconnectWhenBack")
 
 let root: Root;
 beforeEach(async () => {
-  Object.assign(state, { health: "connected", reachable: null, url: "http://127.0.0.1:4773" });
+  Object.assign(state, { health: "connected", reachable: null, url: "http://127.0.0.1:4773", asking: undefined });
   askAgain.mockReset().mockResolvedValue(false);
   probedWhen.length = 0;
   runCommand.mockClear();
@@ -102,6 +102,19 @@ describe("reconnect when the computer answers again", () => {
     expect(runCommand).toHaveBeenCalledTimes(1);
     for (let i = 0; i < 3; i += 1) for (const health of ["connecting", "server-down"]) await act(async () => set({ health }));
     expect(runCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it("a try that only waits for a slow launcher is left alone: another would start it over", async () => {
+    vi.useFakeTimers();
+    try {
+      askAgain.mockResolvedValue(true);
+      await act(async () => set({ health: "server-down", asking: true, reachable: true }));
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      expect(askAgain).not.toHaveBeenCalled();
+      expect(runCommand).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a phone's page never asks about the port", async () => {

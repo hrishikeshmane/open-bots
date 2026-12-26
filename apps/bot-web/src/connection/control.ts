@@ -36,9 +36,11 @@ export interface LauncherControl {
   readonly token: string;
   /** A phone's device token (narrow scopes), not the computer's own. */
   readonly device: boolean;
+  /** Behind `openbots connect`'s tunnel: the launcher's clock is another computer's (bot-kit serverProof.ts). */
+  readonly away?: boolean;
 }
 
-type Entry = { readonly url: string; readonly token: string; readonly device?: boolean };
+type Entry = { readonly url: string; readonly token: string; readonly device?: boolean; readonly away?: boolean };
 type Entries = Readonly<Record<string, Entry>>;
 
 function storage(): Storage | null {
@@ -60,9 +62,9 @@ function readEntries(): Entries {
     const parsed = raw === null ? null : (JSON.parse(raw) as unknown);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       for (const [environmentId, entry] of Object.entries(parsed as Record<string, unknown>)) {
-        const candidate = entry as { url?: unknown; token?: unknown; device?: unknown } | null;
+        const candidate = entry as { url?: unknown; token?: unknown; device?: unknown; away?: unknown } | null;
         const url = typeof candidate?.url === "string" ? allowedControlUrl(candidate.url) : null;
-        if (url !== null && typeof candidate?.token === "string" && candidate.token) value[environmentId] = { url, token: candidate.token, ...(candidate.device === true ? { device: true } : {}) };
+        if (url !== null && typeof candidate?.token === "string" && candidate.token) value[environmentId] = { url, token: candidate.token, ...(candidate.device === true ? { device: true } : {}), ...(candidate.away === true ? { away: true } : {}) };
       }
     }
   } catch {
@@ -77,12 +79,12 @@ function readEntries(): Entries {
  * them itself. Another tab that connects again saves a new key beside a new sign-in, and this page
  * still holds the sign-in from before: whoever proves the new key gets none of it (serverPort.ts).
  */
-type PageKey = Pick<LauncherControl, "url" | "token">;
+type PageKey = Pick<LauncherControl, "url" | "token" | "away">;
 const pageKeys = new Map(Object.entries(savedKeys()));
 function savedKeys(): Record<string, PageKey> {
   try {
-    const saved = JSON.parse(storage()?.getItem(STORAGE_KEY) ?? "null") as Record<string, { readonly url?: unknown; readonly token?: unknown } | null> | null;
-    return Object.fromEntries(Object.entries(saved ?? {}).flatMap(([environmentId, entry]) => (typeof entry?.token === "string" && typeof entry.url === "string" ? [[environmentId, { url: entry.url, token: entry.token }]] : [])));
+    const saved = JSON.parse(storage()?.getItem(STORAGE_KEY) ?? "null") as Record<string, { readonly url?: unknown; readonly token?: unknown; readonly away?: unknown } | null> | null;
+    return Object.fromEntries(Object.entries(saved ?? {}).flatMap(([environmentId, entry]) => (typeof entry?.token === "string" && typeof entry.url === "string" ? [[environmentId, { url: entry.url, token: entry.token, ...(entry.away === true ? { away: true } : {}) }]] : [])));
   } catch {
     return {};
   }
@@ -143,7 +145,7 @@ export async function upgradeLauncherToken(control: LauncherControl, upgrade: ty
   const run = async () => {
     if (readLauncherControl(control.environmentId)?.token !== control.token) return;
     const result = await upgrade(control.url, control.token);
-    if (result.ok && readLauncherControl(control.environmentId)?.token === control.token) setLauncherControl(control.environmentId, { url: control.url, token: result.token });
+    if (result.ok && readLauncherControl(control.environmentId)?.token === control.token) setLauncherControl(control.environmentId, { url: control.url, token: result.token, ...(control.away === true ? { away: true } : {}) });
   };
   const locks = typeof navigator === "undefined" ? undefined : (navigator as Navigator & { locks?: LockManager }).locks;
   await (locks ? locks.request("openbots:launcher-token-upgrade", run) : run());
@@ -183,7 +185,7 @@ export function loopbackUrl(value: string | null): string | null {
  * ticket the launcher's links carry (`#controlTicket=`, swapped for the token by
  * `redeemLinkControl`) or, from older links and QA sidecars, the token itself (`#controlToken=`).
  */
-export type LinkControl = { readonly url: string; readonly token: string } | { readonly url: string; readonly ticket: string };
+export type LinkControl = ({ readonly url: string; readonly token: string } | { readonly url: string; readonly ticket: string }) & { readonly away?: boolean };
 
 /** The launcher control a pairing link carries (see LinkControl), without saving or redeeming it. */
 export function controlFromLink(link: URL): LinkControl | null {
@@ -192,9 +194,10 @@ export function controlFromLink(link: URL): LinkControl | null {
   const url = loopbackUrl(link.searchParams.get(CONTROL_LINK_PARAMS.url));
   if (url === null) return null;
   const ticket = read(CONTROL_LINK_PARAMS.ticket);
-  if (ticket) return { url, ticket };
+  const away = link.searchParams.get(CONTROL_LINK_PARAMS.away) === "1" ? { away: true } : {};
+  if (ticket) return { url, ticket, ...away };
   const token = read(CONTROL_LINK_PARAMS.token);
-  return token ? { url, token } : null;
+  return token ? { url, token, ...away } : null;
 }
 
 /**
@@ -205,10 +208,10 @@ export async function redeemLinkControl(
   control: LinkControl,
   pairCommand: string,
   redeem: typeof redeemPairingTicket = redeemPairingTicket,
-): Promise<{ readonly ok: true; readonly control: { readonly url: string; readonly token: string } } | { readonly ok: false; readonly error: string }> {
+): Promise<{ readonly ok: true; readonly control: PageKey } | { readonly ok: false; readonly error: string }> {
   if (!("ticket" in control)) return { ok: true, control };
   const result = await redeem(control.url, control.ticket);
-  if (result.ok) return { ok: true, control: { url: control.url, token: result.token } };
+  if (result.ok) return { ok: true, control: { url: control.url, token: result.token, ...(control.away === true ? { away: true } : {}) } };
   // Nothing answered (OpenBots stopped, the computer asleep): a new link wouldn't help, so say what would.
   if (result.status === 0) return { ok: false, error: result.error };
   const again = `Run ${pairCommand} on your computer for a new link.`;
@@ -231,16 +234,17 @@ export function onLauncherControlSavedElsewhere(callback: () => void): () => voi
 }
 
 /** Saves (or with null, forgets) the launcher control token of one paired server. */
-export function setLauncherControl(environmentId: string, control: { readonly url: string; readonly token: string; readonly device?: boolean } | null): void {
+export function setLauncherControl(environmentId: string, control: PageKey & { readonly device?: boolean } | null): void {
   // Without the token nothing of that server's Bots is kept in this browser either.
   if (control === null) {
     dropDirectorySnapshot(environmentId);
     forgetKept(environmentId);
   }
   if (control === null) pageKeys.delete(environmentId);
-  else pageKeys.set(environmentId, { url: control.url, token: control.token });
+  const away = control?.away === true ? { away: true } : {};
+  if (control !== null) pageKeys.set(environmentId, { url: control.url, token: control.token, ...away });
   const { [environmentId]: _previous, ...rest } = readEntries();
-  writeEntries(control === null ? rest : { ...rest, [environmentId]: { url: control.url, token: control.token, ...(control.device === true ? { device: true } : {}) } });
+  writeEntries(control === null ? rest : { ...rest, [environmentId]: { url: control.url, token: control.token, ...(control.device === true ? { device: true } : {}), ...away } });
 }
 
 /** The control token for this server (default: the active one), or null. */
@@ -254,8 +258,8 @@ export function readLauncherControl(environmentId: string | null = readActiveEnv
 let cachedSnapshot: LauncherControl | null = null;
 function snapshot(environmentId: string, entry: Entry): LauncherControl {
   const device = entry.device === true;
-  if (cachedSnapshot?.environmentId !== environmentId || cachedSnapshot.url !== entry.url || cachedSnapshot.token !== entry.token || cachedSnapshot.device !== device) {
-    cachedSnapshot = { environmentId, url: entry.url, token: entry.token, device };
+  if (cachedSnapshot?.environmentId !== environmentId || cachedSnapshot.url !== entry.url || cachedSnapshot.token !== entry.token || cachedSnapshot.device !== device || cachedSnapshot.away !== entry.away) {
+    cachedSnapshot = { environmentId, url: entry.url, token: entry.token, device, ...(entry.away === true ? { away: true } : {}) };
   }
   return cachedSnapshot;
 }

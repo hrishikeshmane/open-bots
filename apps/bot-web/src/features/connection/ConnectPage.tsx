@@ -67,7 +67,7 @@ export function ConnectPage() {
     setPending(true);
     setError(null);
     // A link's one-time launcher ticket is swapped first, so a refused one spends no pairing code.
-    let control: { readonly url: string; readonly token: string } | null = null;
+    let control: { readonly url: string; readonly token: string; readonly away?: boolean } | null = null;
     if (parsed.kind === "link" && parsed.control) {
       const redeemed = await redeemLinkControl(parsed.control, launcherCli().pairCommand);
       if (!redeemed.ok) {
