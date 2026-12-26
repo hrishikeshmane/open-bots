@@ -193,7 +193,9 @@ if (only.has("suite")) {
   // runs install.sh; install.test.mjs checks the guide setup links to is in docs/guide).
   for (const dir of ["packages", "vendor", "scripts", "docs", "install.sh", path.join("apps", "bot-web"), path.join("apps", "desktop")]) fs.symlinkSync(path.join(repoRoot, dir), path.join(layout, dir));
   fs.cpSync(path.join(repoRoot, "apps", "openbots", "test"), path.join(pkg, "test"), { recursive: true });
-  fs.symlinkSync(path.join(repoRoot, "apps", "openbots", "node_modules"), path.join(pkg, "node_modules"));
+  // Only where the checkout has one (the launcher has no dependencies): a link to nothing can't be made a folder by a test.
+  const modules = path.join(repoRoot, "apps", "openbots", "node_modules");
+  if (fs.existsSync(modules)) fs.symlinkSync(modules, path.join(pkg, "node_modules"));
   const tests = fs.readdirSync(path.join(pkg, "test")).filter((name) => name.endsWith(".test.mjs")).map((name) => path.join("test", name));
   const suite = spawnSync(process.execPath, ["--import", "./test/standInPath.mjs", "--test", "--test-timeout=180000", ...tests], { cwd: pkg, encoding: "utf8", env: { ...process.env, OPEN_BOTS_GENTLE: "1" } });
   const summary = (suite.stdout.match(/^ℹ (tests|pass|fail) \d+$/gm) ?? []).join(", ");
