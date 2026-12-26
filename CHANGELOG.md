@@ -3,10 +3,9 @@
 What changed for people using OpenBots, newest first. Contributors: the decisions behind these
 are in [docs/build/](docs/build/PLAN.md).
 
-## 0.6.0-alpha.13 (not released yet)
+## 0.6.0-alpha.13
 
-No release has been published yet: this is what the first one will hold. Until it is out, run
-OpenBots from a clone ([README](README.md#run-it-from-a-clone)). It's an alpha: an early test
+The first release ([README](README.md#install) has how to install it). It's an alpha: an early test
 version with rough edges.
 
 ### Installing and updating

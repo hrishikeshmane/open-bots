@@ -57,9 +57,8 @@ Honest list. If one of these blocks you, say so: it helps us decide what comes n
   click **Done**, not the highlighted Move to Trash, then **Open Anyway** in System Settings ›
   Privacy & Security ([step by step](guide/install.md#open-it-on-a-mac)). Installing the app with
   `install.sh --app` skips that.
-- **No release is published yet, and nothing is on the npm registry.** Releases will come from
-  GitHub: the desktop app, or one line in a terminal, and `openbots update` moves to the next one.
-  Until the first one, run it from a clone ([Run it from a clone](../README.md#run-it-from-a-clone)).
+- **Nothing is on the npm registry.** Releases come from GitHub: the desktop app, or one line in a
+  terminal, and `openbots update` moves to the next one.
 - **Claude replies arrive a paragraph at a time** (the chat server we build on sends them that way);
   the app shows each one at a reading pace.
 - **Connected apps on an older Linux** (glibc older than 2.35, such as Ubuntu 20.04 or Debian 11) run with
@@ -83,8 +82,7 @@ You need Linux (x64 or arm64) or an Apple-silicon Mac, and a Claude plan that in
 already use Claude Code, OpenBots finds it and uses its sign-in. If you don't, the first screen
 installs it and signs you in (**Connect Claude**).
 
-No release is published yet: until the first one, [run it from a clone](../README.md#run-it-from-a-clone).
-From then on, download the desktop app from [the releases page](https://github.com/hrishikeshmane/open-bots/releases)
+Download the desktop app from [the releases page](https://github.com/hrishikeshmane/open-bots/releases)
 and open it ([which file, and what a Mac asks](guide/install.md#the-desktop-app)). Or, in a terminal:
 
 ```sh

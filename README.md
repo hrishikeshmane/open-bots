@@ -16,10 +16,6 @@ A desktop app for Mac and Linux, a web app that installs on your phone, and a CL
 
 ## Install
 
-**No release is published yet.** The downloads and the one-line installer below work from the first
-release on; until then they find nothing to install. To try OpenBots today, run it from a clone of
-this repository: [Run it from a clone](#run-it-from-a-clone).
-
 **Desktop app.** Download it and open it. It needs nothing else installed.
 
 | | |
@@ -43,7 +39,7 @@ Everything else is in [Install in detail](docs/guide/install.md).
 
 ### Run it from a clone
 
-Until the first release, this is the way in. You need git, Node 26.14.0 (the version in `.nvmrc`)
+For the newest code, or to change OpenBots. You need git, Node 26.14.0 (the version in `.nvmrc`)
 and corepack, on Linux or a Mac:
 
 ```sh

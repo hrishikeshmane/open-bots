@@ -6,7 +6,7 @@ OpenBots runs on Windows inside WSL 2, Windows' built-in Linux. There it is the 
 
 1. Open **PowerShell as administrator**, run `wsl --install`, then restart Windows when it asks you to. This installs Ubuntu. If you already have WSL, check the VERSION column of `wsl -l -v` reads 2.
 2. Open **Ubuntu** from the Start menu and pick a user name and password.
-3. In that Ubuntu window, run `curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh`. OpenBots has no published release yet, and until the first one this stops with "there is no OpenBots release yet": run it from a clone inside Ubuntu instead ([From a checkout](install.md#from-a-checkout)).
+3. In that Ubuntu window, run `curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh`.
 4. OpenBots opens in your Windows browser, signed in. If it doesn't, open the link the installer prints.
 5. Later, from any Ubuntu window: `openbots open`.
 

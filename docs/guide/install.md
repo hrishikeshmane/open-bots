@@ -7,11 +7,6 @@ older hosts, other ports, other state dirs, paired browsers, and a full removal.
 
 ## Two ways to install
 
-**Not released yet.** OpenBots has no published release so far. The desktop app downloads, the
-one-line installer and `openbots update` start working with the first release. Until then the
-installer stops with "there is no OpenBots release yet" and changes nothing. To use OpenBots
-today, run it from a clone: [From a checkout](#from-a-checkout).
-
 | | Desktop app | In a terminal |
 | --- | --- | --- |
 | **For** | Your own Mac or Linux desktop | A server, a computer without a desktop, or if you prefer a command |
@@ -712,8 +707,7 @@ you want to keep into **Instructions** and save there first.
 
 ## From a checkout
 
-Until the first release, this is the way to run OpenBots, and contributors run it this way too. It
-needs git, Node 26.14.0 (the version the chat server's own workspace builds with; `.nvmrc` names
+For the newest code, and how contributors run it. It needs git, Node 26.14.0 (the version the chat server's own workspace builds with; `.nvmrc` names
 it) and its `corepack`, which Node 26 doesn't bring. With mise: `mise install node@26.14.0`, then
 run the steps below under `mise exec node@26.14.0 --`.
 
