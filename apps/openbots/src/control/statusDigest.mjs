@@ -31,11 +31,11 @@ const loadKits = async () => ({
 
 /**
  * A chat's shell row as the digest reads it: a Codex run the launcher stopped for a failure T3
- * couldn't read (codexTurnFailures.mjs) is that failure, not "stopped" (the row says interrupted;
- * its chat view, when read, says what failed).
+ * couldn't read (codexTurnFailures.mjs; the row says interrupted) or one the Bots' gate stopped
+ * (botsGate.mjs; completed) is that failure. Its chat view, when read, says what failed.
  */
 export function digestChatRow(thread, view, script) {
-  return script.withCodexRunFailure(thread, view !== null && Array.isArray(view?.runs) ? script.codexRunFailureOfChat(view) : null);
+  return script.withRunFailure(thread, view !== null && Array.isArray(view?.runs) ? script.runFailureOfChat(view) : null);
 }
 
 /** bot.json's text per Bot (its name), as the notifier reads it. */

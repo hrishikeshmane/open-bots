@@ -54,6 +54,7 @@ import {
   BOTS_PROVIDER_INSTANCE_ID,
   botProviderRefusal,
   botsEnvironmentMatches,
+  botsLaunchArgs,
   botsInstanceEnvironment,
   botsProviderInstanceConfig,
   botsProviderStatus,
@@ -92,6 +93,7 @@ export {
   BOT_RUNTIME_MODE,
   BOTS_PROVIDER_INSTANCE_ID,
   botProviderRefusal,
+  botsLaunchArgs,
   botsProviderInstanceConfig,
   botsProviderStatus,
   FAKE_PROVIDER_INSTANCE_ID,
@@ -113,8 +115,8 @@ function instanceEnvironment(settings: ServerSettings | null, instanceId: string
 
 /**
  * True when the server's settings already hold this instance, whatever its environment: its config
- * dir, on or off as asked (`enabled`; off: a dev launcher without `--with-claude`), and no launch
- * args or binary of its own: a `--settings {"disableAllHooks":true}` launch arg would turn the T3
+ * dir, on or off as asked (`enabled`; off: a dev launcher without `--with-claude`), the Bots' gate as its
+ * launch args and no binary of its own: a `--settings {"disableAllHooks":true}` launch arg would turn the T3
  * guard's hook off for every Bot, and another binary bypasses the built PATH (as codex-bots: codexBotsInstanceProblem).
  */
 function hasBotsInstanceConfig(settings: ServerSettings | null, instanceId: string, configDir: string, enabled: boolean): boolean {
@@ -126,7 +128,7 @@ function hasBotsInstanceConfig(settings: ServerSettings | null, instanceId: stri
     existing.driver === "claudeAgent" &&
     (existing.enabled !== false) === enabled &&
     homePath === configDir &&
-    unset(launchArgs) &&
+    launchArgs === botsLaunchArgs(configDir) &&
     unset(binaryPath, "claude")
   );
 }

@@ -105,6 +105,11 @@ describe("attention for the roster", () => {
     expect(statusLine({ ...network, lastErrorClass: null })).toMatch(/Sign in/);
   });
 
+  it("says a turn the Bots' gate stopped didn't start, by its code", () => {
+    const stopped = thread({ status: "failed", lastError: "Your Bots' safety settings were missing, so this didn't start.", lastErrorCode: "bots_settings_missing", latestRunCompletedAt: at("09:00"), lastMessage: { role: "user", text: "Hello", fromUser: true } });
+    expect(statusLine(stopped)).toBe("Not started: safety settings missing or changed");
+  });
+
   it("says 'Model not available' for a model this account can't use, as the chat's card does (FI-12)", () => {
     const failed = thread({
       status: "failed",
