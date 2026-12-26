@@ -340,6 +340,30 @@ a new Bot is refused sooner, at 400 Bots or when the Bots' settings would pass 1
 grows them is each Bot folder's root files, listed by path because the Linux sandbox skips glob
 entries. Details and proof: [bots.md](bots.md) "How many Bots".
 
+## Other Bots' folders on a Mac
+
+Seatbelt lets the hidden home win over a Bot's own folder, so on macOS the bots settings re-allow the
+projects dir, the rooms root and the Bots' temp root by name. That opens every Bot's folder to every
+Bot's shell, and only a deny *below* the allow holds there (an equal path loses to it). So each home
+Bot's own `.claude/settings.json` denies its sandbox every other entry of the projects dir and the
+rooms root by its resolved path (`control/botFolderSettings.mjs` `otherFolderDenies`); a group
+chat's seat has its own list (`control/roomSeats.mjs` `seatDenyPlan`). None on Linux, whose files
+`apps/openbots/test/linuxRulesSame.test.mjs` holds byte for byte.
+
+- **Measured** (macOS 15 and 26 on Apple silicon, macOS 15 on Intel, Claude Code 2.1.352): without
+  them a home Bot's shell read and listed other Bots' folders and seats; writes were refused already.
+- **Still open:** the roots themselves list, so a shell sees the names of Bots and group chats. An
+  allow of the roots' children only (`<root>/*`), or one only in the Bot's own file, broke the Bot's
+  own folder. The denies stand in the Bot's own file: without that file they are gone.
+- **Size.** The profile is one argument of `sandbox-exec`, and macOS takes about 1 MB of arguments
+  and environment. With 300 Bots and 200 seats on short paths it was 682 KB for a home Bot (612 KB
+  without the denies) and 730 KB for a seat. Every path is in it several times, so long folder paths
+  reach the limit with fewer Bots. These denies have a bound of their own
+  (`MAX_OTHER_FOLDER_PROFILE_BYTES`, then the folder's lock-down); past macOS's limit every command
+  fails with E2BIG and none runs unsandboxed.
+
+Proof: `verify:bots-offline` (ba), with its controls on a Mac; `apps/openbots/test/macBotsApart.test.mjs`.
+
 ## A Bot folder's `.git`
 
 A shell must not make a `.git` in a Bot folder (Claude runs `git` there outside the sandbox at every
@@ -351,6 +375,48 @@ repository to git, bound read-only by the same deny. Claude then binds its own `
 it and leaves their empty mount points; each ensure takes them out, and a delete treats a root
 `.git` holding only empty entries as no checkout. Proof: `verify:bots-offline` (k) and (w) on git
 2.47 here and 2.56 on a GitHub runner.
+
+## A Bot folder's own rules, put back
+
+Each Bot and group chat folder's `.claude/settings.json` is all that keeps that Bot out of the other
+Bots' shell homes, temp files, task outputs and chats by name (`control/botFolderSettings.mjs`). A Bot
+can't write there; a person or another program can. Without the file a Bot's shell reads and writes
+another Bot's shell home (`verify:bots-offline` (fr) and `scripts/qa/folder-rules-e2e.ts`, their controls).
+
+**The file.** The launcher's look (`providerPickup.mjs`, every 30 s; `control/botFolderWatch.mjs`)
+compares each file's inode, change time and size with what the last ensure recorded
+(`control/bot-folders.json`), reads only what differs, and has the ensure write it again when it is
+gone, can't be used, or lacks one rule of ours. An edit that keeps ours is no loss. A watch on the
+folder asks for that look at once; a new Bot's folder is watched from the launcher's write that made its
+file (`server.mjs` `ensure`). An open chat takes the file up by itself in 2 to 3 s (measured,
+Claude Code 2.1.335 and 2.1.352). Every ensure and Set up repair the same way: what can't be used (cut,
+a link, no file, not readable, over 2 MiB) is moved aside as `settings.json.<why>`, never over an older
+copy and never through a link (`control/botFolderRepair.mjs`), and said for a day.
+
+**The folder.** A chat whose `.claude` was moved, deleted or replaced may not see the new files there: on one
+Linux computer it never did, also when the same folder was back 50 ms later, on others it did. Started
+again it reads them (measured with `--resume`). So a move ends the open Claude chats, of every Bot: they
+share one id (`botsGate.mjs endBotSessions`), and the look's one write takes the new one together with
+whatever the Bots' own settings needed. A reply under way has up to a minute to finish; the next message
+starts the chat again. A move and back leaves the same folder: the watch tells it, or its change time,
+which is then later than its modify time until something is made in it.
+
+**Limits.** Three moves of one folder, and ten in all, end the chats within an hour. Past that a program
+is at work: the files are still put back, the chats are not ended again, and the app names the folder. A
+chat that is open then may go on without the rules, until an hour without a change ends the chats once
+more.
+
+**Where no watch tells** (none left, a network disk, a Mac: only Linux on a disk of its own is trusted),
+those folders are looked at every 2 s and the launcher's log says so once. There a move and back followed
+by a command of that Bot before the next look is not noticed: each command makes something in `.claude`,
+and the two times are equal again.
+
+**Cost** (Node 26.12, load 5): a quiet look holds the launcher's thread 0.4 ms at 1 Bot, 1.2 ms at 30
+with 8 group chat seats, 3.8 ms at 300 (5.5 ms with 200 seats; the longest seen 6.8 ms).
+
+What the launcher makes or removes itself is no move (`control/freshFolders.mjs`): code that adds
+another place where a Bot's or a seat's folder is made or removed marks it there.
+Tests: `apps/openbots/test/botFolderWatch.test.mjs`.
 
 ## Tests and the proof
 
