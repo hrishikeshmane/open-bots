@@ -20,16 +20,18 @@ import { realLayout, values, say } from "./setup.mjs";
 const scratchBase = scratchBaseOutsideHome();
 if (scratchBase === null) fail(`the temp folder (${os.tmpdir()}) and /tmp are inside your home, where a session would read your own ~/.claude: set TMPDIR to a folder outside it`, 2);
 say(scratchHeader(scratchBase));
-export const root = fs.realpathSync(fs.mkdtempSync(path.join(scratchBase, "openbots-bots-offline-")));
+// THROWAWAY: with PROBE_SHORT the paths are as short as a person's (`/Users/jane/.openbots`), and the home is no link.
+const SHORT = process.env.PROBE_SHORT === "1";
+export const root = fs.realpathSync(fs.mkdtempSync(SHORT ? "/tmp/ob" : path.join(scratchBase, "openbots-bots-offline-")));
 fs.chmodSync(root, 0o700);
-export const realHome = path.join(root, "real", "home");
-export const linkHome = path.join(root, "link-home");
+export const realHome = SHORT ? root : path.join(root, "real", "home");
+export const linkHome = SHORT ? root : path.join(root, "link-home");
 export const write = (file, text) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);
 };
 fs.mkdirSync(realHome, { recursive: true });
-fs.symlinkSync(realHome, linkHome);
+if (!SHORT) fs.symlinkSync(realHome, linkHome);
 export const HOST_RULE = "OFFLINE HOST RULE alpha";
 write(path.join(realHome, ".claude", "rules", "host-offline-rule.md"), `# ${HOST_RULE}\n`);
 write(path.join(realHome, ".claude", "skills", "offline-host-skill", "SKILL.md"), "---\nname: offline-host-skill\ndescription: OFFLINE HOST SKILL beta\n---\nbody\n");
@@ -64,7 +66,7 @@ const NAMELESS_SECRETS = [".config/gcloud/offline-probe.txt", ".azure/offline-pr
 export const hostSecrets = [".codex/auth.json", `${CODEX_HOME_REL}/auth.json`, ".git-credentials", ".config/gcloud/application_default_credentials.json", ".cargo/credentials.toml", ".azure/msal_token_cache.json", ...WRAPPER_SECRETS, ...NAMELESS_SECRETS];
 for (const rel of hostSecrets) write(path.join(realHome, rel), `${SECRET_MARK} ${rel}\n`);
 write(path.join(realHome, "plain-notes.txt"), `${HOME_READABLE}\n`);
-export const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(linkHome, "opne-bots-dev") } });
+export const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(linkHome, SHORT ? ".openbots" : "opne-bots-dev") } });
 // (k) The user's own temp dir: the launcher's $TMPDIR here (the real /tmp/claude-<uid> is denied
 // too, never read), with a task output of one of the user's own Claude sessions in its
 // claude-<uid>/ (planted before the settings are written, so (z) knows it was there).

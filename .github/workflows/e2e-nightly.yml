@@ -241,7 +241,7 @@ jobs:
             codex-bots-offline) set -- scripts/verify-codex-bots-offline.mjs --no-stamp --codex "$CODEX" ;;
             computer-offline) set -- scripts/verify-computer-offline.mjs --claude "$CLAUDE" --codex "$CODEX" ;;
             rooms-offline) set -- scripts/verify-rooms-offline.mjs --claude "$CLAUDE" --tools "$TOOLS" ;;
-            probe) node scripts/mac-apart-probe.mjs --claude "$CLAUDE" --tools "$TOOLS" --ports 5400-5499; exit $? ;;
+            probe) R=0; PROBE=small node scripts/mac-apart-probe.mjs --claude "$CLAUDE" --tools "$TOOLS" --ports 5400-5499 || R=1; PROBE=big PROBE_SHORT=1 node scripts/mac-apart-probe.mjs --claude "$CLAUDE" --tools "$TOOLS" --ports 5400-5499 || R=1; exit $R ;;
             mcp-pins) set -- scripts/verify-mcp-pins.mjs --claude "$CLAUDE" ;;
             *) echo "unknown suite $SUITE"; exit 2 ;;
           esac
@@ -308,7 +308,7 @@ jobs:
           case "$SUITE" in
             bots-offline) set -- scripts/verify-bots-offline.mjs --claude "$CLAUDE" --ports 5400-5499 ;;
             rooms-offline) set -- scripts/verify-rooms-offline.mjs --claude "$CLAUDE" ;;
-            probe) node scripts/mac-apart-probe.mjs --claude "$CLAUDE" --ports 5400-5499; exit $? ;;
+            probe) R=0; PROBE=small node scripts/mac-apart-probe.mjs --claude "$CLAUDE" --ports 5400-5499 || R=1; PROBE=big PROBE_SHORT=1 node scripts/mac-apart-probe.mjs --claude "$CLAUDE" --ports 5400-5499 || R=1; exit $R ;;
             mcp-pins) set -- scripts/verify-mcp-pins.mjs --claude "$CLAUDE" ;;
             *) echo "unknown suite $SUITE"; exit 2 ;;
           esac
