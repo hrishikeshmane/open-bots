@@ -22,6 +22,9 @@ function scratch() {
   return { root, control, bin };
 }
 
+/** What a wrapper runs with: an environment of its own (codexBotsConfig.mjs codexEnvironment). */
+const own = (home) => ({ PATH: "/usr/bin:/bin", HOME: home, CODEX_HOME: home });
+
 describe("codexVerifyStatus (Fable round 2, change 2)", () => {
   it("is unverified until the suite stamps the binary, then verified", () => {
     const { control, bin } = scratch();
@@ -82,7 +85,7 @@ describe("codexVerifyStatus (Fable round 2, change 2)", () => {
     const codex = { path: front, realpath: front, wrapper: true };
     const env = { OPEN_BOTS_CODEX_NATIVE: native };
     let now = 0;
-    const status = () => codexVerifyStatus(control, codex, { env, home: root, now: (now += 60_000) });
+    const status = () => codexVerifyStatus(control, codex, { env, environment: own(root), now: (now += 60_000) });
     writeCodexVerifyStamp(control, { binary: native, codexVersion: "0.162.1", checks: 57, wrapperVersion: "0.162.1.656 (stable)" });
     assert.equal(status().state, "verified");
     // The wrapper updated Codex: the named binary still matches its stamp, the gate must not.
@@ -132,10 +135,10 @@ describe("codexVerifyStatus (Fable round 2, change 2)", () => {
     writeCodexVerifyStamp(control, { binary: native, codexVersion: "0.162.1", checks: 57 });
     const front = path.join(root, "front-codex");
     fs.writeFileSync(front, "#!/bin/sh\necho 0.162.1\n", { mode: 0o755 });
-    assert.equal(codexVerifyStatus(control, { path: front, realpath: front, wrapper: true }, { env: { OPEN_BOTS_CODEX_NATIVE: native } }).state, "unverified");
+    assert.equal(codexVerifyStatus(control, { path: front, realpath: front, wrapper: true }, { env: { OPEN_BOTS_CODEX_NATIVE: native }, environment: own(root) }).state, "unverified");
     // A Codex update removed the version folder the variable names: the reason says which, and why.
     const gone = path.join(root, "tools", "codex", "0.163.0.739", "codex");
-    const status = codexVerifyStatus(control, { path: front, realpath: front, wrapper: true }, { env: { OPEN_BOTS_CODEX_NATIVE: gone } });
+    const status = codexVerifyStatus(control, { path: front, realpath: front, wrapper: true }, { env: { OPEN_BOTS_CODEX_NATIVE: gone }, environment: own(root) });
     assert.equal(status.state, "unverified");
     assert.equal(status.reason, `Codex: OPEN_BOTS_CODEX_NATIVE names ${gone}, which is gone, and no other Codex binary was found: point OPEN_BOTS_CODEX_NATIVE at the one installed now`);
   });
@@ -159,7 +162,7 @@ describe("a stale $OPEN_BOTS_CODEX_NATIVE (a version manager removed its dir)", 
     let printed = "0.165.0 (stable)";
     const run = (file) => ({ status: 0, stdout: file === front ? printed : `codex-cli ${versionNumber(printed)}\n` });
     let now = 0;
-    const status = () => codexVerifyStatus(control, codex, { env, home: root, run, now: (now += 60_000) });
+    const status = () => codexVerifyStatus(control, codex, { env, environment: own(root), run, now: (now += 60_000) });
     assert.equal(status().state, "verified", "the hint runs: as before");
     // The update: 0.166.0 in, 0.165.0's dir gone, host.env untouched.
     elf(at("0.166.0"));

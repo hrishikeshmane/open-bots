@@ -65,9 +65,10 @@ export interface CodexBotsInfo {
   /**
    * Codex's own sandbox with the generated profile (`codex sandbox … true`, no model): null while
    * untried. `refused`: the bubblewrap Codex would run is one OpenBots does not take, so the launcher
-   * stops every Codex Bot, whatever starts it, until that changes.
+   * stops every Codex Bot, whatever starts it, until that changes. `wrapperStuck`: the `codex` found
+   * is a wrapper that doesn't start at all with the Bots' own home, so the sandbox was never reached.
    */
-  readonly sandbox: { readonly available: boolean | null; readonly problem: string | null; readonly refused?: boolean };
+  readonly sandbox: { readonly available: boolean | null; readonly problem: string | null; readonly refused?: boolean; readonly wrapperStuck?: boolean };
   readonly readDenies: ReadonlyArray<string>;
   readonly hiddenSkills: number;
   /** Bot folders holding what Codex would load (`.codex/`, `.agents/`, AGENTS.override.md, `.git`): those Bots cannot run on Codex. */
@@ -167,6 +168,7 @@ export function normalizeCodexBotsInfo(raw: unknown): CodexBotsInfo {
       available: typeof sandbox.available === "boolean" ? sandbox.available : null,
       problem: typeof sandbox.problem === "string" ? sandbox.problem : null,
       ...(sandbox.refused === true ? { refused: true } : {}),
+      ...(sandbox.wrapperStuck === true ? { wrapperStuck: true } : {}),
     },
     readDenies: strs(value.readDenies),
     hiddenSkills: typeof value.hiddenSkills === "number" ? value.hiddenSkills : 0,

@@ -552,7 +552,7 @@ describe("resolveCodex", () => {
         assert.equal(nativeCodexBinary(codex, { env: {} }), null, name);
         // Even a stamp of the script itself doesn't verify it.
         writeCodexVerifyStamp(control, { binary: path.join(dir, "codex"), codexVersion: "0.162.1", checks: 1 });
-        const status = codexVerifyStatus(control, codex, { env: {} });
+        const status = codexVerifyStatus(control, codex, { env: {}, environment: { PATH: "/usr/bin:/bin", HOME: root, CODEX_HOME: root } });
         assert.equal(status.state, "unverified", name);
         assert.match(status.reason, /set \$OPEN_BOTS_CODEX_NATIVE/, name);
       }
@@ -613,7 +613,7 @@ describe("codexSandboxTrial", () => {
       const bin = path.join(dir, "codex");
       fs.writeFileSync(bin, "#!/bin/sh\n", { mode: 0o755 });
       const calls = [];
-      const problem = codexSandboxTrial({ codex: { path: bin, realpath: bin, wrapper: true }, codexHome: dir, pathValue: "/usr/bin", configHash: "t1", run: (file, args) => (calls.push([file, args]), { status: 0, stderr: "" }) });
+      const problem = codexSandboxTrial({ codex: { path: bin, realpath: bin, wrapper: true }, environment: { PATH: "/usr/bin", HOME: dir, CODEX_HOME: dir }, configHash: "t1", run: (file, args) => (calls.push([file, args]), { status: 0, stderr: "" }) });
       assert.equal(problem, null);
       assert.deepEqual(CODEX_OTEL_ARGV, ["-c", "otel.log_user_prompt=false", "-c", 'otel.exporter="none"', "-c", 'otel.metrics_exporter="none"', "-c", 'otel.trace_exporter="none"']);
       const [, args] = calls[0];
@@ -637,7 +637,7 @@ describe("codexSandboxTrial", () => {
       const run = () => ((runs += 1), answers.shift() ?? { status: 0, stderr: "" });
       const waits = [];
       let clock = 1_000_000;
-      const trial = (configHash, extra = {}) => codexSandboxTrial({ codex, codexHome: dir, pathValue: "/usr/bin", configHash, run, now: () => clock, sleep: (ms) => waits.push(ms), ...extra });
+      const trial = (configHash, extra = {}) => codexSandboxTrial({ codex, environment: { PATH: "/usr/bin", HOME: dir, CODEX_HOME: dir }, configHash, run, now: () => clock, sleep: (ms) => waits.push(ms), ...extra });
 
       // A one-off failure: the second attempt works, after a short wait, and that success is cached.
       answers = [bwrap];
