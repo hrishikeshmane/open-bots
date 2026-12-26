@@ -4,8 +4,8 @@
 //
 // The question carries no secret (POST /v1/browsers/proof: the browser's id and a fresh nonce), so a
 // program on the LAUNCHER's port learns nothing from it. The answer is only a proof, so that program
-// can't answer yes: an HMAC-SHA256 over the answer, the nonce, both ports, the browser's id and its
-// Origin. The page finds which answer it is by checking the proof against each one (ANSWERS).
+// can't answer yes: an HMAC-SHA256 over the answer, the nonce, both ports, the browser's id, its
+// Origin, the `since` it answers and the `mark` it gives (both below). The page finds which answer it is by checking the proof against each one (ANSWERS).
 //
 // The HMAC key is HKDF-SHA256 of the SHA-256 of the browser's own secret, which both sides have
 // (browsers.mjs stores that hash, the page computes it), under a label of its own: the stored hash
@@ -50,8 +50,8 @@ const MARK = "openbots-browser-proof-mark/v1";
 export const proofKey = (hash) => Buffer.from(crypto.hkdfSync("sha256", hash, Buffer.alloc(0), LABEL, 32));
 
 /** The proof of `answer`: base64url HMAC-SHA256, one field a line (none can hold a line break). */
-export const proofOf = (key, { origin, id, launcherPort, serverPort, nonce, answer }) =>
-  crypto.createHmac("sha256", key).update([LABEL, origin, id, launcherPort, serverPort, nonce, answer].join("\n")).digest("base64url");
+export const proofOf = (key, { origin, id, launcherPort, serverPort, nonce, since, mark, answer }) =>
+  crypto.createHmac("sha256", key).update([LABEL, origin, id, launcherPort, serverPort, nonce, since?.nonce ?? "", since?.mark ?? "", mark, answer].join("\n")).digest("base64url");
 
 /** `since`, as a page sends it: the first question's nonce and the mark that came with its answer. */
 export const isSince = (since) => since === undefined || (typeof since?.nonce === "string" && PROOF_NONCE.test(since.nonce) && typeof since.mark === "string" && PROOF_NONCE.test(since.mark));
@@ -68,7 +68,8 @@ export function answerProof({ id, origin, nonce, since, launcherPort, serverPort
   const browser = known(id, origin);
   const same = crypto.timingSafeEqual(markOf(since?.nonce ?? nonce), since === undefined ? Buffer.alloc(32) : Buffer.from(since.mark, "base64url"));
   const answer = browser?.ended === true ? "ended" : seen === "yes" && same && run !== null ? "still" : seen;
-  return { proof: proofOf(proofKey(browser?.hash ?? decoy), { origin, id, launcherPort, serverPort, nonce, answer }), mark: markOf(nonce).toString("base64url") };
+  const mark = markOf(nonce).toString("base64url");
+  return { proof: proofOf(proofKey(browser?.hash ?? decoy), { origin, id, launcherPort, serverPort, nonce, since, mark, answer }), mark };
 }
 
 /**

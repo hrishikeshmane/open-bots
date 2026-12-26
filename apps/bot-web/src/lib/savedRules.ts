@@ -16,6 +16,7 @@ import type { ThreadChatView } from "@open-bots/t3-adapter";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { launcherControlClient, useIsPhoneCredential } from "~/connection/control";
+import { useLauncherBack, WAIT_MS } from "~/connection/launcherGate";
 
 /** The only instance whose cards rules answer in this step (the launcher's RULES_INSTANCE_ID). */
 export const RULES_INSTANCE_ID = "claude-bots";
@@ -381,7 +382,8 @@ export function useThreadRules(threadId: string, chat: ThreadChatView | null, bo
       const offer = offers.get(requestId);
       const exact = offer?.exact ?? null;
       if (exact === null) return "This card has no rule to save";
-      const made = await saveCardRule(control, botSlug, { threadId, requestId }, { ...offer!, exact }, edit);
+      // One press: its calls together wait for a slow launcher no longer than one would.
+      const made = await saveCardRule(launcherControlClient(undefined, Date.now() + WAIT_MS) ?? control, botSlug, { threadId, requestId }, { ...offer!, exact }, edit);
       if (!made.saved) return made.failure;
       const { paused } = made;
       setOffers((current) => {
@@ -481,6 +483,7 @@ export function useBotRules(slug: string | null): BotRulesState {
   const [status, setStatus] = useState<BotRulesState["status"]>(control === null ? "off" : "loading");
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const back = useLauncherBack(status === "error");
   useEffect(() => {
     if (control === null || slug === null) {
       setStatus("off");
@@ -506,7 +509,7 @@ export function useBotRules(slug: string | null): BotRulesState {
     return () => {
       live = false;
     };
-  }, [control, slug, tick]);
+  }, [control, slug, tick, back]);
   const refresh = useCallback(() => setTick((value) => value + 1), []);
   // Made, used, revoked or suspended from a chat (or Settings → Rules): read again.
   useEffect(() => (slug === null ? undefined : onRulesChanged((changed) => changed === slug && refresh())), [slug, refresh]);

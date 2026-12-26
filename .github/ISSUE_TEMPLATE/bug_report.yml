@@ -52,6 +52,8 @@ body:
     attributes:
       label: How you installed it
       options:
+        - The desktop app
+        - The one-line installer (install.sh)
         - A release file (.tgz) with npx
         - From a checkout (git clone)
         - Something else (say below)

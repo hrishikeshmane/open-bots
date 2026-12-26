@@ -32,7 +32,7 @@ import { checkedConnection } from "../serverGuard.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
 import { codexProviderEnvironment, codexRefusedNow, codexStopDir, codexStopped } from "./codexBotsConfig.mjs";
 import { botsLauncherPlan, botsPath, cliInstallDirs, cliSearchPath, findOnPath, refusedClaudeBwrap, refusedOnServerPath, sandboxToolsBin } from "./sandbox.mjs";
-import { BOTS_SETTINGS_ID_ENV, botsSettingsId, botsSettingsState, botsSettingsTouched } from "./botsGate.mjs";
+import { BOTS_SETTINGS_ID_ENV, botsSettingsId, botsSettingsState, botsSettingsTouched, endBotSessions } from "./botsGate.mjs";
 import { readOptions, readState } from "./botsSettingsState.mjs";
 import { isProviderEnvName, readOwnerProviderNames, withoutStaleProviderEnvironment, writeOwnerProviderNames } from "./sandboxProviderEnv.mjs";
 
@@ -177,10 +177,10 @@ function asStored(current, wanted, sent) {
 
 /**
  * The look on a timer. `ensureBots()` / `ensureCodex()`: the control API's ensures (settings and
- * denies first); `sync({ upserts, refresh })`: T3's RPC (createProviderSync). A failed sync is
+ * denies first); `folders`: each Bot folder's own rules (botFolderWatch.mjs); `sync({ upserts, refresh })`: T3's RPC (createProviderSync). A failed sync is
  * tried again on the next look.
  */
-export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null, busy = () => null, now = Date.now, holdMaxMs = PICKUP_HOLD_MAX_MS, idHoldMaxMs = PICKUP_ID_HOLD_MAX_MS, idLookMs = PICKUP_ID_LOOK_MS, platform = process.platform, refusedBwrap = null, refusedCodexBwrap = null }) {
+export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null, busy = () => null, now = Date.now, holdMaxMs = PICKUP_HOLD_MAX_MS, idHoldMaxMs = PICKUP_ID_HOLD_MAX_MS, idLookMs = PICKUP_ID_LOOK_MS, platform = process.platform, refusedBwrap = null, refusedCodexBwrap = null, folders = null }) {
   const home = paths.homes?.[0];
   let last = null;
   /**
@@ -283,24 +283,31 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     }
     const instances = settings.providerInstances ?? {};
     // The Bots are registered and their settings are gone (or their folder was put back by hand, or an edit
-    // took away what makes a Bot ask): written
-    // again now, and the new id below ends the sessions that ran without them (botsGate.mjs). A file that is
-    // there but holds no Bot is a person's to look at: every turn stays stopped, and Set up writes it.
+    // took away what makes a Bot ask): written again
+    // now, and the new id below ends the sessions that ran without them (botsGate.mjs). A file that is there
+    // but holds no Bot is a person's to look at: every turn stays stopped, and Set up writes it.
     const settingsNow = instances["claude-bots"] != null ? botsSettingsState(paths) : null;
     const lost = settingsNow === "missing" || settingsNow === "moved";
-    if (lost) {
-      log(`providers: the Bots' settings were ${settingsNow === "missing" ? "gone" : "moved or changed"}: written again`);
+    if (lost) log(`providers: the Bots' settings were ${settingsNow === "missing" ? "gone" : "moved or changed"}: written again`);
+    // Each Bot folder's own rules (botFolderWatch.mjs), first: the one ensure it asks for writes the Bots' settings
+    // too, so nothing below writes them a second time on this look, and what it ends goes by one new id. When it
+    // fails, the rest goes on.
+    let ensured = false;
+    const ensure = async () => {
       await ensureBots();
-    }
+      ensured = true;
+    };
+    if (settingsNow !== null) await folders?.look({ ensure, endChats: () => endBotSessions(paths) }).catch((error) => log(`Bot folders: ${error?.message ?? error}`));
+    if (lost && !ensured) await ensure();
     // A person's edit that holds: taken into the settings' version (botsGate.mjs), so that a chat which didn't
     // see it is known by its marks. A wrapper that lays the file out again at each start changes no version.
-    else if (settingsNow === "ok" && botsSettingsTouched(paths)) await ensureBots();
+    else if (settingsNow === "ok" && botsSettingsTouched(paths)) await ensure();
     const codexLost = instances["codex-bots"] != null && !fs.existsSync(path.join(paths.codexBotsDir, "config.toml"));
     if (codexLost) {
       log("providers: the Codex Bots' config was gone: written again");
       await ensureCodex();
     }
-    if (found.claude && !lost && (changed.claude || !instances["claude-bots"] || shut)) await ensureBots();
+    if (found.claude && !ensured && (changed.claude || !instances["claude-bots"] || shut)) await ensureBots();
     if (found.codex && !codexLost && (changed.codex || !instances["codex-bots"] || halt || release)) await ensureCodex();
     const { plan, managed, upserts } = await planFrom(settings, { found, installDirs });
     // An update that only adds waits while the instance's replies run (it would end them); each look
@@ -396,6 +403,7 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
       if (everyMs <= 0 || timer !== null) return;
       timer = setInterval(() => void this.tick(), everyMs);
       timer.unref?.();
+      void folders?.start();
       first = setTimeout(() => void this.tick(), Math.min(everyMs, 5_000));
       first.unref?.();
     },
@@ -404,6 +412,7 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
       clearTimeout(first);
       clearTimeout(again);
       timer = null;
+      folders?.stop();
     },
   };
   return pickup;

@@ -6,7 +6,8 @@ _As of 2026-10-14._
 > 2026-11-08 ([v07-plan.md](../build/v07-plan.md)), approvals are no longer "always Supervised":
 > each Bot has a permission level, and the default asks only before sends, deletes, persona edits
 > and commands outside its folder. Claude Bots save their own routines, start helpers and show
-> Pages, and OpenBots installs on a Mac too. Today's behavior: [Safety](../guide/safety.md).
+> Pages, and OpenBots installs on a Mac too. Its first release, 0.6.0-alpha.13, is out; where this page
+> says unreleased, it means 2026-10-14. Today's behavior: [Safety](../guide/safety.md).
 
 This page puts OpenBots v1 (unreleased, MIT) next to six open-source projects in the same space: rakazo, OpenMausBot, OpenClaw, Hermes Agent, paperclip and CopilotKit OpenBot. The OpenBots column describes v1 as built, not the roadmap. Every claim about another project links to its evidence: a file at the commit we read on 2026-10-14, or a page as it read that day. These projects move weekly. Stars, commit counts and defaults change, so follow the link before you quote a cell. "n/c" means our research didn't cover it or found no source we could link. How OpenBots uses your Claude subscription is in [compliance-contract.md](compliance-contract.md); why Bots ask first is in [why-approval-first.md](why-approval-first.md).
 

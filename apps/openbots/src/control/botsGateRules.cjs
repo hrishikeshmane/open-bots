@@ -146,23 +146,27 @@ function inFolder(recorded, settingsFile, stat = (at) => fs.lstatSync(at, { bigi
 
 /** A mark nobody took is removed after this long. */
 const MARK_KEPT_MS = 60_000;
-/** The hooks of one call start together: a mark made longer before its check than this is another call's. */
+/**
+ * The hooks of one call start together: a mark made longer before its check than this is another call's.
+ * Only for an input that names no call of its own; one that does can be nobody else's (MARK_KEPT_MS).
+ */
 const MARK_FRESH_MS = 10_000;
 
 /**
  * Takes the mark of one call, once: true when the settings' own hook left one with exactly this input.
  * Claude Code gives every hook of a call the same bytes, and they name the session and the call
  * (`tool_use_id`, or a prompt's `prompt_id`), so no other chat's mark fits and no older one. A mark
- * being written is shorter, and doesn't fit yet. `since`: when the check started. Answers the version of
+ * being written is shorter, and doesn't fit yet. `since`: when the check started; `freshMs`: how long before
+ * it the mark may have been left. Answers the version of
  * the settings the session held as it left the mark ("": one that names none), or null without a mark.
  */
-function takeMark(dir, input, since) {
+function takeMark(dir, input, since, freshMs = MARK_FRESH_MS) {
   let taken = null;
   for (const name of fs.readdirSync(dir)) {
     const file = path.join(dir, name);
     try {
       const stat = fs.lstatSync(file);
-      if (taken === null && stat.isFile() && since - stat.mtimeMs < MARK_FRESH_MS && stat.mtimeMs - since < MARK_KEPT_MS && stat.size === input.length && fs.readFileSync(file).equals(input)) {
+      if (taken === null && stat.isFile() && since - stat.mtimeMs < freshMs && stat.mtimeMs - since < MARK_KEPT_MS && stat.size === input.length && fs.readFileSync(file).equals(input)) {
         fs.unlinkSync(file); // throws when another check took it
         taken = VERSION.exec(name)?.[1] ?? "";
       } else if (Date.now() - stat.mtimeMs > MARK_KEPT_MS) fs.unlinkSync(file);
@@ -252,6 +256,7 @@ exports.folderIdentity = folderIdentity;
 exports.inFolder = inFolder;
 exports.tellsBirth = tellsBirth;
 exports.takeMark = takeMark;
+exports.MARK_KEPT_MS = MARK_KEPT_MS;
 exports.unmarked = unmarked;
 exports.settingsVersion = settingsVersion;
 exports.heldSettings = heldSettings;

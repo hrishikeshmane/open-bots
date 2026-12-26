@@ -4,7 +4,7 @@
 // database meanwhile. `openbots stop` waits for the group, not only for the supervisor's pid.
 import { spawnSync } from "node:child_process";
 
-import { groupIsOurs } from "./ownProcess.mjs";
+import { groupIsOurs, groupProcesses, hasEnded } from "./ownProcess.mjs";
 
 /** How long `stop` waits for the group after its leader exited, before it signals what is left. */
 export const GROUP_SETTLE_MS = 10_000;
@@ -25,11 +25,11 @@ export function groupAlive(pgid, kill = process.kill) {
   }
 }
 
-/** Whether a process with pid `pid` lives (an EPERM answer is a process there, someone else's). */
+/** Whether a process with pid `pid` lives (an EPERM answer is a process there, someone else's). One that has ended and isn't collected yet answers too, and doesn't. */
 function alive(pid, kill) {
   try {
     kill(pid, 0);
-    return true;
+    return !hasEnded(pid);
   } catch (error) {
     return error?.code === "EPERM";
   }
@@ -61,12 +61,15 @@ export function groupMembers(pgid, run = spawnSync) {
  * left, and nothing is signalled. Nor when anyone in the group was not started by our leader (`mine`,
  * ownProcess.mjs groupIsOurs): the group emptied, and another took its number and lost its leader too.
  * Where that can't be told, nothing is signalled and what is there is named.
+ * A leader that ended and that nobody collected (a container whose first process collects none)
+ * isn't live: its pid is still its own, so its group is still ours, and is waited for and ended.
  * `onSignal(name)` is told each signal it sent (stop's timings).
  */
 export async function settleGroup(pgid, { settleMs = GROUP_SETTLE_MS, termMs = TERM_GRACE_MS, killMs = KILL_GRACE_MS, kill = process.kill, members = groupMembers, mine = (id) => groupIsOurs(id, null), sleep = nap, step = 100, onSignal = () => {} } = {}) {
   if (!Number.isInteger(pgid) || pgid <= 1) return [];
   // "gone": no process of ours is in the group (it emptied, or its id is someone else's now).
-  const gone = () => alive(pgid, kill) || !groupAlive(pgid, kill);
+  // A leader that isn't collected answers for its group by itself: then only who still runs in it counts.
+  const gone = () => alive(pgid, kill) || !groupAlive(pgid, kill) || (hasEnded(pgid) && groupProcesses(pgid)?.length === 0);
   const until = async (ms) => {
     for (let waited = 0; waited < ms; waited += step) {
       if (gone()) return true;

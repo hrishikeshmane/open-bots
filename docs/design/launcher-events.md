@@ -45,6 +45,9 @@ data: {"seq":2,"topic":"/v1/health","result":{"ok":true,"value":{…}}}
 
 - A `snapshot` comes first and replaces everything the client held.
 - A `change` carries one topic's whole new value (never a delta), only when its JSON changed.
+- A page that wants another topic opens one new stream for all of them, but not before the open one has said
+  its first word: closing it sooner starts a slow launcher's whole answer over (18 s became 37 s with every
+  answer 6 s late).
 - `seq` counts events on this connection. A client that sees a gap reconnects, and the new
   connection starts with a snapshot (resync). The launcher also sends a fresh snapshot when a slow
   client's socket drains after it had to skip changes.

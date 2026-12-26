@@ -9,6 +9,7 @@ import { MAX_TEXT_PREVIEW_BYTES, MAX_UPLOAD_BYTES, previewKind, type FileArea, t
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { launcherControlClient } from "../connection/control";
+import { useLauncherBack } from "../connection/launcherGate";
 
 /**
  * `retry`: the computer didn't answer (a restart, a dropped connection), so the same upload may go
@@ -161,6 +162,7 @@ export function useBotFiles(
   const [tick, setTick] = useState(0);
   const refresh = useCallback(() => setTick((value) => value + 1), []);
   const loaded = useRef(false);
+  const back = useLauncherBack(list.status === "error");
   useEffect(() => {
     if (!enabled || slug === "") return;
     let cancelled = false;
@@ -179,7 +181,7 @@ export function useBotFiles(
     return () => {
       cancelled = true;
     };
-  }, [slug, area, enabled, version, tick, pathsKey]);
+  }, [slug, area, enabled, version, tick, pathsKey, back]);
   useEffect(() => {
     if (!enabled) return;
     const onVisible = () => {

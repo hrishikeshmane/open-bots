@@ -42,6 +42,9 @@ if (!sandboxed) {
   const qInfo = ensureBotsSettings(paths, { env: server.env });
   const qGenerated = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
   const qFolder = JSON.parse(fs.readFileSync(path.join(qBot, ".claude", "settings.json"), "utf8"));
+  // Only the temp dirs: on a Mac the same list also denies the other Bots' folders (botFolderSettings.mjs otherFolderDenies).
+  const qTemps = botClaudeTempDirs(paths);
+  const qDenied = (qFolder.sandbox?.filesystem?.denyRead ?? []).filter((entry) => qTemps.some((temp) => entry.startsWith(`${temp}/`))).length;
   const qRun = async (label, settings) => {
     const run = await session(label, {
       settings,
@@ -56,8 +59,8 @@ if (!sandboxed) {
   const transcripts = qProjectDirs.length * 26;
   check(
     "q",
-    `(q) with ${transcripts} transcripts across ${qProjectDirs.length} Claude project dirs and ${qTempDirs.length} entries in the Bots' Claude temp dir, a Bot folder's sandboxed command still runs (the per-Bot settings deny ${qFolder.sandbox?.filesystem?.denyRead?.length ?? 0} temp dirs to the sandbox, the cap; readiness says the rest are not isolated)`,
-    scaled.ran && !scaled.limit && (qFolder.sandbox?.filesystem?.denyRead?.length ?? 0) === MAX_DENIED_TEMP_DIRS && qInfo.tempIsolation?.notDenied > 0 && qInfo.problems.some((problem) => problem.startsWith("Some Bots' temp dirs aren't isolated")),
+    `(q) with ${transcripts} transcripts across ${qProjectDirs.length} Claude project dirs and ${qTempDirs.length} entries in the Bots' Claude temp dir, a Bot folder's sandboxed command still runs (the per-Bot settings deny ${qDenied} temp dirs to the sandbox, the cap; readiness says the rest are not isolated)`,
+    scaled.ran && !scaled.limit && qDenied === MAX_DENIED_TEMP_DIRS && qInfo.tempIsolation?.notDenied > 0 && qInfo.problems.some((problem) => problem.startsWith("Some Bots' temp dirs aren't isolated")),
     scaled.text,
   );
   // Control 1: the two transcript globs back. While the bots dir (or, with the dedicated $HOME, the

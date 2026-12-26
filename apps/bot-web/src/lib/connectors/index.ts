@@ -64,7 +64,7 @@ import type {
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { launcherControlClient, readLauncherControl, useLauncherControl } from "../../connection/control";
-import { launcherFetch } from "../../connection/launcherGate";
+import { launcherFetch, onLauncherBack } from "../../connection/launcherGate";
 import { wantPlace } from "../../connection/launcherPlaces";
 import { followTopic } from "../../connection/launcherEvents";
 
@@ -227,6 +227,16 @@ function useResource<A>(key: string | null, fetch: (client: ControlClient) => Pr
   }, [key, owner, refreshMs]);
   return state as Loadable<A>;
 }
+
+// What failed comes back with the launcher: a resource with no beat of its own would keep its error.
+onLauncherBack(() => {
+  const control = readLauncherControl();
+  if (listeners.size === 0 || control === null) return;
+  for (const [key, current] of entries) {
+    const fetcher = fetchers.get(key);
+    if (current.state.status === "error" && current.state.httpStatus === 0 && fetcher !== undefined) void load(key, launcherControlClient(control), ownerOf(control), fetcher);
+  }
+});
 
 /** Re-reads every cached connector resource (all, or those whose key starts with `prefix`). */
 export function refreshConnectors(prefix = ""): Promise<void> {

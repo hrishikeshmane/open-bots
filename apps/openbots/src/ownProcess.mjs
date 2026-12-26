@@ -77,8 +77,37 @@ export function lookAt(pid, { run = spawnSync, procRoot = "/proc" } = {}) {
   }
 }
 
+/**
+ * Whether `pid` is one that has ended and whose parent hasn't collected it: only when it is seen to
+ * be. lookAt's null can't tell it from a pid nobody has, or one that can't be read (false here).
+ * In a container whose first process collects nobody, every process that ends stays like this.
+ */
+export function hasEnded(pid, { run = spawnSync, procRoot = "/proc" } = {}) {
+  if (!Number.isInteger(pid) || pid <= 1) return false;
+  if (!hasProc(procRoot)) return ps(["-p", String(pid)], run)?.find((each) => each.pid === pid)?.ended === true;
+  try {
+    return fromStat(fs.readFileSync(`${procRoot}/${pid}/stat`, "utf8")).ended;
+  } catch {
+    return false;
+  }
+}
+
 /** When the process `pid` began, as a record keeps it, or null. */
 export const startOf = (pid, options) => lookAt(pid, options)?.start ?? null;
+
+let own;
+/** When this process began, as startOf says it, also for the first process of a container (pid 1, which lookAt never gives); null when it can't be told. */
+export function ownStart() {
+  if (own === undefined) {
+    try {
+      const boot = bootId("/proc");
+      own = hasProc("/proc") ? `${fromStat(fs.readFileSync("/proc/self/stat", "utf8")).start}${boot === "" ? "" : `@${boot}`}` : startOf(process.pid);
+    } catch {
+      own = null;
+    }
+  }
+  return own;
+}
 
 /** Whether `seen` is the process a record names by `start` (without a boot id on either side, by the time alone). */
 export function isRecorded(seen, start) {
