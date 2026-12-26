@@ -265,7 +265,7 @@ answer the same object.
 
 ### `GET /v1/codex-bots`
 
-The `codex-bots` instance (docs/hld/codex-bots.md): its `CODEX_HOME`, whether `config.toml` and an `auth.json` exist (never read), the login command, managed `launchArgs` and `providerEnvironment`, the `codex` found (`wrapper`), the sandbox trial, `readDenies`, `codexConfigInFolder` (Bot folders holding `.codex/`, `.agents/`, `AGENTS.override.md` or `.git`), kept and dropped config keys, `problems`, and `approvalChecks` (rollout lookups that found or missed the call)
+The `codex-bots` instance (docs/hld/codex-bots.md): its `CODEX_HOME`, whether `config.toml` and an `auth.json` exist (never read), the login command, managed `launchArgs` and `providerEnvironment`, the `codex` found (`wrapper`), the sandbox trial (`problem`: what Codex or its wrapper said, with no secret of its environment in it; `wrapperStuck`: a wrapper that doesn't start with the Bots' `HOME`), `readDenies`, `codexConfigInFolder` (Bot folders holding `.codex/`, `.agents/`, `AGENTS.override.md` or `.git`), kept and dropped config keys, `problems`, and `approvalChecks` (rollout lookups that found or missed the call)
 
 ### `POST /v1/codex-bots/ensure`
 

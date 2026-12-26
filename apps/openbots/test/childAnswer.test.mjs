@@ -101,10 +101,10 @@ describe("a short run the launcher awaits always answers", () => {
     const codex = standIn('[ "$1" = "--version" ] && { sleep 4 & echo $! >> PIDFILE; echo "codex-cli 0.177.4"; exit 1; }\nsleep 4 >&2 &\necho $! >> PIDFILE\necho "bwrap: no permission" >&2\nexit 1');
     const dir = path.join(root, "home-failing");
     fs.mkdirSync(dir, { recursive: true });
-    const trial = await within(codexSandboxTrialAsync({ codex: { path: codex, realpath: codex, wrapper: false }, codexHome: dir, pathValue: "/usr/bin:/bin", configHash: "held-failing", sleep: async () => {}, policy: { attempts: 1, backoffMs: [], failureTtlMs: 60_000 } }), 4_000);
+    const trial = await within(codexSandboxTrialAsync({ codex: { path: codex, realpath: codex, wrapper: false }, environment: { PATH: "/usr/bin:/bin", HOME: dir, CODEX_HOME: dir }, configHash: "held-failing", sleep: async () => {}, policy: { attempts: 1, backoffMs: [], failureTtlMs: 60_000 } }), 4_000);
     assert.notEqual(trial, "never answered");
     assert.equal(trial, "bwrap: no permission", "the trial's problem, never a pass");
-    const version = await within(codexVersionLineAsync(codex, { wrapper: true, env: { PATH: "/usr/bin:/bin" }, home: dir }), 4_000);
+    const version = await within(codexVersionLineAsync(codex, { wrapper: true, environment: { PATH: "/usr/bin:/bin", HOME: dir, CODEX_HOME: dir } }), 4_000);
     assert.equal(version, null, "a version read that exited 1 has no version");
   });
 
@@ -112,9 +112,9 @@ describe("a short run the launcher awaits always answers", () => {
     const codex = standIn('[ "$1" = "--version" ] && { sleep 4 & echo $! > PIDFILE; echo "codex-cli 0.177.4"; exit 0; }\nsleep 4 >&2 &\necho $! >> PIDFILE\nexit 0');
     const dir = path.join(root, "home");
     fs.mkdirSync(dir, { recursive: true });
-    const trial = await within(codexSandboxTrialAsync({ codex: { path: codex, realpath: codex, wrapper: false }, codexHome: dir, pathValue: "/usr/bin:/bin", configHash: "held", sleep: async () => {} }), 3_500);
+    const trial = await within(codexSandboxTrialAsync({ codex: { path: codex, realpath: codex, wrapper: false }, environment: { PATH: "/usr/bin:/bin", HOME: dir, CODEX_HOME: dir }, configHash: "held", sleep: async () => {} }), 3_500);
     assert.equal(trial, null, "the trial ran and passed (exit 0), answered from its exit");
-    const version = await within(codexVersionLineAsync(codex, { wrapper: true, env: { PATH: "/usr/bin:/bin" }, home: dir }), 3_500);
+    const version = await within(codexVersionLineAsync(codex, { wrapper: true, environment: { PATH: "/usr/bin:/bin", HOME: dir, CODEX_HOME: dir } }), 3_500);
     assert.equal(version, "codex-cli 0.177.4");
   });
 });

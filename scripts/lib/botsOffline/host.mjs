@@ -9,11 +9,12 @@ import { controlPaths } from "../../../apps/openbots/src/control/config.mjs";
 import { botsPath, botsProviderEnvironment, claudeBwrap, findOnPath, sandboxSupport, TOOLS_MANIFEST } from "../../../apps/openbots/src/control/sandbox.mjs";
 import { resolveLayout } from "../../../apps/openbots/src/paths.mjs";
 import { fail } from "../common.mjs";
-import { scratchBaseOutsideHome, scratchHeader } from "../nativeClaude.mjs";
+import { scratchBaseOutsideHome, scratchHeader, serverWithClaude } from "../nativeClaude.mjs";
 import { offlineSandboxTools, sandboxKind, sandboxRefusal } from "../offlineSandbox.mjs";
+import { realHome as personsHome } from "../ownHome.mjs";
 import { serverEnv } from "../serverEnv.mjs";
 import { serverPortFromEnv } from "../serverPort.mjs";
-import { realLayout, values, say } from "./setup.mjs";
+import { native, realLayout, values, say } from "./setup.mjs";
 
 // ---------------------------------------------------------------- the scratch host
 // Never inside the real home: a session's walk up would reach the person's own ~/.claude (scratchBaseOutsideHome).
@@ -107,7 +108,7 @@ export const SANDBOX_REFUSAL = sandboxRefusal(process.platform);
  * just $HOME (seen on 2.1.345). A scratch host inside it (TMPDIR there) is hidden with it, so a
  * control that shows the user's own files leaking cannot leak them: those parts are N/A.
  */
-export const scratchInRealHome = SEATBELT && root.startsWith(`${fs.realpathSync(os.homedir())}${path.sep}`);
+export const scratchInRealHome = SEATBELT && root.startsWith(`${fs.realpathSync(personsHome())}${path.sep}`);
 export const IN_HOME_WHY = `on macOS Claude's blockReadsOutsideWorkingDirectories hides the login user's real home itself, and this run's scratch host is inside it (${os.tmpdir()}): run with TMPDIR outside the home to see it`;
 if (SEATBELT) say(`macOS: the sandboxed checks run under Seatbelt (${sandboxed ? "available" : NO_SANDBOX}); checks that test a Linux mechanism are reported N/A with the reason`);
 else if (!sandboxed) say(`${NO_SANDBOX}: the checks that need a sandboxed shell are skipped and every session that requires the sandbox fails to start, so this run is not a pass (pass --tools <dir with bwrap and socat>)`);
@@ -124,7 +125,10 @@ if (tools) {
 }
 export const SYSTEM_PATH = "/usr/local/bin:/usr/bin:/bin";
 // The server's environment (its PATH is where `claude` comes from), as the control API sees it.
-export const server = serverEnv(realLayout, Number(serverPortFromEnv(process.env, "4773")));
+const found = serverEnv(realLayout, Number(serverPortFromEnv(process.env, "4773")));
+const withClaude = serverWithClaude(found.env, native.path, path.join(root, "native-claude", "bin"));
+export const server = { ...found, env: withClaude.env };
+if (withClaude.added !== null) say(`no \`claude\` on the server's PATH: the Bots' PATH is built with the native one above, linked in ${withClaude.added}`);
 /** The claude-bots instance's TMPDIR and CLAUDE_CODE_TMPDIR, exactly as the launcher sends them (resolved: (a)). */
 export const instanceTemps = Object.fromEntries(
   botsProviderEnvironment({ env: server.env, botTmp: paths.botTmpDir })
@@ -155,4 +159,4 @@ export const botsPathValue = botsPath({ env: server.env, toolsBin: path.join(pat
 export const claudeRunsBwrap = SEATBELT || !sandboxed ? null : (claudeBwrap(botsPathValue) ?? findOnPath("bwrap", botsPathValue.value));
 if (!SEATBELT && sandboxed) say(`sandbox: bubblewrap ${claudeRunsBwrap ?? "(none on the Bots' PATH)"}, the one Claude Code runs on the Bots' PATH (check (e-bwrap) holds it to that)`);
 // What the real claude-bots instance gets on this host.
-export const realBuilt = botsPath({ env: server.env, toolsBin: tools ?? values.tools, rootTools: linuxTools.rootTools });
+export const realBuilt = botsPath({ env: server.env, home: personsHome(), toolsBin: tools ?? values.tools, rootTools: linuxTools.rootTools });

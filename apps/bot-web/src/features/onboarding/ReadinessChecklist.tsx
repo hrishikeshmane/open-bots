@@ -208,6 +208,11 @@ export function CheckRow(props: {
       {expandable && open ? (
         <div className="grid gap-2.5 ps-[42px] pe-3.5 pb-3.5 max-md:ps-3.5" data-testid={`check-${item.id}-detail`}>
           {item.hint ? <p className="text-12.5 text-foreground max-md:text-14">{item.hint}</p> : null}
+          {item.guide ? (
+            <a className="flex w-fit items-center rounded-md text-12.5 text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:text-14 touch:min-h-11" data-testid={`check-${item.id}-guide`} href={item.guide} rel="noreferrer" target="_blank">
+              See the steps in the guide
+            </a>
+          ) : null}
           {item.commands.length > 0 ? (
             <div className="grid max-w-lg gap-1.5">
               {item.commands.map((command) => (

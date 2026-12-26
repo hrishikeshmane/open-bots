@@ -125,6 +125,7 @@ describe("attention for the roster", () => {
     const failed = thread({ status: "failed", lastError: auth, model: { instanceId: "claude-bots" }, latestRunCompletedAt: "2026-10-14T19:00:00.000Z" });
     const blocker = { checkId: "sandbox", title: "Bash sandbox unavailable", message: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Computer › Sandbox and tools.", action: "sandbox" as const, since: "2026-10-14T18:50:00.000Z" };
     expect(statusLine(failed, deriveAttention(failed), { blocker, botsInstanceId: "claude-bots" })).toBe(blocker.message);
+    expect(statusLine(failed, deriveAttention(failed), { blocker: { ...blocker, alone: "Bots login: Not logged in." }, botsInstanceId: "claude-bots" })).toBe("Bots login: Not logged in.");
     // An older failure, or one that isn't login-shaped, keeps its own line (R3-013).
     const older = { ...failed, latestRunCompletedAt: "2026-10-07T10:00:00.000Z" };
     // (the server's signed-out text names `claude auth login`, so it reads as a sign-in: QA v0.4 bug 11)

@@ -7,6 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { cliSearchPath, findOnPath } from "../../apps/openbots/src/control/sandbox.mjs";
 import { claudeNativeNote, claudeNativeResolution } from "../../apps/openbots/src/nativeHints.mjs";
 import { hostSetting } from "./hostSettings.mjs";
 import { realHome, realPath } from "./ownHome.mjs";
@@ -108,7 +109,7 @@ export function findNativeClaude(flag) {
  * with TMPDIR in the home: the person's rules loaded and their skills listed). Then /tmp (its real
  * path), or null when that is in the home too and the suite must refuse.
  */
-export function scratchBaseOutsideHome({ tmpdir = os.tmpdir(), home = os.homedir(), real = realOf } = {}) {
+export function scratchBaseOutsideHome({ tmpdir = os.tmpdir(), home = realHome(), real = realOf } = {}) {
   const homeReal = real(home) ?? path.resolve(home);
   const inHome = (dir) => {
     const relative = path.relative(homeReal, dir);
@@ -122,7 +123,7 @@ export function scratchBaseOutsideHome({ tmpdir = os.tmpdir(), home = os.homedir
 }
 
 /** The header line a suite prints for where it made its scratch host (a run's page shows it was outside the home). */
-export const scratchHeader = (base, { home = os.homedir(), real = realOf } = {}) => `scratch host under ${base}, outside the home (${real(home) ?? home})`;
+export const scratchHeader = (base, { home = realHome(), real = realOf } = {}) => `scratch host under ${base}, outside the home (${real(home) ?? home})`;
 
 /**
  * A fresh environment for an offline session (nothing inherited): the first-party API at a local
@@ -163,6 +164,18 @@ export function nativeClaudeBin(nativePath, dir, pathValue) {
   const found = spawnSync("sh", ["-c", "command -v claude"], { encoding: "utf8", env: { PATH: `${dir}${path.delimiter}${pathValue}` } }).stdout.trim();
   if (realOf(found) !== realOf(nativePath)) throw new Error(`\`claude\` on PATH is ${found || "missing"}, not the native ${nativePath}: refusing (a wrapper may reach a real provider)`);
   return dir;
+}
+
+/**
+ * `env` (the server's) as it is while the launcher finds a `claude` with it; else with a folder that
+ * holds the native one this run already found last on its PATH, so the Bots' PATH built from it is
+ * the one a host with Claude Code has. `added`: that folder (`dir`, made then), or null.
+ */
+export function serverWithClaude(env, nativePath, dir, { home = realHome(env) } = {}) {
+  if (findOnPath("claude", cliSearchPath(env.PATH ?? "", home)) !== null) return { env, added: null };
+  nativeClaudeBin(nativePath, dir, "/usr/bin:/bin");
+  fs.chmodSync(dir, 0o755);
+  return { env: { ...env, PATH: [env.PATH, dir].filter(Boolean).join(path.delimiter) }, added: dir };
 }
 
 /**

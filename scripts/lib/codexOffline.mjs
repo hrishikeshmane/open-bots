@@ -13,9 +13,9 @@ import { createInterface } from "node:readline";
 
 import { CODEX_BOTS_MIN_VERSION, codexOlderThan } from "../../apps/openbots/src/control/codexFloor.mjs";
 import { codexNativeNote, codexNativeResolution } from "../../apps/openbots/src/control/codexVerify.mjs";
-import { canonicalPath, isShebangScript, wrappedNativeBinary } from "../../apps/openbots/src/paths.mjs";
+import { canonicalPath, envPairs, isShebangScript, wrappedNativeBinary } from "../../apps/openbots/src/paths.mjs";
 import { hostSetting } from "./hostSettings.mjs";
-import { realPath } from "./ownHome.mjs";
+import { realHome, realPath } from "./ownHome.mjs";
 
 /**
  * Where verify:codex-bots-offline puts its scratch host: `scratch` as named (--scratch), else
@@ -26,8 +26,9 @@ import { realPath } from "./ownHome.mjs";
  */
 export function codexScratchBase({ scratch = null, env = process.env, resolveLayout }) {
   if (typeof scratch === "string" && scratch !== "") return { base: path.resolve(scratch) };
-  const install = canonicalPath(resolveLayout({ dev: false, env }).root);
-  const base = path.join(resolveLayout({ dev: true, env }).root, "scratch");
+  const home = realHome(env);
+  const install = canonicalPath(resolveLayout({ dev: false, env, home }).root);
+  const base = path.join(resolveLayout({ dev: true, env, home }).root, "scratch");
   const real = canonicalPath(base);
   if (real === install || real.startsWith(`${install}${path.sep}`)) {
     return { refusal: `the dev root's scratch (${base}) is inside the OpenBots install at ${install}: a check suite never writes there by itself. Set OPEN_BOTS_DEV_DIR to a folder outside it, or name one with --scratch <dir>` };
@@ -44,7 +45,7 @@ export function codexScratchBase({ scratch = null, env = process.env, resolveLay
  * (a stack made them) are stamped. `resolveLayout` is paths.mjs's, `controlPaths` config.mjs's.
  * Returns `{ dirs, skipped }`: `skipped` says which existing install was left alone, and why.
  */
-export function codexStampDirs({ stampRoot = null, env = process.env, home = os.homedir(), resolveLayout, controlPaths, exists = fs.existsSync }) {
+export function codexStampDirs({ stampRoot = null, env = process.env, home = realHome(env), resolveLayout, controlPaths, exists = fs.existsSync }) {
   const named = typeof stampRoot === "string" && stampRoot !== "";
   const installEnv = named ? { ...env, OPEN_BOTS_HOME: path.resolve(stampRoot) } : env;
   const installLayout = resolveLayout({ dev: false, env: installEnv, home });
@@ -84,7 +85,7 @@ export function codexVersion(bin) {
  * was passed over is said). `--codex` and the setting are the caller's choice, whatever their age. `{ bin, version, wrapper }`: `wrapper` is the `codex` on
  * PATH when it is not that binary (a wrapper in front of it), else null. `version`: a test's stand-in.
  */
-export function findNativeCodex({ explicit, env = process.env, pathValue = realPath(), version: versionOf = codexVersion, say = (line) => process.stderr.write(`${line}\n`) } = {}) {
+export function findNativeCodex({ explicit, env = process.env, pathValue = realPath(env), version: versionOf = codexVersion, say = (line) => process.stderr.write(`${line}\n`) } = {}) {
   const candidates = [];
   if (explicit) candidates.push(path.resolve(explicit));
   const named = hostSetting("OPEN_BOTS_CODEX_NATIVE", env);
@@ -133,6 +134,21 @@ export function findNativeCodex({ explicit, env = process.env, pathValue = realP
     return found;
   }
   return older;
+}
+
+/**
+ * What a wrapper needs to run at all under a HOME of its own, as a Bot's gets it: this host's
+ * pointers into the person's home (`$OPEN_BOTS_HOME_POINTERS`, existing targets; the person's also
+ * when the run has a home of its own) and its switches (`$OPEN_BOTS_PROVIDER_ENV`).
+ */
+export function wrapperHostEnv({ env = process.env, home = realHome(env), setting = (name) => hostSetting(name, env) } = {}) {
+  const pairs = (name) => envPairs(name, { [name]: setting(name) ?? "" });
+  return Object.fromEntries([
+    ...pairs("OPEN_BOTS_HOME_POINTERS")
+      .map(([name, target]) => [name, path.resolve(home, target)])
+      .filter(([, target]) => fs.existsSync(target)),
+    ...pairs("OPEN_BOTS_PROVIDER_ENV"),
+  ]);
 }
 
 /**
