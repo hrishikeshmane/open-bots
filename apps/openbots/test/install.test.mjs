@@ -33,7 +33,7 @@ import {
 import { PACKAGED } from "../src/kit.mjs";
 import { botTmpRoot, ensureBotTmp, resolveLayout, STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
 import { nodeRuntimeDir, purgeRefusal, runUninstall, sizeWords, uninstallPlan } from "../src/uninstall.mjs";
-import { fetchRelease, listedSum, nothingToUpdateWords, pickRelease, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionSpec } from "../src/update.mjs";
+import { feedReleases, fetchRelease, listedSum, nothingToUpdateWords, pickRelease, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionSpec } from "../src/update.mjs";
 import { SANDBOX_GUIDE_URL, busyPortSentence, codexSetupNote, downloadWords, findProviderCli, handOffArgs, liveLine, newerVersion, osRelease, probeSettled, providerLine, runSetup, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-test-"));
@@ -373,6 +373,63 @@ describe("update.mjs: finding the release (GitHub, or its loopback test copy)", 
     } finally {
       await empty.close();
     }
+  });
+
+  /** GitHub's releases feed as it is served: `entries` newest first, each `[href, body]`. */
+  const feed = (web, entries) => `<?xml version="1.0" encoding="UTF-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom">\n  <link type="text/html" rel="alternate" href="${web}/releases"/>\n${entries.map(([href, body = "notes"]) => `  <entry>\n    <link rel="alternate" type="text/html" href="${href}"/>\n    <content type="html">${body}</content>\n  </entry>\n`).join("")}</feed>\n`;
+
+  it("a prerelease install reads the version from the releases feed when the list refuses its address, and only then", async () => {
+    const routes = {
+      "/api/releases?per_page=30": [403, { message: "API rate limit exceeded" }],
+      "/releases/download/v0.6.0-alpha.14/SHA256SUMS": [200, `${"d".repeat(64)}  openbots-0.6.0-alpha.14.tgz\n`],
+    };
+    const fake = await site(routes);
+    const page = (version) => [`${fake.base}/releases/tag/v${version}`];
+    try {
+      routes["/releases.atom"] = [200, feed(fake.base, [page("0.6.0-alpha.13"), page("0.6.0-alpha.14")])];
+      for (const status of [403, 429]) {
+        routes["/api/releases?per_page=30"] = [status, { message: "no" }];
+        assert.deepEqual(await resolveRelease({ installed: "0.6.0-alpha.13", env: fake.env }), { version: "0.6.0-alpha.14", url: `${fake.base}/releases/download/v0.6.0-alpha.14/openbots-0.6.0-alpha.14.tgz`, sha256: "d".repeat(64), loopbackBase: fake.base });
+      }
+      assert.deepEqual(await resolveRelease({ installed: "0.6.0-alpha.14", env: fake.env }), { version: null, newest: "0.6.0-alpha.14" });
+      // A tag the feed names before its release is published: said, nothing downloaded.
+      routes["/releases.atom"] = [200, feed(fake.base, [page("0.6.0-alpha.15"), page("0.6.0-alpha.14")])];
+      await assert.rejects(resolveRelease({ installed: "0.6.0-alpha.13", env: fake.env }), /OpenBots 0\.6\.0-alpha\.15 has no release/);
+      // The release's SHA256SUMS is asked for its tarball as always.
+      routes["/releases.atom"] = [200, feed(fake.base, [page("0.6.0-alpha.14")])];
+      routes["/releases/download/v0.6.0-alpha.14/SHA256SUMS"] = [200, `${"d".repeat(64)}  other.tgz\n`];
+      await assert.rejects(resolveRelease({ installed: "0.6.0-alpha.13", env: fake.env }), (error) => error.word === "HASH_MISMATCH");
+      // A feed that names nothing, or doesn't answer: why the list didn't is what is said.
+      for (const answer of [[200, feed(fake.base, [])], [500, "oops"]]) {
+        routes["/releases.atom"] = answer;
+        await assert.rejects(resolveRelease({ installed: "0.6.0-alpha.13", env: fake.env }), /answered HTTP 429 for the release list/);
+      }
+      // Any other failure of the list, and an answer that came, never ask the feed.
+      fake.seen.length = 0;
+      routes["/releases.atom"] = [200, feed(fake.base, [page("0.6.0-alpha.14")])];
+      routes["/api/releases?per_page=30"] = [500, "oops"];
+      await assert.rejects(resolveRelease({ installed: "0.6.0-alpha.13", env: fake.env }), /answered HTTP 500 for the release list/);
+      routes["/api/releases?per_page=30"] = [200, []];
+      assert.deepEqual(await resolveRelease({ installed: "0.6.0-alpha.13", env: fake.env }), { version: null, newest: null });
+      assert.ok(!fake.seen.includes("/releases.atom"));
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("takes from the feed only this repository's release pages with a release version", () => {
+    const web = "https://github.com/o/r";
+    const text = feed(web, [
+      ["https://github.com/o/other/releases/tag/v9.0.0"],
+      ["https://github.com/o/x/releases/tag/v9.0.0"], // as long as this repository's own name
+      [`${web}/releases/tag/v9.0`],
+      [`${web}/releases/tag/v9.0.0/../../x`],
+      [`${web}/releases/tag/nightly`],
+      [`${web}/releases/tag/v1.2.0-rc.1`, `see &lt;link rel=&quot;alternate&quot; href=&quot;${web}/releases/tag/v8.0.0&quot;/&gt; ${web}/releases/tag/v8.0.0`],
+      [`${web}/releases/tag/v1.1.0`],
+    ]);
+    assert.deepEqual(feedReleases(text, web), [{ tag_name: "v1.2.0-rc.1", draft: false, prerelease: true }, { tag_name: "v1.1.0", draft: false, prerelease: false }]);
+    assert.deepEqual(feedReleases("<html>a proxy's own page</html>", web), []);
   });
 
   it("with no release at all it says so, never that the installed one is the newest (mac-pass)", async () => {

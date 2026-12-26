@@ -694,6 +694,15 @@ if (only.has("installer") && openbots && serverArchive !== null) {
       const asked = requests().slice(before);
       check("install.sh --dry-run prints the plan and writes nothing", dry.status === 0 && dry.stdout.includes(`OpenBots ${from} for `) && dry.stdout.includes(`${base}/releases/download/v${from}/openbots-${from}.tgz`) && /nothing is written/.test(dry.stdout) && filesUnder(ihome).length === 0, dry.stdout.trim().split("\n")[0]);
       check("… having asked only for the newest release (none stable: the list, the draft skipped)", asked.join(" | ") === "GET /releases/latest | GET /api/releases?per_page=30" && dry.stdout.includes("the newest prerelease"), asked.join(" | "));
+      // … and from the releases feed when the API refuses this address (GitHub's does after 60 questions in an hour).
+      const feed = (versions) => fs.writeFileSync(path.join(site, "releases.atom"), `<feed>\n${versions.map((version) => `    <link rel="alternate" type="text/html" href="${base}/releases/tag/v${version}"/>\n`).join("")}</feed>\n`);
+      const refusing = path.join(site, "refused.json");
+      feed([from]);
+      fs.writeFileSync(refusing, '{"/api/":403}');
+      const beforeRefused = requests().length;
+      const byFeed = logRun("dry-run-api-refused", installer(["--dry-run"]));
+      fs.rmSync(refusing);
+      check("… or for the releases feed when the list refuses this address", byFeed.status === 0 && byFeed.stdout === dry.stdout && requests().slice(beforeRefused).at(-1) === "GET /releases.atom" && filesUnder(ihome).length === 0, `${byFeed.stdout.trim().split("\n")[0]} ${byFeed.stderr.trim()}`);
       // 3. A tarball that doesn't match SHA256SUMS: refused before anything is unpacked or run.
       const tampered = Buffer.from(good);
       tampered[Math.floor(tampered.length / 2)] ^= 0xff;
@@ -763,7 +772,11 @@ if (only.has("installer") && openbots && serverArchive !== null) {
         const badSum = logRun("update-bad-sum", icli(["update", "--yes"]));
         check("openbots update refuses a tarball that fails the release's SHA256SUMS (HASH_MISMATCH), and nothing changes", badSum.status !== 0 && /HASH_MISMATCH/.test(badSum.stderr) && /not the one the release's SHA256SUMS lists; nothing was installed/.test(badSum.stderr) && currentOf(istate) === from && !fs.existsSync(path.join(istate, "app", "versions", to)), badSum.stderr.trim().split("\n")[0]);
         publish(to, nextBytes);
+        // The way up is found through the feed, the list refusing this address: the release is checked the same.
+        feed([to, from]);
+        fs.writeFileSync(refusing, '{"/api/":403}');
         const upd = logRun("update-up", icli(["update", "--yes"]));
+        fs.rmSync(refusing);
         const lines = linesOf(upd.stdout);
         check(`openbots update moves ${from} -> ${to} and says both`, upd.status === 0 && lines.includes(`updating OpenBots ${from} -> ${to}`) && lines.at(-1) === `OpenBots ${from} -> ${to}: ${to} is up (${from} is kept for a rollback)` && currentOf(istate) === to && supervisorOf(istate).includes(`${path.sep}versions${path.sep}${to}${path.sep}`), upd.status === 0 ? lines.at(-1) : `${upd.stdout}${upd.stderr}`.slice(-600));
         const back = logRun("update-back", icli(["update", from, "--yes"]));

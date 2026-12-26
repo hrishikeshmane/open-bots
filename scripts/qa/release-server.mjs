@@ -8,9 +8,12 @@
 // what is published by writing files):
 //   GET /releases/latest               DIR/latest.json   (GitHub's page for the newest stable release)
 //   GET /api/releases?per_page=30      DIR/releases.json (the API's list, newest first)
+//   GET /releases.atom                 DIR/releases.atom (the releases feed)
 //   GET /releases/download/<tag>/<f>   DIR/download/<tag>/<f>
 //   GET /node/<f>                      DIR/node/<f>      (a mirror of the pinned Node tarballs)
-// Anything else is a 404. Every request is appended to DIR/requests.log ("GET <path>"), so a caller
+// DIR/refused.json, while it exists, maps the start of a path to the status it is refused with:
+// {"/api/": 403} is GitHub's API to an address that asked 60 times in an hour. Anything else is a
+// 404. Every request is appended to DIR/requests.log ("GET <path>"), so a caller
 // can tell what was downloaded. It prints "listening <url>" once it is up.
 import * as fs from "node:fs";
 import * as http from "node:http";
@@ -29,6 +32,7 @@ const SAFE = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 function fileFor(url) {
   const { pathname, search } = new URL(url, "http://127.0.0.1");
   if (pathname === "/releases/latest") return path.join(dir, "latest.json");
+  if (pathname === "/releases.atom") return path.join(dir, "releases.atom");
   if (pathname === "/api/releases" && search === "?per_page=30") return path.join(dir, "releases.json");
   const download = /^\/releases\/download\/([^/]+)\/([^/]+)$/.exec(pathname);
   if (download && SAFE.test(download[1]) && SAFE.test(download[2])) return path.join(dir, "download", download[1], download[2]);
@@ -39,6 +43,13 @@ function fileFor(url) {
 
 const server = http.createServer((request, response) => {
   fs.appendFileSync(path.join(dir, "requests.log"), `${request.method} ${request.url}\n`);
+  const refusals = fs.existsSync(path.join(dir, "refused.json")) ? JSON.parse(fs.readFileSync(path.join(dir, "refused.json"), "utf8")) : {};
+  const refusal = Object.entries(refusals).find(([start]) => (request.url ?? "").startsWith(start));
+  if (refusal) {
+    response.writeHead(refusal[1], { "content-type": "application/json" });
+    response.end('{"message":"refused"}');
+    return;
+  }
   const file = request.method === "GET" ? fileFor(request.url ?? "/") : null;
   let body = null;
   try {
