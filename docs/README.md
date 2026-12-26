@@ -3,7 +3,7 @@
 ## User guides
 
 Start with the [README](../README.md), then [the guides](guide/README.md), which go deeper.
-Testers start with [the beta guide](beta.md). The guides' screenshots come from
+Testers start with [the testing guide](beta.md). The guides' screenshots come from
 `node scripts/qa/readme-shots.ts` (private stacks, a stub model, no model call).
 
 ## Contributors

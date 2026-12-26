@@ -1,20 +1,22 @@
 # The sandbox on a host without root
 
 Bots run their shell commands inside a sandbox built from two small tools,
-[bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`) and `socat`. With root, install
-them from your distro (`sudo apt install bubblewrap socat` or `sudo dnf install bubblewrap socat`)
-and skip this page.
+[bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`) and `socat`. On Linux x64 setup
+puts OpenBots' own copies in place by itself, so most people never need this page. Your distro's
+packages work too, but only with bubblewrap 0.12.0 or newer. Debian 12 and Ubuntu 20.04 to 26.04 have
+an older one: don't install it there, because your Bots' commands are then refused
+([why](troubleshooting.md#the-sandbox-tool-claude-code-runs-has-a-known-flaw)).
 
-Without root (Amazon Linux 2 has no bubblewrap package at all, for example), OpenBots can use its
-own copies. This works wherever unprivileged user namespaces do. Check first:
+None of this needs root (Amazon Linux 2 has no bubblewrap package at all, for example). This works wherever unprivileged user namespaces do. Check first:
 
 ```sh
 unshare -Urn true && echo userns-ok
 ```
 
 If that prints `userns-ok`, go on. On Ubuntu 23.10 and later it fails with "write failed
-/proc/self/uid_map" because AppArmor restricts user namespaces: that needs root once, and setup
-prints the step ([Ubuntu: AppArmor blocks the sandbox](troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox)).
+/proc/self/uid_map" because AppArmor restricts user namespaces. Setup prints a step for it that needs root once, but
+Bots' commands still don't run there after it
+([Ubuntu: AppArmor blocks the sandbox](troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox)).
 If it fails anywhere else, the sandbox can't run on this host. Bots then
 don't start until you opt out of the sandbox in **Settings › Computer › Sandbox and tools › Sandbox**, and connected apps stay
 read-only (see [Safety](safety.md)).

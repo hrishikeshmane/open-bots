@@ -23,7 +23,7 @@ body:
         - Approvals (the cards that ask first)
         - Routines
         - Connected apps
-        - Rooms or handoffs
+        - Group chats or handoffs
         - The phone
         - Something else
   - type: input
