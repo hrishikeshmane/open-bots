@@ -14,6 +14,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import { launcherControlClient, readLauncherControl, useLauncherControl, type LauncherControl } from "../connection/control";
+import { onLauncherBack } from "../connection/launcherGate";
 import { shortHostLabel } from "./hostLabel";
 
 export type OwnerNameState = { readonly name: string | null; readonly status: "loading" | "ready" | "unavailable" };
@@ -96,6 +97,11 @@ function load(control: ReturnType<typeof readLauncherControl>): Promise<void> {
   });
   return inflight;
 }
+
+// A read that failed comes back with the launcher.
+onLauncherBack(() => {
+  if (listeners.size > 0 && state.status === "unavailable") void load(readLauncherControl());
+});
 
 /** The owner's name for the active launcher, read once and shared (null: none set, or not known). */
 export function useOwnerName(): OwnerNameState {

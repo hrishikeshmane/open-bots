@@ -1,12 +1,14 @@
 /**
  * The morning brief and check-ins (docs/design/proactive.md) as bot-web reads and changes them:
  * the launcher's `GET/PUT /v1/proactive`. One shared value per tab, read on first use and after
- * every write; Settings (S5) and the first-run offer both use it.
+ * every write, and again once the launcher is back when it couldn't answer; Settings (S5) and the
+ * first-run offer both use it.
  */
 import type { ProactiveView } from "@open-bots/bot-kit/proactive";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { launcherControlClient } from "../connection/control";
+import { onLauncherBack } from "../connection/launcherGate";
 import { errorSentence } from "./errorSentence";
 
 export type ProactiveState =
@@ -34,6 +36,10 @@ function read(): Promise<void> {
   return reading;
 }
 
+onLauncherBack(() => {
+  if (state.status === "error" && listeners.size > 0) void read();
+});
+
 export function useProactive(): ProactiveState {
   const value = useSyncExternalStore(
     (listener) => {
@@ -44,7 +50,7 @@ export function useProactive(): ProactiveState {
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the launcher once per tab on first use
   useEffect(() => {
-    if (state.status === "loading") void read();
+    if (state.status !== "ready") void read();
   }, []);
   return value;
 }

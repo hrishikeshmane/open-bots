@@ -276,9 +276,9 @@ export function useLauncherControl(environmentId?: string | null): LauncherContr
   );
 }
 
-/** A typed client for the active server's launcher (or `control`), or null when this browser has no token for it. */
-export function launcherControlClient(control: LauncherControl | null = readLauncherControl()): ControlClient | null {
-  return control === null ? null : makeControlClient({ ...control, fetch: launcherFetch(control) });
+/** A typed client for the active server's launcher (or `control`), or null when this browser has no token for it. `until`: its calls that still wait for the launcher then fail, unsent. */
+export function launcherControlClient(control: LauncherControl | null = readLauncherControl(), until?: number): ControlClient | null {
+  return control === null ? null : makeControlClient({ ...control, fetch: launcherFetch(control, until) });
 }
 
 /**

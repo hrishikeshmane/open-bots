@@ -6,8 +6,12 @@
 // answer is there, or be pushed down by what is drawn above it. At 1440 and 390, each link must end
 // with its row in view and focused, once everything has answered. By default the rows that wait for
 // an answer or sit under one that does; `--rows all` walks every row.
+// The page asks the launcher who it is before anything else, and an answer to that counts for 5 s. Each
+// width's first link must also end with the page connected. `--hold-for S`: held only for the first S
+// seconds of each link, so the hold can be longer than 5 s: the page must then say that OpenBots takes too
+// long, and connect and draw the row by itself once it is quicker.
 //
-//   node scripts/qa/settings-links-e2e.ts [--t3-port 6751 --control-port 6752 --web-port 6753] [--hold 4000] [--rows all|a,b] [--out DIR]
+//   node scripts/qa/settings-links-e2e.ts [--t3-port 6751 --control-port 6752 --web-port 6753] [--hold 4000] [--hold-for 60] [--rows all|a,b] [--out DIR]
 import "../lib/privateHome.mjs";
 
 import { execFileSync } from "node:child_process";
@@ -28,6 +32,7 @@ const { values } = parseArgs({
     "control-port": { type: "string", default: "6752" },
     "web-port": { type: "string", default: "6753" },
     hold: { type: "string", default: "4000" },
+    "hold-for": { type: "string" },
     rows: { type: "string" },
     out: { type: "string", default: path.join(os.tmpdir(), "settings-links-shots") },
   },
@@ -38,6 +43,9 @@ for (const port of Object.values(ports)) {
 }
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
 const HOLD_MS = Number(values.hold);
+const HOLD_FOR_MS = values["hold-for"] === undefined ? null : Number(values["hold-for"]) * 1_000;
+/** Longest a page may take: four held answers one after the other, or, once they are quick, its next try (30 s) and what follows. */
+const DRAWN_MS = HOLD_FOR_MS === null ? HOLD_MS * 4 + 10_000 : HOLD_FOR_MS + 50_000;
 const out = path.resolve(values.out!);
 fs.mkdirSync(out, { recursive: true });
 
@@ -79,30 +87,42 @@ try {
     await page.waitFor("[data-testid=app-shell]", { timeout: 60_000 });
     await sleep(1500);
     let held = 0;
+    let opened = Date.now();
     page.on((message: { method?: string; params?: { requestId: string } }) => {
       if (message.method !== "Fetch.requestPaused" || !message.params) return;
       const { requestId } = message.params;
-      held += 1;
+      const quick = HOLD_FOR_MS !== null && Date.now() - opened > HOLD_FOR_MS;
+      if (!quick) held += 1;
       // A page that went away meanwhile took its request with it.
-      setTimeout(() => void page.send("Fetch.continueRequest", { requestId }).catch(() => undefined), HOLD_MS);
+      setTimeout(() => void page.send("Fetch.continueRequest", { requestId }).catch(() => undefined), quick ? 0 : HOLD_MS);
     });
     await page.send("Fetch.enable", { patterns: [{ urlPattern: `http://127.0.0.1:${ports.control}/v1/*`, requestStage: "Request" }] });
     const wrong: Array<unknown> = [];
     let before = 0;
+    let connected = false;
+    const unsaid: Array<unknown> = [];
     const here = rows.filter((entry) => width >= 768 || !NOT_ON_A_PHONE.has(entry.id));
     for (const entry of here) {
       before = held;
       await page.goto("about:blank");
+      opened = Date.now();
       await page.goto(`${web}/settings?row=${entry.id}#${entry.section}`);
       await page.waitFor("[data-testid=settings]", { timeout: 30_000 });
       // Chrome keeps what is on screen in place when something above it grows; not every browser does.
       await page.evaluate(`(() => { const style = document.createElement("style"); style.textContent = "* { overflow-anchor: none !important; }"; document.head.append(style); return true; })()`);
       // A row that can't take the focus (no tabindex, or inert: no voices in this Chrome) only has to be in view.
       // Drawn (an answer can lead to another question, held as well), every first answer in, and settled.
-      const opened = Date.now();
-      await page.waitFor(new Function(`return document.getElementById(${JSON.stringify(entry.id)}) !== null;`) as () => boolean, { timeout: HOLD_MS * 4 + 10_000 }).catch(() => undefined);
+      if (HOLD_FOR_MS !== null && HOLD_MS > 5_000) {
+        const says = await page.waitFor(() => /takes more than 5 seconds each time/.test(document.querySelector("[data-testid=connection-notice]")?.textContent ?? ""), { timeout: HOLD_FOR_MS - 10_000 }).then(() => true, () => false);
+        const row = await page.evaluate(`document.getElementById(${JSON.stringify(entry.id)}) !== null`);
+        if (!says) unsaid.push({ row: entry.id, drawn: row, notice: await page.evaluate(`document.querySelector("[data-testid=connection-notice]")?.textContent ?? null`) });
+        if (entry === here[0]) await page.screenshot(path.join(out, `${width}-slow.png`));
+      }
+      await page.waitFor(new Function(`return document.getElementById(${JSON.stringify(entry.id)}) !== null;`) as () => boolean, { timeout: DRAWN_MS }).catch(() => undefined);
       const drawnMs = Date.now() - opened;
-      await sleep(Math.max(0, HOLD_MS - drawnMs) + 3000);
+      // Its three questions, one after the other and each held, take about as long as the row.
+      if (entry === here[0]) connected = await page.waitFor(() => document.querySelector("[data-testid=connection-notice]") === null, { timeout: HOLD_FOR_MS === null ? HOLD_MS * 2 + 10_000 : DRAWN_MS }).then(() => true, () => false);
+      await sleep((HOLD_FOR_MS === null ? Math.max(0, HOLD_MS - drawnMs) : 0) + 3000);
       const seen = (await page.evaluate(`(() => {
         const row = document.getElementById(${JSON.stringify(entry.id)});
         const scroller = document.querySelector("[data-settings-scroll]");
@@ -120,6 +140,8 @@ try {
       }
     }
     check(`${width}: ${here.length} links each end on their row, the launcher's answers held ${HOLD_MS} ms`, wrong.length === 0 && held > 0, { held, wrong });
+    if (HOLD_FOR_MS !== null && HOLD_MS > 5_000) check(`${width}: meanwhile each page says that OpenBots takes too long`, unsaid.length === 0, unsaid);
+    check(`${width}: the page connects to the server though the launcher takes ${HOLD_MS} ms to answer${HOLD_FOR_MS === null ? "" : ` for ${HOLD_FOR_MS / 1_000} s`}`, connected);
     await page.close();
   }
 } catch (error) {
