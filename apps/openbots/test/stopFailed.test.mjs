@@ -98,6 +98,13 @@ async function install() {
   return made;
 }
 
+/** The packed launcher hands over to the installed version once one is current: here that is the launcher under test. */
+function installLauncher(versionsDir) {
+  const installed = path.join(versionsDir, "1.0.0", "bin", "openbots.mjs");
+  fs.rmSync(installed);
+  fs.symlinkSync(path.resolve(import.meta.dirname, "..", "bin", "openbots.mjs"), installed);
+}
+
 describe("a stop that failed deletes nothing", { concurrency: 3 }, () => {
   const COMMANDS = [
     { name: "uninstall", args: () => ["uninstall", "--yes"], not: "nothing was removed", gone: (it) => [path.join(it.state, "app"), path.join(it.state, "node-runtime"), it.command], stays: (it) => [it.t3Home, path.join(it.state, "projects"), it.env.XDG_CACHE_HOME + "/openbots"] },
@@ -268,10 +275,7 @@ describe("a stop that failed deletes nothing", { concurrency: 3 }, () => {
     try {
       const server = await it.start();
       const { versionsDir } = appPaths(it.layout);
-      // The packed launcher hands over to the installed one: here that is the launcher under test.
-      const installed = path.join(versionsDir, "1.0.0", "bin", "openbots.mjs");
-      fs.rmSync(installed);
-      fs.symlinkSync(path.resolve(import.meta.dirname, "..", "bin", "openbots.mjs"), installed);
+      installLauncher(versionsDir);
       for (const version of ["0.9.0", "1.1.0"]) fs.cpSync(path.join(versionsDir, "1.0.0"), path.join(versionsDir, version), { recursive: true });
       switchCurrent(it.layout, "1.0.0");
       const here = { layout: it.layout, ...runFiles(it.layout) };
@@ -308,6 +312,7 @@ describe("a stop that failed deletes nothing", { concurrency: 3 }, () => {
   /** An update from 1.0.0 to 1.1.0 that never comes up; `restart(version)` stands in for that version's own restart. */
   const failingUpdate = (it, restart) => {
     const { versionsDir } = appPaths(it.layout);
+    installLauncher(versionsDir);
     fs.cpSync(path.join(versionsDir, "1.0.0"), path.join(versionsDir, "1.1.0"), { recursive: true });
     switchCurrent(it.layout, "1.0.0");
     const here = { layout: it.layout, ...runFiles(it.layout) };
