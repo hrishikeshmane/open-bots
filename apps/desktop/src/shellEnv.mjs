@@ -128,7 +128,9 @@ export function environmentPatch(captured, inherited, { launchctlPath = null } =
 /**
  * A probe's stdout, or "" when it fails or runs past `timeoutMs`. As T3: stdin and stderr closed
  * (an interactive shell waiting on a prompt never holds it up), its own process group, and the
- * whole group killed (SIGKILL: an interactive bash ignores SIGTERM) at the timeout.
+ * whole group killed (SIGKILL: an interactive bash ignores SIGTERM) at the timeout. Only while the
+ * probe itself still runs: one that has exited, its output held open by something its profile
+ * started, no longer keeps its pid, so that number may be another program's group by then.
  */
 export const runProbe = (command, args, { env, timeoutMs }) =>
   new Promise((resolve) => {
@@ -148,10 +150,11 @@ export const runProbe = (command, args, { env, timeoutMs }) =>
     }
     const timer = setTimeout(() => {
       try {
-        process.kill(-child.pid, "SIGKILL");
+        if (child.exitCode === null && child.signalCode === null) process.kill(-child.pid, "SIGKILL");
       } catch {
         // already gone
       }
+      child.stdout.destroy();
       finish("");
     }, timeoutMs);
     child.stdout.setEncoding("utf8");

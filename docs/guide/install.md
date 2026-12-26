@@ -943,6 +943,7 @@ It keeps the rest of `~/.openbots`: the Bot folders (`projects/`), Bot state, th
 Codex config dirs, the Codex Bots' login, connectors, Executor, push settings and logs. Its last
 line says how to start again: `openbots start`, which signs your browser in again. It refuses server data outside the state dir (an `OPEN_BOTS_SERVER_HOME` pointed
 elsewhere is yours to delete by hand).
+If OpenBots can't be stopped, it deletes nothing and names the process that still runs (`SERVER_NOT_STOPPED`).
 
 ## Remove OpenBots completely
 
@@ -958,6 +959,8 @@ elsewhere is yours to delete by hand).
    (`.openbots-state`) and exactly `~/.cache/openbots` (or `$XDG_CACHE_HOME/openbots`). A cache
    moved with `OPEN_BOTS_CACHE_DIR` is yours to delete; it never deletes `/`, your home, the other
    dot-dirs in it (`~/.claude`, `~/.codex`, `~/.cache`, …) or the temp dir. Lingering stays on.
+   If OpenBots can't be stopped, it removes nothing and names the process that still runs
+   (`SERVER_NOT_STOPPED`).
 3. What's left, if you want it gone:
 
 ```sh

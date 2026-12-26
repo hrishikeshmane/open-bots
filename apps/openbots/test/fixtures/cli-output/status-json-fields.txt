@@ -5,6 +5,7 @@ exit 1
   "keys": [
     "running",
     "supervisorPid",
+    "left",
     "root",
     "version",
     "installed",

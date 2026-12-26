@@ -16,7 +16,7 @@ import { signCommand } from "../signCli.mjs";
 import { skillsCommand } from "../skillsCli.mjs";
 import { toolsCommand } from "../toolsCli.mjs";
 import { ask, locked, notRunningWords, readPid, refuseConflictingPorts, remoteCli, supervisorAlive, t3Cli, t3Connection, t3Listener } from "./context.mjs";
-import { stopUnlocked } from "./lifecycle.mjs";
+import { dieNotStopped, stopUnlocked } from "./lifecycle.mjs";
 
 /** One fresh server session per action, revoked at once (operateSession.mjs): `answer`, `routines run`. */
 export const withOperateSession = (cli, body) =>
@@ -106,9 +106,11 @@ export async function runDelegations(cli, command) {
       const refusal = resetRefusal(cli.layout);
       if (refusal !== null) cli.die(`nothing deleted: ${refusal}`, "NOT_CONFIRMED");
       await confirmReset(cli);
-      await remoteCli(cli).releaseForStop();
+      const phone = await remoteCli(cli).releaseForStop();
       await locked(cli, async () => {
-        await stopUnlocked(cli);
+        const stopped = await stopUnlocked(cli);
+        // What still runs has the chats' database open.
+        if (!stopped.gone) dieNotStopped(cli, stopped, "nothing was deleted", { done: phone === null ? "" : `Already done: its phone URL is off${phone.back ? " until `openbots start`" : ""}` });
         fs.rmSync(cli.layout.t3Home, { recursive: true, force: true });
         clearCachedSession(cli.scriptTokenFile);
         cli.say(`deleted ${cli.layout.t3Home}. Start it again with \`openbots start\`: it signs your browser in again.`);
