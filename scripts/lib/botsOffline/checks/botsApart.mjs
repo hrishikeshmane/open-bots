@@ -2,6 +2,7 @@
 // A check group: it runs when the suite imports it, in the suite's order, inside its try block. Only the suite imports it.
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { seatManagedBases } from "../../../../apps/openbots/src/control/roomSeats.mjs";
 import { ensureBotsSettings } from "../../../../apps/openbots/src/control/botsSettings.mjs";
 import { say } from "../setup.mjs";
 import { write, layout, paths, SEATBELT, sandboxed, NO_SANDBOX, server, settingsFile, realBuilt } from "../host.mjs";
@@ -83,12 +84,16 @@ if (!sandboxed) {
   check("ba-home", "(ba) a Bot's shell reads, lists and writes nothing in another Bot's folder or a group chat's, and works in its own folder, shell home and temp folder", home.whole && home.reached.length === 0, words(home));
   const inRoom = await look("seat", member, SEAT);
   check("ba-seat", "(ba) a group chat's Bot's shell reads, lists and writes nothing in a home Bot's folder, its sibling's or another group chat's, and works in its own", inRoom.whole && inRoom.reached.length === 0, words(inRoom));
-  // The control: the same look without what its own file denies by name.
+  // The control: the same look without what its own file denies by name: the sandbox's entries, and the
+  // Read rules a group chat's Bot has besides (roomSeats.mjs seatDenyPlan), which Claude Code puts into
+  // the sandbox too. Every spelling of the two folders; a Bot's transcripts and temp dirs stay denied.
   if (SEATBELT) {
     const without = (folder) => {
       const value = JSON.parse(fs.readFileSync(path.join(folder, ".claude", "settings.json"), "utf8"));
-      const roots = [fs.realpathSync(layout.projectsDir), fs.realpathSync(paths.roomsDir)];
-      value.sandbox.filesystem.denyRead = value.sandbox.filesystem.denyRead.filter((entry) => !roots.some((root) => entry === root || entry.startsWith(`${root}/`)));
+      const roots = seatManagedBases(paths).rules;
+      const names = (entry) => roots.some((root) => entry === root || entry.startsWith(`${root}/`));
+      value.sandbox.filesystem.denyRead = value.sandbox.filesystem.denyRead.filter((entry) => !names(entry));
+      value.permissions.deny = value.permissions.deny.filter((rule) => !(rule.startsWith("Read(/") && names(rule.slice("Read(/".length, -1))));
       return value;
     };
     const open = await look("home-control", own, HOME, without(own));
