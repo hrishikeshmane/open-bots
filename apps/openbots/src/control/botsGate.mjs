@@ -39,7 +39,7 @@ export const GATE_FILE = "gate.json";
 const STATE_FILE = "state.json";
 /** The hook's own files there. Copies: an older OpenBots put back, or one being replaced, never takes them away. */
 const MARKS_DIR = "marks";
-/** Written by the hook for its id when a session had let its settings go: the next look then takes a new id. */
+/** Holds an id that is over: by the hook when a session had let its settings go, or endBotSessions. The next ensure takes a new one. */
 const LAPSED_FILE = "lapsed";
 const SCRIPTS = Object.freeze([["hook.cjs", "botsGateHook.cjs"], ["rules.cjs", "botsGateRules.cjs"]]);
 /** The instance variable that carries the id (sandboxProviderEnv.mjs and the adapter list it as managed). */
@@ -94,6 +94,14 @@ function readGate(paths) {
 
 /** Whether a session was found to have let the settings go since `id` was taken. */
 const lapsed = (paths, id) => readGateFile(paths, LAPSED_FILE) === id;
+/**
+ * Has the next ensure take a new id, which ends every session open before it: a Bot folder's own rules were
+ * lost in a way an open one never gets over (botFolderWatch.mjs). It stays asked for until an ensure did it.
+ */
+export function endBotSessions(paths) {
+  const id = botsSettingsId(paths);
+  if (id !== null) writeGateFile(paths, LAPSED_FILE, id); // none yet: the ensure takes the first
+}
 /** The marks' folder, there and ours to write in. */
 function marksReady(paths) {
   try {

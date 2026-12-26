@@ -251,13 +251,13 @@ export function createBotFolderWatch({ paths, onChange = () => {}, log = () => {
         unwatch(folder);
         follow(folder, was.get(folder).id);
       }
-      if (ending.length > 0) endChats();
       if (ending.length > 0 || wrong.length > 0) {
         const name = (some) => `${some.slice(0, 5).map((folder) => path.relative(path.dirname(paths.projectsDir), folder)).join(", ")}${some.length > 5 ? ` and ${some.length - 5} more` : ""}`;
         if (wrong.length > 0) log(`Bot folders: safety settings gone or changed, written again: ${name(wrong)}`);
         if (ending.length > 0) log(`Bot folders: .claude moved or replaced, so the open chats start again: ${name(ending)}`);
         const began = performance.now();
         try {
+          if (ending.length > 0) endChats();
           await ensure();
           notBefore = Math.max(notBefore, performance.now() + GAP_FACTOR * (performance.now() - began));
         } catch (error) {

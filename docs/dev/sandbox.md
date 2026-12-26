@@ -357,7 +357,7 @@ it and leaves their empty mount points; each ensure takes them out, and a delete
 Each Bot and group chat folder's `.claude/settings.json` is all that keeps that Bot out of the other
 Bots' shell homes, temp files, task outputs and chats by name (`control/botFolderSettings.mjs`). A Bot
 can't write there; a person or another program can. Without the file a Bot's shell reads and writes
-another Bot's shell home (`verify:bots-offline` (fr), its controls).
+another Bot's shell home (`verify:bots-offline` (fr) and `scripts/qa/folder-rules-e2e.ts`, their controls).
 
 **The file.** The launcher's look (`providerPickup.mjs`, every 30 s; `control/botFolderWatch.mjs`)
 compares each file's inode, change time and size with what the last ensure recorded
@@ -368,11 +368,13 @@ Claude Code 2.1.335 and 2.1.352). Every ensure and Set up repair the same way: w
 a link, no file, not readable, over 2 MiB) is moved aside as `settings.json.<why>`, never over an older
 copy and never through a link (`control/botFolderRepair.mjs`), and said for a day.
 
-**The folder.** A chat whose `.claude` was moved, deleted or replaced never sees another file there, also
-when the same folder is back 50 ms later (measured). Started again it reads them (measured with
-`--resume`). So a move ends the open chats; the next message starts them again. A move and back leaves
-the same folder: the watch tells it, or its change time, which is then later than its modify time until
-something is made in it.
+**The folder.** A chat whose `.claude` was moved, deleted or replaced may not see the new files there: on one
+Linux computer it never did, also when the same folder was back 50 ms later, on others it did. Started
+again it reads them (measured with `--resume`). So a move ends the open Claude chats, of every Bot: they
+share one id (`botsGate.mjs endBotSessions`), and the look's one write takes the new one together with
+whatever the Bots' own settings needed. A reply under way has up to a minute to finish; the next message
+starts the chat again. A move and back leaves the same folder: the watch tells it, or its change time,
+which is then later than its modify time until something is made in it.
 
 **Limits.** Three moves of one folder, and ten in all, end the chats within an hour. Past that a program
 is at work: the files are still put back, the chats are not ended again, and the app names the folder. A

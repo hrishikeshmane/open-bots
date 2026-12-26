@@ -14,7 +14,10 @@ import { createBotFolder, removeBotFolder } from "../src/control/bots.mjs";
 import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
 import { botsProviderInfo } from "../src/control/botsProviderInfo.mjs";
 import { controlPaths } from "../src/control/config.mjs";
+import { BOTS_SETTINGS_ID_ENV, botsSettingsId, botsSettingsState } from "../src/control/botsGate.mjs";
+import { createProviderPickup } from "../src/control/providerPickup.mjs";
 import { removeSeatFolder } from "../src/control/roomSeats.mjs";
+import { importKit } from "../src/kit.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { scratchDir } from "./scratch.mjs";
 
@@ -201,6 +204,107 @@ const MOVES = [
   ["replaced by a copy with every rule in it", (host, at) => { fs.cpSync(host.dir(at), `${host.dir(at)}.x`, { recursive: true }); fs.renameSync(host.dir(at), `${host.dir(at)}.old`); fs.renameSync(`${host.dir(at)}.x`, host.dir(at)); }],
   ["made a link", (host, at) => { fs.renameSync(host.dir(at), path.join(host.root, `moved-${path.basename(path.dirname(at))}`)); fs.symlinkSync(path.join(host.root, `moved-${path.basename(path.dirname(at))}`), host.dir(at)); }],
 ];
+describe("through the launcher's look, with the Bots' gate: one write a look, and one new id only when open chats must end", () => {
+  /** The machine above, its Bots registered on a server's settings file that takes each sync. */
+  const registered = async (options) => {
+    const host = await machine(options);
+    const bin = path.join(host.root, "bin");
+    fs.mkdirSync(bin);
+    const cli = (body) => fs.writeFileSync(path.join(bin, "claude"), body, { mode: 0o755 });
+    cli("#!/bin/sh\n");
+    const kits = { bots: await importKit("t3-adapter/botsInstance"), codex: await importKit("t3-adapter/codexBots") };
+    const store = (instance) => {
+      fs.mkdirSync(path.dirname(host.paths.t3SettingsFile), { recursive: true });
+      fs.writeFileSync(host.paths.t3SettingsFile, JSON.stringify({ providerInstances: { "claude-bots": instance } }));
+    };
+    store({ driver: "claudeAgent", enabled: true, config: {}, environment: [] });
+    const server = [];
+    const pickup = createProviderPickup({
+      paths: host.paths, kits, env: { PATH: `${bin}:/usr/bin:/bin` }, installDirs: [], everyMs: 0, refusedBwrap: () => null, refusedCodexBwrap: () => null,
+      ensureBots: host.ensure, ensureCodex: () => {}, folders: host.watch, log: (line) => host.calls.log.push(line),
+      sync: async ({ upserts }) => {
+        for (const { instance } of upserts) {
+          server.push(instance.environment.find((entry) => entry.name === BOTS_SETTINGS_ID_ENV)?.value);
+          store(instance);
+        }
+      },
+    });
+    /** One look: `[how often the settings were written, whether by a new id, whether the server was told that id]`. */
+    const tick = async () => {
+      const [ensures, told, id] = [host.calls.ensures, server.length, botsSettingsId(host.paths)];
+      await nap(30); // the watch's word
+      await pickup.tick();
+      const now = botsSettingsId(host.paths);
+      return [host.calls.ensures - ensures, now !== id, server.length === told + 1 && server.at(-1) === now];
+    };
+    await tick();
+    assert.deepEqual(await tick(), [0, false, false], "control: nothing lost, nothing written");
+    return { ...host, tick, cli, settings: path.join(host.paths.claudeBotsDir, "settings.json") };
+  };
+  const loseFile = (host, at) => fs.rmSync(host.file(at));
+  const moveFolder = (host, at) => fs.renameSync(host.dir(at), `${host.dir(at)}.gone`);
+  const loseSettings = (host) => fs.rmSync(host.settings);
+  const editSettings = (host) => fs.writeFileSync(host.settings, JSON.stringify({ ...JSON.parse(fs.readFileSync(host.settings, "utf8")), language: "english" }, null, 2));
+  for (const [name, lose, ends] of [
+    ["a Bot's file is lost: an open chat takes it up again, so none ends", (host) => loseFile(host, host.alpha), false],
+    ["a Bot's .claude is moved", (host) => moveFolder(host, host.alpha), true],
+    ["a group chat Bot's .claude is moved", (host) => moveFolder(host, host.seat), true],
+    ["the .claude of two Bots is moved", (host) => { moveFolder(host, host.alpha); moveFolder(host, host.beta); }, true],
+    ["a .claude is deleted and the Bots' settings with it", (host) => { fs.rmSync(host.dir(host.alpha), { recursive: true }); loseSettings(host); }, true],
+    ["a .claude is moved and the Bots' settings edited", (host) => { moveFolder(host, host.alpha); editSettings(host); }, true],
+    ["a .claude is moved and Claude Code updated", (host) => { moveFolder(host, host.alpha); host.cli("#!/bin/sh\n# newer\n"); }, true],
+    ["a file is lost and the Bots' settings edited", (host) => { loseFile(host, host.alpha); editSettings(host); }, false],
+    ["only the Bots' settings are gone", loseSettings, true],
+    ["only the Bots' settings are edited", editSettings, false],
+  ]) {
+    it(name, async () => {
+      const host = await registered();
+      try {
+        await nap(5);
+        lose(host);
+        assert.deepEqual(await host.tick(), [1, ends, ends]);
+        assert.equal(botsSettingsState(host.paths), "ok");
+        for (const at of [host.alpha, host.beta, host.seat]) for (const other of others(host, at)) assert.ok(keepsOut(host, at, other));
+        assert.deepEqual(await host.tick(), [0, false, false], "once");
+      } finally {
+        host.watch.stop();
+      }
+    });
+  }
+
+  it("a write that fails ends no chat yet, and the next look does both", async () => {
+    let failing = false;
+    const host = await registered({ failing: () => failing });
+    try {
+      moveFolder(host, host.alpha);
+      failing = true;
+      assert.deepEqual(await host.tick(), [1, false, false]);
+      failing = false;
+      assert.deepEqual(await host.tick(), [1, true, true]);
+      assert.ok(keepsOut(host, host.alpha, host.beta));
+      assert.deepEqual(await host.tick(), [0, false, false]);
+    } finally {
+      host.watch.stop();
+    }
+  });
+
+  it("past the hourly limit the rules are put back and no chat ends", async () => {
+    const host = await registered();
+    try {
+      for (let n = 0; n <= ENDS_PER_FOLDER; n += 1) {
+        await nap(5);
+        fs.renameSync(host.dir(host.alpha), `${host.dir(host.alpha)}.${n}`);
+        const under = n < ENDS_PER_FOLDER;
+        assert.deepEqual(await host.tick(), [1, under, under], `move ${n + 1}`);
+      }
+      assert.ok(keepsOut(host, host.alpha, host.beta));
+      assert.equal(folderChangeProblems(host.paths).length, 1);
+    } finally {
+      host.watch.stop();
+    }
+  });
+});
+
 describe("a .claude that was moved ends the open chats", () => {
   for (const offline of [false, true]) {
     for (const [name, move] of MOVES) {

@@ -32,7 +32,7 @@ import { checkedConnection } from "../serverGuard.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
 import { codexProviderEnvironment, codexRefusedNow, codexStopDir, codexStopped } from "./codexBotsConfig.mjs";
 import { botsLauncherPlan, botsPath, cliInstallDirs, cliSearchPath, findOnPath, refusedClaudeBwrap, refusedOnServerPath, sandboxToolsBin } from "./sandbox.mjs";
-import { BOTS_SETTINGS_ID_ENV, botsSettingsId, botsSettingsState, botsSettingsTouched } from "./botsGate.mjs";
+import { BOTS_SETTINGS_ID_ENV, botsSettingsId, botsSettingsState, botsSettingsTouched, endBotSessions } from "./botsGate.mjs";
 import { readOptions, readState } from "./botsSettingsState.mjs";
 import { isProviderEnvName, readOwnerProviderNames, withoutStaleProviderEnvironment, writeOwnerProviderNames } from "./sandboxProviderEnv.mjs";
 
@@ -297,7 +297,7 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
       await ensureBots();
       ensured = true;
     };
-    if (settingsNow !== null) await folders?.look({ ensure, endChats: () => {} }).catch((error) => log(`Bot folders: ${error?.message ?? error}`));
+    if (settingsNow !== null) await folders?.look({ ensure, endChats: () => endBotSessions(paths) }).catch((error) => log(`Bot folders: ${error?.message ?? error}`));
     if (lost && !ensured) await ensure();
     // A person's edit that holds: taken into the settings' version (botsGate.mjs), so that a chat which didn't
     // see it is known by its marks. A wrapper that lays the file out again at each start changes no version.

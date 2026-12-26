@@ -158,7 +158,8 @@
 //       chat's Bot: with them the shell reaches nothing of another Bot; its settings file deleted
 //       under an open chat, put back, and the same chat is kept out again; its .claude moved away,
 //       and only the chat started again (--resume) is. Controls: after each loss, and started again
-//       without the rules, the same command reads and writes the other Bot's shell home;
+//       without the rules, the same command reads and writes the other Bot's shell home. (fr-folder)
+//       is another Bot's own folder, its memory and rules: kept out by the shared settings, on macOS not yet;
 //   (xc) macOS: a Bot's python3 and git (Apple's xcrun stand-ins) print no "couldn't create cache
 //       file" warning: its shell env file sets xcrun_db in its own temp dir. Control: without that
 //       line they print it (what a Mac shows if Apple drops xcrun_db); (xc-other) another Bot's
