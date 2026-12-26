@@ -46,6 +46,9 @@ Honest list. If one of these blocks you, say so: it helps us decide what comes n
   ([Every command a Bot runs fails](guide/troubleshooting.md#every-command-a-bot-runs-fails)).
 - **On Linux arm64**, Bots run commands only with a `bubblewrap` of 0.12.0 or newer from your
   distribution, or one you build, and a Bot's own browser needs the one you build ([The sandbox without root](guide/sandbox-without-root.md)).
+- **On Linux, an API key that is only in Claude Code's settings file is not used.** The first screen then
+  asks you to connect Claude. Give OpenBots the key instead
+  ([how](guide/install.md#set-up-only-if-something-needs-you)).
 - **If OpenBots takes more than 5 seconds to answer every time**, for example on a very overloaded
   computer, the page can't connect until it is faster.
 - **Connected apps were tested with a stand-in app**, not yet with a real Gmail or Slack account.

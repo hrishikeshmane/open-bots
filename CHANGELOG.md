@@ -490,11 +490,14 @@ version with rough edges.
   ([why](docs/guide/troubleshooting.md#every-command-a-bot-runs-fails)). OpenBots never runs sudo.
 - **On Linux arm64**, Bots run commands only with a `bubblewrap` of 0.12.0 or newer from your
   distribution, or one you build.
+- **On Linux, an API key that is only in Claude Code's settings file is not used.** The first screen then
+  asks you to connect Claude. Give OpenBots the key instead
+  ([how](docs/guide/install.md#set-up-only-if-something-needs-you)).
 - **If OpenBots takes more than 5 seconds to answer every time**, for example on a very overloaded
   computer, the page can't connect until it is faster.
-- **Not tried by a person yet:** always-on across a real reboot on Linux, the Linux desktop app on
-  a real desktop, the Mac app's menu-bar item, opening at login and global shortcut, Safari on a
+- **Not tried by a person yet:** always-on across a real reboot, the Linux desktop app on a real desktop,
+  the Mac app's menu-bar item, opening at login and global shortcut, Safari on a
   Mac, an iPhone or an iPad, and Windows 10 or 11. Larger text and finger sizes were checked in
   Chrome at phone and tablet shapes. This version's tests ran against a stand-in model and stand-in
-  apps, not a real Claude account, Gmail or Slack.
+  apps, not a real Claude account (nor a Mac's keychain sign-in), Gmail or Slack.
 - **Not on the npm registry.** Releases come from GitHub only.
