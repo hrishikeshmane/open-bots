@@ -67,7 +67,7 @@ work on OpenBots itself, see [Contributing](CONTRIBUTING.md).
 
 OpenBots 0.6.0-alpha.13 is an early test version (an alpha), with rough edges.
 
-- **Use it on a computer only you use.** A security review of how a browser signs in is not finished.
+- **Use it on a computer only you use.** If other people have their own accounts on it, one of them could get at your OpenBots. We are changing how the browser connects before we recommend it for shared computers.
 - **On Ubuntu 23.10 and later, Bots run no commands.** They chat, edit files and use apps. Ubuntu's own protection stops the sandbox their commands need ([why](docs/guide/troubleshooting.md#every-command-a-bot-runs-fails)).
 
 [The testing guide](docs/beta.md) has the rest of what doesn't work yet, and how to report a problem.

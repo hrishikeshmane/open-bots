@@ -169,9 +169,9 @@ when the disk filled can show Working until there is room: press Stop, and it st
 room again; the next message goes through. The Bots' settings are only ever replaced whole,
 so a full disk leaves the last good ones in place.
 
-**A page doesn't connect, or some settings stay unloaded, on a very busy computer.**
-OpenBots took more than about 5 seconds to answer. Reload the page once the computer is less busy;
-`openbots status` says whether OpenBots runs. If it keeps happening, tell us, with `openbots logs`.
+**A page doesn't connect on a very busy computer.**
+If OpenBots takes more than 5 seconds to answer every time, the page can't connect until it is faster.
+Close what keeps the computer busy, then reload the page; `openbots status` says whether OpenBots runs. If it keeps happening, tell us, with `openbots logs`.
 
 **Setup says Bots' commands "can't run safely from a folder this deep".**
 OpenBots' state folder's path is too long for the sandbox's sockets (`openbots setup --verbose` says

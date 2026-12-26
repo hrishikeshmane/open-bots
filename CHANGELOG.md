@@ -482,15 +482,17 @@ version with rough edges.
   network at all. Either way it can't reach OpenBots itself ([Safety](docs/guide/safety.md)).
 - **A Bot and git.** A Bot's own folder is never a repository. On Linux it can make one in a
   folder inside it; on a Mac only in its temporary folder ([Safety](docs/guide/safety.md)).
-- **Use it on a computer only you use.** A security review of how a browser signs in is not finished.
+- **Use it on a computer only you use.** If other people have their own accounts on it, one of them
+  could get at your OpenBots. We are changing how the browser connects before we recommend it for
+  shared computers.
 - **On Ubuntu 23.10 and later, Bots run no commands**, and a Bot's own browser doesn't start. They chat,
   edit files in their folder and use apps. The step with `sudo` that setup names lets connected apps
   send, change and delete; commands still don't run after it
   ([why](docs/guide/troubleshooting.md#every-command-a-bot-runs-fails)). OpenBots never runs sudo.
 - **On Linux arm64**, Bots run commands only with a `bubblewrap` of 0.12.0 or newer from your
   distribution, or one you build.
-- **A very slow OpenBots** (more than about 5 seconds to answer) can leave a page unconnected, or some
-  settings unloaded. Reload the page once the computer is less busy.
+- **If OpenBots takes more than 5 seconds to answer every time**, for example on a very overloaded
+  computer, the page can't connect until it is faster.
 - **Not tried by a person yet:** always-on across a real reboot on Linux, the Linux desktop app on
   a real desktop, the Mac app's menu-bar item, opening at login and global shortcut, Safari on a
   Mac, an iPhone or an iPad, and Windows 10 or 11. Larger text and finger sizes were checked in
