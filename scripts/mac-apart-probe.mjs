@@ -170,11 +170,11 @@ try {
     if (fs.existsSync("/bin/zsh")) await row("small", "C", "home Bot, zsh", F.own, HOME, shared, { shell: "/bin/zsh" });
   } else {
     await row("short, few", "C", "home Bot", F.own, HOME, shared);
-    many(97, 45, 6);
+    many(97, 45, 8);
     let now = ensure("100 Bots and 48 seats");
     await row("100+48", "main", "home Bot", F.own, HOME, now.shared, { tools: false });
     await row("100+48", "C", "home Bot", F.own, HOME, now.shared, { tools: false });
-    many(297, 197, 6);
+    many(297, 197, 8);
     now = ensure("300 Bots and 200 seats");
     for (const way of ["main", "C"]) {
       await row("300+200", way, "home Bot", F.own, HOME, now.shared);
@@ -184,7 +184,7 @@ try {
     const pad = clone(now.shared);
     fsOf(pad).denyRead = [...fsOf(pad).denyRead, ...Array.from({ length: 9000 }, (_, i) => `${real(paths.controlDir)}/pad-${String(i).padStart(5, "0")}-${"x".repeat(60)}`)];
     await row("300+200, 9000 more denies", "C", "home Bot", F.own, HOME, pad, { tools: false });
-    many(397, 197, 6);
+    many(397, 197, 8);
     now = ensure("400 Bots and 200 seats");
     await row("400+200", "C", "home Bot", F.own, HOME, now.shared, { tools: false });
     await row("400+200", "C", "group chat's Bot", F.seat, SEAT, now.shared, { tools: false });
