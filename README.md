@@ -15,6 +15,15 @@ There's no OpenBots subscription. Bots run on the Claude Code or Codex subscript
 Already use Claude Code? OpenBots uses that sign-in.
 A desktop app for Mac and Linux, a web app that installs on your phone, and a CLI, all included. On Windows it runs through WSL 2 (tried on GitHub's Windows Server runner, not yet by a person on Windows 11).
 
+## Before you install
+
+OpenBots 0.6.0-alpha.13 is an early test version (an alpha), with rough edges.
+
+- **Use this alpha on a computer only you use.** If other people have their own accounts on it, one of them could get at your OpenBots. We are changing how the browser connects before we recommend it for shared computers.
+- **On Ubuntu 23.10 and later, Bots run no commands.** They chat, edit files and use apps. Ubuntu's own protection stops the sandbox their commands need ([why](docs/guide/troubleshooting.md#every-command-a-bot-runs-fails)).
+
+[The testing guide](docs/beta.md) has the rest of what doesn't work yet, and how to report a problem.
+
 ## Install
 
 **Desktop app.** Download it and open it. It needs nothing else installed.
@@ -59,15 +68,6 @@ It keeps its data in `~/.openbots`, as an installed copy does, and `openbots sto
 `status` work as in [Commands](docs/guide/commands.md). `git pull`, then `npm run setup`, `npm run build` and `openbots setup` again,
 moves it to the newest code. More in [From a checkout](docs/guide/install.md#from-a-checkout); to
 work on OpenBots itself, see [Contributing](CONTRIBUTING.md).
-
-### Before you install
-
-OpenBots 0.6.0-alpha.13 is an early test version (an alpha), with rough edges.
-
-- **Use it on a computer only you use.** If other people have their own accounts on it, one of them could get at your OpenBots. We are changing how the browser connects before we recommend it for shared computers.
-- **On Ubuntu 23.10 and later, Bots run no commands.** They chat, edit files and use apps. Ubuntu's own protection stops the sandbox their commands need ([why](docs/guide/troubleshooting.md#every-command-a-bot-runs-fails)).
-
-[The testing guide](docs/beta.md) has the rest of what doesn't work yet, and how to report a problem.
 
 ## What you can do
 
