@@ -513,6 +513,10 @@ After a change of your own to that file, the next step a Bot takes can wait abou
 lets every open chat read it first. If the chat says the settings **keep changing**, another program writes
 the file again every few seconds; find that one and stop it.
 
+If the chat says the Node.js that OpenBots runs on was removed, an update of Node.js took it away. OpenBots looks
+for another one by itself. If the Bots still don't start after a minute, run `openbots restart`; if that
+fails, [install OpenBots again](install.md): your Bots and chats stay.
+
 If the chat says OpenBots can't write in its own folder, the disk is probably full. Make room, then press
 **Try again**.
 

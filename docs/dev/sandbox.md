@@ -117,7 +117,8 @@ every turn while it is missing or doesn't hold (`botsGate.mjs`, "the gate"):
   and no sandbox, for good (2.1.335). So `settings.json` carries a hook too, on the same two events: it
   leaves the call's input as a mark in `bots-gate/marks`. Claude Code runs it only while the session holds
   those settings, and starts it beside the gate's. The gate waits for a mark with exactly the bytes it was
-  given itself (they name the session and the call), up to 22 seconds, takes it away, and lets the call go
+  given itself (they name the session and the call), up to 22 seconds (one left up to 60 seconds before it counts too:
+  the gate's own process may be the late one; 10 for a prompt that carries no id), takes it away, and lets the call go
   on. No mark is a stop, and a note (`lapsed`) that has the next look take a new id. A mark is asked for
   only when the launcher's record says the settings leave them (`gateMark`), so an older OpenBots put back
   runs as before; the start of a newer one adds the hook before the server is up.
@@ -150,6 +151,12 @@ every turn while it is missing or doesn't hold (`botsGate.mjs`, "the gate"):
   still asks, and a deny and the sandbox still hold. It is a person's own hook: a Bot can't write its own
   `.claude`, and a bundle can't carry one. A skill's hook counts once a person typed it, a helper's while it
   runs in a trusted folder. Not tried: a plugin a person turned on, hooks added to the shared settings.
+- `gate.json` names the Node the launcher runs on. When an update removed that one, the next look names
+  another (on the Bots' PATH, else the one `install.sh` brought) and takes a new id, since an open session
+  keeps the command it started with. With none, every call stops and the words say to restart or install again.
+- A start whose wait for the settings' lock runs out (10 seconds) goes on: the gate stays as the last ensure left
+  it, and the looks write later. Where the settings leave no marks yet, `gate.json` is taken away meanwhile, so
+  no session starts. A lock names its holder's start, so one left by a killed launcher is known (`lock.mjs`).
 - An ensure that finds the settings as it would write them leaves the file alone. A vendor's `claude` may
   lay it out again at each start; the two would take turns otherwise.
 - The folder is known by its inode and the time it was made. Whether the disk keeps that time is tried
