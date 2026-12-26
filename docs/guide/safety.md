@@ -3,8 +3,9 @@
 The [README](../../README.md) has the short version. This page has all of it,
 and how to check each claim yourself.
 
-**Use OpenBots on a computer only you use.** This is an early test version, and a security review of how
-a browser signs in is not finished.
+**Use it on a computer only you use.** If other people have their own accounts on it, one of them could
+get at your OpenBots. We are changing how the browser connects before we recommend it for shared
+computers.
 
 ## How the pieces fit
 

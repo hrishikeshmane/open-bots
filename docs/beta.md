@@ -36,7 +36,9 @@ early test version.
 
 Honest list. If one of these blocks you, say so: it helps us decide what comes next.
 
-- **Use it on a computer only you use.** A security review of how a browser signs in is not finished.
+- **Use it on a computer only you use.** If other people have their own accounts on it, one of them
+  could get at your OpenBots. We are changing how the browser connects before we recommend it for
+  shared computers.
 - **On Ubuntu 23.10 and later, Bots run no commands**, and a Bot's own browser doesn't start. They
   chat, edit files in their folder and use apps. Ubuntu's own protection (AppArmor) stops the sandbox
   their commands need. Setup names one step with `sudo`; it lets connected apps send, change and
@@ -44,8 +46,8 @@ Honest list. If one of these blocks you, say so: it helps us decide what comes n
   ([Every command a Bot runs fails](guide/troubleshooting.md#every-command-a-bot-runs-fails)).
 - **On Linux arm64**, Bots run commands only with a `bubblewrap` of 0.12.0 or newer from your
   distribution, or one you build, and a Bot's own browser needs the one you build ([The sandbox without root](guide/sandbox-without-root.md)).
-- **When OpenBots answers slowly** (more than about 5 seconds, on a very busy computer), a page may not
-  connect, or some settings may stay unloaded. Reload the page once the computer is less busy.
+- **If OpenBots takes more than 5 seconds to answer every time**, for example on a very overloaded
+  computer, the page can't connect until it is faster.
 - **Connected apps were tested with a stand-in app**, not yet with a real Gmail or Slack account.
 - **Linux (x64 and arm64) and Apple-silicon Macs only.** No Intel Mac. Windows works only inside
   WSL 2 ([On Windows](guide/windows.md)), tried on a Windows Server runner, not yet by a person on
