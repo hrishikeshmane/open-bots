@@ -12,7 +12,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { assessDestination, knownDestinationCheck, rememberDestinations } from "./destination.ts";
 import { feedDisclosureReducer, INITIAL_DISCLOSURE } from "./disclosure.ts";
-import { RESTART_CUT_WORDS } from "./providerErrors.ts";
+import { GATE_STOP_CODE, GATE_STOP_TITLE, RESTART_CUT_WORDS } from "./providerErrors.ts";
 import { foldSummary } from "./sender.ts";
 import { draftEditKey, draftEditKeyOfMessageId, draftEditMessageId } from "./drafts.ts";
 import { createBotFeedDeriver } from "./feed.ts";
@@ -565,6 +565,13 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
     // Another failure while the sandbox isn't ready keeps its own card; so does a start failure on another provider.
     expect(card(failed("Provider returned 500: overloaded"), blocker).title).toBe("Something went wrong");
     expect(card(failed(START_FAILED, "fake"), blocker).title).toBe("Something went wrong");
+  });
+
+  it("a turn the Bots' gate stopped says so in the gate's own words, once, with Try again", () => {
+    const recorded = replayThreadChat(fake("fail.default"))!;
+    const message = "Your Bots' safety settings were missing, so this didn't start. Then try again.";
+    const stopped = { ...recorded, items: recorded.items.map((item) => (item.kind === "error" ? ({ ...item, failureClass: "provider_error", message, code: GATE_STOP_CODE, retryable: true } as typeof item) : item)) };
+    expect(only(derive(stopped, { botsInstanceId: "claude-bots" }), "error")[0]).toMatchObject({ title: GATE_STOP_TITLE, message, details: null, action: "retry", canRetry: true });
   });
 
   it("tools: every step kind has a readable line", () => {

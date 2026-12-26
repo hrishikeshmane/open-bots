@@ -467,6 +467,29 @@ On Ubuntu with its user-namespace restriction on (the default), setup prints the
 [Ubuntu: AppArmor blocks the sandbox](#ubuntu-apparmor-blocks-the-sandbox) instead, which puts the
 same copies in the same folder (but see the next section: on that road every command still fails today).
 
+## A Bot says its safety settings are missing or changed
+
+What a Bot may do on your computer is written in `~/.openbots/claude-bots/settings.json`. If that file is
+gone, or a rule OpenBots wrote is missing from it, your Claude Bots start nothing: not from a chat, a
+routine, a group chat or a channel. The message stays in the chat, with **Try again**.
+
+- **The file or its folder was deleted.** OpenBots writes it again by itself, usually within a minute.
+  Then press **Try again**. The same goes for a file or folder you moved away and put back: a chat that
+  was open meanwhile takes the rules up again by itself.
+- **A rule that makes a Bot ask first was taken out, or an app allowed by hand.** OpenBots puts its own
+  rules back by itself, usually within a minute, and keeps what else you added. Then press **Try again**.
+- **Another of OpenBots' rules was changed.** OpenBots leaves the file as it is. Choose **Set up** in Settings › Models and
+  usage › Claude: it puts OpenBots' rules back and keeps what you added.
+
+A routine that came due meanwhile says it failed, and runs at its next time.
+
+After a change of your own to that file, the next step a Bot takes can wait about six seconds: OpenBots
+lets every open chat read it first. If the chat says the settings **keep changing**, another program writes
+the file again every few seconds; find that one and stop it.
+
+If the chat says OpenBots can't write in its own folder, the disk is probably full. Make room, then press
+**Try again**.
+
 ## Codex Bots are stopped
 
 **`openbots status` or the app says "Codex Bots are stopped: /usr/bin/bwrap is 0.9.0, older than

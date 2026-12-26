@@ -509,7 +509,7 @@ export const LAST_RESORT_MAX_BYTES = 8 * 1024;
  * nothing bounds those). No host list at all: every tool denied (LOCKDOWN_TOOLS), no MCP server
  * allowed, bypass and auto mode off (buildBotsSettings), the sandbox on and required, no
  * unsandboxed commands, the local hosts denied to it, every memory file excluded by name
- * (LAST_RESORT_MEMORY_EXCLUDES); no hooks, so a host's own (a wrapper's SessionStart) never runs. With no tool, nothing a deny
+ * (LAST_RESORT_MEMORY_EXCLUDES); no hooks but the gate's mark, so a host's own (a wrapper's SessionStart) never runs. With no tool, nothing a deny
  * covered can be reached. `botFolders` stays for the launcher's own state (never in the file), so
  * the next ensure neither loops nor misses a folder; the state's `managed` is this object, so that
  * ensure replaces exactly what the file holds.

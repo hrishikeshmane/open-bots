@@ -58,6 +58,17 @@ export function ensureRoot(root) {
   return root;
 }
 
+/**
+ * Whether the root is there, for a look that must not make it: a provider's config dir says by being
+ * there that its Bots are set up, so a report never puts back one the person just deleted. Refuses
+ * what ensureRoot refuses.
+ */
+export function plainRootThere(root) {
+  const stat = lstatOrNull(root);
+  if (stat !== null && (stat.isSymbolicLink() || !stat.isDirectory())) throw new GuardError(500, `managed root ${root} is not a plain directory; refusing`);
+  return stat !== null;
+}
+
 /** The path must resolve (realpath) to exactly root + segments, i.e. no symlink anywhere on the way. */
 function assertResolvesInside(root, target, segments) {
   const expected = path.join(fs.realpathSync(root), ...segments);
@@ -66,10 +77,12 @@ function assertResolvesInside(root, target, segments) {
 
 /**
  * Resolves root + segments, refusing symlinks on the way. With `create`,
- * missing directories (all but the last segment) are created 0700.
+ * missing directories (all but the last segment) are created 0700. A missing root is made too,
+ * except with `makeRoot: false`: then it holds nothing (`exists: false`) and stays missing.
  */
-export function resolveManaged(root, segments, { create = false, allowDot = false } = {}) {
-  ensureRoot(root);
+export function resolveManaged(root, segments, { create = false, allowDot = false, makeRoot = true } = {}) {
+  if (makeRoot) ensureRoot(root);
+  else if (!plainRootThere(root)) return { path: path.join(root, ...segments), exists: false };
   let current = root;
   for (let index = 0; index < segments.length; index += 1) {
     const last = index === segments.length - 1;
@@ -229,6 +242,7 @@ function assertFdIs(fd, root, segments, rootReal, { strictFolders = false, prove
  * Null when missing. `singleLink`: refuse a file with more than one hard link (409): its other
  * name may be outside the root, so its contents are not the folder's to give out. `head`: read at
  * most this many bytes from the start (a sniff), still refusing a file over `maxBytes`.
+ * `makeRoot: false`: null when the root is missing too, which stays missing (resolveManaged).
  *
  * A file another process replaces meanwhile (writeManaged renames over it) is read again, not
  * refused: refused, origins.json read as "no origin allowed" while `openbots pair` rewrote it, and the
@@ -247,8 +261,8 @@ export function readManaged(root, segments, options) {
 /** A read whose file was replaced between its open and its check starts over, every check again, this many times at most. */
 const READ_TRIES = 5;
 
-function readOnce(root, segments, { maxBytes, head = null, allowDot = false, singleLink = false, strictFolders = false }) {
-  const target = resolveManaged(root, segments, { allowDot });
+function readOnce(root, segments, { maxBytes, head = null, allowDot = false, singleLink = false, strictFolders = false, makeRoot = true }) {
+  const target = resolveManaged(root, segments, { allowDot, makeRoot });
   if (!target.exists) return null;
   const rootReal = fs.realpathSync(root);
   let fd;

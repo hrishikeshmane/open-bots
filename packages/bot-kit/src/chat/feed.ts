@@ -68,7 +68,7 @@ import { routineTitle } from "../routines/titles.ts";
 import { ANSWERED_ELSEWHERE, answerPreview, sameAnswers } from "./questions.ts";
 import { describeSchedule, withScheduleZone } from "./schedule.ts";
 import { explainRunFailure } from "../readiness/runFailure.ts";
-import { apiFailure, failureAction, failureWords, liveSignInRetry, providerErrorReply, RESTART_CUT_WORDS, retryCanHelp } from "./providerErrors.ts";
+import { apiFailure, failureAction, failureWords, GATE_STOP_CODE, GATE_STOP_TITLE, liveSignInRetry, providerErrorReply, RESTART_CUT_WORDS, retryCanHelp } from "./providerErrors.ts";
 import { fallbackAnswering, fallbackAskingNotice, fallbackFeedMarks } from "../fallback/index.ts";
 import { isLiveItem, stepFor, type StepRow } from "./steps.ts";
 import { isLevelRuleId } from "../permissions/index.ts";
@@ -1196,7 +1196,9 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
           // An API refusal the same message meets again (a 4xx): said plainly, the provider's words folded.
           const refused = action === null && cause === null && apiFailure(item.code) !== null && !retryCanHelp(item);
           const says =
-            cause !== null || action === null
+            cause === null && item.code === GATE_STOP_CODE
+              ? { title: GATE_STOP_TITLE, message: item.message }
+              : cause !== null || action === null
               ? null
               : failureWords(action, {
                   provider: options.signInTo ?? "your provider",
@@ -1206,7 +1208,7 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
                 });
           // The card's sentence is ours; what the provider said folds under Details (a blocker's: the
           // launcher's status word for it, H7).
-          const details = cause?.details ?? raw ?? ((says !== null || refused) && item.message ? item.message : null);
+          const details = cause?.details ?? raw ?? ((says !== null || refused) && item.message && item.message !== says?.message ? item.message : null);
           bot(item, item.runId, {
             kind: "error",
             key: `error:${item.id}`,

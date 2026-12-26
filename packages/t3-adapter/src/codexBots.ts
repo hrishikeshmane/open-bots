@@ -21,9 +21,10 @@ export const CODEX_BOTS_INSTANCE_ID = "codex-bots";
  * (apps/openbots/src/control/codexBotsConfig.mjs CODEX_LAUNCH_ARGS; a test compares them):
  * unknown config keys stop Codex instead of silently weakening a Bot, and the keys a wrapper may
  * rewrite in config.toml (prompt logging, the reviewer, OTel exporters pointed at the user's own
- * ~/.codex collector) are pinned above every config layer.
+ * ~/.codex collector) are pinned above every config layer. So is our permission profile: Codex
+ * refuses a config.toml that lacks it, where it would else run without our read denies.
  */
-export const CODEX_LAUNCH_ARGS = `--strict-config -c otel.log_user_prompt=false -c 'otel.exporter="none"' -c 'otel.metrics_exporter="none"' -c 'otel.trace_exporter="none"' -c 'approvals_reviewer="user"'`;
+export const CODEX_LAUNCH_ARGS = `--strict-config -c otel.log_user_prompt=false -c 'otel.exporter="none"' -c 'otel.metrics_exporter="none"' -c 'otel.trace_exporter="none"' -c 'approvals_reviewer="user"' -c 'default_permissions="openbots"'`;
 
 /**
  * Environment names the launcher always manages for codex-bots (control API `providerEnvironment`).

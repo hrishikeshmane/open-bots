@@ -11,12 +11,13 @@ import { MAX_DENIED_TEMP_DIRS } from "./botFolderSettings.mjs";
 import { botFolderPaths, botIdentity } from "./bots.mjs";
 import { rulesDir, usableRules } from "./rules.mjs";
 import { BOTS_INSTANCE_ID } from "./config.mjs";
-import { ensureRoot } from "./fsguard.mjs";
+import { botsSettingsId, botsSettingsState } from "./botsGate.mjs";
+import { ensureRoot, plainRootThere } from "./fsguard.mjs";
 import { VALIDATED_KEYS } from "./settingsShape.mjs";
 import { botsProviderEnvironment, botsSandboxSupport, cliInstallDirs, cliSearchPath, findOnPath, sandboxToolsBin } from "./sandbox.mjs";
 import { agentBrowserStatus, builtInInstanceHomes, builtInInstancesStatus, pinnedOffHistory, pinnedSettingsStatus, readT3Settings, textGenerationStatus } from "../t3Settings.mjs";
 import { COMPUTER_ALLOW_RULE, SELF_DRIVING_TOOLS, SKILL_TOOL_DENY } from "./botsPolicy.mjs";
-import { botsModelsInfo, connectorSandboxPolicy, readJson, readOptions, readState, SETTINGS_FILE, settingsLockProblem, settingsSizeOf, UNSANDBOXED_CONNECTORS_CONFIRM, UNSANDBOXED_CONNECTORS_WARNING } from "./botsSettingsState.mjs";
+import { botsModelsInfo, connectorSandboxPolicy, readBotsSettings, readOptions, readState, SETTINGS_FILE, settingsLockProblem, settingsSizeOf, UNSANDBOXED_CONNECTORS_CONFIRM, UNSANDBOXED_CONNECTORS_WARNING } from "./botsSettingsState.mjs";
 import { allowedMcpServerNames } from "./botsRules.mjs";
 import { currentSignInRefusal } from "./signInRefusal.mjs";
 
@@ -158,24 +159,24 @@ export function claudeLoginCommand({ env = process.env, home = env.HOME ?? os.ho
 
 export function botsProviderInfo(paths, { env = process.env } = {}) {
   ensureRoot(paths.controlDir);
-  const present = fs.existsSync(paths.claudeBotsDir);
-  if (present) ensureRoot(paths.claudeBotsDir); // refuses a planted symlink
+  const present = fs.existsSync(paths.claudeBotsDir) && plainRootThere(paths.claudeBotsDir); // refuses a planted symlink
   const state = readState(paths.controlDir);
   // Another process paused or stuck while it holds the Bots' settings: said first, with who.
   const settingsLock = settingsLockProblem(paths);
   const options = readOptions(paths.controlDir);
-  const settings = present ? readJson(paths.claudeBotsDir, [SETTINGS_FILE]) : { value: null };
+  const settings = readBotsSettings(paths);
   const t3Settings = paths.t3SettingsFile ? readT3Settings(paths.t3SettingsFile) : null;
   const sandbox = botsSandboxSupport(paths, { env });
   const audit = isRecord(state.mcpAudit) ? state.mcpAudit : {};
   const list = (value) => (Array.isArray(value) ? value : []);
   const unmanaged = isRecord(settings.value) ? Object.keys(settings.value).filter((key) => !MANAGED_KEYS.has(key)) : [];
-  const providerEnvironment = botsProviderEnvironment({ env, toolsBin: sandboxToolsBin(paths), home: paths.homes?.[0], serverHome: paths.serverHome, botTmp: paths.botTmpDir });
+  const providerEnvironment = botsProviderEnvironment({ env, toolsBin: sandboxToolsBin(paths), home: paths.homes?.[0], serverHome: paths.serverHome, botTmp: paths.botTmpDir, settingsId: botsSettingsId(paths) });
   return {
     instanceId: BOTS_INSTANCE_ID,
     configDir: paths.claudeBotsDir,
     settingsPath: path.join(paths.claudeBotsDir, SETTINGS_FILE),
-    settingsPresent: settings.value !== null,
+    /** Settings that hold a Bot to the launcher's rules: without them no turn of a Claude Bot starts (botsGate.mjs). */
+    settingsPresent: ["ok", "moved"].includes(botsSettingsState(paths)),
     credentialsFile: present && fileExists(paths.claudeBotsDir, ".credentials.json"),
     /** A turn ended with Claude refusing the Bots' sign-in, since their last sign-in and last turn that worked (signInRefusal.mjs): `{ at }`, or null. */
     signInRefused: currentSignInRefusal(paths, { env }),

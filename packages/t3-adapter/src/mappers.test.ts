@@ -334,7 +334,7 @@ describe("bots provider instance", () => {
       driver: "claudeAgent",
       displayName: "Bots (Claude)",
       enabled: true,
-      config: { homePath: "/s/claude-bots", idleCompaction: "beforeCacheExpires" },
+      config: { homePath: "/s/claude-bots", idleCompaction: "beforeCacheExpires", launchArgs: '--settings "/s/control/bots-gate/gate.json"' },
     });
     const settings = { providerInstances: { "claude-bots": botsProviderInstanceConfig("/s/claude-bots") } } as never;
     expect(hasBotsProviderInstance(settings, "claude-bots", "/s/claude-bots")).toBe(true);
@@ -345,13 +345,15 @@ describe("bots provider instance", () => {
   it("pins claude-bots' launch args and binary: one of its own is replaced by the managed instance (the T3 guard's hook)", () => {
     const managed = botsProviderInstanceConfig("/s/claude-bots");
     const withConfig = (config: Record<string, unknown>) => ({ providerInstances: { "claude-bots": { ...managed, config: { ...managed.config, ...config } } } }) as never;
-    expect(hasBotsProviderInstance(withConfig({ launchArgs: "", binaryPath: "claude" }), "claude-bots", "/s/claude-bots")).toBe(true);
+    expect(hasBotsProviderInstance(withConfig({ binaryPath: "claude" }), "claude-bots", "/s/claude-bots")).toBe(true);
+    // Without the Bots' gate (an install from before it, or taken out by hand): not the managed one.
+    for (const launchArgs of ["", undefined]) expect(hasBotsProviderInstance(withConfig({ launchArgs }), "claude-bots", "/s/claude-bots")).toBe(false);
     expect(hasBotsProviderInstance(withConfig({ launchArgs: '--settings {"disableAllHooks":true}' }), "claude-bots", "/s/claude-bots")).toBe(false);
     expect(hasBotsProviderInstance(withConfig({ launchArgs: "--settings /tmp/hooks-off.json" }), "claude-bots", "/s/claude-bots")).toBe(false);
     expect(hasBotsProviderInstance(withConfig({ binaryPath: "/tmp/claude-without-hooks" }), "claude-bots", "/s/claude-bots")).toBe(false);
     expect(hasBotsProviderInstance(withConfig({ launchArgs: 7 }), "claude-bots", "/s/claude-bots")).toBe(false);
     const upsert = botsInstanceUpsert(withConfig({ launchArgs: '--settings {"disableAllHooks":true}', binaryPath: "/tmp/claude" }), { instanceId: "claude-bots", configDir: "/s/claude-bots" });
-    expect(upsert?.config).toEqual({ homePath: "/s/claude-bots", idleCompaction: "beforeCacheExpires" });
+    expect(upsert?.config).toEqual({ homePath: "/s/claude-bots", idleCompaction: "beforeCacheExpires", launchArgs: '--settings "/s/control/bots-gate/gate.json"' });
   });
 
   it("registers it off when asked (a dev launcher without --with-claude), and never counts an off instance as on or the other way", () => {
@@ -438,7 +440,7 @@ describe("Set up's ensure decisions (input → the registered instance)", () => 
   ];
   it("claude-bots: registers every launcher name and value, then is a no-op", () => {
     const first = botsInstanceUpsert(null, { instanceId: "claude-bots", configDir: "/s/claude-bots", environment: launcher });
-    expect(first).toEqual({ driver: "claudeAgent", displayName: "Bots (Claude)", enabled: true, environment: launcher, config: { homePath: "/s/claude-bots", idleCompaction: "beforeCacheExpires" } });
+    expect(first).toEqual({ driver: "claudeAgent", displayName: "Bots (Claude)", enabled: true, environment: launcher, config: { homePath: "/s/claude-bots", idleCompaction: "beforeCacheExpires", launchArgs: '--settings "/s/control/bots-gate/gate.json"' } });
     const settings = { providerInstances: { "claude-bots": first } } as never;
     expect(botsInstanceUpsert(settings, { instanceId: "claude-bots", configDir: "/s/claude-bots", environment: launcher })).toBeNull();
     // Off for a dev launcher without --with-claude: still the same environment.

@@ -200,6 +200,10 @@ export async function startClaudeStubModel({ port = 0, logFile } = {}) {
     next: (...told) => {
       for (const turn of told) (typeof turn.tag === "string" ? tagged : queue).push(turn);
     },
+    /** Forgets the turns told that no message reached (one that was stopped before the model). */
+    drop: () => {
+      queue.length = 0;
+    },
     /** Refuses every token seen so far (the sign-in ended); a new sign-in's token is answered. */
     revoke: () => {
       for (const entry of log) if (entry.token) revoked.add(entry.token);
