@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { text } from "node:stream/consumers";
 import { describe, it } from "node:test";
 
-import { chatsPaths, noteRan, orderRestore, readCopy, readOrder, setAside } from "../src/chatsCopy.mjs";
+import { chatsPaths, noteRan, orderRestore, readCopy, readOrder, roomFor, setAside } from "../src/chatsCopy.mjs";
 import { mayRestore } from "../src/cli/install.mjs";
 import { writeAppsOff } from "../src/control/executor.mjs";
 import { appPaths, COMPLETE_FILE, currentVersion, switchCurrent } from "../src/install.mjs";
@@ -193,7 +193,31 @@ describe("starting a newer OpenBots, and going back", { concurrency: 4 }, () => 
       assert.match(refused.stderr, /needs 25\d MB free on the disk holding \S+, and 200 MB is: free up \d+ MB more, or go back to the version before with `openbots update 0\.\d\.0`/);
       assert.match(refused.stderr, /\(DISK_FULL\)/);
     }
+    // Just short of a whole copy: some disks need less for one, and `status` writes nothing to find out.
+    m.freeBytes(roomFor(m.layout, "0.1.19", { report: true }).needed - 1);
+    assert.match((await m.openbots(B, "status")).stdout, /^(?!.*!).*may need 25\d MB free/m);
     assert.deepEqual([m.served(), readCopy(m.layout)], [[""], null]);
+  });
+
+  it("a database it can't read: `status`, `setup --check` and `start` say so, and write nothing", async () => {
+    const m = await machine();
+    fs.mkdirSync(path.join(m.layout.root, "config"), { recursive: true });
+    fs.writeFileSync(path.join(m.layout.root, "config", "install.json"), JSON.stringify({ version: "0.8.0", previous: "0.7.0" }));
+    const chats = () => [fs.readdirSync(path.dirname(m.file)).sort(), fs.readdirSync(chatsPaths(m.layout).controlDir).filter((name) => name.includes("chats") || name.includes("probe"))];
+    const fine = chats();
+    for (const args of [["status"], ["setup", "--check"]]) await m.openbots(B, ...args);
+    assert.deepEqual(chats(), fine, "a database it can read either");
+    fs.writeFileSync(m.file, "not a database ".repeat(100));
+    const said = /OpenBots \S+ can't read your chats' database \S+statev2\.sqlite \(file is not a database\), and might change it, so it wasn't started\. `openbots update 0\.\d\.0` goes back to the version before/;
+    assert.match((await m.openbots(B, "status")).stdout, said);
+    for (const args of [["setup", "--check"], ["start", "--no-web"]]) {
+      const refused = await m.openbots(B, ...args);
+      assert.equal(refused.status, 1, args.join(" "));
+      assert.match(refused.stderr, said);
+      assert.match(refused.stderr, /\(CHATS_UNREADABLE\)/);
+    }
+    assert.match((await m.openbots(B, "sessions")).stderr, /hasn't started since the update yet/, "nor is its server's own command line run on it");
+    assert.deepEqual([m.served(), chats()], [[""], fine]);
   });
 
   it("under a service it waits instead of ending, says why once, and starts by itself once there is room", async () => {
@@ -273,6 +297,15 @@ describe("`openbots update` and the chats", () => {
     fs.rmSync(chatsPaths(layout).copy, { recursive: true });
     await assert.rejects(update("0.7.0", A), (error) => error.word === "CHATS_TOO_NEW" && /there is no copy of them from before: 0\.8\.0 stays current/.test(error.message));
     assert.deepEqual([log, currentVersion(layout)], [[], "0.8.0"]);
+  });
+
+  it("a database nobody can read: refused before anything is installed, except to the version that ran on it", async () => {
+    const { layout, log, update } = installed("0.7.0");
+    fs.writeFileSync(databaseFile(layout), "not a database ".repeat(100));
+    await assert.rejects(update("0.8.0", B), (error) => error.word === "CHATS_UNREADABLE" && /can't be read \(file is not a database\), and OpenBots 0\.8\.0 might change it: 0\.7\.0 stays current/.test(error.message));
+    assert.deepEqual([log, currentVersion(layout)], [[], "0.7.0"]);
+    switchCurrent(layout, "0.8.0");
+    assert.equal((await update("0.7.0", A)).outcome, "updated");
   });
 
   it("too little room: refused before anything is installed", async () => {

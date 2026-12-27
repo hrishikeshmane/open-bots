@@ -1,6 +1,6 @@
 // What the command line says about the copy of the chats' database (chatsCopy.mjs), and how long a
 // start waits while that database is copied or changed.
-import { ChatsRefusal, beforeStart, movement, setAside, startRefusal, untoldRestores } from "./chatsCopy.mjs";
+import { ChatsRefusal, beforeStart, movement, roomFor, setAside, startRefusal, untoldRestores } from "./chatsCopy.mjs";
 import { settleCopy } from "./chatsSettle.mjs";
 import { controlPaths } from "./control/config.mjs";
 import { roomWords } from "./diskSpace.mjs";
@@ -13,15 +13,24 @@ export const timeWords = (iso) => new Date(iso).toLocaleString("en-US", { dateSt
 const several = (count, one, many = `${one}s`) => (count > 0 ? [`${count} ${count === 1 ? one : many}`] : []);
 const list = (parts) => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`);
 /** Its size in place; and for a room short of what is needed, how much more. */
-const roomRow = (layout, { needed, free }) => `needs ${roomWords(needed)} free on the disk holding ${homeShort(layout.root)}, and ${roomWords(free)} is: free up ${roomWords(needed - free + 1024 * 1024)} more`;
+const roomRow = (layout, { needed, free, unsure }) => `${unsure ? "may need" : "needs"} ${roomWords(needed)} free on the disk holding ${homeShort(layout.root)}, and ${roomWords(free)} is: free up ${roomWords(needed - free + 1024 * 1024)} more`;
+
+/** The version that ran before `version`, or null. */
+function versionBefore(layout, version) {
+  const record = readInstall(layout);
+  return [record?.version, record?.previous].find((each) => typeof each === "string" && each !== version) ?? null;
+}
 
 /** The refusals of a start (chatsCopy.mjs startRefusal), each with a way on that works. `version`: the OpenBots that was to start. */
 export const refusalWords = (layout, version) => ({
+  cannotRead: ({ file, problem }) => {
+    const before = versionBefore(layout, version);
+    return `OpenBots ${version} can't read your chats' database ${homeShort(file)} (${problem}), and might change it, so it wasn't started${before === null ? "" : `. \`openbots update ${before}\` goes back to the version before`}`;
+  },
   cannotOpen: ({ changedBy }) => `your chats were changed by a newer OpenBots, and ${version} can't open them. ${changedBy === null ? "`openbots update` installs the newest one" : `\`openbots update ${changedBy}\` starts that one again`}`,
   noRoom: (room) => {
-    const record = readInstall(layout);
-    const before = [record?.version, record?.previous].find((each) => typeof each === "string" && each !== version);
-    return `OpenBots ${version} changes your chats' database and ${roomRow(layout, room)}${before === undefined ? "" : `, or go back to the version before with \`openbots update ${before}\``}`;
+    const before = versionBefore(layout, version);
+    return `OpenBots ${version} changes your chats' database and ${roomRow(layout, room)}${before === null ? "" : `, or go back to the version before with \`openbots update ${before}\``}`;
   },
 });
 
@@ -53,6 +62,14 @@ export const setAsideWords = (layout) => setAside(layout).map(({ dir, bytes, at 
 
 /** Why this OpenBots can't start on the chats as they are (a ChatsRefusal), or null. */
 export const chatsRefusal = (cli) => startRefusal(cli.layout, t3Version(), { words: refusalWords(cli.layout, cli.version) });
+
+/** The same for a command that only tells (`status`, `setup --check`), which writes nothing: `{ refusal, note }`, each null or said. */
+export function chatsReport(layout, { server = t3Version(), version }) {
+  const words = refusalWords(layout, version);
+  const refusal = startRefusal(layout, server, { words, report: true });
+  const room = refusal === null ? roomFor(layout, server, { report: true }) : null;
+  return { refusal, note: room?.unsure ? words.noRoom(room) : null };
+}
 
 /** Before the server starts (chatsCopy.mjs beforeStart), said to the person; ends the command when it must not start. */
 export async function prepareChats(cli, server) {

@@ -349,9 +349,10 @@ export async function runUpdate({ layout, say, fetch, install, check, restart, h
     }
     if (server !== null) {
       const back = goingBack(layout, server);
+      if (!back.opens && back.copy === null && back.problem !== null) throw new StatusError("CHATS_UNREADABLE", `your chats' database can't be read (${back.problem}), and OpenBots ${release.version} might change it: ${from} stays current`);
       if (!back.opens && back.copy === null) throw new StatusError("CHATS_TOO_NEW", `OpenBots ${release.version} can't open your chats, which a newer one changed, and there is no copy of them from before: ${from} stays current`);
       chatsGoBack = !back.opens;
-      if (chatsGoBack && !(await mayRestore(`OpenBots ${release.version} can't open your chats as they are now. Going back to it puts back the copy from ${timeWords(back.copy.at)}: every message, routine and sign-in since then is lost to it (the newer chats are kept in a folder beside them).`))) return { outcome: "refused", from, to: from };
+      if (chatsGoBack && !(await mayRestore(`${back.problem === null ? `OpenBots ${release.version} can't open your chats as they are now` : `your chats' database can't be read (${back.problem})`}. Going back to it puts back the copy from ${timeWords(back.copy.at)}: every message, routine and sign-in since then is lost to it (the newer chats are kept in a folder beside them).`))) return { outcome: "refused", from, to: from };
       const room = roomFor(layout, server);
       if (room?.ok === false) throw new StatusError("DISK_FULL", `${refusalWords(layout, release.version).noRoom(room)}. ${from} stays current`);
     }

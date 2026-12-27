@@ -27,6 +27,7 @@
     "verify:handoff-real": "node scripts/qa/handoff-real.ts",
     "verify:codex-bots-offline": "node scripts/verify-codex-bots-offline.mjs",
     "verify:computer-offline": "node scripts/verify-computer-offline.mjs",
+    "chats:check": "node scripts/check-chats-copy.mjs",
     "codex:check": "node scripts/check-codex-pin.mjs",
     "t3:bump": "node scripts/t3-bump.mjs",
     "executor:bump": "node scripts/executor-bump.mjs",

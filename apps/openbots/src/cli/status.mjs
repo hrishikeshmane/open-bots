@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { channelsStatusText, channelsSummaries } from "../channels/statusLine.mjs";
-import { chatsRefusal, setAsideWords } from "../chatsWords.mjs";
+import { chatsReport, setAsideWords } from "../chatsWords.mjs";
 import { controlPaths, controlUrl, credentialLines, credentialLookingDirs } from "../control/config.mjs";
 import { readControlToken } from "../control/token.mjs";
 import { createControlCall } from "../controlCall.mjs";
@@ -171,8 +171,9 @@ export async function status(cli) {
     if (unset) show(`${NOT_SET_UP} (${cli.values.verbose === true ? `it will use ${portsLine}; ` : ""}state ${homeShort(cli.layout.root)})`);
     else show(cli.recordedPorts === null ? `not running: this install hasn't started yet (${cli.values.verbose === true ? `it will use ${portsLine}` : notRunningWhere}; state ${cli.layout.root})` : `not running (${notRunningWhere}; ${stateLine(cli)})`);
     stoppedDiskLine(cli, show);
-    const refusal = cli.values.json ? null : chatsRefusal(cli);
-    if (refusal !== null) show(`! ${refusal.message}`);
+    const { refusal, note } = cli.values.json ? {} : chatsReport(cli.layout, { version: cli.version });
+    if (refusal) show(`! ${refusal.message}`);
+    if (note) show(note);
   }
   // Apps on an old glibc run with OpenBots' own system libraries (executorCompat.mjs): nothing for a
   // person to do about it, so only with --verbose. Apps that don't run are a blocker above.

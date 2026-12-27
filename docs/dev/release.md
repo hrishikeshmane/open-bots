@@ -185,7 +185,9 @@ it runs on. Its header lists the options; a release build is
   still answers. `--starts N` then restarts the launcher N times in a row (a start that loses its
   own supervisor fails here), and `--browser` fetches the browser a Bot's computer runs with the
   launcher the app installed: `openbots tools install` on Linux, the packaged installer itself on
-  a Mac (no Bot browser there yet), each the pinned archive for that system. Last, always on with
+  a Mac (no Bot browser there yet), each the pinned archive for that system. The app's own binary
+  copies the chats' database this run made and puts it back (`scripts/lib/chatsTrial.mjs`), so an
+  Electron without SQLite fails here. Last, always on with
   the app closed, in a throwaway HOME: the first run kept no "no"; on Linux the supervisor the
   app started hands services the node shim (`/proc/<pid>/environ`), `openbots service install`
   writes the unit and `scripts/qa/fake-systemctl.mjs` starts its ExecStart, which must run

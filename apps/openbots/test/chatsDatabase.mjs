@@ -28,13 +28,18 @@ const TABLES = [
   "CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, node_id TEXT, role TEXT NOT NULL, streaming INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL, search_text TEXT, cjk_bigrams TEXT);",
 ];
 
+/** `npm run chats:check` runs chatsSettle.test.mjs on the tables the pinned server makes: a JSON list of their statements. */
+const SCHEMA = process.env.OPEN_BOTS_TEST_CHATS_SCHEMA;
+/** The tables above, by name. */
+export const TABLE_NAMES = TABLES.map((sql) => /^CREATE TABLE "?(\w+)"? /.exec(sql)[1]);
+
 export const databaseFile = (layout) => path.join(layout.t3Home, "userdata", "statev2.sqlite");
 
 /** Makes the database at `file` with migrations up to `head`, one chat, and `say`ings in it. */
 export function makeDatabase(file, { head, say = [] }) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const database = openDatabase(file);
-  database.exec(`PRAGMA journal_mode = WAL; ${TABLES.join("\n")}`);
+  database.exec(`PRAGMA journal_mode = WAL; ${(SCHEMA ? JSON.parse(fs.readFileSync(SCHEMA, "utf8")) : TABLES).join("\n")}`);
   database.prepare("INSERT INTO effect_sql_migrations (migration_id, name) VALUES (?, 'made')").run(head);
   database.close();
   put(file, "threads", { thread_id: "chat-1", project_id: "project-1", runtime_mode: "approval-required" }, { id: "chat-1" });

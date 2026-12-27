@@ -2,12 +2,12 @@
 // (chatsCopy.mjs): which start copies, refuses or restores, what is there after a process is killed
 // at each point, and how long a start waits (chatsWords.mjs startWait).
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { beforeStart, ChatsRefusal, chatsPaths, dropOrder, goingBack, noteRan, orderRestore, readCopy, readOrder, removeCopies, roomFor, setAside, startRefusal, untoldRestores } from "../src/chatsCopy.mjs";
+import { beforeStart, ChatsRefusal, chatsPaths, dropOrder, goingBack, noteRan, orderRestore, readCopy, readDatabase, readOrder, removeCopies, roomFor, setAside, startRefusal, untoldRestores } from "../src/chatsCopy.mjs";
 import { startWait, STALL_MS } from "../src/chatsWords.mjs";
 import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
 import { ensureCodexBotsConfig } from "../src/control/codexBotsConfig.mjs";
@@ -20,7 +20,7 @@ import { scratchDir } from "./scratch.mjs";
 const OLD = "0.1.15"; // opens any database
 const A = "0.1.18"; // refuses a newer one's
 const B = "0.1.19";
-const words = { cannotOpen: ({ changedBy }) => `can't open (${changedBy})`, noRoom: ({ needed, free }) => `no room (${needed}, ${free})` };
+const words = { cannotRead: ({ problem }) => problem, cannotOpen: ({ changedBy }) => `can't open (${changedBy})`, noRoom: ({ needed, free }) => `no room (${needed}, ${free})` };
 const settle = async () => ({ messages: 0, routines: [] });
 const start = (layout, server, options = {}) => beforeStart(layout, server, { words, settle, ...options });
 /** A start that came up: what `server` adds to the database, then the record. */
@@ -124,6 +124,72 @@ describe("the good copy is never replaced by a newer database", () => {
   });
 });
 
+describe("a database that is there and can't be read is never taken for none", () => {
+  const everything = (layout) => fs.readdirSync(layout.root, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name)).sort().map((file) => [file, fs.readFileSync(file, "utf8")]);
+  const unreadable = (error) => error instanceof ChatsRefusal && error.word === "CHATS_UNREADABLE" && error.message === "file is not a database";
+
+  it("a file that isn't a database: no server that might change it starts, nothing is touched, and it isn't called too new", async () => {
+    for (const [server, next] of [[OLD, A], [A, B]]) {
+      const { layout, file } = installed({ server });
+      fs.writeFileSync(file, "not a database ".repeat(100));
+      const before = everything(layout);
+      await assert.rejects(start(layout, next), unreadable, server);
+      assert.ok(unreadable(startRefusal(layout, next, { words, report: true })));
+      assert.deepEqual(everything(layout), before);
+      // The version before is the way on: its server says itself what is wrong with the file.
+      assert.equal(startRefusal(layout, server, { words }), null);
+      assert.deepEqual(await start(layout, server), { restored: null, copied: false, skippedCopy: null });
+    }
+  });
+
+  it("nor one that would refuse it, unless its copy was ordered back; then it is set aside unread", async () => {
+    const { layout, file } = await onB();
+    fs.writeFileSync(file, "not a database ".repeat(100));
+    fs.rmSync(`${file}-wal`, { force: true });
+    await assert.rejects(start(layout, A), unreadable);
+    assert.equal(startRefusal(layout, OLD, { words }), null, "one that opens any database changes nothing");
+    orderRestore(layout, A);
+    assert.ok((await start(layout, A)).restored);
+    assert.deepEqual(messages(file), ["first"]);
+    assert.match(fs.readFileSync(path.join(setAside(layout)[0].dir, "statev2.sqlite"), "utf8"), /^not a database/);
+  });
+
+  it("no file, and one with nothing in it, are a new install; a folder or a link to nowhere there isn't", () => {
+    const { file } = installed();
+    const beside = (name, make) => (make(path.join(path.dirname(file), name)), readDatabase(path.join(path.dirname(file), name)));
+    assert.deepEqual(beside("none", () => {}), { head: null, problem: null });
+    assert.deepEqual(beside("empty", (it) => fs.writeFileSync(it, "")), { head: null, problem: null });
+    assert.equal(typeof beside("folder", (it) => fs.mkdirSync(it)).problem, "string");
+    assert.equal(typeof beside("link", (it) => fs.symlinkSync(`${it}-gone`, it)).problem, "string");
+  });
+
+  it("a runtime without node:sqlite: the same, before and in the middle of a restore", async () => {
+    const without = (layout, server) => {
+      const child = spawnSync(process.execPath, ["--input-type=module", "-e", `
+        import Module from "node:module";
+        const load = Module._load;
+        Module._load = (name, ...rest) => { if (name === "node:sqlite") throw new Error("No such built-in module: node:sqlite"); return load(name, ...rest); };
+        const { beforeStart } = await import(${JSON.stringify(new URL("../src/chatsCopy.mjs", import.meta.url).href)});
+        await beforeStart(JSON.parse(process.argv[1]), ${JSON.stringify(server)}, { words: { cannotRead: ({ problem }) => problem } }).then(() => console.log("started"), (error) => console.log(error.word, error.message));
+      `, JSON.stringify(layout)], { encoding: "utf8" });
+      return child.stdout.trim() || child.stderr;
+    };
+    const refused = "CHATS_UNREADABLE No such built-in module: node:sqlite";
+    const { layout } = installed();
+    const before = everything(layout);
+    assert.equal(without(layout, A), refused);
+    assert.deepEqual(everything(layout), before);
+    fs.rmSync(databaseFile(layout));
+    assert.equal(without(layout, A), "started", "a new install");
+    const half = await onB();
+    orderRestore(half.layout, A);
+    assert.equal(without(half.layout, A), refused);
+    fs.writeFileSync(chatsPaths(half.layout).order, JSON.stringify({ server: A, moving: "2026-01-01T00-00-00", live: half.file, restored: {} }));
+    assert.equal(without(half.layout, A), refused);
+    assert.deepEqual(messages(half.file), ["first", "since"]);
+  });
+});
+
 describe("room for it", () => {
   const plenty = () => 1e12;
   it("too little for the copy stops a start only where the copy could be needed", async () => {
@@ -144,6 +210,24 @@ describe("room for it", () => {
     const before = fs.readFileSync(file);
     await assert.rejects(start(layout, A, { free: () => 1024 * 1024 }), (error) => error.word === "DISK_FULL");
     assert.deepEqual([readCopy(layout), fs.readFileSync(file)], [null, before]);
+  });
+});
+
+describe("a command that only tells", () => {
+  it("writes nothing: neither a folder nor a try at a copy, and leaves no file beside the database", async () => {
+    const { layout, file } = installed({ server: A, head: 185 });
+    const tree = () => [".", ...fs.readdirSync(layout.root, { recursive: true })].sort().map((name) => [name, fs.statSync(path.join(layout.root, name)).mtimeMs]);
+    const before = tree();
+    assert.ok(!before.some(([name]) => name === "control" || name.includes("-shm")), "(witness)");
+    const room = roomFor(layout, B, { report: true });
+    assert.deepEqual([room.ok, room.copy], [true, true]);
+    // Too little for a copy that shares nothing: it may do with less, so this only says it.
+    const short = roomFor(layout, B, { report: true, free: () => room.needed - 1 });
+    assert.deepEqual([short.ok, short.copy, short.unsure], [true, false, true]);
+    assert.equal(startRefusal(layout, B, { words, report: true, free: () => room.needed - 1 }), null);
+    assert.equal(startRefusal(layout, B, { words, report: true, free: () => 1 }).word, "DISK_FULL");
+    assert.deepEqual(tree(), before);
+    assert.deepEqual(messages(file), ["first"]);
   });
 });
 
@@ -186,23 +270,23 @@ describe("going back", () => {
   });
 });
 
-describe("the process is killed", { concurrency: 4 }, () => {
-  /** Runs a start in a process of its own that stops at `at`, and kills that process there. */
-  async function killedAt(layout, server, at) {
-    const child = spawn(process.execPath, ["--input-type=module", "-e", `
-      const { beforeStart } = await import(${JSON.stringify(new URL("../src/chatsCopy.mjs", import.meta.url).href)});
-      const layout = JSON.parse(process.argv[1]);
-      const step = (name) => { if (name === ${JSON.stringify(at)}) { process.stdout.write("there"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); } };
-      await beforeStart(layout, ${JSON.stringify(server)}, { step, words: {}, settle: async () => ({ messages: 0, routines: [] }) });
-      step("done");
-    `, JSON.stringify(layout)], { stdio: ["ignore", "pipe", "inherit"] });
-    const exited = new Promise((resolve) => child.once("exit", (_code, signal) => resolve(signal)));
-    const there = await Promise.race([new Promise((resolve) => child.stdout.once("data", () => resolve(true))), exited.then(() => false)]);
-    assert.ok(there, `it never got to ${at}`);
-    process.kill(child.pid, "SIGKILL");
-    assert.equal(await exited, "SIGKILL");
-  }
+/** Runs a start in a process of its own that stops at `at`, and kills that process there. */
+async function killedAt(layout, server, at) {
+  const child = spawn(process.execPath, ["--input-type=module", "-e", `
+    const { beforeStart } = await import(${JSON.stringify(new URL("../src/chatsCopy.mjs", import.meta.url).href)});
+    const layout = JSON.parse(process.argv[1]);
+    const step = (name) => { if (name === ${JSON.stringify(at)}) { process.stdout.write("there"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); } };
+    await beforeStart(layout, ${JSON.stringify(server)}, { step, words: {}, settle: async () => ({ messages: 0, routines: [] }) });
+    step("done");
+  `, JSON.stringify(layout)], { stdio: ["ignore", "pipe", "inherit"] });
+  const exited = new Promise((resolve) => child.once("exit", (_code, signal) => resolve(signal)));
+  const there = await Promise.race([new Promise((resolve) => child.stdout.once("data", () => resolve(true))), exited.then(() => false)]);
+  assert.ok(there, `it never got to ${at}`);
+  process.kill(child.pid, "SIGKILL");
+  assert.equal(await exited, "SIGKILL");
+}
 
+describe("the process is killed", { concurrency: 4 }, () => {
   for (const at of ["copying", "swapping", "done"]) {
     it(`copying (${at}): the live database is the true one, and the next start copies it`, async () => {
       const { layout, file } = await onB();
@@ -249,6 +333,36 @@ describe("the process is killed", { concurrency: 4 }, () => {
       assert.equal(readOrder(layout), null);
     });
   }
+});
+
+describe("no database is moved over another", () => {
+  for (const at of ["aside", "aside-wal", "between"]) {
+    it(`one that an OpenBots started by hand made in the middle of a restore (${at}) is kept too`, async () => {
+      const { layout, file } = await onB();
+      orderRestore(layout, A);
+      await killedAt(layout, A, at);
+      makeDatabase(file, { head: 134, say: ["made meanwhile"] });
+      await start(layout, A);
+      assert.deepEqual([messages(file), sound(file)], [["first"], true]);
+      assert.deepEqual(setAside(layout).map(({ dir }) => messages(path.join(dir, "statev2.sqlite"))), [["first", "since"], ["made meanwhile"]]);
+      assert.deepEqual([readOrder(layout), untoldRestores(layout).length], [null, 1], "one restore, told once");
+    });
+  }
+
+  it("two restores in the same second have a folder each", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-18T07:30:00Z") });
+    const { layout, file } = await onB();
+    for (const text of ["since", "again"]) {
+      orderRestore(layout, A);
+      await start(layout, A);
+      if (text === "since") {
+        await comesUp(layout, B, { head: 186 });
+        addMessage(file, "again");
+      }
+    }
+    assert.deepEqual(setAside(layout).map(({ dir }) => messages(path.join(dir, "statev2.sqlite"))), [["first", "since"], ["first", "again"]]);
+    assert.equal(untoldRestores(layout).length, 2, "each says what it was");
+  });
 });
 
 describe("no Bot reads or changes the copies (they hold every chat and sign-in)", () => {

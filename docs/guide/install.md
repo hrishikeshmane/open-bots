@@ -709,7 +709,8 @@ and going back works:
   of them are signed out.
 
 An older OpenBots started another way (an older desktop app, for example) never touches a database it can't
-open: it stops and names the version to start (`CHATS_TOO_NEW`).
+open: it stops and names the version to start (`CHATS_TOO_NEW`). And if your chats' database is there but can't
+be read, a version that might change it doesn't start either, and says why (`CHATS_UNREADABLE`).
 
 ### Your Bots after an update
 

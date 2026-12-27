@@ -19,11 +19,12 @@
 //   while restoring        the copy, once the order says "moving": the next start ends the moves
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { freeBytes } from "./diskSpace.mjs";
 import { newerVersion } from "./install.mjs";
 import { writeWhole } from "./pidFile.mjs";
-import { openDatabase } from "./sqlite.mjs";
+import { openDatabase, sqliteProblem } from "./sqlite.mjs";
 
 /** The first server that refuses a database a newer one has changed; every one before it opens any. */
 const FIRST_REFUSING = "0.1.17";
@@ -92,19 +93,40 @@ export function liveDatabase(layout) {
   }
 }
 
-/** The newest migration a database holds, or null: no such file, or one that can't be read. */
-export function migrationHead(file) {
-  if (!fs.existsSync(file)) return null;
-  let database;
+function headOf(database) {
   try {
-    database = openDatabase(file, { readOnly: true });
-    return database.prepare("SELECT MAX(migration_id) AS head FROM effect_sql_migrations").get()?.head ?? null;
-  } catch {
-    return null;
+    if (database.prepare("SELECT COUNT(*) AS n FROM sqlite_master").get().n === 0) return null;
+    if (database.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'").get().n === 0) return 0;
+    return database.prepare("SELECT MAX(migration_id) AS head FROM effect_sql_migrations").get().head ?? 0;
   } finally {
-    database?.close();
+    database.close();
   }
 }
+
+/**
+ * What is in the database at `file`: `{ head, problem }`. `head`: its newest migration, null when
+ * there is no file or nothing in it. `problem`: why a file that is there can't be read; that is
+ * never the same as no chats, so nothing may start on it that would change it.
+ */
+export function readDatabase(file) {
+  if (fs.lstatSync(file, { throwIfNoEntry: false }) === undefined) return { head: null, problem: null };
+  // Opening it the usual way leaves a -wal and a -shm beside it, so not where nothing is in a -wal.
+  if (sizeOf(`${file}-wal`) === 0) {
+    try {
+      const untouched = pathToFileURL(file);
+      untouched.searchParams.set("immutable", "1");
+      return { head: headOf(openDatabase(untouched, { readOnly: true })), problem: null };
+    } catch {
+      // A server that began to write meanwhile: read it the usual way.
+    }
+  }
+  try {
+    return { head: headOf(openDatabase(file, { readOnly: true, timeout: 2_000 })), problem: null };
+  } catch (error) {
+    return { head: null, problem: String(error?.message ?? error) };
+  }
+}
+const migrationHead = (file) => readDatabase(file).head;
 
 // ---- the one rule --------------------------------------------------------------------------------
 
@@ -136,29 +158,40 @@ export function readCopy(layout) {
   return fs.existsSync(path.join(copy, DATABASE)) ? { ...manifest, file: path.join(copy, DATABASE) } : null;
 }
 
+/** Whether `server` leaves a database that can't be read as it is: the one that ran on it last, or an older one that opens any. */
+function leavesUnread(layout, server, record) {
+  if (record.server === null || newerVersion(server, record.server)) return false;
+  // A newer one that began on it since isn't on record, but its copy says so.
+  const began = readCopy(layout)?.for;
+  return !refusesNewer(server) || (server === record.server && !(typeof began === "string" && newerVersion(began, server)));
+}
+
 /**
  * What starting `server` on the live database means: `opens`; else `copy`, the copy it can open
  * (null: there is none). `changedBy`: the OpenBots version that changed it, when that is known.
+ * `problem`: the database is there and can't be read, so nobody can say what `server` would do to it.
  */
 export function goingBack(layout, server) {
   const record = readRecord(layout);
+  const { head, problem } = readDatabase(liveDatabase(layout));
   // A newer one that began on it and never came up isn't on record.
   const changedBy = record.server !== null && newerVersion(record.server, server) ? record.version : null;
-  if (!refuses(server, migrationHead(liveDatabase(layout)), record)) return { opens: true, copy: null, changedBy };
+  if (problem === null ? !refuses(server, head, record) : leavesUnread(layout, server, record)) return { opens: true, copy: null, changedBy, problem };
   const copy = readCopy(layout);
   const fits = copy !== null && (copy.server === server || copy.head <= (record.heads[server] ?? -1));
-  return { opens: false, copy: fits ? copy : null, changedBy };
+  return { opens: false, copy: fits ? copy : null, changedBy, problem };
 }
 
 /**
  * Whether `server` would change the live database: it is newer than every server that ran on it
  * and isn't known to have nothing to add. Never for an older one, so a good copy is never replaced
- * by a newer database.
+ * by a newer database. One that can't be read: it might.
  */
 export function willChange(layout, server) {
-  const head = migrationHead(liveDatabase(layout));
-  if (head === null) return false;
+  const { head, problem } = readDatabase(liveDatabase(layout));
   const record = readRecord(layout);
+  if (problem !== null) return !leavesUnread(layout, server, record);
+  if (head === null) return false;
   if (record.server !== null && !newerVersion(server, record.server)) return false;
   return !(record.heads[server] <= head);
 }
@@ -185,15 +218,18 @@ function clones(from, dir) {
  * Whether there is room for `server` to change the database, and for the copy first:
  * `{ ok, copy, needed, free }`. `copy: false` with `ok`: no room for the copy, but the server being
  * left opens any database, so nothing would ever need it. `null`: nothing to change.
+ * `report`: nothing is written, so whether a copy shares its blocks isn't tried. Too little for
+ * one that doesn't, where one could be needed, is `unsure` and `ok`: the start itself finds out.
  */
-export function roomFor(layout, server, { free = freeBytes } = {}) {
-  if (!willChange(layout, server)) return null;
+export function roomFor(layout, server, { free = freeBytes, report = false } = {}) {
   const live = liveDatabase(layout);
-  const { controlDir } = chatsPaths(layout);
-  fs.mkdirSync(controlDir, { recursive: true, mode: 0o700 });
+  if (!willChange(layout, server) || readDatabase(live).problem !== null) return null;
+  const own = chatsPaths(layout).controlDir;
+  if (!report) fs.mkdirSync(own, { recursive: true, mode: 0o700 });
+  const controlDir = fs.existsSync(own) ? own : layout.root;
   const size = databaseSize(live);
   const migrating = Math.ceil(size * MIGRATION_SHARE) + SPARE_BYTES;
-  const copying = copyIsFromBefore(layout) || clones(live, controlDir) ? 0 : Math.ceil(size * 1.05);
+  const copying = copyIsFromBefore(layout) || (!report && clones(live, controlDir)) ? 0 : Math.ceil(size * 1.05);
   const together = fs.statSync(live).dev === fs.statSync(controlDir).dev;
   const liveFree = free(path.dirname(live)) ?? Number.POSITIVE_INFINITY;
   const copyFree = together ? liveFree : (free(controlDir) ?? Number.POSITIVE_INFINITY);
@@ -201,7 +237,8 @@ export function roomFor(layout, server, { free = freeBytes } = {}) {
   const needed = copying + (together ? migrating : SPARE_BYTES);
   if (copyFree >= needed) return { ok: true, copy: true, needed, free: copyFree };
   const { server: left } = readRecord(layout);
-  return { ok: left !== null && !refusesNewer(left), copy: false, needed, free: copyFree };
+  const needless = left !== null && !refusesNewer(left);
+  return { ok: needless || report, copy: false, needed, free: copyFree, ...(report && !needless ? { unsure: true } : {}) };
 }
 
 // ---- the copy -----------------------------------------------------------------------------------
@@ -271,8 +308,9 @@ export function dropOrder(layout) {
   if (readOrder(layout)?.moving === undefined) fs.rmSync(chatsPaths(layout).order, { force: true });
 }
 
-/** A rename; to another disk (OPEN_BOTS_SERVER_HOME), a whole copy beside its place first. */
+/** A rename, never over a file that is there; to another disk (OPEN_BOTS_SERVER_HOME), a whole copy beside its place first. */
 async function move(from, to) {
+  if (fs.existsSync(to)) throw new Error(`${to} is there already, so ${from} was not moved over it`);
   try {
     fs.renameSync(from, to);
   } catch (error) {
@@ -285,27 +323,47 @@ async function move(from, to) {
 }
 
 /**
+ * Sets aside what is at the live place: into this restore's own folder, or, when that has a
+ * database, one more beside it (`<t>-2`): an OpenBots started by hand between two halves of a
+ * restore made a new one there, or a move to another disk was cut off before its end.
+ */
+async function moveAside(paths, { live, moving, restored }, { step = () => {} } = {}) {
+  if (!fs.existsSync(live) && !fs.existsSync(`${live}-wal`)) return;
+  const folder = (n) => path.join(paths.aside, n === 1 ? moving : `${moving}-${n}`);
+  let n = 1;
+  while (fs.existsSync(folder(n + 1))) n += 1;
+  // Its -wal alone belongs to the database that was moved last.
+  if (fs.existsSync(path.join(folder(n), fs.existsSync(live) ? DATABASE : `${DATABASE}-wal`))) n += 1;
+  fs.mkdirSync(folder(n), { recursive: true, mode: 0o700 });
+  writeJson(path.join(folder(n), "set-aside.json"), n === 1 ? restored : { at: new Date().toISOString() });
+  for (const suffix of ["", "-wal"]) {
+    if (fs.existsSync(`${live}${suffix}`)) await move(`${live}${suffix}`, path.join(folder(n), `${DATABASE}${suffix}`));
+    step(`aside${suffix}`);
+  }
+  fs.rmSync(`${live}-shm`, { force: true });
+  syncDir(folder(n));
+  syncDir(path.dirname(live));
+}
+
+/**
  * The moves, in two stages the order names: a start after a power cut does the stage it was in
  * again. A file still at its old place is moved (again); one that is gone from there was moved.
+ * No database is ever moved over another.
  */
 async function moveIntoPlace(layout, order, { step = () => {} } = {}) {
   const paths = chatsPaths(layout);
   const { live } = order;
   const aside = path.join(paths.aside, order.moving);
   if (order.stage !== "aside") {
-    fs.mkdirSync(aside, { recursive: true, mode: 0o700 });
-    for (const suffix of ["", "-wal"]) {
-      if (fs.existsSync(`${live}${suffix}`)) await move(`${live}${suffix}`, path.join(aside, `${DATABASE}${suffix}`));
-      step(`aside${suffix}`);
-    }
-    fs.rmSync(`${live}-shm`, { force: true });
-    writeJson(path.join(aside, "set-aside.json"), order.restored);
-    syncDir(path.dirname(live));
+    await moveAside(paths, order, { step });
     writeJson(paths.order, { ...order, stage: "aside" });
     step("between");
   }
   const copy = path.join(paths.copy, DATABASE);
-  if (fs.existsSync(copy)) await move(copy, live);
+  if (fs.existsSync(copy)) {
+    await moveAside(paths, order);
+    await move(copy, live);
+  }
   syncDir(path.dirname(live));
   step("placed");
   writeJson(paths.record, { ...readRecord(layout), server: order.server });
@@ -322,7 +380,9 @@ async function restore(layout, order, copy, { settle, step }) {
   // Its one file is what moves: everything must be in it.
   if (sizeOf(`${copy.file}-wal`) > 0) throw new Error("the copy of your chats isn't whole");
   const now = new Date().toISOString();
-  const moving = { ...order, live, moving: now.replaceAll(":", "-").slice(0, 19), restored: { at: now, copyAt: copy.at, server: order.server, changedBy, settled } };
+  let name = now.replaceAll(":", "-").slice(0, 19);
+  while (fs.existsSync(path.join(chatsPaths(layout).aside, name))) name += "-1";
+  const moving = { ...order, live, moving: name, restored: { at: now, copyAt: copy.at, server: order.server, changedBy, settled } };
   writeJson(chatsPaths(layout).order, moving);
   step?.("ordered");
   return moveIntoPlace(layout, moving, { step });
@@ -349,13 +409,19 @@ async function whileUnused(layout, body) {
 /**
  * Why `server` must not start on the database as it is, or null; nothing is changed. A copy is put
  * back only when that was ordered for this very server. `words`: how it names sizes and ways on.
+ * `report`: roomFor's, for a command that only tells.
  */
-export function startRefusal(layout, server, { words, free } = {}) {
+export function startRefusal(layout, server, { words, free, report } = {}) {
   const order = readOrder(layout);
-  if (order?.moving !== undefined || migrationHead(liveDatabase(layout)) === null) return null;
+  const live = liveDatabase(layout);
+  const unreadable = (problem) => new ChatsRefusal(words.cannotRead({ file: live, problem }), "CHATS_UNREADABLE");
+  if (order?.moving !== undefined) return sqliteProblem() === null ? null : unreadable(sqliteProblem());
   const back = goingBack(layout, server);
-  if (!back.opens) return order?.server === server && back.copy !== null ? null : new ChatsRefusal(words.cannotOpen(back), "CHATS_TOO_NEW");
-  const room = roomFor(layout, server, { free });
+  if (!back.opens) {
+    if (order?.server === server && back.copy !== null && sqliteProblem() === null) return null;
+    return back.problem === null ? new ChatsRefusal(words.cannotOpen(back), "CHATS_TOO_NEW") : unreadable(back.problem);
+  }
+  const room = roomFor(layout, server, { free, report });
   return room === null || room.ok ? null : new ChatsRefusal(words.noRoom(room), "DISK_FULL");
 }
 
@@ -367,7 +433,13 @@ export function startRefusal(layout, server, { words, free } = {}) {
  */
 export async function beforeStart(layout, server, { settle, words, say = () => {}, free, step } = {}) {
   const order = readOrder(layout);
-  if (migrationHead(liveDatabase(layout)) === null && order?.moving === undefined) return { restored: null, copied: false, skippedCopy: null };
+  if (order?.moving === undefined) {
+    const { head, problem } = readDatabase(liveDatabase(layout));
+    // Nothing there; or the server that ran on it last, which says itself what is wrong with it.
+    if (head === null && (problem === null || goingBack(layout, server).opens)) return { restored: null, copied: false, skippedCopy: null };
+    if (problem !== null && order === null) throw startRefusal(layout, server, { words, free });
+  }
+  if (sqliteProblem() !== null) throw startRefusal(layout, server, { words, free });
   return whileUnused(layout, async () => {
     let restored = order?.moving === undefined ? null : await moveIntoPlace(layout, order, { step });
     settleCopies(layout);
@@ -392,15 +464,15 @@ export async function beforeStart(layout, server, { settle, words, say = () => {
 
 /** Once `server` is up on the database: from now on it is the one whose changes count, and its newest migration is known. */
 export function noteRan(layout, server, version = null) {
-  const head = migrationHead(liveDatabase(layout));
-  if (head === null) return;
+  const { head, problem } = readDatabase(liveDatabase(layout));
+  if (head === null && problem === null) return;
   const record = readRecord(layout);
   const newest = record.server === null || !newerVersion(record.server, server);
   writeJson(chatsPaths(layout).record, {
     server: newest ? server : record.server,
     version: newest ? version : record.version,
     // One that opens any database says nothing about its own newest migration.
-    heads: refusesNewer(server) ? { ...record.heads, [server]: head } : record.heads,
+    heads: refusesNewer(server) && head !== null ? { ...record.heads, [server]: head } : record.heads,
   });
 }
 

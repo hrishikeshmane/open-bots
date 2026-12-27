@@ -84,6 +84,16 @@ describe("routines", () => {
     assert.deepEqual(rows(m.copy, "SELECT delivery_id FROM scheduled_task_webhook_pending"), []);
   });
 
+  it("one with any other setting now is paused, a setting of a newer server's too", async () => {
+    const m = machine();
+    const run_ = /^(task_id|enabled|next_run_at|updated_at|run_count|last_run_.*|pending_outcome_.*)$/;
+    const settings = rows(m.copy, "PRAGMA table_info(scheduled_tasks)").map((column) => column.name).filter((name) => !run_.test(name));
+    assert.ok(settings.includes("prompt") && settings.includes("runtime_mode"), "(witness)");
+    m.both((file) => settings.forEach((name) => routine(file, `other ${name}`)));
+    for (const name of settings) run(m.newer, `UPDATE scheduled_tasks SET ${name} = 'other' WHERE task_id = ?`, `other ${name}`);
+    assert.deepEqual((await m.settle()).routines.toSorted(), settings.map((name) => `other ${name}`).toSorted());
+  });
+
   it("all are paused when the newer database can't be read", async () => {
     const m = machine();
     m.both((file) => routine(file, "daily"));

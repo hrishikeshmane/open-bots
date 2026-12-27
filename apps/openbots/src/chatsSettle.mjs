@@ -63,23 +63,28 @@ function settleSignIns(database, newer, now) {
   return ended;
 }
 
-const ROUTINE_SETTINGS = ["schedule_json", "prompt", "project_id", "thread_id", "thread_mode", "workspace_strategy_json", "model_selection_json", "runtime_mode", "interaction_mode", "webhook_token", "webhook_secret"];
+/** What a run of a routine writes; every other column is a setting, one a newer server added too. */
+const RUN_COLUMN = /^(enabled|next_run_at|updated_at|run_count|last_run_\w+|pending_outcome_\w+)$/;
 
 /** A routine's clock comes from the newer database; one that was changed, deleted or running since is paused. The paused ones' names. */
 function settleRoutines(database, newer, now) {
   const paused = [];
-  const asRun = database.prepare("UPDATE scheduled_tasks SET enabled = ?, next_run_at = ?, last_run_at = ?, last_run_status = ?, last_run_error = ?, run_count = ?, updated_at = ?, last_run_webhook_delivery_id = ? WHERE task_id = ?");
+  const columns = database.prepare("PRAGMA table_info(scheduled_tasks)").all().map((column) => column.name);
+  const settings = columns.filter((column) => !RUN_COLUMN.test(column));
+  const runs = columns.filter((column) => RUN_COLUMN.test(column));
+  const asRun = database.prepare(`UPDATE scheduled_tasks SET ${runs.map((column) => `${column} = ?`).join(", ")} WHERE task_id = ?`);
   const pause = database.prepare("UPDATE scheduled_tasks SET enabled = 0, next_run_at = NULL, last_run_status = CASE last_run_status WHEN 'running' THEN 'failed' ELSE last_run_status END, updated_at = ? WHERE task_id = ?");
   for (const row of database.prepare("SELECT * FROM scheduled_tasks").all()) {
     const since = newer?.routines.get(row.task_id);
-    const same = since !== undefined && since.last_run_status !== "running" && ROUTINE_SETTINGS.every((column) => since[column] === row[column]);
-    if (same) asRun.run(since.enabled, since.next_run_at, since.last_run_at, since.last_run_status, since.last_run_error, since.run_count, since.updated_at, since.last_run_webhook_delivery_id, row.task_id);
+    const same = since !== undefined && since.last_run_status !== "running" && [...settings, ...runs].every((column) => column in since) && settings.every((column) => since[column] === row[column]);
+    if (same) asRun.run(...runs.map((column) => since[column]), row.task_id);
     else {
       pause.run(now, row.task_id);
       if (row.enabled === 1) paused.push(row.title);
     }
   }
-  database.exec("UPDATE scheduled_tasks SET pending_outcome_thread_id = NULL, pending_outcome_message_id = NULL");
+  // Nothing waits for its chat's answer any more.
+  database.exec(`UPDATE scheduled_tasks SET pending_outcome_thread_id = NULL, pending_outcome_message_id = NULL${runs.includes("last_run_queued") ? ", last_run_queued = 0" : ""}`);
   // An event that waited for its routine has had its run.
   database.exec("DELETE FROM scheduled_task_webhook_pending");
   return paused;
