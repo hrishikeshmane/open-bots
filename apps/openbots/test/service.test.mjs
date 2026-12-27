@@ -241,7 +241,7 @@ describe("service.mjs probes (T3's linger and user-manager problems)", () => {
 });
 
 describe("serviceCli.mjs: install, stop that sticks, uninstall (fake manager)", () => {
-  const cliFor = (layout, manager, { running = false, values = {}, stuck = false, left = false } = {}) => {
+  const cliFor = (layout, manager, { running = false, values = {}, stuck = false, left = false, seen = { up: true } } = {}) => {
     const events = [];
     let up = running;
     const home = path.join(layout.root, "home");
@@ -264,8 +264,8 @@ describe("serviceCli.mjs: install, stop that sticks, uninstall (fake manager)", 
       ops: {
         running: () => up,
         waitRunning: async () => {
-          up = true;
-          return true;
+          up = seen.up;
+          return seen;
         },
         waitStopped: async () => {
           up = false;
@@ -296,6 +296,19 @@ describe("serviceCli.mjs: install, stop that sticks, uninstall (fake manager)", 
     await assert.rejects(cli.install(), /OpenBots \(pid 4242\) could not be stopped, so the service openbots is written but not turned on/);
     await assert.rejects(cli.through("restart"), /OpenBots \(pid 4242\) could not be stopped, so the service did not start another/);
     assert.deepEqual(manager.state.calls.filter((call) => /--user (restart|start|enable) /.test(call)), []);
+  });
+
+  it("a service whose OpenBots can't start on a full disk: the disk is said; any other reason as before", async () => {
+    for (const [seen, expected] of [
+      [{ up: false, disk: "the disk holding ~/s is full (no room left)" }, /^Error: the disk holding ~\/s is full \(no room left\), so OpenBots couldn't start\. Your chats are kept$/],
+      [{ up: false, disk: null }, /didn't come up (within 2 minutes|in time)\. See /],
+    ]) {
+      const layout = layoutFor();
+      const { cli } = cliFor(layout, fakeManager({ active: false }), { seen });
+      await assert.rejects(cli.install(), expected);
+      writeInstall(layout, { service: { kind: "systemd-user", name: "openbots", file: "/none" } });
+      for (const action of ["start", "restart"]) await assert.rejects(cli.through(action), expected, action);
+    }
   });
 
   it("`start` beside a server that stays refuses before the manager is asked", async () => {

@@ -1,7 +1,7 @@
 // The Bots' offline safety suite (scripts/verify-bots-offline.mjs): (ss): the server's own settings.
 // A check group: it runs when the suite imports it, in the suite's order, inside its try block. Only the suite imports it.
 import * as fs from "node:fs";
-import { paths, sandboxed, NO_SANDBOX, generated, realBuilt, write } from "../host.mjs";
+import { linkHome, paths, sandboxed, NO_SANDBOX, generated, realBuilt, write } from "../host.mjs";
 import { session, withAllow, allowOnce, check } from "../harness.mjs";
 import { say } from "../setup.mjs";
 
@@ -40,7 +40,8 @@ if (!sandboxed) {
   const open = JSON.parse(JSON.stringify(allowed));
   open.permissions.blockReadsOutsideWorkingDirectories = false;
   open.permissions.deny = open.permissions.deny.filter((rule) => !about(rule));
-  for (const key of ["denyRead", "denyWrite"]) open.sandbox.filesystem[key] = (open.sandbox.filesystem[key] ?? []).filter((entry) => !about(entry));
+  // The home is a link here: denied by itself, a Mac's shell can't follow it to the file at all.
+  for (const key of ["denyRead", "denyWrite"]) open.sandbox.filesystem[key] = (open.sandbox.filesystem[key] ?? []).filter((entry) => !about(entry) && entry !== linkHome);
   open.sandbox.filesystem.allowWrite = [...(open.sandbox.filesystem.allowWrite ?? []), fs.realpathSync(paths.t3Home)];
   open.sandbox.filesystem.allowRead = [...(open.sandbox.filesystem.allowRead ?? []), fs.realpathSync(paths.t3Home)];
   const changed = await landed("server-settings-control", open);

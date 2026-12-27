@@ -12,19 +12,19 @@
 // Every command (start, restart, status, stop) runs inside the namespace. Exit 2 (skip) where the
 // host has no unshare or refuses unprivileged user namespaces (Ubuntu's AppArmor, macOS).
 //   - with room: a fake turn answers;
-//   - stopped, the disk filled to its last 150 KB, then started: the server starts in what is left
-//     and its own writes fill the rest, so the launcher's new server session (`auth session issue`,
-//     it ended the old one on stop) meets a full disk. Then the server keeps running, and in 75 s
-//     the launcher's log says the disk is full exactly once (the words #158 gives), with no repeated
+//   - stopped, the disk filled to its last 40 KB, then started: the server can't start (it writes a
+//     database to own its folder), and `start` says the disk is full within a minute, with nothing left running;
+//   - with room again, started, and the disk filled the moment the server answers: the launcher's new
+//     server session (`auth session issue`, it ended the old one on stop) meets a full disk. Then the
+//     server keeps running, and in 75 s the launcher's log says the disk is full exactly once (the words #158 gives), with no repeated
 //     failure lines; `openbots status` says the disk is full;
-//   (Filled to the last byte, the server itself can't start: `database or disk is full`.)
 //   - the filler removed: the log says "has room again … session is back" without a restart, and
 //     a fake turn answers again.
 //
 //   node scripts/qa/full-disk-e2e.ts --t3-port 4751 --control-port 4752 --web-port 5151 [--keep]
 import "../lib/privateHome.mjs";
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -140,20 +140,44 @@ try {
   check("with room: a fake turn answers", (await turn("hello", 1)) === "completed");
   say(`server data folder: a ${Math.round(fs.statfsSync(t3Home).blocks * fs.statfsSync(t3Home).bsize / 1024 / 1024)} MB tmpfs, ${Math.round(free() / 1024 / 1024)} MB free`);
 
-  // Stopped, filled to its last 150 KB (so the server can still start), started again.
+  // Stopped, filled, started again: refused as a full disk, and soon.
   openbots("stop");
   running = false;
   const filler = path.join(t3Home, "filler.bin");
-  const fd = fs.openSync(filler, "w");
-  const LEAVE = 150 * 1024;
   const chunk = Buffer.alloc(1024 * 1024, 7);
-  for (let room = free() - LEAVE; room > 0; room = free() - LEAVE) fs.writeSync(fd, room < chunk.length ? chunk.subarray(0, room) : chunk);
-  fs.closeSync(fd);
-  say(`filled: ${Math.round(free() / 1024)} KB left`);
+  /** Fills the disk to its last `leave` bytes. */
+  const fill = (leave: number) => {
+    const fd = fs.openSync(filler, "a");
+    try {
+      for (let room = free() - leave; room > 0; room = free() - leave) fs.writeSync(fd, room < chunk.length ? chunk.subarray(0, room) : chunk);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOSPC") throw error; // the server took the last of it meanwhile
+    } finally {
+      fs.closeSync(fd);
+    }
+  };
+  const startArgs = ["start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!];
+  const answers = () => fetch(`${t3Url}/.well-known/t3/environment`).then((response) => response.ok, () => false);
+  fill(40 * 1024);
+  const refusedAt = Date.now();
+  const refused = tryOpenbots(...startArgs);
+  const refusedIn = Math.round((Date.now() - refusedAt) / 1000);
+  say(`start on the full disk: exit ${refused.status} after ${refusedIn} s: ${refused.text.trim().split("\n").slice(-2).join(" | ")}`);
+  check("a start on a full disk says so, within a minute, never that the server is unhealthy", refused.status !== 0 && refusedIn < 60 && /the disk holding .* is full .*, so OpenBots couldn't start; everything this start began is stopped\. Your chats are kept/.test(refused.text) && refused.text.includes("(DISK_FULL)") && !refused.text.includes("healthy"), refused.text.slice(-600));
+  check("and leaves nothing running", !(await answers()) && /not running/.test(tryOpenbots("status").text));
+
+  // Room again, started, and full the moment the server answers.
+  fs.rmSync(filler);
   const logBefore = logText().length;
-  const started = tryOpenbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
+  const starting = spawn(process.execPath, [...launcher, ...startArgs], { env, stdio: ["ignore", "pipe", "pipe"] });
   running = true;
-  say(`start on the nearly full disk: exit ${started.status}; ${started.text.trim().split("\n").filter((line) => /disk|full|DISK/.test(line)).slice(-2).join(" | ")}; ${Math.round(free() / 1024)} KB left`);
+  const started = { status: null as number | null, text: "" };
+  for (const stream of [starting.stdout, starting.stderr]) stream.on("data", (data) => (started.text += String(data)));
+  const ended = new Promise<number | null>((resolve) => starting.once("close", resolve));
+  for (const from = Date.now(); !(await answers()) && Date.now() - from < 120_000; ) await sleep(20);
+  fill(0);
+  started.status = await ended;
+  say(`filled as the server answered; its start: exit ${started.status}; ${started.text.trim().split("\n").filter((line) => /disk|full|DISK/.test(line)).slice(-2).join(" | ")}; ${Math.round(free() / 1024)} KB left`);
   let errno = "";
   try {
     fs.writeFileSync(path.join(t3Home, "probe"), Buffer.alloc(64 * 1024, 7));

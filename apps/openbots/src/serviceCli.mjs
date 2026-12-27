@@ -63,7 +63,7 @@ export function serviceNodeProblem({ electron = Boolean(process.versions.electro
 }
 
 /**
- * `ops` (from the launcher's CLI): `running()`, `waitRunning(ms)`, `waitStopped(ms)`,
+ * `ops` (from the launcher's CLI): `running()`, `waitRunning(ms)` (`{ up, disk }`: `disk` the full disk that keeps it down, else null), `waitStopped(ms)`,
  * `startDetached()`, `endLeftovers()` (dies when one stays), `stopDetached()` (`{ gone, pids }`, lifecycle.mjs stopUnlocked); `ask(question, yes)` for a sudo step. `lockFile`: the
  * crontab lock (per user by default).
  */
@@ -75,6 +75,9 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
     const service = readInstall(layout)?.service;
     return service && typeof service === "object" ? service : null;
   };
+  /** The service is on and OpenBots didn't come up: a full disk said as one. */
+  const notUp = ({ disk = null }, otherwise) =>
+    disk === null ? die(otherwise, "SERVICE_FAILED") : die(`${disk}, so OpenBots couldn't start. Your chats are kept`, "DISK_FULL");
   /** Stops a supervisor the manager doesn't run, before the manager starts one: never a second beside one that could not be stopped. */
   const stopBeforeStart = async (so) => {
     const { gone, pids } = await ops.stopDetached();
@@ -217,8 +220,8 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
         runSteps(planned.commands.activate, run);
       }
     }
-    const up = adopt && ops.running() ? true : await ops.waitRunning(120_000);
-    if (!up) die(`the service ${name} was installed but OpenBots didn't come up within 2 minutes. See ${logPath} (\`openbots logs --service\`)`, "SERVICE_FAILED");
+    const seen = adopt && ops.running() ? { up: true } : await ops.waitRunning(120_000);
+    if (!seen.up) notUp(seen, `the service ${name} was installed but OpenBots didn't come up within 2 minutes. See ${logPath} (\`openbots logs --service\`)`);
     say(`service ${name} installed (${kind}): ${serviceWords(kind)}`);
     return { changed: true, kind, name, linger: linger.problems };
   }
@@ -345,8 +348,8 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
     // `kickstart -k` needs a loaded job: one that isn't loaded is bootstrapped.
     const steps = action === "restart" && recorded.kind === "launchd" && !managerActive(recorded, { run, uid }) ? commands.start : commands[action];
     runSteps(steps, run);
-    const settled = action === "stop" ? await ops.waitStopped(60_000) : await ops.waitRunning(120_000);
-    if (!settled) die(`\`${steps.map(([command, args]) => [command, ...args].join(" ")).join("; ")}\` ran, but OpenBots didn't ${action === "stop" ? "stop" : "come up"} in time. See ${logPath}`, "SERVICE_FAILED");
+    const settled = action === "stop" ? { up: await ops.waitStopped(60_000) } : await ops.waitRunning(120_000);
+    if (!settled.up) notUp(settled, `\`${steps.map(([command, args]) => [command, ...args].join(" ")).join("; ")}\` ran, but OpenBots didn't ${action === "stop" ? "stop" : "come up"} in time. See ${logPath}`);
     if (action === "stop" && ops.running()) await ops.stopDetached();
     return true;
   }

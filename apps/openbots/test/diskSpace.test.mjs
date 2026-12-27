@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { diskFullText, diskProblem, LOW_DISK_BYTES, roomWords } from "../src/diskSpace.mjs";
+import { diskFullText, diskProblem, LOW_DISK_BYTES, roomWords, startDiskProblem } from "../src/diskSpace.mjs";
 
 /** The tail of what the server's `auth session issue` wrote on a full disk (a 12 MB tmpfs). */
 const SERVER_OUTPUT = `{
@@ -36,6 +36,16 @@ describe("a full disk under the state folder", () => {
     assert.equal(diskProblem("/s", { statfs: () => { throw new Error("ENOENT"); } }), null);
     assert.equal(diskProblem("/s", { shown: "~/s", statfs: statfsWith(5 * 1024 * 1024) }).text, "the disk holding ~/s is almost full (5 MB left)");
     assert.equal(diskProblem("/s", { shown: "~/s", statfs: statfsWith(0) }).text, "the disk holding ~/s is full (no room left)");
+  });
+
+  it("a start that failed: the disk when the server's log says so or nothing fits, never for a server that failed with room", () => {
+    const log = "ServerOwnershipError: Could not acquire server ownership of /s.\n  [cause]: Error: database or disk is full";
+    const text = (free, serverLog) => startDiskProblem("/s", serverLog, { shown: "~/s", statfs: statfsWith(free) })?.text ?? null;
+    assert.equal(text(80 * 1024, log), "the disk holding ~/s is full (under 1 MB left)");
+    assert.equal(text(5 * 1024 * 1024, log), "the disk holding ~/s is full (5 MB left)", "some room came back since");
+    assert.equal(text(0, ""), "the disk holding ~/s is full (no room left)", "its log may be on that disk too");
+    assert.equal(text(5 * 1024 * 1024, "Error: boom"), null);
+    assert.equal(startDiskProblem("/s", "", { statfs: () => { throw new Error("ENOSYS"); } }), null);
   });
 
   it("says room plainly", () => {

@@ -1120,10 +1120,11 @@ home (`hostFreeEnv`), and is in the suite (`--only full-disk`, `--only upload-re
   unprivileged user and mount namespace (`unshare -Urm`) and mounts a 160 MB tmpfs over the stack's
   server data folder, so a filled one gives the kernel's own ENOSPC and `statfs` 0 blocks free, as a
   real full disk does, to the server's SQLite, the server's CLI and the launcher's free-space probe.
-  Stopped, filled to its last 150 KB and started again, the server starts and fills the rest, so the
-  launcher's new server session meets the full disk: the log says so once, `status` says the disk is
-  full, and after the filler goes the log says the session is back with no restart. (Filled to the
-  last byte the server can't start at all.) It skips (exit 2) where unprivileged user namespaces are
+  Stopped, filled to its last 40 KB and started again, `start` says the disk is full within a minute
+  (the server can't start: it writes a database to own its folder). With room, started again and
+  filled the moment the server answers, the launcher's new server session meets the full disk: the
+  log says so once, `status` says the disk is full, and after the filler goes the log says the
+  session is back with no restart. It skips (exit 2) where unprivileged user namespaces are
   refused (Ubuntu 24.04's AppArmor default, macOS). A quota'd loop file needs root (`losetup`).
 - `upload-restart-e2e.ts` (PR #180): `openbots restart` while a file's upload is part way over the
   wire. Chrome runs through a loopback proxy of the script (`--proxy-port`) that sends the CSV's body

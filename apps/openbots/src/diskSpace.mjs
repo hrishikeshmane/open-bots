@@ -22,6 +22,15 @@ export function freeBytes(dir, { statfs = fs.statfsSync } = {}) {
   }
 }
 
+/** Below this, a server that ended while it started ended for want of room, whatever its log could still take down (the log is often on that disk too). */
+const NO_ROOM_BYTES = 1024 * 1024;
+
+/** Why a server that didn't start didn't, when it was the disk (diskProblem's `{ bytes, text }`), else null. `serverLog`: what it logged since this start. */
+export function startDiskProblem(dir, serverLog, { shown = dir, statfs } = {}) {
+  const bytes = freeBytes(dir, { statfs });
+  return diskFullText(serverLog) || (bytes !== null && bytes < NO_ROOM_BYTES) ? diskProblem(dir, { shown, failed: true, statfs }) : null;
+}
+
 /** "12 MB", "0 bytes": room as a person reads it. */
 export function roomWords(bytes) {
   if (bytes < 1024 * 1024) return bytes <= 0 ? "no room" : "under 1 MB";
