@@ -163,20 +163,36 @@ export function removeState(dir, { maxRetries = 5, retryDelay = 200, rm = fs.rmS
 export const TOOL_CACHES = Object.freeze(["node-compile-cache"]);
 
 /**
+ * The processes that still name `dir` after up to `ms`: what was only on its way out when the script
+ * exited (a preview server, a browser's helper) gets that long to go. `holders` is for tests.
+ */
+export async function holdersStaying(dir, { ms = 10_000, every = 250, holders = holdersOf } = {}) {
+  const until = Date.now() + ms;
+  for (;;) {
+    const found = holders(dir);
+    if (found.length === 0 || Date.now() >= until) return found;
+    await new Promise((resolve) => setTimeout(resolve, every));
+  }
+}
+
+/**
  * What a script left once it exited and its stack was stopped (e2e-all.mjs): every script removes
  * the scratch it made with removeState, so anything in its own temp dir is a leftover, and so is a
  * folder elsewhere that removeState said it could not remove (its `state left:` lines in the
- * script's log). `{ count, names, holders, said }`, or null when there is none.
+ * script's log). So is a process that still names the temp dir, with its files or without: a sandbox
+ * helper whose parent was stopped while it started waits for good, and the removal doesn't end it.
+ * `staying`: what holdersStaying found. `{ count, names, holders, said }`, or null when there is none.
  */
-export function scratchLeftOf(scriptTmp, logText, { holders = holdersOf } = {}) {
+export function scratchLeftOf(scriptTmp, logText, staying) {
   const left = leftUnder(scriptTmp, 8, { skipTop: TOOL_CACHES });
   const said = String(logText).split("\n").filter((line) => line.startsWith(LEFT_PREFIX)).map((line) => line.slice(0, 400));
-  if (left.count === 0 && said.length === 0) return null;
-  return { count: left.count, names: left.names, holders: left.count === 0 ? [] : holders(scriptTmp).map((holder) => `pid ${holder.pid} [${holder.how}] ${holder.command}`), said };
+  if (left.count === 0 && said.length === 0 && staying.length === 0) return null;
+  return { count: left.count, names: left.names, holders: staying.map((holder) => `pid ${holder.pid} [${holder.how}] ${holder.command}`), said };
 }
 
 /** The suite's line for it: `LEFT    handoffs-e2e.ts   2 entries in its temp folder (a/, a/b); named by pid 12 [cwd] node …`. */
 export function suiteLeftLine(script, left) {
-  const inTmp = left.count === 0 ? null : `${left.count} ${left.count === 1 ? "entry" : "entries"} in its temp folder (${left.names.join(", ")}${left.count > left.names.length ? ", …" : ""}); ${left.holders.length > 0 ? `named by ${left.holders.join("; ")}` : "no process names it"}`;
+  const noFile = left.holders.length === 0 ? null : `nothing in its temp folder, but still running and naming it: ${left.holders.join("; ")}`;
+  const inTmp = left.count === 0 ? noFile : `${left.count} ${left.count === 1 ? "entry" : "entries"} in its temp folder (${left.names.join(", ")}${left.count > left.names.length ? ", …" : ""}); ${left.holders.length > 0 ? `named by ${left.holders.join("; ")}` : "no process names it"}`;
   return `${"LEFT".padEnd(7)} ${script.padEnd(32)} ${[inTmp, ...left.said].filter(Boolean).join(" ;; ")}`;
 }

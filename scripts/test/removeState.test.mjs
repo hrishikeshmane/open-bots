@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { LEFT_PREFIX, holdersOf, leftLine, leftUnder, removeState, scratchLeftOf, suiteLeftLine } from "../qa/removeState.mjs";
+import { LEFT_PREFIX, holdersOf, holdersStaying, leftLine, leftUnder, removeState, scratchLeftOf, suiteLeftLine } from "../qa/removeState.mjs";
 
 const scratch = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "remove-state-test-")));
 
@@ -119,7 +119,7 @@ test("names a process by its environment, and never this one", { skip: process.p
 
 test("the suite: an empty temp folder and a log with no line is nothing left", () => {
   const dir = scratch();
-  assert.equal(scratchLeftOf(dir, "ok   1: it works\n{\"checks\":1,\"failed\":0}\n"), null);
+  assert.equal(scratchLeftOf(dir, "ok   1: it works\n{\"checks\":1,\"failed\":0}\n", []), null);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -128,12 +128,12 @@ test("the suite: what is in a script's temp folder, and its own state-left lines
   fs.mkdirSync(path.join(dir, "handoffs-e2e-state-x"));
   fs.writeFileSync(path.join(dir, "handoffs-e2e-state-x", "server.log"), "x");
   const log = `ok   1\n${LEFT_PREFIX} /elsewhere/s: 1 entry (a); no process of this machine names it (ENOTEMPTY)\n`;
-  const left = scratchLeftOf(dir, log, { holders: () => [{ pid: 12, how: "cwd", command: "node x" }] });
+  const left = scratchLeftOf(dir, log, [{ pid: 12, how: "cwd", command: "node x" }]);
   assert.deepEqual(left, { count: 2, names: ["handoffs-e2e-state-x/", "handoffs-e2e-state-x/server.log"], holders: ["pid 12 [cwd] node x"], said: [`${LEFT_PREFIX} /elsewhere/s: 1 entry (a); no process of this machine names it (ENOTEMPTY)`] });
   assert.equal(suiteLeftLine("handoffs-e2e.ts", left), `LEFT    ${"handoffs-e2e.ts".padEnd(32)} 2 entries in its temp folder (handoffs-e2e-state-x/, handoffs-e2e-state-x/server.log); named by pid 12 [cwd] node x ;; ${LEFT_PREFIX} /elsewhere/s: 1 entry (a); no process of this machine names it (ENOTEMPTY)`);
   // Only its line: nothing in the temp folder.
   const empty = scratch();
-  const onlySaid = scratchLeftOf(empty, log);
+  const onlySaid = scratchLeftOf(empty, log, []);
   assert.equal(onlySaid.count, 0);
   assert.match(suiteLeftLine("x-e2e.ts", onlySaid), /^LEFT {4}x-e2e\.ts +state left: \/elsewhere\/s/);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -144,8 +144,33 @@ test("the suite: npm's compile cache in a script's temp folder is not its scratc
   const dir = scratch();
   fs.mkdirSync(path.join(dir, "node-compile-cache", "v26"), { recursive: true });
   fs.writeFileSync(path.join(dir, "node-compile-cache", "v26", "a"), "x");
-  assert.equal(scratchLeftOf(dir, ""), null);
+  assert.equal(scratchLeftOf(dir, "", []), null);
   fs.writeFileSync(path.join(dir, "state.json"), "{}");
-  assert.deepEqual(scratchLeftOf(dir, "", { holders: () => [] })?.names, ["state.json"]);
+  assert.deepEqual(scratchLeftOf(dir, "", [])?.names, ["state.json"]);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("the suite: a process that outlives its script is named, though every file of it is gone", { skip: process.platform !== "linux" && "reads /proc" }, async () => {
+  const dir = scratch();
+  // As a sandbox helper is left: nothing of it in the folder, only its command line names it.
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", path.join(dir, "tools", "bin", "bwrap")], { stdio: "ignore" });
+  try {
+    await new Promise((resolve) => child.once("spawn", resolve));
+    for (const started = Date.now(); !holdersOf(dir).some((holder) => holder.pid === child.pid) && Date.now() - started < 10_000; ) await new Promise((resolve) => setTimeout(resolve, 5));
+    const left = scratchLeftOf(dir, "", await holdersStaying(dir, { ms: 300, every: 50 }));
+    assert.equal(left?.count, 0);
+    assert.match(suiteLeftLine("pickup-hold-e2e.ts", left), new RegExp(`^LEFT {4}pickup-hold-e2e\\.ts +nothing in its temp folder, but still running and naming it: pid ${child.pid} \\[command\\] `));
+  } finally {
+    child.kill();
+    await new Promise((resolve) => (child.exitCode !== null || child.signalCode !== null ? resolve() : child.once("exit", resolve)));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the suite: a process on its way out when the script exits is waited for, and is nothing left", async () => {
+  let looks = 0;
+  const going = () => (++looks < 3 ? [{ pid: 12, how: "command", command: "chrome" }] : []);
+  assert.deepEqual(await holdersStaying("/x", { ms: 5_000, every: 1, holders: going }), []);
+  assert.equal(looks, 3);
+  assert.equal(scratchLeftOf("/no-such-folder", "", []), null);
 });
