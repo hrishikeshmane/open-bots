@@ -14,7 +14,8 @@
 //   - with room: a fake turn answers;
 //   - stopped, the disk filled to its last 40 KB, then started: the server can't start (it writes a
 //     database to own its folder), and `start` says the disk is full within a minute, with nothing left running;
-//   - with room again, started, and the disk filled the moment the server answers: the launcher's new
+//   - with room again, started, and the disk filled once the server answers, before the launcher (held
+//     meanwhile) has asked it for anything: the launcher's new
 //     server session (`auth session issue`, it ended the old one on stop) meets a full disk. Then the
 //     server keeps running, and in 75 s the launcher's log says the disk is full exactly once (the words #158 gives), with no repeated
 //     failure lines; `openbots status` says the disk is full;
@@ -35,6 +36,7 @@ import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/pla
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { ownFolder, ownProcess, signalEach } from "../lib/ownProcesses.mjs";
 import { hostFreeEnv } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
 
@@ -72,7 +74,8 @@ if (values.inside === undefined) {
   process.exit(child.status ?? 1);
 }
 
-const scratch = values.inside;
+// In the folder made outside, which goes with it: one of this process's own, so its launcher can be known by it.
+const scratch = ownFolder(path.join(values.inside, "s-"));
 const t3Home = path.join(scratch, "t3home");
 fs.mkdirSync(t3Home, { recursive: true, mode: 0o700 });
 execFileSync("mount", ["-t", "tmpfs", "-o", "size=160m,mode=0700", "tmpfs", t3Home]);
@@ -166,7 +169,8 @@ try {
   check("a start on a full disk says so, within a minute, never that the server is unhealthy", refused.status !== 0 && refusedIn < 60 && /the disk holding .* is full .*, so OpenBots couldn't start; everything this start began is stopped\. Your chats are kept/.test(refused.text) && refused.text.includes("(DISK_FULL)") && !refused.text.includes("healthy"), refused.text.slice(-600));
   check("and leaves nothing running", !(await answers()) && /not running/.test(tryOpenbots("status").text));
 
-  // Room again, started, and full the moment the server answers.
+  // Room again, started, and full once the server answers. The launcher is held from the server's start until then:
+  // left running, a fast computer's has its session before the disk is full.
   fs.rmSync(filler);
   const logBefore = logText().length;
   const starting = spawn(process.execPath, [...launcher, ...startArgs], { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -174,8 +178,28 @@ try {
   const started = { status: null as number | null, text: "" };
   for (const stream of [starting.stdout, starting.stderr]) stream.on("data", (data) => (started.text += String(data)));
   const ended = new Promise<number | null>((resolve) => starting.once("close", resolve));
-  for (const from = Date.now(); !(await answers()) && Date.now() - from < 120_000; ) await sleep(20);
-  fill(0);
+  const supervisor = await (async () => {
+    for (const from = Date.now(); Date.now() - from < 120_000; await sleep(20)) {
+      try {
+        const now = JSON.parse(fs.readFileSync(path.join(scratch, "run", "state.json"), "utf8")) as { supervisorPid?: number; t3Pid?: number | null };
+        const seen = now.t3Pid ? ownProcess(scratch, now.supervisorPid) : null;
+        if (seen !== null) return seen;
+      } catch {
+        // not written yet
+      }
+    }
+    throw new Error("the second start began no server in 2 minutes");
+  })();
+  let early = true;
+  try {
+    if (signalEach([supervisor], "SIGSTOP").length === 0) throw new Error("the launcher was gone before it could be held");
+    early = await answers();
+    for (const from = Date.now(); !(await answers()) && Date.now() - from < 120_000; ) await sleep(20);
+    fill(0);
+  } finally {
+    signalEach([supervisor], "SIGCONT");
+  }
+  check("the launcher is held before the server answers", !early);
   started.status = await ended;
   say(`filled as the server answered; its start: exit ${started.status}; ${started.text.trim().split("\n").filter((line) => /disk|full|DISK/.test(line)).slice(-2).join(" | ")}; ${Math.round(free() / 1024)} KB left`);
   let errno = "";
