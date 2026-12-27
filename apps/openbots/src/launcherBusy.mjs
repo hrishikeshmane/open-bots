@@ -17,7 +17,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * What this install's supervisor says about the launcher API on `port`: `busy` (it holds the port),
- * `starting` (it runs, nobody listens there and it hasn't said how its API's start went), `failed`
+ * `starting` (it runs, nobody was seen listening there and it hasn't said how its API's start went), `failed`
  * (it said it couldn't start it), `taken` (another program holds the port), `silent` (it runs; more
  * can't be told, or `port` isn't the one it was started with: a dev sidecar), or null: none runs.
  */
@@ -39,7 +39,7 @@ export function launcherState(layout, port, { check = checkListener } = {}) {
   const said = read(path.join(layout.runDir, "state.json"));
   const control = said?.supervisorPid === pid ? said.listeners?.control : undefined;
   if (control?.ok === false) return "failed";
-  return listener.supported && listener.listening === false && control === undefined ? "starting" : "silent";
+  return listener.supported && control === undefined ? "starting" : "silent";
 }
 
 /** Whether `state` is worth waiting for. */

@@ -11,7 +11,7 @@ import * as net from "node:net";
 import * as path from "node:path";
 
 import { aliasedEnv } from "./env.mjs";
-import { loopbackListeners, netstatListeners, processesHolding, processInfo } from "./listener.mjs";
+import { loopbackListeners, macListeners, processesHolding, processInfo } from "./listener.mjs";
 
 export const DEFAULT_PORTS = Object.freeze({ t3: 4773, web: 5174, control: 4779 });
 // `env`: the variable a person sets (OPEN_BOTS_SERVER_PORT's older name, OPEN_BOTS_T3_PORT, works too: env.mjs ENV_ALIASES).
@@ -133,15 +133,17 @@ const PORT_CODES = new Set(["EADDRINUSE", "EACCES"]);
  * Why 127.0.0.1:`port` can't be listened on now ("EADDRINUSE", "EACCES"…), or null when it can.
  * Binds the way the server, the web app and the launcher API do (127.0.0.1), then lets go: a
  * program listening on 0.0.0.0 or [::] holds the port as well. macOS lets 127.0.0.1 bind beside
- * such a program, so there netstat says whether anything listens there (never a probe on every
- * address, which could raise the firewall's prompt).
+ * such a program of the same user's, so there the listener table says whether anything listens there
+ * (never a probe on every address, which could raise the firewall's prompt). Null means only that this
+ * bind worked and no such program was seen: a table that shows this user's programs alone
+ * (listener.mjs macSockets), or none, proves nothing about another's, whose port the bind itself is refused.
  */
-export function portBindError(port, host = "127.0.0.1", { platform = process.platform, listeners = netstatListeners } = {}) {
+export function portBindError(port, host = "127.0.0.1", { platform = process.platform, listeners = macListeners } = {}) {
   return new Promise((resolve) => {
     const probe = net.createServer();
     probe.once("error", (error) => resolve(error?.code ?? "EUNKNOWN"));
     probe.listen({ port, host, exclusive: true }, () =>
-      probe.close(() => resolve(platform === "darwin" && (listeners(port, { v6Loopback: host === "::1" }) ?? []).length > 0 ? "EADDRINUSE" : null)),
+      probe.close(() => resolve(platform === "darwin" && (listeners(port, { v6Loopback: host === "::1" }).listeners ?? []).length > 0 ? "EADDRINUSE" : null)),
     );
   });
 }
@@ -163,12 +165,13 @@ function describeProcess(pid, { procRoot, platform }) {
 
 /**
  * Who holds 127.0.0.1:`port`, for a message ("pid 4242, python3"), from Linux's /proc or macOS's
- * netstat: this user's processes only. "a program of another user" when no listener is this
- * user's; null when it can't tell (no listener table, or nothing listens any more).
+ * table: this user's processes only. "a program of another user" when no listener is this
+ * user's; null when it can't tell (no listener table, one that shows this user's programs alone, or
+ * nothing listens any more).
  */
-export function portHolder(port, { procRoot = "/proc", uid = process.getuid?.() ?? null, platform = process.platform } = {}) {
+export function portHolder(port, { procRoot = "/proc", uid = process.getuid?.() ?? null, platform = process.platform, mac = macListeners } = {}) {
   if (platform === "darwin") {
-    const listeners = netstatListeners(port, { v6Loopback: true });
+    const { listeners } = mac(port, { v6Loopback: true });
     if (listeners === null || listeners.length === 0) return null;
     const own = listeners.find((listener) => uid !== null && listener.uid === uid);
     if (own === undefined) return uid !== null && listeners.every((listener) => listener.uid !== null) ? "a program of another user" : null;
@@ -268,6 +271,8 @@ export function busyPortsMessage(busy, { during = false, stopped = "everything t
   if (inUse.length === 1) parts.push(`Port ${what(inUse[0])} ${during ? "was taken by another program while OpenBots started" : "is in use by another program"}.`);
   if (inUse.length > 1) parts.push(`Ports ${and(inUse.map(what))} ${during ? "were taken by other programs while OpenBots started" : "are in use by other programs"}.`);
   for (const entry of busy.filter((each) => each.code !== "EADDRINUSE")) parts.push(`Port ${what(entry)} can't be opened here (${entry.code}).`);
+  // Looked for and not found: never as if nobody held it.
+  if (inUse.some((entry) => entry.holder === null)) parts.push("OpenBots couldn't see which program: it may be another account's, or closed by now.");
   if (during) parts.push(`${stopped[0].toUpperCase()}${stopped.slice(1)}.`);
   parts.push(`Pick free ports with ${PORT_CHOICES}.`);
   return parts.join(" ");
