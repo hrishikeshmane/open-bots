@@ -45,8 +45,9 @@ scan and the commit it ran on (`Private-Word-Scan: passed on <sha>`). `--dry-run
 but tag.
 
 Pushing the tag starts the `release` workflow, which builds every file and attaches them to a
-**draft** release (about 25 minutes). Read the draft, download a file or two and try them, then
-publish it:
+**draft** release (about 25 minutes). The draft is there before the app was opened on macOS 27, and its
+title says how that went ([The draft's title](#the-drafts-title)): wait until the warning there is gone.
+Read the draft, download a file or two and try them, then publish it:
 
 ```sh
 gh release edit v<version> --draft=false
@@ -84,10 +85,11 @@ deliberate act instead of an accident.
 | --- | --- | --- |
 | `package` | `ubuntu-24.04` | On a tag, checks the tag. Lints `install.sh` (shellcheck, dash). `npm run setup`, `npm run pack -- --build`, then `package-e2e.mjs --only sums,installer,update` on the packed file (`sums` proves the package carries every launcher source file, every kit, every avatar animation and `NOTICES.md`; the server stage they need proves the launcher's browser driver pin is the version the pinned server ships). Uploads the package. |
 | `desktop` (three) | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm` | The desktop app for its own architecture, around the package the first job built: unit tests, `scripts/dist.mjs --tarball`, then `scripts/launchCheck.mjs` on the shipped files (the app from the `.dmg`; the AppImage, then the `.deb` installed with apt). |
-| `mac-newest` | `xcode-27` (macOS 27) | Opens the `.dmg` the `desktop` job built, on the newest macOS GitHub has. A failure stops the release. If no machine takes the job, GitHub cancels it after about 15 minutes: the draft is still made, its title says "NOT opened on macOS 27", and re-running the job mends the title. |
+| `mac-newest` | `xcode-27` (macOS 27) | Opens the `.dmg` the `desktop` job built, on the newest macOS GitHub has. Reads the repo only, since it runs the built app. The draft doesn't wait for it. |
 | `assemble` | `ubuntu-24.04` | Gathers everything, checks the set against `expectedAssets`, writes `SHA256SUMS` and the notes. The run's summary lists each file with its size and sha256. |
 | `package-more` | `ubuntu-24.04` | Dry runs only, never a tag. The package's stages the first job leaves out: the launcher's suite against the packed launcher, `lifecycle`, `setup`, `run`, `uninstall`, and `cron` for real on the runner's own crontab. |
-| `release` | `ubuntu-24.04` | A `v*` tag only. Attaches the checked files to a draft release. The only job with `contents: write`. |
+| `release` | `ubuntu-24.04` | A `v*` tag only. Attaches the checked files to a draft release, titled "NOT opened on macOS 27". May write (`contents: write`). |
+| `title` | `ubuntu-24.04` | A `v*` tag only, once `mac-newest` has ended in any way. Changes the draft's title ([below](#the-drafts-title)), nothing else of it, and only a draft that is this run's. The other job that may write. |
 
 Triggers: a `v*` tag (the release), a pull request that touches the release path (a dry run: the
 same files, kept on the workflow run for 90 days, no release), a manual run
@@ -96,8 +98,26 @@ same files, kept on the workflow run for 90 days, no release), a manual run
 week.
 
 Every action is pinned to a full commit, with its version in a comment, in every workflow
-(`scripts/test/ci-permissions.test.mjs`). The workflow's token is read-only except in `release`.
+(`scripts/test/ci-permissions.test.mjs`). The workflow's token is read-only except in `release` and `title`.
 Signing secrets reach a tag or manual run only, never a pull request or the weekly run.
+
+### The draft's title
+
+macOS 27 broke the app once while macOS 15 opened it (#603), so the `.dmg` is opened on both. A machine
+with macOS 27 may never come: GitHub cancelled jobs of ours that no machine took after 15 to 18 minutes,
+but one for a label it has no image for still waited after an hour. So the draft is made first, and the
+title says what is known (`scripts/release/title.mjs`):
+
+| The macOS 27 check | The draft's title | What to do |
+| --- | --- | --- |
+| Still waiting or running | `OpenBots <version> (NOT opened on macOS 27)` | Wait, or see the next line. |
+| Cancelled, or no machine took it | The same | Re-run the job "Open the app on macOS 27" (the title follows), or open the app on such a Mac yourself. |
+| Passed | `OpenBots <version>` | Publish when the rest is read. |
+| Failed, or hung | `OpenBots <version> (macOS 27 check FAILED, do not publish)`, and the run is red | Fix it and cut a new version. |
+
+If you opened the app yourself, take the warning off before you publish: `gh release edit v<version>
+--title "OpenBots <version>"`. The title changes by itself only while the release is a draft, its tag
+points at the run's commit and its `SHA256SUMS` is the one the run made.
 
 ## The installer
 
@@ -246,7 +266,9 @@ the signature it made (`codesign -dv`). The notes `assets.mjs` writes and the gu
 - `node scripts/qa/package-e2e.mjs --only installer,update`: `install.sh` and `openbots update`
   against a local copy of the release site ([Testing and QA](qa.md)).
 - `node --test scripts/test/release.test.mjs`: the file list, the tag record, the workflow's
-  rules (pinned actions, one writing job, a draft, secrets kept from pull requests and the weekly run).
+  rules (pinned actions, the two writing jobs, a draft, secrets kept from pull requests and the weekly run).
+- `node --test scripts/test/release-title.test.mjs`: the draft's title for each way the macOS 27 check
+  can end, against a stand-in for GitHub's API.
 - `cd apps/desktop && npm test`: the build config, the AppImage's runtime and menu entry, the
   bundled server.
 - The `release` workflow's dry run on your pull request: the only place the macOS and arm64

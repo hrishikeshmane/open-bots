@@ -50,7 +50,7 @@ export async function waitForHealth(cli, pid, timeoutMs = 120_000) {
 }
 
 export const START_TIMEOUT_MS = 120_000;
-/** Looks in a row that can't tell who holds the server's port before a start gives up: one can fail on a busy computer. */
+/** Looks in a row that can't tell who holds the server's port before a start gives up: one can be ended before it answers. */
 const UNTOLD_LOOKS = 4;
 
 /** Whether to go on waiting for this install's server: `timeoutMs`, longer while its database is copied or changed (chatsWords.mjs startWait). */

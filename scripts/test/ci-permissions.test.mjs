@@ -12,9 +12,9 @@ const WORKFLOWS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const files = fs.readdirSync(WORKFLOWS).filter((name) => /\.ya?ml$/u.test(name));
 const read = (name) => fs.readFileSync(path.join(WORKFLOWS, name), "utf8");
 
-// The two jobs that write: one attaches the built files to a draft release, on a pushed tag only;
-// the other keeps the canary's one issue, and never runs upstream's code (canary-issue.test.mjs).
-const JOB_PERMISSIONS = { "release.yml": { release: ["contents: write"] }, "t3-canary.yml": { notice: ["contents: read", "issues: write"] } };
+// The jobs that write: one attaches the built files to a draft release and one changes that draft's title,
+// both on a pushed tag only, and neither runs the built app; the third keeps the canary's one issue, and never runs upstream's code (canary-issue.test.mjs).
+const JOB_PERMISSIONS = { "release.yml": { release: ["contents: write"], title: ["contents: write"] }, "t3-canary.yml": { notice: ["contents: read", "issues: write"] } };
 
 /** Each job's own `permissions:` block, as trimmed lines, keyed by job id. */
 const jobPermissions = (text) => {
