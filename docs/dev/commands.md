@@ -84,7 +84,7 @@ Each `check-*.mjs` also runs alone (`node scripts/check-layers.mjs`) and exits 1
 | `always-on.yml` | a pull request touching the service's files; weekly | the always-on service under a real systemd, and the desktop app's Linux builds |
 | `ubuntu-stock.yml` | a pull request touching the sandbox's files; weekly | `openbots setup` on a stock Ubuntu 24.04, its AppArmor step run as printed, and the undo ([Sandbox](sandbox.md)) |
 | `windows-wsl.yml` | a pull request touching the launcher or installer; pushes to `main` touching WSL's files | install and a fake turn inside WSL 2 on GitHub's Windows runner |
-| `t3-canary.yml` | daily; Mondays | daily, our typecheck and tests against T3's `main` (no pin change); Mondays, `npm run t3:bump` to the newest nightly tag end to end ([Bumping T3](t3-bump.md)) |
+| `t3-canary.yml` | daily; Mondays | daily, our typecheck and tests against T3's `main` (no pin change); Mondays, `npm run t3:bump` to the newest nightly tag end to end ([Bumping T3](t3-bump.md)). While it is red on `main` there is one open issue, "The server canary is red" |
 
 No workflow runs these:
 
