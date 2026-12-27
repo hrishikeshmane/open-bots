@@ -12,7 +12,9 @@ prints against a fresh `preview:web` (`scripts/qa/codex-bots-stub-e2e.ts`: the a
 `scripts/qa/codex-honesty-e2e.ts`: a Codex turn's tokens in the details pane and the model card; both
 on a stub model, private ports), and commit what it prints. CI's canary
 (`.github/workflows/t3-canary.yml`) runs our typecheck and tests against T3 main daily and this
-bump to the newest nightly tag on Mondays; neither moves the pin. The bump stages the
+bump to the newest nightly tag on Mondays; neither moves the pin. While it is red, `scripts/canary-issue.mjs`
+keeps one open issue, "The server canary is red", with the first error: a comment when that line
+changes, closed when a run passes. The bump stages the
 `vendor/t3code` gitlink (lockstep and setup read the index) and runs the launcher's suite too
 (`t3Tools.test.mjs`).
 
