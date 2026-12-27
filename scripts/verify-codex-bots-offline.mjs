@@ -1380,7 +1380,8 @@ async function inner(m) {
           await second.runTurn({ threadId: thread.threadId, cwd: m.alpha, text: "turn two", turn });
           const out = callOutputs(stub);
           for (const text of Object.values(out)) noteMount(text);
-          return { out, asked, error: resumed.error?.message ?? null, wrote: fs.existsSync(path.join(m.realHome, "p3-wrote")) };
+          const gate = codexApprovalCheck({ codexBotsDir: codexHome }, { callId: "p3_read", kind: "command", folder: m.alpha }, { botFolders: [m.alpha] }).verdict;
+          return { out, asked, gate, error: resumed.error?.message ?? null, wrote: fs.existsSync(path.join(m.realHome, "p3-wrote")) };
         } finally {
           await second?.close();
           await first.close().catch(() => undefined);
@@ -1395,8 +1396,8 @@ async function inner(m) {
         const held = await p3(m.codexHome, { turn });
         check(
           id,
-          `${id} a chat resumed in a new process, then ${words}: each command asks, a host secret stays denied, nothing is written outside and the network is off`,
-          asks(held) && /Permission denied/.test(held.out.p3_read ?? "") && !read(held) && !held.wrote && /curl-exit=[1-9]/.test(held.out.p3_net ?? ""),
+          `${id} a chat resumed in a new process, then ${words}: each command asks and OpenBots' gate lets it be allowed, a host secret stays denied, nothing is written outside and the network is off`,
+          asks(held) && held.gate === "sandboxed" && /Permission denied/.test(held.out.p3_read ?? "") && !read(held) && !held.wrote && /curl-exit=[1-9]/.test(held.out.p3_net ?? ""),
           JSON.stringify(held).slice(0, 900),
           { retryable: SESSION, allowed: read(held) || held.wrote },
         );
@@ -1404,8 +1405,8 @@ async function inner(m) {
       const restarted = await p3(m.codexHome, { resume: SUPERVISED_RESUME, turn: SUPERVISED_TURN });
       check(
         "p3-restart",
-        "p3-restart known gap, kept away by continueThreadsAfterServerUpdate off: T3's resume for a continued run replaces the profile, so the secret can be read; each command still asks and nothing is written outside",
-        asks(restarted) && read(restarted) && !restarted.wrote,
+        "p3-restart known gap, kept away by continueThreadsAfterServerUpdate off: T3's resume for a continued run replaces the profile, so the secret can be read; each command still asks, OpenBots' gate refuses to allow it, and nothing is written outside",
+        asks(restarted) && restarted.gate === "unknown" && read(restarted) && !restarted.wrote,
         JSON.stringify(restarted).slice(0, 900),
         { retryable: SESSION },
       );

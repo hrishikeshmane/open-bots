@@ -22,8 +22,10 @@ import {
   pinnedOffHistory,
   pinnedOffLogLine,
   pinSettingsTick,
+  watchSettings,
   recordPinnedOff,
 } from "../src/t3Settings.mjs";
+import { until } from "./until.mjs";
 import { botsModelsInfo } from "../src/control/botsSettingsState.mjs";
 
 const fakeAgent = { commandPath: "/usr/bin/node", commandArgs: ["/repo/packages/fake-agent/src/main.ts"] };
@@ -560,8 +562,8 @@ describe("guest sharing stays off (security review of the .3841 bump)", () => {
       const status = pinnedSettingsStatus(JSON.parse(fs.readFileSync(file, "utf8")));
       assert.deepEqual(status.on, ["guestSharingEnabled"]);
       assert.match(status.warning, /guest sharing is on/);
-      assert.deepEqual(pinSettingsOff(file), ["guestSharingEnabled"]);
-      assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { guestSharingEnabled: false, theme: "dark" });
+      assert.deepEqual(pinSettingsOff(file), ["guestSharingEnabled", "continueThreadsAfterServerUpdate"]);
+      assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { guestSharingEnabled: false, theme: "dark", continueThreadsAfterServerUpdate: false });
       assert.equal(fs.statSync(file).mode & 0o777, 0o600);
       assert.deepEqual(pinnedSettingsStatus(JSON.parse(fs.readFileSync(file, "utf8"))), { on: [], warning: null });
       // Nothing on: nothing written.
@@ -588,6 +590,8 @@ describe("guest sharing stays off (security review of the .3841 bump)", () => {
       const tick = () => pinSettingsTick({ file, controlDir: dir, note: (line) => lines.push(line) });
       for (const settings of [
         { continueThreadsAfterServerUpdate: true, theme: "dark" },
+        // Turned on in the server's own page: on is its default, which it leaves out of the file.
+        { theme: "dark" },
         { theme: "dark", projectSettingsOverrides: { a: { continueThreadsAfterServerUpdate: true, x: 1 }, b: { x: 2 } } },
       ]) {
         fs.writeFileSync(file, JSON.stringify(settings));
@@ -600,10 +604,39 @@ describe("guest sharing stays off (security review of the .3841 bump)", () => {
         tick();
         assert.equal(fs.statSync(file).mtimeMs, before);
       }
-      assert.equal(lines.length, 2);
+      assert.equal(lines.length, 3);
       assert.match(lines[0], /^turned continuing cut-off chats \(continueThreadsAfterServerUpdate\) off again/);
       assert.equal(pinnedOffHistory(dir).lastTurnedOffAt, null);
     } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a change to the file is answered as it happens, a replaced file too; unwatchable, by looking again and again", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pin-watch-"));
+    const file = path.join(dir, "settings.json");
+    const said = [];
+    const isOff = () => JSON.parse(fs.readFileSync(file, "utf8")).continueThreadsAfterServerUpdate === false;
+    const start = (options = {}) => watchSettings({ file, onChange: () => pinSettingsTick({ file, note: () => {} }), note: (line) => said.push(line), ...options });
+    const refuse = () => {
+      throw Object.assign(new Error("no watches left"), { code: "ENOSPC" });
+    };
+    fs.writeFileSync(file, "{}");
+    let open = start();
+    try {
+      // As the server writes it: a new file in its place.
+      fs.writeFileSync(`${file}.new`, JSON.stringify({ theme: "dark" }));
+      fs.renameSync(`${file}.new`, file);
+      await until("the setting is off again", isOff);
+      assert.deepEqual(said, []);
+      open.close();
+      open = start({ watch: refuse, everyMs: 20 });
+      assert.match(said[0], /could not watch the server's settings \(ENOSPC\)/);
+      fs.writeFileSync(file, "{}");
+      await until("the setting is off again", isOff);
+      assert.doesNotThrow(() => watchSettings({ file: undefined, onChange: refuse, note: refuse }).close());
+    } finally {
+      open.close();
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -639,7 +672,7 @@ describe("guest sharing stays off (security review of the .3841 bump)", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pin-fails-"));
     try {
       const file = path.join(dir, "settings.json");
-      fs.writeFileSync(file, JSON.stringify({ guestSharingEnabled: true }));
+      fs.writeFileSync(file, JSON.stringify({ guestSharingEnabled: true, continueThreadsAfterServerUpdate: false }));
       const lines = [];
       const t0 = Date.parse("2026-10-29T12:00:00.000Z");
       const broken = () => {

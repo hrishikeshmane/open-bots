@@ -56,7 +56,7 @@ import { runTailscale, tailscaleBin, tailscaleReadiness } from "./remote/tailsca
 import { turnOnInProcess } from "./remoteCli.mjs";
 import { readControlToken } from "./control/token.mjs";
 import { SERVER_ENV } from "./runtime.mjs";
-import { pinSettingsTick } from "./t3Settings.mjs";
+import { pinSettingsTick, watchSettings } from "./t3Settings.mjs";
 import { restartIntended } from "./restartIntent.mjs";
 import { newServerMark, SERVER_MARK_ENV } from "./stuckHelpers.mjs";
 import { checkedConnection, createServerGuard, guardedSession } from "./serverGuard.mjs";
@@ -146,6 +146,8 @@ function launch() {
     note(`refusing to start the server: its environment does not turn telemetry off (${missing.join(", ")})`);
     process.exit(1);
   }
+  // Before every start, the one after a crash too: the server continues cut-off chats as it starts.
+  pinSettings();
   // T3 prints an admin token and pairing URLs to this log: owner-only.
   const log = fs.openSync(config.logFile, "a", 0o600);
   fs.fchmodSync(log, 0o600);
@@ -294,12 +296,14 @@ const rotate = async () => {
 rotate();
 setInterval(rotate, ROTATE_EVERY_MS).unref();
 
-// T3's guest sharing stays off while we run (the start writes them off;
-// T3's own settings page can turn them back on): checked every minute, written back off at once.
+// T3's guest sharing and its continuing of cut-off chats stay off while we run (the start writes
+// them off; T3's own settings page can turn them back on): written back off as the file changes,
+// before each server start, and every minute for a change the watch missed.
 const PIN_SETTINGS_EVERY_MS = 60_000;
 // Readiness shows when (Diagnostics, Safety), how often (Home, from 3 in an hour) and a pin that fails (restart).
 const pinSettings = () => pinSettingsTick({ file: config.control?.paths?.t3SettingsFile, controlDir: config.control?.paths?.controlDir ?? null, note });
 setInterval(pinSettings, PIN_SETTINGS_EVERY_MS).unref();
+watchSettings({ file: config.control?.paths?.t3SettingsFile, onChange: pinSettings, note });
 
 // No credential goes to the server's port unless this install's server process holds it (serverGuard.mjs):
 // while it is down or restarting, another program could have taken the port.

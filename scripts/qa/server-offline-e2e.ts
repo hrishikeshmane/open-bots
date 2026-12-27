@@ -1,4 +1,5 @@
-// A started, idle OpenBots server makes no outbound request at all, with OpenBots open in a browser
+// A started, idle OpenBots server makes no outbound request but the lookup of this computer's own name
+// (which this run's hosts file answers), with OpenBots open in a browser
 // past the server's 5-minute provider refresh (QA v0.6 P1, privacy review M2 and L1;
 // docs/guide/safety.md "What leaves your computer"). OFFLINE: the whole run is inside a user, network
 // and mount namespace of its own (`unshare -Urnm`): only loopback, plus a dummy default route that

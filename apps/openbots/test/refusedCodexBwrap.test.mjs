@@ -206,7 +206,7 @@ describe("Codex Bots while Codex would run a refused bwrap", linux, () => {
     fs.mkdirSync(bot, { recursive: true });
     const patch = (dir) => `cd ${dir} && apply_patch <<'P'\n*** Begin Patch\n*** Add File: ${bot}/x.md\n+x\n*** End Patch\nP\n`;
     const call = (id, args) => ({ type: "response_item", payload: { type: "function_call", name: "exec_command", call_id: id, arguments: JSON.stringify(args) } });
-    fs.writeFileSync(path.join(sessions, "rollout-1.jsonl"), [{ type: "session_meta", payload: { cwd: bot } }, call("plain", { cmd: "ls" }), call("inside", { cmd: "ls", workdir: "notes" }), call("above", { cmd: "ls", workdir: "../.." }), call("patch", { cmd: patch(m.home) }), call("fair", { cmd: patch("notes") }), call("looks", { cmd: `${patch("/")}true\nP`, workdir: "../.." })].map((line) => `${JSON.stringify(line)}\n`).join(""));
+    fs.writeFileSync(path.join(sessions, "rollout-1.jsonl"), [{ type: "session_meta", payload: { cwd: bot } }, { type: "turn_context", payload: { permission_profile: { file_system: { entries: [{ access: "deny" }] } } } }, call("plain", { cmd: "ls" }), call("inside", { cmd: "ls", workdir: "notes" }), call("above", { cmd: "ls", workdir: "../.." }), call("patch", { cmd: patch(m.home) }), call("fair", { cmd: patch("notes") }), call("looks", { cmd: `${patch("/")}true\nP`, workdir: "../.." })].map((line) => `${JSON.stringify(line)}\n`).join(""));
     const asked = [];
     const verdict = (callId, kind = "command") => codexApprovalCheck(paths, { callId, kind, folder: bot }, { botFolders: [bot], hidesBwrap: (dir) => (asked.push(dir), dir === m.home) });
     assert.equal(verdict("plain").verdict, "sandboxed");

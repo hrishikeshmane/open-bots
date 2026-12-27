@@ -358,7 +358,7 @@ account's public SSH signing keys. It tells GitHub your IP address and the name.
 for 5 minutes.
 
 OpenBots has no telemetry. A started OpenBots sends nothing by itself except the app catalog
-(above) and the provider checks below: the launcher starts the chat server with its usage telemetry, its built-in trace exporter,
+(above), the lookup of this computer's own name and the provider checks (both below): the launcher starts the chat server with its usage telemetry, its built-in trace exporter,
 OpenTelemetry export and its provider update checks (a model list from GitHub, the CLIs' latest
 versions from npm) off, and Executor with its telemetry off. Bots' Claude Code runs with its
 non-essential traffic off (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`): no telemetry, error

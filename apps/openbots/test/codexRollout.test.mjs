@@ -34,7 +34,13 @@ function scratch() {
   return { root, codexHome, day, bot };
 }
 
-const meta = (cwd) => JSON.stringify({ type: "session_meta", payload: { id: "s", cwd, base_instructions: { text: "x".repeat(200) } } });
+const ROOT_READ = { path: { type: "special", value: { kind: "root" } }, access: "read" };
+const DENY = { path: { type: "path", path: "/host/secret" }, access: "deny" };
+/** A turn's permissions as Codex records them; `entries: null`, none recorded. */
+const turnContext = (entries = [ROOT_READ, DENY]) => JSON.stringify({ type: "turn_context", payload: { turn_id: "t", ...(entries === null ? {} : { permission_profile: { type: "managed", file_system: { type: "restricted", entries }, network: "restricted" } }) } });
+const sessionMeta = (cwd) => JSON.stringify({ type: "session_meta", payload: { id: "s", cwd, base_instructions: { text: "x".repeat(200) } } });
+/** A session's start, its first turn on the Bots' own permissions. */
+const meta = (cwd) => `${sessionMeta(cwd)}\n${turnContext()}`;
 const call = (callId, name, args) => JSON.stringify({ type: "response_item", payload: { type: "function_call", name, arguments: JSON.stringify(args), call_id: callId } });
 const output = (callId) => JSON.stringify({ type: "response_item", payload: { type: "function_call_output", call_id: callId, output: "ok" } });
 function rollout(dir, name, lines) {
@@ -169,6 +175,29 @@ describe("codexApprovalCheck", () => {
     });
     assert.equal(codexApprovalCheck(paths, { callId: "cmd1", kind: "file-read", folder: s.bot }, bots).verdict, "unknown");
     assert.equal(codexApprovalCheck(paths, { callId: "nope", kind: "command", folder: s.bot }, bots).verdict, "unknown");
+  });
+  it("refuses every kind in a turn without the Bots' read denies, or with none recorded, and takes the newest turn's word", () => {
+    const s = scratch();
+    const paths = { codexBotsDir: s.codexHome };
+    const patch = { cmd: "apply_patch <<'P'\n*** Begin Patch\n*** Add File: notes.md\n+x\n*** End Patch\nP\n" };
+    const verdicts = (name, lines) => {
+      rollout(s.day, name, [...lines, call(`${name}_c`, "exec_command", { cmd: "ls" }), call(`${name}_p`, "exec_command", patch)]);
+      return [["c", "command"], ["p", "file-change"]].map(([id, kind]) => codexApprovalCheck(paths, { callId: `${name}_${id}`, kind, folder: s.bot }, { botFolders: [s.bot] }));
+    };
+    for (const [name, lines] of [
+      ["continued", [meta(s.bot), turnContext([ROOT_READ])]],
+      ["unrecorded", [meta(s.bot), turnContext(null)]],
+      ["none", [sessionMeta(s.bot)]],
+      // The words in a message are not a record.
+      ["said", [meta(s.bot), turnContext([ROOT_READ]), JSON.stringify({ type: "response_item", payload: { type: "message", text: turnContext() } })]],
+    ]) {
+      for (const seen of verdicts(name, lines)) {
+        assert.equal(seen.verdict, "unknown", name);
+        assert.match(seen.reason, /without the limits on what a Bot can read; restart OpenBots/);
+      }
+    }
+    // Loaded again on its own permissions, the same chat's next turn passes.
+    assert.deepEqual(verdicts("again", [meta(s.bot), turnContext([ROOT_READ]), turnContext()]).map((seen) => seen.verdict), ["sandboxed", "allowed"]);
   });
   it("binds the lookup to the asking Bot's session: another Bot's call, no folder, or a folder that is not a Bot's is unknown", () => {
     const s = scratch();
