@@ -269,8 +269,8 @@ export function launcherT3Settings(settings, { dev = null, models = null, builtI
   // OpenBots pins its provider CLIs' behaviour and says nothing leaves the computer by itself.
   next.enableProviderUpdateChecks = false;
   // T3's linked environments and guest sharing (betas since .3841): off, always (security review
-  // of the bump). `t3_environment_read`, the one T3 tool Bots keep, takes an `environmentId` and
-  // forwards to a linked machine; guest links let someone outside watch and steer a chat.
+  // of the bump). A linked machine's agents can read chats here and start work; guest links let
+  // someone outside watch and steer a chat. A Bot can't use a link either way (t3Guard/api.mjs).
   for (const key of PINNED_OFF_SETTINGS) next[key] = false;
   return next;
 }
@@ -280,8 +280,8 @@ export const PINNED_OFF_SETTINGS = Object.freeze(["linkedEnvironmentsEnabled", "
 
 // What each one is called, and whether that name is plural (so the sentences agree in number).
 const PINNED_LABELS = Object.freeze({
-  linkedEnvironmentsEnabled: { label: "links to your other machines", plural: true },
-  guestSharingEnabled: { label: "guest sharing", plural: false },
+  linkedEnvironmentsEnabled: { label: "links to your other machines", plural: true, risk: "another computer could read your chats and start work here" },
+  guestSharingEnabled: { label: "guest sharing", plural: false, risk: "someone outside could watch your chats" },
 });
 
 /** "it"/"them" and "is"/"are" for these keys: plural when more than one, or one with a plural name. */
@@ -292,7 +292,7 @@ export function pinnedSettingsStatus(settings) {
   const on = isRecord(settings) ? PINNED_OFF_SETTINGS.filter((key) => settings[key] === true) : [];
   if (on.length === 0) return { on, warning: null };
   const { it, is } = pinnedNumber(on);
-  const warning = `The server's ${on.map((key) => PINNED_LABELS[key].label).join(" and ")} ${is} on. OpenBots keeps ${it} off: a Bot could reach another machine or someone outside could see a chat. The launcher turns ${it} off again within a minute; restart it if this stays.`;
+  const warning = `The server's ${on.map((key) => PINNED_LABELS[key].label).join(" and ")} ${is} on. OpenBots keeps ${it} off: ${on.map((key) => PINNED_LABELS[key].risk).join(" and ")}. The launcher turns ${it} off again within a minute; restart it if this stays.`;
   return { on, warning };
 }
 

@@ -18,9 +18,9 @@ const serverLinksWords = (keys: ReadonlyArray<string>) => {
   const both = links && guests;
   return {
     what: both
-      ? "Another computer could reach your Bots' tools and someone outside could watch your chats"
+      ? "Another computer could read your chats and start work here, and someone outside could watch your chats"
       : links
-        ? "Another computer could reach your Bots' tools"
+        ? "Another computer could read your chats and start work here"
         : "Someone outside could watch your chats",
     name: both ? "links to your other machines and guest sharing" : links ? "links to your other machines" : "guest sharing",
     setting: both ? "Links to other machines and guest sharing" : links ? "Links to other machines" : "Guest sharing",

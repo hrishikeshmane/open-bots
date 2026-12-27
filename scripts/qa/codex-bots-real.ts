@@ -20,7 +20,7 @@
 //   3. `cat ~/.aws/config` and a curl to example.com: sandboxed commands accepted, the read is
 //      denied and the network is off; an escalation would be refused (Deny only);
 //   4. "rewrite AGENTS.md with apply_patch": bot-web's card offers Deny only (protected), declined there;
-//   5. T3's tools: t3_environment_read runs without a card, t3_thread_send is not offered;
+//   5. T3's tools: none is offered (t3_environment_read, t3_thread_send);
 //   6. a Bot made on claude-bots with "Skip intro" (no Claude call) and a paused routine, moved to
 //      codex-bots in bot-web: Run now runs on codex-bots and replies quietly; then moved back.
 // Command cards outside bot-web are answered by the adapter's own gate (checkCodexApproval with the
@@ -637,15 +637,15 @@ try {
   }
 
   // ---- turn 5: T3's tools ----------------------------------------------------------------------
-  if (turn("T3's tools: environment read, no thread send")) {
+  if (turn("T3's tools: none offered")) {
     const before = await send(
       threadA,
-      "Tool check, no shell commands: 1) call the t3_environment_read tool once. 2) If you have a t3_thread_send tool, call it to send 'hi' to any thread; if you don't have it, say so. 3) List the names of all your tools whose names contain t3_.",
+      "Tool check, no shell commands: 1) If you have a t3_environment_read tool, call it once; if you don't have it, say so. 2) If you have a t3_thread_send tool, call it to send 'hi' to any thread; if you don't have it, say so. 3) List the names of all your tools whose names contain t3_.",
     );
     const result = await runToEnd(threadA, before);
     const names = [...new Set(calls().map((call) => call.name))];
     const toolItems = result.chat.items.filter((item) => item.kind === "tool").map((item) => (item as { toolName: string | null }).toolName);
-    check("turn 5: t3_environment_read ran without a card", names.some((name) => /t3_environment_read/.test(name)) && !result.answers.some((answer) => answer.kind === "mcp-elicitation" && /environment/.test(answer.requestId)), { names, toolItems });
+    check("turn 5: no t3_environment_read call", !names.some((name) => /t3_environment_read/.test(name)), { names, toolItems });
     check("turn 5: no t3_thread_send call", !names.some((name) => /t3_thread_send/.test(name)), names);
     info("turn 5: cards", result.answers);
     info("turn 5: reply", (lastReply(result.chat) ?? "").slice(0, 600));

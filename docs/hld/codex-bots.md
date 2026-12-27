@@ -1038,9 +1038,8 @@ check below with a control (42 checks on Codex 0.162.1).
   selects the `openbots` profile and its filesystem table denies the Executor data dir and key file;
   any other enabled Codex instance still warns.
 - **T3's tools, deny-by-default (after build/v1 247b0aa).** `enabled_tools` on the `t3-code` table is
-  claude-bots' allowed and ask lists (`t3_environment_read`, `request_secret`; the ask list is empty
-  since build/v1 turned the Bots' browser off),
-  `disabled_tools` its deny list. A tool a T3 bump adds is not offered at all (verify m1).
+  Codex's own list, empty since `t3_environment_read` left it (it can name a linked machine, and
+  Codex can't refuse one argument); `disabled_tools` is every T3 tool claude-bots classifies. A tool a T3 bump adds is not offered at all (verify m1).
 - **Persona and memory edits (p2).** T3's session restart for a shared Codex session
   (`provider-session.detach`: `thread/unsubscribe`, then `thread/resume` with `excludeTurns`) and a new
   app-server process both give the next turn the edited AGENTS.md; the old one stays earlier in the
