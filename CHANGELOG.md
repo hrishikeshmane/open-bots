@@ -3,7 +3,7 @@
 What changed for people using OpenBots, newest first. Contributors: the decisions behind these
 are in [docs/build/](docs/build/PLAN.md).
 
-## Unreleased
+## 0.6.0-alpha.16
 
 - **Going back a version works after an update that changed your chats' database.** OpenBots copies the database
   before a newer chat server changes it. An update that doesn't come up puts the copy back by itself, and
