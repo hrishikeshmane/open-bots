@@ -580,6 +580,34 @@ describe("guest sharing stays off (security review of the .3841 bump)", () => {
     }
   });
 
+  it("continuing cut-off chats is written back off too, in every project, logged but never told as guest sharing", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pin-continue-"));
+    try {
+      const file = path.join(dir, "settings.json");
+      const lines = [];
+      const tick = () => pinSettingsTick({ file, controlDir: dir, note: (line) => lines.push(line) });
+      for (const settings of [
+        { continueThreadsAfterServerUpdate: true, theme: "dark" },
+        { theme: "dark", projectSettingsOverrides: { a: { continueThreadsAfterServerUpdate: true, x: 1 }, b: { x: 2 } } },
+      ]) {
+        fs.writeFileSync(file, JSON.stringify(settings));
+        tick();
+        const next = JSON.parse(fs.readFileSync(file, "utf8"));
+        assert.equal(next.continueThreadsAfterServerUpdate, false);
+        assert.equal(next.theme, "dark");
+        assert.deepEqual(next.projectSettingsOverrides, settings.projectSettingsOverrides && { a: { continueThreadsAfterServerUpdate: false, x: 1 }, b: { x: 2 } });
+        const before = fs.statSync(file).mtimeMs;
+        tick();
+        assert.equal(fs.statSync(file).mtimeMs, before);
+      }
+      assert.equal(lines.length, 2);
+      assert.match(lines[0], /^turned continuing cut-off chats \(continueThreadsAfterServerUpdate\) off again/);
+      assert.equal(pinnedOffHistory(dir).lastTurnedOffAt, null);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("each turn-off is recorded: when it last happened, which, and how many in the last hour (QA alpha.12 P2)", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pinned-log-"));
     try {

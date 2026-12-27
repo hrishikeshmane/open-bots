@@ -352,8 +352,8 @@ export const T3_THREAD_CONFIG = Object.freeze({
 });
 /**
  * What the pinned T3 also sends on the resume that continues a chat after a server restart
- * (CodexAdapter.ts `codexLoadPermissions`, Supervised): Codex may go on with a goal's turn at once,
- * before the run's own turn/start names its permissions.
+ * (CodexAdapter.ts `codexLoadPermissions`, Supervised), and only then: with
+ * `continueThreadsAfterServerUpdate` off, as the launcher keeps it, it never does.
  */
 export const SUPERVISED_RESUME = Object.freeze({ approvalPolicy: "untrusted", approvalsReviewer: "user", sandbox: "read-only" });
 const T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;

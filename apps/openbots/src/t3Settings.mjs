@@ -282,9 +282,18 @@ export function launcherT3Settings(settings, { dev = null, models = null, builtI
 /** T3 settings the launcher keeps off (start, and `pinSettingsOff` while it runs). */
 export const PINNED_OFF_SETTINGS = Object.freeze(["guestSharingEnabled"]);
 
+/**
+ * Also kept off while it runs, without a word on screen: from v0.1.18 the resume that continues a
+ * Codex chat names a plain read-only sandbox, which replaces the Bots' permission profile and its
+ * read denies for as long as the chat stays loaded (verify:codex-bots-offline p3-restart). The
+ * server also continues a chat when only its provider's process died, so off at the start is not enough.
+ */
+const CONTINUE_SETTING = "continueThreadsAfterServerUpdate";
+
 // What each one is called, and whether that name is plural (so the sentences agree in number).
 const PINNED_LABELS = Object.freeze({
   guestSharingEnabled: { label: "guest sharing", plural: false, risk: "someone outside could watch your chats" },
+  [CONTINUE_SETTING]: { label: "continuing cut-off chats", plural: false, risk: "a Codex Bot could read files it is denied" },
 });
 
 /** "it"/"them" and "is"/"are" for these keys: plural when more than one, or one with a plural name. */
@@ -314,14 +323,20 @@ export function pinnedOffLogLine(keys) {
 export function pinSettingsOff(file) {
   const settings = readT3Settings(file);
   const { on } = pinnedSettingsStatus(settings);
-  if (on.length === 0) return [];
+  const continues = isRecord(settings) && (settings[CONTINUE_SETTING] === true || continueOffInProjects(settings.projectSettingsOverrides) !== settings.projectSettingsOverrides);
+  if (on.length === 0 && !continues) return [];
   const next = { ...settings };
   for (const key of on) next[key] = false;
+  if (continues) {
+    next[CONTINUE_SETTING] = false;
+    const overrides = continueOffInProjects(settings.projectSettingsOverrides);
+    if (overrides !== undefined) next.projectSettingsOverrides = overrides;
+  }
   const mode = fs.statSync(file).mode & 0o777;
   const temp = path.join(path.dirname(file), `.settings.json.openbots-${process.pid}.tmp`);
   fs.writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, { mode });
   fs.renameSync(temp, file);
-  return on;
+  return continues ? [...on, CONTINUE_SETTING] : on;
 }
 
 /** `<control>/pinned-off.json`: when the supervisor turned a pinned setting back off (QA alpha.12 P2). */
@@ -377,7 +392,9 @@ export function pinSettingsTick({ file, controlDir = null, note, pin = pinSettin
     const off = pin(file);
     if (off.length > 0) note(pinnedOffLogLine(off));
     if (!controlDir) return;
-    if (off.length > 0) recordPinnedOff(controlDir, off, now());
+    // Readiness tells only of what someone outside could use (guest sharing).
+    const told = off.filter((key) => PINNED_OFF_SETTINGS.includes(key));
+    if (told.length > 0) recordPinnedOff(controlDir, told, now());
     else clearPinFailure(controlDir);
   } catch (error) {
     note(`could not turn the server's pinned settings off: ${error?.message ?? error}`);

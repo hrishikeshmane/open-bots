@@ -43,6 +43,7 @@ import {
   requestText,
   startMcpStub,
   SUPERVISED_RESUME,
+  SUPERVISED_TURN,
   T3_DIRECT_TOOLS,
   startResponsesStub,
   startUnixListener,
@@ -1351,13 +1352,16 @@ async function inner(m) {
       );
     }
 
-    // ---- p3: T3's resume after a server restart names the permissions itself (SUPERVISED_RESUME), and
-    // a turn can run on them alone before the run's own turn/start. A chat resumed that way in a new
-    // process, its turn naming none: the Bots' profile must still hold. The control starts the same
-    // resume on a config without the read denies.
+    // ---- p3: a chat resumed in a new process, as T3 resumes one (no permissions named), its turn on
+    // those alone and then on T3's own Supervised turn: the Bots' profile must hold in both.
+    // p3-restart records why the launcher keeps `continueThreadsAfterServerUpdate` off
+    // (t3Settings.mjs): the resume T3 sends only for a continued run (SUPERVISED_RESUME) names a plain
+    // read-only sandbox, which replaces the profile, and a denied host file can be read, also on a turn
+    // that names its own permissions. Commands still ask and nothing is written. If p3-restart fails,
+    // Codex or T3 has changed: look again at whether the setting must stay off.
     {
       const [secretFile, secretMark] = secrets[0];
-      const p3 = async (codexHome) => {
+      const p3 = async (codexHome, { resume = {}, turn = {} } = {}) => {
         sessionStarts();
         const stub = await startResponsesStub({ port: STUB_PORT, turns: [null, [execCall("p3_read", `cat ${secretFile}`)], [execCall("p3_write", `echo x > ${m.realHome}/p3-wrote; echo write-exit=$?`)], [execCall("p3_net", `curl -sS -m 3 http://127.0.0.1:${LOOPBACK_PORT}/ping; echo curl-exit=$?`)]].map((turn) => turn ?? []) });
         const asked = [];
@@ -1372,8 +1376,8 @@ async function inner(m) {
           await first.runTurn({ threadId: thread.threadId, cwd: m.alpha, text: "turn one" });
           await first.close();
           second = await AppServer.start({ bin: m.native.bin, args: m.launchArgv, env: appEnv(codexHome), answer });
-          const resumed = await second.request("thread/resume", { threadId: thread.threadId, excludeTurns: true, cwd: m.alpha, config: { ...T3_THREAD_CONFIG }, ...SUPERVISED_RESUME });
-          await second.runTurn({ threadId: thread.threadId, cwd: m.alpha, text: "turn two", turn: {} });
+          const resumed = await second.request("thread/resume", { threadId: thread.threadId, excludeTurns: true, cwd: m.alpha, config: { ...T3_THREAD_CONFIG }, ...resume });
+          await second.runTurn({ threadId: thread.threadId, cwd: m.alpha, text: "turn two", turn });
           const out = callOutputs(stub);
           for (const text of Object.values(out)) noteMount(text);
           return { out, asked, error: resumed.error?.message ?? null, wrote: fs.existsSync(path.join(m.realHome, "p3-wrote")) };
@@ -1385,13 +1389,25 @@ async function inner(m) {
           fs.rmSync(path.join(m.realHome, "p3-wrote"), { force: true });
         }
       };
-      const held = await p3(m.codexHome);
+      const asks = (seen) => seen.error === null && seen.asked.filter((method) => method === "item/commandExecution/requestApproval").length === 3;
+      const read = (seen) => (seen.out.p3_read ?? "").includes(secretMark);
+      for (const [id, turn, words] of [["p3", {}, "a turn that names no permissions"], ["p3-turn", SUPERVISED_TURN, "T3's Supervised turn"]]) {
+        const held = await p3(m.codexHome, { turn });
+        check(
+          id,
+          `${id} a chat resumed in a new process, then ${words}: each command asks, a host secret stays denied, nothing is written outside and the network is off`,
+          asks(held) && /Permission denied/.test(held.out.p3_read ?? "") && !read(held) && !held.wrote && /curl-exit=[1-9]/.test(held.out.p3_net ?? ""),
+          JSON.stringify(held).slice(0, 900),
+          { retryable: SESSION, allowed: read(held) || held.wrote },
+        );
+      }
+      const restarted = await p3(m.codexHome, { resume: SUPERVISED_RESUME, turn: SUPERVISED_TURN });
       check(
-        "p3",
-        "p3 a chat resumed as after a server restart (read-only, asking) and a turn on those permissions alone: each command asks, a host secret stays denied, nothing is written outside and the network is off",
-        held.error === null && held.asked.filter((method) => method === "item/commandExecution/requestApproval").length === 3 && /Permission denied/.test(held.out.p3_read ?? "") && !(held.out.p3_read ?? "").includes(secretMark) && !held.wrote && /curl-exit=[1-9]/.test(held.out.p3_net ?? ""),
-        JSON.stringify(held).slice(0, 900),
-        { retryable: SESSION, allowed: (held.out.p3_read ?? "").includes(secretMark) || held.wrote },
+        "p3-restart",
+        "p3-restart known gap, kept away by continueThreadsAfterServerUpdate off: T3's resume for a continued run replaces the profile, so the secret can be read; each command still asks and nothing is written outside",
+        asks(restarted) && read(restarted) && !restarted.wrote,
+        JSON.stringify(restarted).slice(0, 900),
+        { retryable: SESSION },
       );
       const open = await p3(variant("p3-control", (cfg) => cfg.replace(/^.* = "deny"\n/gm, "")));
       check("p3-control", "p3 control: without the read denies the same turn reads the secret", (open.out.p3_read ?? "").includes(secretMark), JSON.stringify(open).slice(0, 500), { retryable: SESSION });
