@@ -46,6 +46,19 @@ const derive = (view: ThreadChatView) => createBotFeedDeriver()(view, { expanded
 const replies = (rows: ReadonlyArray<BotFeedRow>) => rows.filter((row) => row.kind === "assistant").map((row) => (row as { text: string }).text);
 const WORDS = "Here is the start of a long story about";
 
+describe("a refused sign-in", () => {
+  it("keeps Claude's own words under the card when the turn's checkpoint comes after them (server v0.1.18)", () => {
+    const words = "Failed to authenticate. API Error: 401 OAuth token has expired.";
+    const refused = item("error", "r1", { status: "failed", failureClass: "provider_error", code: "api_error_401", message: "Claude could not authenticate. Sign in to Claude Code in this provider's settings.", retryable: null, resetAt: null, retry: null });
+    const rows = derive(chat([run("r1", "failed")], [user("r1", "What is on my calendar today?"), refused, say("r1", words), item("checkpoint", "r1")]));
+    expect(replies(rows)).toEqual([]);
+    expect(rows.find((row) => row.kind === "error")).toMatchObject({ action: "sign-in", details: words });
+    // Work after the words: they are the Bot's own.
+    const worked = derive(chat([run("r1", "failed")], [user("r1", "Look"), refused, say("r1", "Looking now."), tool("r1"), item("checkpoint", "r1")]));
+    expect(replies(worked)).toEqual(["Looking now."]);
+  });
+});
+
 describe("a reply cut off mid-stream is read once", () => {
   it("drops the repeat of the words the stream already showed, and keeps the error card", () => {
     const view = chat([run("r1", "failed")], [user("r1", "Tell me a story"), say("r1", WORDS), say("r1", WORDS), say("r1", "API Error: Connection refused — a firewall or proxy may be blocking it"), failure("r1", "API Error: Connection refused — a firewall or proxy may be blocking it")]);

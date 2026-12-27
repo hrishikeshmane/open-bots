@@ -3,7 +3,7 @@
 // theme, and decides what "open" does; T3's asset-URL hooks and file types are gone.
 import {
   HTML_RENDER_COLUMN_WIDTH,
-  htmlRenderFrameHeight,
+  htmlRenderFitHeight,
   type HtmlRenderTheme,
 } from "@open-bots/t3-adapter/shared/htmlRender";
 import { Maximize2Icon } from "lucide-react";
@@ -80,7 +80,7 @@ export function HtmlRenderFrame(props: HtmlRenderFrameProps) {
   // Client fonts can wrap a page taller than the server measured it; a frame
   // left short would scroll inside the thread and take the reader's scroll.
   const [contentHeight, setContentHeight] = useState(() => measuredContentHeights.get(attachmentId));
-  const height = htmlRenderFrameHeight(props.htmlRender, width, contentHeight);
+  const height = htmlRenderFitHeight(props.htmlRender, width, contentHeight);
   // The page keeps its first URL: a re-minted one would reload it.
   const [src, setSrc] = useState(props.src);
   if (src === null && props.src !== null) setSrc(props.src);

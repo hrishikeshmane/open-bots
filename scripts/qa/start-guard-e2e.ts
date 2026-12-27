@@ -395,7 +395,7 @@ async function killedAtWork(state: string): Promise<void> {
 }
 
 /** The launcher's words when its server ends: its exit, the restart, and each open watch that broke (killed only: a stop closes them). */
-const RESTART_LINES = { SIGKILL: { exit: "server exited (code null, signal SIGKILL)", watches: 5 }, SIGTERM: { exit: /^server exited \(code \S+, signal (?:null|SIGTERM)\)$/, watches: 0 } } as const;
+const RESTART_LINES = { SIGKILL: { exit: "server exited (code null, signal SIGKILL)", watches: 6 }, SIGTERM: { exit: /^server exited \(code \S+, signal (?:null|SIGTERM)\)$/, watches: 0 } } as const;
 
 async function ordinaryRestart(state: string): Promise<void> {
   const up = await openbots(state, ["start", "--no-web", ...PORTS]);
@@ -409,7 +409,7 @@ async function ordinaryRestart(state: string): Promise<void> {
     await sleep(20_000);
     const said = saidSince(state, from);
     const { exit, watches } = RESTART_LINES[signal];
-    const broken = said.filter((line) => /^(?:rules|handoffs|rooms|channels): shell watch failed: Socket(?:Close|Read)Error/.test(line));
+    const broken = said.filter((line) => /^(?:(?:rules|handoffs|rooms|channels): shell watch failed|sign-ins: could not follow who is signed in): Socket(?:Close|Read)Error/.test(line));
     const rest = said.filter((line) => !broken.includes(line));
     const expected = rest.length === 3 && (typeof exit === "string" ? rest[0] === exit : exit.test(rest[0] ?? "")) && rest[1] === "restarting in Nms" && rest[2] === "server started (pid N)";
     say(`     restart: ${said.length} lines after ${signal}`);

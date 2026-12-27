@@ -27,12 +27,12 @@ import { downloadFetch, proxyNote } from "../downloadFetch.mjs";
 
 /** T3's pin (PreviewBrowser.ts VERSION and ARCHIVES); test/computer-browser-install.test.mjs keeps them equal. */
 export const BROWSER_PIN = Object.freeze({
-  version: "158.0.8127.88",
+  version: "159.0.8154.112",
   archives: Object.freeze({
-    linux64: Object.freeze({ bytes: 132_091_593, sha256: "63401333cc587645bfaeea7f0c90958b327d249251e23954a47f30112ca23d5b" }),
-    "linux-arm64": Object.freeze({ bytes: 129_942_265, sha256: "9f89b7ef6574e4bbf6ddda9f17f1fab5626e93d6f7d852653232d0d3554df975" }),
-    "mac-arm64": Object.freeze({ bytes: 105_060_087, sha256: "69320f6869c4defbbdac8b8fa83aef65dc63975e83bbd06899b75dbea5c464b3" }),
-    "mac-x64": Object.freeze({ bytes: 112_314_759, sha256: "dc1ac31965cb2ec7794aed8c66127aceea304ae15353cd56fc4b8bde44091548" }),
+    linux64: Object.freeze({ bytes: 131_970_436, sha256: "698e182d4e1144476a76e1453057a7cd8b4a5532270ff8813942df620b02a802" }),
+    "linux-arm64": Object.freeze({ bytes: 130_065_932, sha256: "c9133d3f2ab193c266b6b5611e65d30813c8168896e15d00440df4030757bd00" }),
+    "mac-arm64": Object.freeze({ bytes: 105_866_992, sha256: "8f64b835cbc04ab0a6f6cf014fcf5b1acd97bc386045e96d5e3d8fddc9714a54" }),
+    "mac-x64": Object.freeze({ bytes: 112_225_692, sha256: "07deeee4d25bd2e561f7c5c215dd777e0d691f2088956f73d473323a8d3075a8" }),
   }),
 });
 /** The playwright-core this pin was checked with (box.mjs PLAYWRIGHT_VERSION; a test fails when that moves alone). */

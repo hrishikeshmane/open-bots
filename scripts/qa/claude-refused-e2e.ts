@@ -85,6 +85,9 @@ try {
   await sleep(2000);
   const refusals = stack.stub.log.slice(asked).filter((entry) => entry.why === "revoked").length;
   check("refused: Claude Code was refused and ended the turn by itself", ended && refusals >= 1, { refusals, run: (await chatNow()).runs.at(-1)?.status });
+  // What the server recorded for that turn, for a failure below to explain itself.
+  const recorded = await chatNow();
+  say(`     recorded: ${JSON.stringify(recorded.items.filter((item) => item.runId === recorded.runs.at(-1)?.id))}`);
   const cards = await errorCards(page);
   const card = cards.at(-1);
   say(`     card: ${card?.text}`);

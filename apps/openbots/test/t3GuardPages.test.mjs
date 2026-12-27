@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -19,11 +20,19 @@ function t3Pattern() {
   const start = source.indexOf("const IMAGE_MIME_TYPES");
   const end = source.indexOf("const findLocalImages");
   assert.ok(start !== -1 && end > start, "HtmlRender.ts still defines IMAGE_MIME_TYPES, then LOCAL_IMAGE_PATTERN, then findLocalImages");
-  const block = source.slice(start, end).replace(": Record<string, string>", "");
+  const block = stripTypeScriptTypes(source.slice(start, end));
   return new Function(`${block}; return LOCAL_IMAGE_PATTERN;`)();
 }
 
 const t3Paths = (pattern, html) => [...new Set(Array.from(html.matchAll(pattern), (match) => match[2] ?? match[3]).filter(Boolean))];
+
+/** T3's own `findLocalImages`, from the same source text: the raw paths it takes from a page. */
+function t3FindLocalImages() {
+  const source = fs.readFileSync(HTML_RENDER_TS, "utf8");
+  const block = stripTypeScriptTypes(source.slice(source.indexOf("const IMAGE_MIME_TYPES"), source.indexOf("// Inside a JS string literal a Windows path")));
+  const find = new Function("decodeHtmlAttribute", "isNetworkPath", `${block}; return findLocalImages;`)((raw) => raw, () => false);
+  return (html) => find(html).map((image) => image.path);
+}
 
 function machine() {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pages-guard-")));
@@ -68,7 +77,8 @@ describe("T3 guard: Pages (html_render, html_preview)", () => {
     assert.equal(pages.LOCAL_IMAGE_PATTERN.flags, theirs.flags);
     const source = fs.readFileSync(HTML_RENDER_TS, "utf8");
     assert.match(source, /const span = match\.indices\?\.\[2\] \?\? match\.indices\?\.\[3\];/, "findLocalImages takes group 2, else group 3");
-    assert.match(source, /\/\^\[a-z\]:\/i\.test\(reference\) \? reference\.replaceAll\("\\\\\\\\", "\\\\"\) : reference/, "filePathFor changes Windows paths only: a POSIX path is read as written");
+    assert.match(source, /return \/\^\[a-z\]:\/i\.test\(local\) \? local\.replaceAll\("\\\\\\\\", "\\\\"\) : local;/, "filePathFor changes Windows paths only: a POSIX path is read as written");
+    assert.match(source, /\/\^file:\\\/\\\/\\\/\(\?!\[\\\\\/\]\)\/i\.test\(reference\)\s*\? reference\.slice\("file:\/\/"\.length\)/, "a file: URL is read as its path (pages.mjs fileOf)");
     assert.match(source, /inlineLocalImages\(injectHtmlRenderBootstrap\(html\), localImages\)/, "T3 scans the page after its bootstrap goes in");
     // v0.1.15: the two decodings the guard answers by denying "&" and "%" (pages.mjs), and T3's own refusal for a thread that is not full-access.
     assert.match(source, /\? decodeHtmlAttribute\(rawPath, true\)\s*: rawPath;/, "T3 decodes HTML entities of a path in a tag, and nothing else");
@@ -100,6 +110,38 @@ describe("T3 guard: Pages (html_render, html_preview)", () => {
     const markup = injectHtmlRenderBootstrap("<head>").slice("<head>".length);
     for (const tail of ['.png"', ".png'", ".png`", ".png)", ".png"]) assert.deepEqual(t3Paths(theirs, markup + tail), [], tail);
     assert.ok(markup.length > 2048 + 16, `the bootstrap is ${markup.length} characters`);
+  });
+
+  it("drift: no page makes T3's own search find a path the guard didn't check", () => {
+    const theirs = t3FindLocalImages();
+    // A match that starts in the text before a tag runs over the tag's own; a url() path over a blanked attribute.
+    assert.deepEqual(theirs(`<p>'/a/b <img src="/etc/x.png">.png'</p>`), ["/etc/x.png"]);
+    assert.ok(pages.localImagePaths(`<p>'/a/b <img src="/etc/x.png">.png'</p>`).includes("/etc/x.png"));
+    const spaced = `<div style=url(/a/b title="c" .png)></div>`;
+    assert.deepEqual(theirs(spaced), [`/a/b title="c" .png`]);
+    assert.ok(pages.localImagePaths(spaced).includes(`/a/b title="c" .png`));
+    const parts = ["'", '"', "`", "/a/b.png", "/etc/x.svg", "file:///c/d.gif", "#i", " ", "\n", "<img src=", "<div style=", ">", "/>", "url(", ")", ' title="t"', " alt='/q.png'", ' aria-label="', "<script>", "</script>", "<svg>", "</svg>", "<title>", "</title>", "<!--", "-->", "&amp;", "x", ".png"];
+    let seed = 7;
+    const next = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    let read = 0;
+    for (let page = 0; page < 60_000; page += 1) {
+      let html = "";
+      for (let count = 3 + next(12); count > 0; count -= 1) html += parts[next(parts.length)];
+      const paths = theirs(html);
+      if (paths.length === 0) continue;
+      read += 1;
+      const checked = new Set(pages.localImagePaths(html));
+      for (const found of paths) assert.ok(checked.has(found), `${JSON.stringify(html)}: T3 reads ${found}`);
+    }
+    assert.ok(read > 1_000, `${read} pages had a path`);
+  });
+
+  it("a file: URL is checked as the path it names (T3 v0.1.18)", () => {
+    assert.deepEqual(render(`<img src="file://${m.alpha}/charts/a.png">`), { action: "page" });
+    assert.match(render(`<img src="file://${m.outside}/me.jpg">`).deny, /outside your folder/);
+    assert.match(render(`<div style="background:url(FILE://${m.outside}/me.jpg)"></div>`).deny, /outside your folder/);
+    assert.match(render(`<img src="file://${m.alpha}/../beta/secret.png">`).deny, /“\.\.”/);
+    assert.ok(denied(render(`<img src="file:///c:/Users/me/a.png">`)));
   });
 
   it("opens exactly html_render and html_preview, each in this group only", () => {

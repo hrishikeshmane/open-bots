@@ -17,7 +17,7 @@ A desktop app for Mac and Linux, a web app that installs on your phone, and a CL
 
 ## Before you install
 
-OpenBots 0.6.0-alpha.15 is an early test version (an alpha), with rough edges.
+OpenBots 0.6.0-alpha.16 is an early test version (an alpha), with rough edges.
 
 - **Use this alpha on a computer only you use.** If other people have their own accounts on it, one of them could get at your OpenBots. We are changing how the browser connects before we recommend it for shared computers.
 - **On Ubuntu 23.10 and later, Bots run no commands.** They chat, edit files and use apps. Ubuntu's own protection stops the sandbox their commands need ([why](docs/guide/troubleshooting.md#every-command-a-bot-runs-fails)).
@@ -40,7 +40,7 @@ OpenBots 0.6.0-alpha.15 is an early test version (an alpha), with rough edges.
 curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh
 ```
 
-If it says GitHub's release list didn't answer, name the version: `curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh -s -- --version 0.6.0-alpha.15`
+If it says GitHub's release list didn't answer, name the version: `curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh -s -- --version 0.6.0-alpha.16`
 
 It takes about a minute. At a desktop it then opens OpenBots in that computer's browser, signed in. Over SSH, or on a server with no desktop, it prints a one-time sign-in link instead: from your own computer, `openbots connect you@your-server` opens it there ([without installing OpenBots there too](docs/guide/install.md#from-your-laptop)). Later, `openbots update` moves to the newest release.
 
@@ -51,7 +51,7 @@ Everything else is in [Install in detail](docs/guide/install.md).
 
 ### Run it from a clone
 
-For the newest code, or to change OpenBots. You need git, Node 26.14.0 (the version in `.nvmrc`)
+For the newest code, or to change OpenBots. You need git, Node 26.15.1 (the version in `.nvmrc`)
 and corepack, on Linux or a Mac:
 
 ```sh

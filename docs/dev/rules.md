@@ -123,7 +123,10 @@ proxy may be in the way. A new download uses it (its tests: `test/downloadFetch.
 ## A restart starts no turn by itself
 
 **A restart starts no turn by itself.** `t3Settings.mjs` writes `continueThreadsAfterServerUpdate:
-false` (and off in every project override): with it on, T3 answers a reply a restart cut with a new
+false` (and off in every project override), and the supervisor writes it back off before each server
+start, as the settings file changes, and every minute (a missing value counts as on: on is the
+server's default, which it leaves out of the file). With it on, a Codex Bot's continued chat also
+loses its read denies (verify:codex-bots-offline `p3-restart`). With it on, T3 answers a reply a restart cut with a new
 run on its own "Continue where you left off" prompt, a paid turn nobody sent, on a model that can't
 know which words of the cut reply reached the screen (qa-fresh Q-05). The cut reply keeps its words
 and a "Cut short by a restart" card with Try again (bot-kit `chat/feed.ts`, from T3's

@@ -4,10 +4,13 @@
  * the attention inputs bot-kit derives avatar states from.
  */
 import type { EnvironmentShellState } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, OrchestrationProjectShell, OrchestrationV2ShellStreamItem, OrchestrationV2ThreadFamily, OrchestrationV2ThreadShell, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import type { OrchestrationV2ShellStreamItem, OrchestrationV2ThreadFamily, OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { providerWords } from "./copy.ts";
 import type { T3Runtime } from "./runtime.ts";
 import { modelRefOf } from "./modelSelection.ts";
 import { helperParentOf } from "./threadView.ts";
@@ -76,7 +79,7 @@ export function toAttentionInput(thread: OrchestrationV2ThreadShell): AttentionI
       thread.pendingRuntimeRequest && !shellRequestEndedWithRun(thread, requestRunOf(thread))
         ? { id: thread.pendingRuntimeRequest.id, kind: thread.pendingRuntimeRequest.kind, createdAt: isoOrNull(thread.pendingRuntimeRequest.createdAt) }
         : null,
-    lastError: thread.lastError ?? null,
+    lastError: providerWords(thread.lastError ?? null),
     lastErrorClass: thread.lastErrorClass ?? null,
     lastErrorCode: thread.lastErrorCode ?? null,
     latestRunCompletedAt: isoOrNull(thread.latestRunCompletedAt),
@@ -174,11 +177,11 @@ function threadList(rows: ReadonlyArray<OrchestrationV2ThreadShell>): ReadonlyAr
 
 export function toShellView(state: EnvironmentShellState): ShellView {
   const snapshot = Option.getOrNull(state.snapshot);
-  if (snapshot === null) return { ...EMPTY_SHELL, status: state.status, error: Option.getOrNull(state.error) };
+  if (snapshot === null) return { ...EMPTY_SHELL, status: state.status, error: Option.getOrNull(state.error)?.message ?? null };
   return {
     status: state.status,
     loaded: true,
-    error: Option.getOrNull(state.error),
+    error: Option.getOrNull(state.error)?.message ?? null,
     projects: projectList(snapshot.projects),
     threads: threadList(snapshot.threads),
     archivedThreads: threadList(snapshot.archivedThreads),

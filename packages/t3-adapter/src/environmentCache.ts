@@ -17,8 +17,10 @@ import {
   makeStoredShellSnapshotEncoder,
   makeStoredThreadSnapshotEncoder,
   makeThreadCacheWriteOrder,
+  storedThreadIsOlderThan,
 } from "@t3tools/client-runtime/platform";
-import { ServerConfig, type EnvironmentId } from "@t3tools/contracts";
+import { ServerConfig } from "@t3tools/contracts/server";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -159,18 +161,37 @@ export function makeEnvironmentCache(
     saveThread: Effect.fn("OpenBotsEnvironmentCache.saveThread")((environmentId, snapshot) =>
       quietly(
         "save chat",
-        Effect.gen(function* () {
+        Effect.suspend(() => {
           const threadId = snapshot.projection.thread.id;
-          const isLatest = threadWriteOrder.beginSave(environmentId, threadId);
-          const payload = yield* encodeStoredThreadSnapshot({ environmentId, threadId, snapshot });
-          if (!isLatest()) return;
-          // Over `threadBytes` encodes to none: drop the older copy so a reopen never paints it.
-          yield* Option.match(payload, {
-            onNone: () => database.remove(environmentId, "thread", threadId),
-            onSome: (encoded) => database.save(environmentId, "thread", threadId, encoded, isLatest),
-          });
+          return threadWriteOrder.save(environmentId, threadId, (isLatest) =>
+            Effect.gen(function* () {
+              const payload = yield* encodeStoredThreadSnapshot({ environmentId, threadId, snapshot });
+              if (!isLatest()) return;
+              // Over `threadBytes` encodes to none: drop the older copy so a reopen never paints it.
+              yield* Option.match(payload, {
+                onNone: () => database.remove(environmentId, "thread", threadId),
+                onSome: (encoded) => database.save(environmentId, "thread", threadId, encoded, isLatest),
+              });
+            }),
+          );
         }),
         undefined,
+      ),
+    ),
+    // A copy the client fetched for a chat nobody has open: only over nothing or an older one, and
+    // never in place of a save of an open chat (so it takes no turn in `threadWriteOrder`).
+    saveThreadIfNewer: Effect.fn("OpenBotsEnvironmentCache.saveThreadIfNewer")((environmentId, snapshot, wanted) =>
+      quietly(
+        "save newer chat",
+        Effect.gen(function* () {
+          if (!wanted()) return false;
+          const current = beginSave(environmentId);
+          const threadId = snapshot.projection.thread.id;
+          const payload = yield* encodeStoredThreadSnapshot({ environmentId, threadId, snapshot });
+          if (Option.isNone(payload)) return false;
+          return yield* database.replace(environmentId, "thread", threadId, payload.value, (stored) => wanted() && current() && storedThreadIsOlderThan(stored, snapshot));
+        }),
+        false,
       ),
     ),
     removeThread: Effect.fn("OpenBotsEnvironmentCache.removeThread")((environmentId, threadId) => {
@@ -211,6 +232,9 @@ export function makeEnvironmentCache(
     saveShell: Effect.fn("OpenBotsEnvironmentCache.kept.saveShell")((environmentId, snapshot, origin) => writing(environmentId, store.saveShell(environmentId, snapshot, origin))),
     loadThread: Effect.fn("OpenBotsEnvironmentCache.kept.loadThread")((environmentId, threadId) => reading(environmentId, store.loadThread(environmentId, threadId))),
     saveThread: Effect.fn("OpenBotsEnvironmentCache.kept.saveThread")((environmentId, snapshot) => writing(environmentId, store.saveThread(environmentId, snapshot))),
+    saveThreadIfNewer: Effect.fn("OpenBotsEnvironmentCache.kept.saveThreadIfNewer")((environmentId, snapshot, wanted) =>
+      Effect.suspend(() => (mayKeep(environmentId) ? store.saveThreadIfNewer(environmentId, snapshot, wanted) : Effect.succeed(false))),
+    ),
     loadServerConfig: Effect.fn("OpenBotsEnvironmentCache.kept.loadServerConfig")((environmentId) => reading(environmentId, store.loadServerConfig(environmentId))),
     saveServerConfig: Effect.fn("OpenBotsEnvironmentCache.kept.saveServerConfig")((environmentId, config) => writing(environmentId, store.saveServerConfig(environmentId, config))),
   });

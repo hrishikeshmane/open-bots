@@ -266,6 +266,12 @@ what it is and the address it signed in from) does the same for that one, and so
 **Disconnect this browser** ends that browser's own key. Restarting OpenBots doesn't bring a key
 back.
 
+Only browsers and phones belong in that list. The chat server would also take another machine's
+server, or an outside program, that has a pairing code: OpenBots signs those out as soon as they sign
+in, with any device they paired, and before each start (`openbots logs` says which). That is a
+safeguard, not a wall: someone with a code can use it as a browser does, so give a link or code only to
+your own devices.
+
 Before this, every browser on the computer shared one key. The first start of a version with
 per-browser keys replaces it: each browser that held the old one swaps it for its own the next time
 it opens, for two weeks, and shows your Bots on that visit with no reload. **Sign out others** ends
@@ -358,7 +364,7 @@ account's public SSH signing keys. It tells GitHub your IP address and the name.
 for 5 minutes.
 
 OpenBots has no telemetry. A started OpenBots sends nothing by itself except the app catalog
-(above) and the provider checks below: the launcher starts the chat server with its usage telemetry, its built-in trace exporter,
+(above), the lookup of this computer's own name and the provider checks (both below): the launcher starts the chat server with its usage telemetry, its built-in trace exporter,
 OpenTelemetry export and its provider update checks (a model list from GitHub, the CLIs' latest
 versions from npm) off, and Executor with its telemetry off. Bots' Claude Code runs with its
 non-essential traffic off (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`): no telemetry, error
@@ -374,6 +380,9 @@ What the chat server still sends, with no switch for it:
   ChatGPT plan's rate limits; with a Claude subscription sign-in, the server asks Anthropic for the
   account's usage credits. Both use your own sign-in, refreshed first when it is due; nothing
   else goes out from a check (Bots' Codex runs with its analytics and OpenTelemetry export off).
+- **This computer's own name**: when an app connects, the server looks up this computer's name to
+  learn its addresses. If the name isn't in the computer's hosts file, the question goes to your
+  network's DNS server. Only the name is sent.
 - **Usage prices**: when you open Usage, one plain download of LiteLLM's public model price list
   from GitHub (raw.githubusercontent.com, else api.github.com), at most once a day. Nothing else
   asks for it (New Bot, Edit and a Bot's panel don't); when it can't be fetched, OpenBots shows the

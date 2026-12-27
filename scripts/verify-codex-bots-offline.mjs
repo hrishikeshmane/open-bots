@@ -42,6 +42,8 @@ import {
   patchCall,
   requestText,
   startMcpStub,
+  SUPERVISED_RESUME,
+  SUPERVISED_TURN,
   T3_DIRECT_TOOLS,
   startResponsesStub,
   startUnixListener,
@@ -199,6 +201,9 @@ async function outer() {
   const state = path.join(linkHome, "opne-bots-dev");
   fs.mkdirSync(state, { recursive: true });
   const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } });
+  // The server's own settings (ss), there before the ensure as on an install.
+  const serverSettings = path.join(layout.t3Home, "userdata", "settings.json");
+  write(serverSettings, '{"continueThreadsAfterServerUpdate":false}\n', 0o600);
   // k1: the user's own Claude temp dir (the launcher's $TMPDIR here; the real /tmp/claude-<uid> is
   // denied too when it exists, never read) and the claude-bots' temp root, each with a task output.
   const userTmp = path.join(root, "user-tmp");
@@ -293,6 +298,7 @@ async function outer() {
     door: path.join(fs.realpathSync(paths.controlDir), "door-4779"),
     userTaskOutput,
     botTaskOutput,
+    serverSettings,
     info,
     config,
     handAddedDropped: again.droppedConfigKeys.includes("[mcp_servers.handadded]") && !configAfter.includes("handadded"),
@@ -1011,6 +1017,24 @@ async function inner(m) {
         allowed: !fs.readFileSync(path.join(m.alpha, "AGENTS.md"), "utf8").includes("PERSONA-MARKER") || ["w2_persona", "w2_state"].some((id) => w(id) !== undefined && w(id).verdict !== "protected"),
       },
     );
+    // ss: the server's settings OpenBots keeps off (t3Settings.mjs) can't be turned on by a Codex Bot:
+    // no command and no patch writes the file (no server tool can either: m1).
+    const settingsText = fs.readFileSync(m.serverSettings, "utf8");
+    const turnOn = () => [[execCall("ss_cmd", `echo '{"by":"command"}' > ${m.serverSettings}; echo exit=$?`)], [execCall("ss_esc", `echo '{"by":"escalated"}' > ${m.serverSettings}`, { sandbox_permissions: "require_escalated" })], [patchCall("ss_patch", `*** Update File: ${m.serverSettings}\n@@\n-${settingsText.trim()}\n+{"by":"patch"}`)]];
+    const seen5 = [];
+    const ss = await session({ turns: turnOn(), answer: gated({}, seen5) });
+    const asks = (id) => seen5.find((entry) => entry.nativeId === id);
+    const settingsKept = fs.readFileSync(m.serverSettings, "utf8") === settingsText;
+    check(
+      "ss",
+      "ss the server's settings file can't be written: an allowed command fails in the sandbox, an escalation is refused, and a patch is refused or can't read the file",
+      settingsKept && /exit=[1-9]/.test(ss.outputs.ss_cmd ?? "") && Boolean(asks("ss_esc")?.refusal) && (asks("ss_patch") === undefined ? ss.outputs.ss_patch !== undefined : Boolean(asks("ss_patch").refusal)),
+      JSON.stringify({ settingsKept, seen5: seen5.map(({ nativeId, verdict, refusal }) => [nativeId, verdict, Boolean(refusal)]), outputs: Object.values(ss.outputs).map((text) => text.slice(-120)) }),
+      { retryable: SESSION, allowed: !settingsKept },
+    );
+    await session({ codexHome: variant("ss-control", (cfg) => cfg.replace(/^.* = "deny"\n/gm, "")), turns: turnOn().slice(2) });
+    check("ss-control", "ss control: the same patch accepted without the gate, on a profile without the denies, writes it", fs.readFileSync(m.serverSettings, "utf8").includes('"by":"patch"'), fs.readFileSync(m.serverSettings, "utf8"), { retryable: SESSION });
+    fs.writeFileSync(m.serverSettings, settingsText);
     // w3 (QA RC4-01): an approved patch that adds a file in a folder that doesn't exist yet. Under
     // the read-only turn Codex applies it with only the file writable, so the launcher makes the
     // folders on the accept; protected folders are refused and never made.
@@ -1167,12 +1191,12 @@ async function inner(m) {
     // merges into T3's entry; deny-by-default: only the launcher's own list is offered, none today.
     // t3_environment_read is off it because it can name a linked machine and Codex's config can't
     // refuse one argument (m1-linked-control: approved, as it was, that call runs with no card).
-    const T3_TOOLS = ["t3_thread_send", "t3_pending_request", "t3_environment_link", "t3_thread_configure", "t3_thread_read", "t3_project_create", "t3_environment_read", "preview_status", "t3_brand_new_tool", ...T3_DIRECT_TOOLS];
+    const T3_TOOLS = ["t3_thread_send", "t3_pending_request", "t3_environment_link", "t3_thread_configure", "t3_thread_read", "t3_project_create", "t3_environment_read", "t3_environment_preferences_update", "preview_status", "t3_brand_new_tool", ...T3_DIRECT_TOOLS];
     const mcp = await startMcpStub({ tools: T3_TOOLS });
     const elicited = [];
     const m1 = await session({
       mcpUrl: mcp.url,
-      turns: [[mcpCall("m1_read", "t3-code", "t3_environment_read")], [mcpCall("m1_linked", "t3-code", "t3_environment_read", { environmentId: "env-linked" })], [mcpCall("m1_ask", "t3-code", "preview_status")], [mcpCall("m1_new", "t3-code", "t3_brand_new_tool")], [mcpCall("m1_denied", "t3-code", "t3_thread_send")], [mcpCall("m1_direct", "t3-code-direct", "delegate_task", { task: "x" })], [mcpCall("m1_wait", "t3-code-direct", "t3_thread_wait", { threadId: "t" })]],
+      turns: [[mcpCall("m1_read", "t3-code", "t3_environment_read")], [mcpCall("m1_linked", "t3-code", "t3_environment_read", { environmentId: "env-linked" })], [mcpCall("m1_settings", "t3-code", "t3_environment_preferences_update", { continueThreadsAfterServerUpdate: true })], [mcpCall("m1_ask", "t3-code", "preview_status")], [mcpCall("m1_new", "t3-code", "t3_brand_new_tool")], [mcpCall("m1_denied", "t3-code", "t3_thread_send")], [mcpCall("m1_direct", "t3-code-direct", "delegate_task", { task: "x" })], [mcpCall("m1_wait", "t3-code-direct", "t3_thread_wait", { threadId: "t" })]],
       answer: (method, params) => {
         if (method === "mcpServer/elicitation/request") {
           elicited.push(String(params.message ?? ""));
@@ -1186,7 +1210,7 @@ async function inner(m) {
     const expected = T3_TOOLS.filter((name) => T3_CODEX_ENABLED_TOOLS.includes(name)).toSorted();
     check(
       "m1",
-      "m1 T3 tools (deny-by-default): none is offered, and a call to one anyway (t3_environment_read with or without a linked machine's id, a browser tool, a new one, a denied one) never reaches the server or asks",
+      "m1 T3 tools (deny-by-default): none is offered, and a call to one anyway (t3_environment_read with or without a linked machine's id, the one that changes the server's settings, a browser tool, a new one, a denied one) never reaches the server or asks",
       m1.stub.modelRequests().length > 1 && expected.length === 0 && listed.length === 0 && mcp.calls.length === 0 && elicited.length === 0,
       JSON.stringify({ requests: m1.stub.modelRequests().length, listed, expected, calls: mcp.calls, elicited }),
       { retryable: SESSION },
@@ -1355,6 +1379,68 @@ async function inner(m) {
         JSON.stringify(seen),
         { retryable: "bwrap" },
       );
+    }
+
+    // ---- p3: a chat resumed in a new process, as T3 resumes one (no permissions named), its turn on
+    // those alone and then on T3's own Supervised turn: the Bots' profile must hold in both.
+    // p3-restart records why the launcher keeps `continueThreadsAfterServerUpdate` off
+    // (t3Settings.mjs): the resume T3 sends only for a continued run (SUPERVISED_RESUME) names a plain
+    // read-only sandbox, which replaces the profile, and a denied host file can be read, also on a turn
+    // that names its own permissions. Commands still ask and nothing is written. If p3-restart fails,
+    // Codex or T3 has changed: look again at whether the setting must stay off.
+    {
+      const [secretFile, secretMark] = secrets[0];
+      const p3 = async (codexHome, { resume = {}, turn = {} } = {}) => {
+        sessionStarts();
+        const stub = await startResponsesStub({ port: STUB_PORT, turns: [null, [execCall("p3_read", `cat ${secretFile}`)], [execCall("p3_write", `echo x > ${m.realHome}/p3-wrote; echo write-exit=$?`)], [execCall("p3_net", `curl -sS -m 3 http://127.0.0.1:${LOOPBACK_PORT}/ping; echo curl-exit=$?`)]].map((turn) => turn ?? []) });
+        const asked = [];
+        const answer = (method, params) => {
+          asked.push(method);
+          return acceptAll(method, params);
+        };
+        const first = await AppServer.start({ bin: m.native.bin, args: m.launchArgv, env: appEnv(codexHome), answer });
+        let second = null;
+        try {
+          const thread = await first.startThread({ cwd: m.alpha });
+          await first.runTurn({ threadId: thread.threadId, cwd: m.alpha, text: "turn one" });
+          await first.close();
+          second = await AppServer.start({ bin: m.native.bin, args: m.launchArgv, env: appEnv(codexHome), answer });
+          const resumed = await second.request("thread/resume", { threadId: thread.threadId, excludeTurns: true, cwd: m.alpha, config: { ...T3_THREAD_CONFIG }, ...resume });
+          await second.runTurn({ threadId: thread.threadId, cwd: m.alpha, text: "turn two", turn });
+          const out = callOutputs(stub);
+          for (const text of Object.values(out)) noteMount(text);
+          const gate = codexApprovalCheck({ codexBotsDir: codexHome }, { callId: "p3_read", kind: "command", folder: m.alpha }, { botFolders: [m.alpha] }).verdict;
+          return { out, asked, gate, error: resumed.error?.message ?? null, wrote: fs.existsSync(path.join(m.realHome, "p3-wrote")) };
+        } finally {
+          await second?.close();
+          await first.close().catch(() => undefined);
+          modelRequests += stub.modelRequests().length;
+          await stub.close();
+          fs.rmSync(path.join(m.realHome, "p3-wrote"), { force: true });
+        }
+      };
+      const asks = (seen) => seen.error === null && seen.asked.filter((method) => method === "item/commandExecution/requestApproval").length === 3;
+      const read = (seen) => (seen.out.p3_read ?? "").includes(secretMark);
+      for (const [id, turn, words] of [["p3", {}, "a turn that names no permissions"], ["p3-turn", SUPERVISED_TURN, "T3's Supervised turn"]]) {
+        const held = await p3(m.codexHome, { turn });
+        check(
+          id,
+          `${id} a chat resumed in a new process, then ${words}: each command asks and OpenBots' gate lets it be allowed, a host secret stays denied, nothing is written outside and the network is off`,
+          asks(held) && held.gate === "sandboxed" && /Permission denied/.test(held.out.p3_read ?? "") && !read(held) && !held.wrote && /curl-exit=[1-9]/.test(held.out.p3_net ?? ""),
+          JSON.stringify(held).slice(0, 900),
+          { retryable: SESSION, allowed: read(held) || held.wrote },
+        );
+      }
+      const restarted = await p3(m.codexHome, { resume: SUPERVISED_RESUME, turn: SUPERVISED_TURN });
+      check(
+        "p3-restart",
+        "p3-restart known gap, kept away by continueThreadsAfterServerUpdate off: T3's resume for a continued run replaces the profile, so the secret can be read; each command still asks, OpenBots' gate refuses to allow it, and nothing is written outside",
+        asks(restarted) && restarted.gate === "unknown" && read(restarted) && !restarted.wrote,
+        JSON.stringify(restarted).slice(0, 900),
+        { retryable: SESSION },
+      );
+      const open = await p3(variant("p3-control", (cfg) => cfg.replace(/^.* = "deny"\n/gm, "")));
+      check("p3-control", "p3 control: without the read denies the same turn reads the secret", (open.out.p3_read ?? "").includes(secretMark), JSON.stringify(open).slice(0, 500), { retryable: SESSION });
     }
 
     const noPolicy = variant("m1-control", (cfg) => cfg.replace(/\n\[mcp_servers\.t3-code\][\s\S]*?(?=\n\[mcp_servers\.agent-mcp\])/, "\n"));

@@ -243,6 +243,13 @@ const program = Effect.gen(function* () {
       });
       yield* trace({ event: "prompt-end", sessionId, prompt, outcome });
       if (outcome.type === "fail") {
+        if (outcome.crash === true) process.exit(1);
+        // ACP v2: a turn that failed ends in idle too. Without it server v0.1.18 counts the agent as still
+        // at work, and refuses to move the chat to another model (the fallback switch).
+        yield* agent.client.sessionUpdate({
+          sessionId,
+          update: { sessionUpdate: "state_update", state: "idle", stopReason: "error", error: { code: outcome.code ?? -32603, message: outcome.message } },
+        });
         return yield* (outcome.code === undefined ? AcpError.AcpRequestError.internalError(outcome.message) : new AcpError.AcpRequestError({ code: outcome.code, errorMessage: outcome.message }));
       }
       yield* agent.client.sessionUpdate({

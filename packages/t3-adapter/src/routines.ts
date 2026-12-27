@@ -6,8 +6,8 @@
  * T3 marks those `createdBy: "agent"`, and they list here like the owner's.
  * Every routine runs Supervised in one of the Bot's chats.
  */
-import type { EnvironmentId } from "@t3tools/contracts";
-import { ScheduledTaskId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 

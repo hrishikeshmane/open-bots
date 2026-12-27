@@ -62,3 +62,15 @@ those. A server that adds no migration needs nothing.
 (`CODEX_BOTS_MIN_VERSION`; `scripts/lib/codexOffline.mjs` re-exports it for the e2e skips). A bump
 that moves the server's Codex fails `scripts/test/codexServerVersion.test.mjs` until the constant
 moves with it; then update the number in `docs/guide/codex-bots.md` and `docs/guide/troubleshooting.md`.
+
+**What a new server must still do**, since nothing fails by itself when it stops:
+
+- `continueThreadsAfterServerUpdate` is read from settings.json at the start and while it runs, and so is
+  `workflowsEnabled` (`t3Settings.mjs` keeps both off: a chat put back from a copy would go on by itself).
+- While it changes its database it answers 503 with `{ "status": "starting", "migration": … }`
+  (`httpResponseErrorGuard.ts`): the longer wait at a start and the port check read it.
+- A linked machine and an outside agent sign in as `mcp-client`, a link's codes are labelled "· via …",
+  and a Bot's own tools are no session (`src/signIns.mjs`; `node scripts/qa/sign-ins-e2e.ts`).
+- A turn it starts by itself for background work has a `notification` from `background_task` and no message.
+  Three of those that fail in a row are how the launcher knows a chat whose agent can't start
+  (`control/startLoops.mjs`; `node scripts/qa/claude-stale-session-e2e.ts`).

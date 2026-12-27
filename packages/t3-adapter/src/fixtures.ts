@@ -5,8 +5,9 @@
  * reducer, then mapped by the same `toThreadView` as the live thread slice.
  * T3's reducer and schemas stay inside the adapter; callers see ThreadView.
  */
+import "./english.ts";
 import { applyOrchestrationV2ProjectionEvent } from "@t3tools/client-runtime/state/orchestration-v2-projection";
-import { OrchestrationV2ThreadProjection, OrchestrationV2ThreadStreamItem } from "@t3tools/contracts";
+import { OrchestrationV2ThreadProjection, OrchestrationV2ThreadStreamItem } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 
 import { createChatViewMapper } from "./chatView.ts";

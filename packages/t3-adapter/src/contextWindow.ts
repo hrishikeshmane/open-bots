@@ -8,13 +8,8 @@
  * chat was summarised (its completed compaction items) for the ring's popover. After a T3 bump,
  * diff the upstream files and merge by hand (the tests are T3's own cases).
  */
-import type {
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurn,
-  OrchestrationV2ProviderTurnTokenUsage,
-  OrchestrationV2TurnItem,
-  ThreadTokenUsageSnapshot,
-} from "@t3tools/contracts";
+import type { OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnTokenUsage, OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import type { ThreadTokenUsageSnapshot } from "@t3tools/contracts/providerRuntime";
 import * as DateTime from "effect/DateTime";
 
 import { isoOrNull } from "./time.ts";

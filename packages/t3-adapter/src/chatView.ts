@@ -19,15 +19,13 @@ import {
 } from "@t3tools/client-runtime/state/thread-execution";
 import { resolveThreadWorkingStartedAt, threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import { deriveThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
+// Types only: declares `inlineMath` (remark-math adds it to mdast's node types). thread-workflows
+// reaches T3's markdownLinks.ts, which compares with it but doesn't import what declares it, so a
+// package that never shows a formula (bot-kit, fake-agent) could not compile that file.
+import type {} from "@t3tools/shared/markdownMath";
 import { turnItemIsWorkspacePreparation } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { commandProgramName } from "@t3tools/client-runtime/work-log/command-label";
-import {
-  idleCompactionOf,
-  orchestrationV2RunWorkStartedAt,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+import { idleCompactionOf, orchestrationV2RunWorkStartedAt, type OrchestrationV2ProjectedTurnItem, type OrchestrationV2ThreadProjection, type OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { resolveT3McpToolDefinition, resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput, htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 
@@ -35,7 +33,7 @@ import { kindSaysNeverRan, resultSaysNeverRan, toolOutputText } from "./callOutc
 import { createCodexTurnFailureOverlay } from "./codexTurnFailure.ts";
 import { createGateStopOverlay } from "./gateStop.ts";
 import { contextWindowView, latestProviderTurnTokenUsage } from "./contextWindow.ts";
-import { serverCopy, serverNote, serverSentence, withoutSenderNote } from "./copy.ts";
+import { providerWords, serverCopy, serverNote, serverSentence, withoutSenderNote } from "./copy.ts";
 import { presentResumeCompaction } from "./resumeCompaction.ts";
 import { scheduledTaskIdOfMessageId } from "./scheduledRuns.ts";
 import { shareStructure } from "./structural.ts";
@@ -159,6 +157,16 @@ function outputIds(output: ReturnType<typeof compactDynamicToolOutput>): Readonl
     if (typeof value === "string") ids[key] = value;
   }
   return ids;
+}
+
+/** The message a turn item was made from, by the server's id for it (IdAllocator.ts `userTurnItem`); null for any other item. */
+function messageIdOfItem(itemId: string): string | null {
+  const encoded = /^turn-item:message:(.+)$/.exec(itemId)?.[1];
+  try {
+    return encoded === undefined ? null : decodeURIComponent(encoded);
+  } catch {
+    return null;
+  }
 }
 
 function notificationSource(value: unknown): string {
@@ -316,6 +324,7 @@ export function toChatItem(row: Row): ChatItem {
       return {
         ...common,
         kind: "notification",
+        standsForMessageId: messageIdOfItem(item.id),
         source: notificationSource(item.source),
         outcome: item.outcome,
         // Only the server's own row ("T3 Code restarted and resumed this turn", its fixed note line)
@@ -329,7 +338,7 @@ export function toChatItem(row: Row): ChatItem {
         ...common,
         kind: "error",
         failureClass: item.failure.class,
-        message: serverSentence(item.failure.message),
+        message: providerWords(item.failure.message),
         code: item.failure.code,
         retryable: item.failure.retryable,
         resetAt: item.failure.resetAt ?? null,
@@ -672,7 +681,7 @@ export function createChatViewMapper() {
         runStatus: activityRun?.status ?? null,
         activeRunId: queue.activeRun?.id ?? null,
         interruptibleRunId: threadRuntimeHasInterruptibleRun(runtime) ? (runtime?.activeRunId ?? null) : null,
-        lastError: runtime?.lastError ?? null,
+        lastError: providerWords(runtime?.lastError ?? null),
         providerReportedAt: working && activityRun ? providerReportedAt(projection, activityRun.runId) : null,
       },
       items: shownItems,

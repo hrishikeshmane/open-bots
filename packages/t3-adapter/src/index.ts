@@ -25,6 +25,7 @@
  * or a T3Command over them; T3's runtime and atoms stay internal. Feature
  * slices add a file per area here; see AGENTS.md "The T3 adapter".
  */
+import "./english.ts";
 export * from "./types.ts";
 export { makeT3Client, type BotsOptions, type T3Client, type T3ClientOptions } from "./client.ts";
 export { onIpv4, onThisComputer, type Asked, type AskFirst } from "./askFirst.ts";

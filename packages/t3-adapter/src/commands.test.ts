@@ -1,4 +1,5 @@
-import { OrchestrationV2DispatchCommandError, PersistChatAttachmentsError } from "@t3tools/contracts";
+import { OrchestrationV2DispatchCommandError } from "@t3tools/contracts/orchestrationV2";
+import { PersistChatAttachmentsError } from "@t3tools/contracts/chatAttachment";
 import { describe, expect, it } from "vite-plus/test";
 
 import { answeredAlready, describeError, failure, failureCodes, NOT_CONNECTED_ERROR, notSentFailure, PROVIDER_OFF_WORDS, sendFailure } from "./commands.ts";

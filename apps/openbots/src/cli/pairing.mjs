@@ -13,6 +13,7 @@ import { cleanEnv } from "../env.mjs";
 import { launcherState, proveLauncher, silentWords, waitingWords } from "../launcherBusy.mjs";
 import { checkListener } from "../listener.mjs";
 import { homeShort } from "../paths.mjs";
+import { browserPairingArgs } from "../remote/deviceSessions.mjs";
 import { terminalQr } from "../remote/qr.mjs";
 import { resolveT3 } from "../runtime.mjs";
 import { clearCachedSession, DEFAULT_PAIRING_TTL, DEFAULT_SCRIPT_TTL, expandScopes, formatPairedSessions, pairedSessions, parseIssuedSession, readCachedSession, SCRIPT_LABEL, SCRIPT_SCOPES, scriptSessionsToPrune, tokenOptionsProblem, writeCachedSession } from "../scriptToken.mjs";
@@ -22,7 +23,7 @@ import { freshFetch } from "../control/freshFetch.mjs";
 
 /** `browserId`: the launcher token the link's ticket will make (control/browsers.mjs), named in the server pairing's label. */
 export function mintPairing(cli, browserId = null) {
-  const raw = t3Cli(cli, ["auth", "pairing", "create", "--json", "--ttl", cli.values.ttl ?? DEFAULT_PAIRING_TTL, "--label", browserId === null ? "bot-web" : browserSessionLabel(browserId)]);
+  const raw = t3Cli(cli, browserPairingArgs(browserId, cli.values.ttl ?? DEFAULT_PAIRING_TTL));
   const parsed = JSON.parse(raw.slice(raw.indexOf("{")));
   const token = parsed.credential ?? parsed.token ?? parsed.pairingToken;
   if (typeof token !== "string") cli.die(`unexpected pairing output: ${raw}`, "SERVER_COMMAND_FAILED");

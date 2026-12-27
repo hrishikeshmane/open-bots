@@ -2,7 +2,8 @@
  * Our plain inputs to T3's literal types, refusing values this build does not
  * know (pure: contracts types only, Node-safe).
  */
-import type { ProviderInstanceConfig, RuntimeMode } from "@t3tools/contracts";
+import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 
 import { RUNTIME_MODES, type ProviderInstanceInput, type RuntimeModeName } from "./types.ts";
 

@@ -25,7 +25,7 @@ jobs:
         with:
           # The pinned T3's development Node (engines.node; scripts/test/toolchain.test.mjs keeps this in
           # step). Node 25+ ships without corepack, which brings T3's pnpm (from its packageManager).
-          node-version: 26.14.0
+          node-version: 26.15.1
       - run: npm install -g corepack@0.36.0 && corepack enable
       - name: Setup (submodule, overlay install, launcher)
         run: npm run setup
@@ -74,7 +74,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26.14.0
+          node-version: 26.15.1
       - run: npm install -g corepack@0.36.0 && corepack enable
       - name: Submodule
         run: git submodule update --init --depth 1 vendor/t3code

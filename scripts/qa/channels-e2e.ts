@@ -353,9 +353,10 @@ try {
   await sleep(3000);
 
   // ---- a card its run leaves open (research 28 §5 item 2: stale-request) ------------------------------
-  // The fake agent asks, never waits, and ends its turn 4 s later: T3 leaves the request pending on a finished run.
+  // The fake agent asks, never waits, and crashes 4 s later: the server closes the request with no
+  // answer (a turn that ends well would go on until the card is answered, from v0.1.18).
   mark = posts().length;
-  slack.dm({ user: OWNER, text: `/script {"steps":[{"edit":"MEMORY.md","newText":"- Prefers Lisbon.","ask":{"leaveOpen":true}},{"wait":4000},{"say":"Left that with you."}]}` });
+  slack.dm({ user: OWNER, text: `/script {"steps":[{"edit":"MEMORY.md","newText":"- Prefers Lisbon.","ask":{"leaveOpen":true}},{"say":"Left that with you."},{"wait":4000},{"fail":"The agent stopped.","crash":true}]}` });
   const stalePing = await waitPost(mark, (text) => text.startsWith("Ana needs you."), 30_000);
   const staleLine = await waitPost(mark, (text) => text === "Ana: that request is no longer waiting.", 45_000);
   await waitPost(mark, (text) => text.includes("Left that with you."), 30_000);

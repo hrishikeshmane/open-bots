@@ -5,7 +5,7 @@
 // the host (HtmlRender.ts `LOCAL_IMAGE_PATTERN`, `inlineLocalImages`). So every path that pattern
 // finds must be a regular file inside the Bot's own folder once every link is followed, with one
 // name, and no `..`. The pattern is mirrored here; test/t3GuardPages.test.mjs fails when T3's
-// changes. T3 v0.1.15 reads a path two more ways than as written: with its HTML entities decoded
+// changes. From v0.1.18 a path may be a `file:` URL, and one in `url(…)` may hold spaces. T3 reads a path two more ways than as written: with its HTML entities decoded
 // when it sits in a tag (`decodeHtmlAttribute`), and percent-decoded when the written path is no
 // file (`filePathCandidatesFor`). So a path with `&` or `%` is denied: what T3 would read is then
 // not what was checked. Everything else is checked as written. From v0.1.15 T3 also refuses every
@@ -23,18 +23,40 @@ import * as path from "node:path";
 export const TOOLS = Object.freeze(["html_render", "html_preview"]);
 
 const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "bmp", "ico"].join("|");
-const ABSOLUTE_PATH = String.raw`(?:/(?!/)|[a-z]:[\\/])`;
+const ABSOLUTE_PATH = String.raw`(?:file:\/\/(?=\/(?![\\/]))|file:\/\/\/(?=[a-z]:[\\/]))?(?:/(?![\\/])|[a-z]:[\\/])`;
 /** T3's LOCAL_IMAGE_PATTERN (HtmlRender.ts), character for character. */
 export const LOCAL_IMAGE_PATTERN = new RegExp(
   String.raw`(["'\x60])(${ABSOLUTE_PATH}(?:(?!\1)[^\r\n]){0,2048}?\.(?:${IMAGE_EXTENSIONS}))(?:(?<=\.svg)#(?:(?!\1)[^\r\n]){0,2048})?\1` +
-    String.raw`|url\(\s*(${ABSOLUTE_PATH}[^\s"'\x60()]{0,2048}?\.(?:${IMAGE_EXTENSIONS}))(?:(?<=\.svg)#[^\s"'\x60()]{0,2048})?\s*\)`,
+    String.raw`|url\(\s*(${ABSOLUTE_PATH}[^\r\n"'\x60()]{0,2048}?\.(?:${IMAGE_EXTENSIONS}))(?:(?<=\.svg)#[^\s"'\x60()]{0,2048})?\s*\)`,
   "gid",
 );
 
-/** The paths T3 would read for `html`, as its `findLocalImages` takes them (group 2, else 3). */
+/** T3's PLAIN_TEXT_ATTR: attributes it reads as visible text, blanked to spaces before it looks in a tag. */
+const PLAIN_TEXT_ATTRS = /(?<![^\s"'<>/=])(?:title|alt|placeholder|aria-label|aria-description)\s*=\s*("[^"]*(?:"|$)|'[^']*(?:'|$)|[^\s>]*)/gi;
+const blank = (text) => text.replace(/[^\r\n]/g, " ");
+
+/**
+ * Every path T3 could read for `html` (its `findLocalImages`: group 2, else 3). T3 looks in one tag
+ * or script at a time, so a match that starts in the text before a tag must not hide the one inside
+ * it: each place a match can start is tried, not only those after the match before. And once more
+ * with the plain-text attributes blanked, as T3 does, since a `url(…)` path may hold spaces (v0.1.18).
+ */
 export function localImagePaths(html) {
-  return [...new Set(Array.from(html.matchAll(LOCAL_IMAGE_PATTERN), (match) => match[2] ?? match[3]).filter((found) => typeof found === "string"))];
+  const found = new Set();
+  const pattern = new RegExp(LOCAL_IMAGE_PATTERN);
+  for (const source of [html, html.replace(PLAIN_TEXT_ATTRS, (attr, value) => attr.slice(0, attr.length - value.length) + blank(value))]) {
+    pattern.lastIndex = 0;
+    for (let match = pattern.exec(source); match !== null; match = pattern.exec(source)) {
+      const span = match.indices[2] ?? match.indices[3];
+      if (span !== undefined) found.add(html.slice(span[0], span[1]));
+      pattern.lastIndex = match.index + 1;
+    }
+  }
+  return [...found];
 }
+
+/** The file a reference names (T3's `filePathFor`): a `file:` URL is its path. */
+const fileOf = (reference) => (/^file:\/\/\/[a-z]:[\\/]/i.test(reference) ? reference.slice("file:///".length) : /^file:\/\/\//i.test(reference) ? reference.slice("file://".length) : reference);
 
 const PAGE_ORIGINS = new Set(["owner", "routine"]);
 const within = (child, parent) => child === parent || child.startsWith(`${parent}${path.sep}`);
@@ -42,13 +64,14 @@ const within = (child, parent) => child === parent || child.startsWith(`${parent
 /** Why T3 must not read `reference` for a page of the Bot in `folder` (canonical), or null. */
 export function imageProblem(reference, folder) {
   const quoted = `“${reference.length > 120 ? `${reference.slice(0, 117)}...` : reference}”`;
-  if (!reference.startsWith("/")) return `the image ${quoted} isn't a path on this computer`;
+  const file = fileOf(reference);
+  if (!file.startsWith("/")) return `the image ${quoted} isn't a path on this computer`;
   if (/[&%]/.test(reference)) return `the image ${quoted} has “&” or “%” in its path: rename the file, or embed the image as a data: URI`;
-  if (reference.split("/").includes("..")) return `the image ${quoted} uses “..”: name it by its full path inside your folder`;
+  if (file.split("/").includes("..")) return `the image ${quoted} uses “..”: name it by its full path inside your folder`;
   let real;
   let stat;
   try {
-    real = fs.realpathSync(reference);
+    real = fs.realpathSync(file);
     stat = fs.statSync(real);
   } catch {
     return `the image ${quoted} isn't a file in your folder`;

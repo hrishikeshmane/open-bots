@@ -266,22 +266,38 @@ export function launcherT3Settings(settings, { dev = null, models = null, builtI
   // No provider update checks (QA v0.6 P1): on, every server start and every provider refresh
   // fetches T3's model manifest from raw.githubusercontent.com and each provider CLI's latest
   // version from registry.npmjs.org (ModelManifest.ts, provider-core maintenanceResolver.ts).
-  // OpenBots pins its provider CLIs' behaviour and says nothing leaves the computer by itself.
+  // OpenBots pins its provider CLIs' behaviour, and docs/guide/safety.md names all that a start sends by itself.
   next.enableProviderUpdateChecks = false;
-  // T3's linked environments and guest sharing (betas since .3841): off, always (security review
-  // of the bump). A linked machine's agents can read chats here and start work; guest links let
-  // someone outside watch and steer a chat. A Bot can't use a link either way (t3Guard/api.mjs).
-  for (const key of PINNED_OFF_SETTINGS) next[key] = false;
+  // No suggested next message (on by default from v0.1.16): Claude Code makes one with a second model
+  // call after a turn, which the owner pays for and no OpenBots screen shows.
+  next.promptSuggestionsEnabled = false;
+  // T3's guest sharing (a beta since .3841): off, always (security review of the bump): guest links
+  // let someone outside watch and steer a chat. Links to other machines had a switch here too; from
+  // v0.1.16 the server has none, so whatever signs in that way is signed out again (signIns.mjs).
+  // A Bot can't use a link either way (t3Guard/api.mjs).
+  for (const key of [...PINNED_OFF_SETTINGS, WORKFLOWS_SETTING]) next[key] = false;
   return next;
 }
 
 /** T3 settings the launcher keeps off (start, and `pinSettingsOff` while it runs). */
-export const PINNED_OFF_SETTINGS = Object.freeze(["linkedEnvironmentsEnabled", "guestSharingEnabled"]);
+export const PINNED_OFF_SETTINGS = Object.freeze(["guestSharingEnabled"]);
+
+/**
+ * Also kept off while it runs, without a word on screen: from v0.1.18 the resume that continues a
+ * Codex chat names a plain read-only sandbox, which replaces the Bots' permission profile and its
+ * read denies for as long as the chat stays loaded (verify:codex-bots-offline p3-restart). The
+ * server also continues a chat when only its provider's process died, so off at the start is not enough.
+ * On is the server's default, and the server leaves a default out of the file: missing counts as on.
+ */
+const CONTINUE_SETTING = "continueThreadsAfterServerUpdate";
+/** The server's own workflows (a beta, off by default): off too, without a word. A run of one starts agents by itself, no OpenBots screen shows it, and putting back a copy of the chats doesn't close it. */
+const WORKFLOWS_SETTING = "workflowsEnabled";
 
 // What each one is called, and whether that name is plural (so the sentences agree in number).
 const PINNED_LABELS = Object.freeze({
-  linkedEnvironmentsEnabled: { label: "links to your other machines", plural: true, risk: "another computer could read your chats and start work here" },
   guestSharingEnabled: { label: "guest sharing", plural: false, risk: "someone outside could watch your chats" },
+  [WORKFLOWS_SETTING]: { label: "the server's workflows", plural: true, risk: "one could start agents by itself" },
+  [CONTINUE_SETTING]: { label: "continuing cut-off chats", plural: false, risk: "a Codex Bot could read files it is denied" },
 });
 
 /** "it"/"them" and "is"/"are" for these keys: plural when more than one, or one with a plural name. */
@@ -299,7 +315,7 @@ export function pinnedSettingsStatus(settings) {
 /** The supervisor's log line after `pinSettingsOff` turned `keys` off: names exactly those. */
 export function pinnedOffLogLine(keys) {
   const named = keys.map((key) => `${PINNED_LABELS[key]?.label ?? key} (${key})`).join(" and ");
-  return `turned ${named} off again in the server's settings; OpenBots keeps ${keys.length > 1 ? "both" : pinnedNumber(keys).it} off`;
+  return `turned ${named} off again in the server's settings; OpenBots keeps ${keys.length === 2 ? "both" : pinnedNumber(keys).it} off`;
 }
 
 /**
@@ -311,14 +327,21 @@ export function pinnedOffLogLine(keys) {
 export function pinSettingsOff(file) {
   const settings = readT3Settings(file);
   const { on } = pinnedSettingsStatus(settings);
-  if (on.length === 0) return [];
+  const continues = isRecord(settings) && (settings[CONTINUE_SETTING] !== false || continueOffInProjects(settings.projectSettingsOverrides) !== settings.projectSettingsOverrides);
+  if (isRecord(settings) && settings[WORKFLOWS_SETTING] === true) on.push(WORKFLOWS_SETTING);
+  if (on.length === 0 && !continues) return [];
   const next = { ...settings };
   for (const key of on) next[key] = false;
+  if (continues) {
+    next[CONTINUE_SETTING] = false;
+    const overrides = continueOffInProjects(settings.projectSettingsOverrides);
+    if (overrides !== undefined) next.projectSettingsOverrides = overrides;
+  }
   const mode = fs.statSync(file).mode & 0o777;
   const temp = path.join(path.dirname(file), `.settings.json.openbots-${process.pid}.tmp`);
   fs.writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, { mode });
   fs.renameSync(temp, file);
-  return on;
+  return continues ? [...on, CONTINUE_SETTING] : on;
 }
 
 /** `<control>/pinned-off.json`: when the supervisor turned a pinned setting back off (QA alpha.12 P2). */
@@ -364,7 +387,7 @@ export function clearPinFailure(controlDir) {
 }
 
 /**
- * One check of the supervisor's pin (every minute): turn the pinned settings back off, log it and
+ * One check of the supervisor's pin (before each server start, when the file changes, every minute): turn the pinned settings back off, log it and
  * note it for readiness; when the pin throws, say so and note it (`pinFailing`: readiness says
  * restart OpenBots, Home after about 2 minutes).
  */
@@ -374,7 +397,9 @@ export function pinSettingsTick({ file, controlDir = null, note, pin = pinSettin
     const off = pin(file);
     if (off.length > 0) note(pinnedOffLogLine(off));
     if (!controlDir) return;
-    if (off.length > 0) recordPinnedOff(controlDir, off, now());
+    // Readiness tells only of what someone outside could use (guest sharing).
+    const told = off.filter((key) => PINNED_OFF_SETTINGS.includes(key));
+    if (told.length > 0) recordPinnedOff(controlDir, told, now());
     else clearPinFailure(controlDir);
   } catch (error) {
     note(`could not turn the server's pinned settings off: ${error?.message ?? error}`);
@@ -385,6 +410,38 @@ export function pinSettingsTick({ file, controlDir = null, note, pin = pinSettin
       note(`could not note that: ${recordError?.message ?? recordError}`);
     }
   }
+}
+
+/**
+ * Calls `onChange` each time `file` is written or replaced (its folder is watched: the server puts
+ * a new file in its place). Where the folder can't be watched, `note` says so and `onChange` is
+ * called every `everyMs` instead. Returns `{ close }`.
+ */
+export function watchSettings({ file, onChange, note, watch = fs.watch, everyMs = 1000 }) {
+  if (!file) return { close: () => {} };
+  let watcher = null;
+  let timer = null;
+  const failed = (error) => {
+    watcher?.close();
+    watcher = null;
+    note(`could not watch the server's settings (${error?.code ?? error?.message ?? error}); checked every ${everyMs / 1000} s instead`);
+    timer ??= setInterval(onChange, everyMs);
+    timer.unref();
+  };
+  try {
+    watcher = watch(path.dirname(file), { persistent: false }, (_event, name) => {
+      if (name === null || name === path.basename(file)) onChange();
+    });
+    watcher.on("error", failed);
+  } catch (error) {
+    failed(error);
+  }
+  return {
+    close: () => {
+      watcher?.close();
+      clearInterval(timer);
+    },
+  };
 }
 
 /**

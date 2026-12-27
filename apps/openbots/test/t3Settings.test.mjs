@@ -22,8 +22,10 @@ import {
   pinnedOffHistory,
   pinnedOffLogLine,
   pinSettingsTick,
+  watchSettings,
   recordPinnedOff,
 } from "../src/t3Settings.mjs";
+import { until } from "./until.mjs";
 import { botsModelsInfo } from "../src/control/botsSettingsState.mjs";
 
 const fakeAgent = { commandPath: "/usr/bin/node", commandArgs: ["/repo/packages/fake-agent/src/main.ts"] };
@@ -54,7 +56,7 @@ describe("the T3 settings the launcher writes", () => {
     assert.equal(user.providerInstances.codex.enabled, true);
     // A missing or odd file starts from nothing but the launcher's keys.
     for (const empty of [undefined, null, [], "x"]) {
-      assert.deepEqual(launcherT3Settings(empty, { builtInHomes: homes }), { providerInstances: offBuiltIns, autoResumeLimitedThreads: true, continueThreadsAfterServerUpdate: false, textGenerationModelSelection: { ...BOTS_TEXT_GENERATION }, enableAgentBrowserAccess: false, enableProviderUpdateChecks: false, linkedEnvironmentsEnabled: false, guestSharingEnabled: false });
+      assert.deepEqual(launcherT3Settings(empty, { builtInHomes: homes }), { providerInstances: offBuiltIns, autoResumeLimitedThreads: true, continueThreadsAfterServerUpdate: false, textGenerationModelSelection: { ...BOTS_TEXT_GENERATION }, enableAgentBrowserAccess: false, enableProviderUpdateChecks: false, promptSuggestionsEnabled: false, guestSharingEnabled: false, workflowsEnabled: false });
     }
   });
 
@@ -540,28 +542,28 @@ describe("bot-web's Set up and a launcher start write the same instance (the poi
   });
 });
 
-describe("linked environments and guest sharing stay off (security review of the .3841 bump)", () => {
-  const both = { linkedEnvironmentsEnabled: true, guestSharingEnabled: true, theme: "dark" };
+describe("guest sharing stays off (security review of the .3841 bump)", () => {
+  const both = { guestSharingEnabled: true, theme: "dark" };
 
-  it("every start writes both off, dev and prod", () => {
+  it("every start writes it off, dev and prod, and claims nothing about links, which the server can't switch off (v0.1.16)", () => {
     for (const dev of [null, { withClaude: false, fakeAgent }]) {
       const next = launcherT3Settings(both, { dev, builtInHomes: homes });
-      assert.equal(next.linkedEnvironmentsEnabled, false);
+      assert.ok(!("linkedEnvironmentsEnabled" in next));
       assert.equal(next.guestSharingEnabled, false);
       assert.equal(next.theme, "dark");
     }
   });
 
-  it("while it runs, a file that turned them on is written back off, the rest and the mode kept; a readiness line says so", () => {
+  it("while it runs, a file that turned it on is written back off, the rest and the mode kept; a readiness line says so", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pinned-"));
     try {
       const file = path.join(dir, "settings.json");
       fs.writeFileSync(file, JSON.stringify(both), { mode: 0o600 });
       const status = pinnedSettingsStatus(JSON.parse(fs.readFileSync(file, "utf8")));
-      assert.deepEqual(status.on, ["linkedEnvironmentsEnabled", "guestSharingEnabled"]);
-      assert.match(status.warning, /links to your other machines and guest sharing are on/);
-      assert.deepEqual(pinSettingsOff(file), ["linkedEnvironmentsEnabled", "guestSharingEnabled"]);
-      assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { linkedEnvironmentsEnabled: false, guestSharingEnabled: false, theme: "dark" });
+      assert.deepEqual(status.on, ["guestSharingEnabled"]);
+      assert.match(status.warning, /guest sharing is on/);
+      assert.deepEqual(pinSettingsOff(file), ["guestSharingEnabled", "continueThreadsAfterServerUpdate"]);
+      assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { guestSharingEnabled: false, theme: "dark", continueThreadsAfterServerUpdate: false });
       assert.equal(fs.statSync(file).mode & 0o777, 0o600);
       assert.deepEqual(pinnedSettingsStatus(JSON.parse(fs.readFileSync(file, "utf8"))), { on: [], warning: null });
       // Nothing on: nothing written.
@@ -580,6 +582,86 @@ describe("linked environments and guest sharing stay off (security review of the
     }
   });
 
+  it("continuing cut-off chats is written back off too, in every project, logged but never told as guest sharing", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pin-continue-"));
+    try {
+      const file = path.join(dir, "settings.json");
+      const lines = [];
+      const tick = () => pinSettingsTick({ file, controlDir: dir, note: (line) => lines.push(line) });
+      for (const settings of [
+        { continueThreadsAfterServerUpdate: true, theme: "dark" },
+        // Turned on in the server's own page: on is its default, which it leaves out of the file.
+        { theme: "dark" },
+        { theme: "dark", projectSettingsOverrides: { a: { continueThreadsAfterServerUpdate: true, x: 1 }, b: { x: 2 } } },
+      ]) {
+        fs.writeFileSync(file, JSON.stringify(settings));
+        tick();
+        const next = JSON.parse(fs.readFileSync(file, "utf8"));
+        assert.equal(next.continueThreadsAfterServerUpdate, false);
+        assert.equal(next.theme, "dark");
+        assert.deepEqual(next.projectSettingsOverrides, settings.projectSettingsOverrides && { a: { continueThreadsAfterServerUpdate: false, x: 1 }, b: { x: 2 } });
+        const before = fs.statSync(file).mtimeMs;
+        tick();
+        assert.equal(fs.statSync(file).mtimeMs, before);
+      }
+      assert.equal(lines.length, 3);
+      assert.match(lines[0], /^turned continuing cut-off chats \(continueThreadsAfterServerUpdate\) off again/);
+      assert.equal(pinnedOffHistory(dir).lastTurnedOffAt, null);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a change to the file is answered as it happens, a replaced file too; unwatchable, by looking again and again", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pin-watch-"));
+    const file = path.join(dir, "settings.json");
+    const said = [];
+    const isOff = () => JSON.parse(fs.readFileSync(file, "utf8")).continueThreadsAfterServerUpdate === false;
+    const start = (options = {}) => watchSettings({ file, onChange: () => pinSettingsTick({ file, note: () => {} }), note: (line) => said.push(line), ...options });
+    const refuse = () => {
+      throw Object.assign(new Error("no watches left"), { code: "ENOSPC" });
+    };
+    fs.writeFileSync(file, "{}");
+    let open = start();
+    try {
+      // As the server writes it: a new file in its place.
+      fs.writeFileSync(`${file}.new`, JSON.stringify({ theme: "dark" }));
+      fs.renameSync(`${file}.new`, file);
+      await until("the setting is off again", isOff);
+      assert.deepEqual(said, []);
+      open.close();
+      open = start({ watch: refuse, everyMs: 20 });
+      assert.match(said[0], /could not watch the server's settings \(ENOSPC\)/);
+      fs.writeFileSync(file, "{}");
+      await until("the setting is off again", isOff);
+      assert.doesNotThrow(() => watchSettings({ file: undefined, onChange: refuse, note: refuse }).close());
+    } finally {
+      open.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the server's own workflows are off at every start, and written back off, logged but never told as guest sharing", () => {
+    for (const dev of [null, { withClaude: false, fakeAgent }]) assert.equal(launcherT3Settings({ workflowsEnabled: true }, { dev, builtInHomes: homes }).workflowsEnabled, false);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pin-workflows-"));
+    try {
+      const file = path.join(dir, "settings.json");
+      const lines = [];
+      const tick = () => pinSettingsTick({ file, controlDir: dir, note: (line) => lines.push(line) });
+      fs.writeFileSync(file, JSON.stringify({ workflowsEnabled: true, continueThreadsAfterServerUpdate: false, theme: "dark" }));
+      tick();
+      assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { workflowsEnabled: false, continueThreadsAfterServerUpdate: false, theme: "dark" });
+      assert.match(lines[0], /^turned the server's workflows \(workflowsEnabled\) off again .* keeps them off$/);
+      assert.equal(pinnedOffHistory(dir).lastTurnedOffAt, null);
+      // Off is the server's default, which it leaves out of the file: nothing to write.
+      fs.writeFileSync(file, JSON.stringify({ continueThreadsAfterServerUpdate: false }));
+      tick();
+      assert.equal(lines.length, 1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("each turn-off is recorded: when it last happened, which, and how many in the last hour (QA alpha.12 P2)", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pinned-log-"));
     try {
@@ -587,9 +669,10 @@ describe("linked environments and guest sharing stay off (security review of the
       assert.deepEqual(pinnedOffHistory(dir, now), { lastTurnedOffAt: null, lastKeys: [], turnedOffLastHour: 0, pinFailingSince: null });
       assert.deepEqual(pinnedOffHistory(null, now), { lastTurnedOffAt: null, lastKeys: [], turnedOffLastHour: 0, pinFailingSince: null });
       recordPinnedOff(dir, ["guestSharingEnabled"], now - 2 * 60 * 60 * 1000);
-      recordPinnedOff(dir, ["linkedEnvironmentsEnabled"], now - 30 * 60 * 1000);
+      recordPinnedOff(dir, ["guestSharingEnabled"], now - 30 * 60 * 1000);
+      // An older launcher's record names links too: only what is still kept off is told.
       recordPinnedOff(dir, ["linkedEnvironmentsEnabled", "guestSharingEnabled"], now - 60 * 1000);
-      assert.deepEqual(pinnedOffHistory(dir, now), { lastTurnedOffAt: "2026-10-29T11:59:00.000Z", lastKeys: ["linkedEnvironmentsEnabled", "guestSharingEnabled"], turnedOffLastHour: 2, pinFailingSince: null });
+      assert.deepEqual(pinnedOffHistory(dir, now), { lastTurnedOffAt: "2026-10-29T11:59:00.000Z", lastKeys: ["guestSharingEnabled"], turnedOffLastHour: 2, pinFailingSince: null });
       assert.equal(fs.statSync(path.join(dir, "pinned-off.json")).mode & 0o777, 0o600);
       // A day later it is forgotten; the next record drops the old ones.
       const later = now + 25 * 60 * 60 * 1000;
@@ -610,7 +693,7 @@ describe("linked environments and guest sharing stay off (security review of the
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pin-fails-"));
     try {
       const file = path.join(dir, "settings.json");
-      fs.writeFileSync(file, JSON.stringify({ guestSharingEnabled: true }));
+      fs.writeFileSync(file, JSON.stringify({ guestSharingEnabled: true, continueThreadsAfterServerUpdate: false }));
       const lines = [];
       const t0 = Date.parse("2026-10-29T12:00:00.000Z");
       const broken = () => {
@@ -636,18 +719,10 @@ describe("linked environments and guest sharing stay off (security review of the
     }
   });
 
-  it("the warning and the log agree in number and name exactly the ones that were on (QA alpha.12 P3)", () => {
-    assert.match(pinnedSettingsStatus({ linkedEnvironmentsEnabled: true }).warning, /^The server's links to your other machines are on\. OpenBots keeps them off/);
-    assert.match(pinnedSettingsStatus({ guestSharingEnabled: true }).warning, /^The server's guest sharing is on\. OpenBots keeps it off/);
-    assert.match(pinnedSettingsStatus({ guestSharingEnabled: true }).warning, /turns it off again/);
-    // Each names its own risk: a Bot can't use a link (the guard), another computer could.
-    assert.match(pinnedSettingsStatus({ linkedEnvironmentsEnabled: true }).warning, /off: another computer could read your chats and start work here\. /);
-    assert.match(pinnedSettingsStatus({ guestSharingEnabled: true }).warning, /off: someone outside could watch your chats\. /);
+  it("the warning and the log name it, and its risk (QA alpha.12 P3)", () => {
+    const { warning } = pinnedSettingsStatus({ guestSharingEnabled: true });
+    assert.match(warning, /^The server's guest sharing is on\. OpenBots keeps it off: someone outside could watch your chats\. The launcher turns it off again within a minute/);
     assert.equal(pinnedOffLogLine(["guestSharingEnabled"]), "turned guest sharing (guestSharingEnabled) off again in the server's settings; OpenBots keeps it off");
-    assert.equal(pinnedOffLogLine(["linkedEnvironmentsEnabled"]), "turned links to your other machines (linkedEnvironmentsEnabled) off again in the server's settings; OpenBots keeps them off");
-    assert.equal(
-      pinnedOffLogLine(["linkedEnvironmentsEnabled", "guestSharingEnabled"]),
-      "turned links to your other machines (linkedEnvironmentsEnabled) and guest sharing (guestSharingEnabled) off again in the server's settings; OpenBots keeps both off",
-    );
+    assert.deepEqual(pinnedSettingsStatus({ linkedEnvironmentsEnabled: true }), { on: [], warning: null });
   });
 });

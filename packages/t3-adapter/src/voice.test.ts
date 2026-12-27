@@ -108,10 +108,19 @@ describe("@open-bots/t3-adapter/voice", () => {
   it("keeps an edit made mid-recording and adds the transcript after it", async () => {
     const { controller, commits, setDraft } = harness(DRAFT);
     await controller.start();
-    setDraft({ ...DRAFT, text: "Remember to call" });
+    // Typed at the end, so the caret went with it.
+    setDraft({ ...DRAFT, text: "Remember to call", selection: { start: 16, end: 16 } });
     await controller.stop();
     expect(commits).toEqual([{ text: "Remember to call buy milk", selection: { start: 25, end: 25 } }]);
     expect(controller.currentState.phase).toBe("idle");
+  });
+
+  it("leaves the caret where the person moved it while the words were on their way", async () => {
+    const { controller, commits, setDraft } = harness(DRAFT);
+    await controller.start();
+    setDraft({ ...DRAFT, selection: { start: 3, end: 3 } });
+    await controller.stop();
+    expect(commits).toEqual([{ text: "Remember to buy milk", selection: { start: 3, end: 3 } }]);
   });
 
   it("leaves another owner's draft alone", async () => {

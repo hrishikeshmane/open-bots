@@ -412,13 +412,13 @@ try {
     return chat.requests.find((request) => request.id === second.requestId && request.decision === "accept") ?? null;
   });
   check("terminal: the server says allowed", accepted.decision === "accept", accepted);
-  // A card that says nothing concrete (the fake agent's /approve shows no command, in the app too): never allowed from here.
+  // A card with the agent's own words for the step and no command line (the fake agent's /approve): never allowed from here.
   await waitUntil("the allowed run's end", async () => ((await withT3Script(t3(), (client) => client.threadChat(threadId))).activity.working === false ? true : null));
   await withT3Script(t3(), (client) => client.send(threadId, "/approve run the deploy"));
   const blind = await waitUntil("the blind card in the digest", async () => digestNow().bots.find((bot) => bot.slug === slug)?.waiting.cards.find((entry) => entry.kind === "approval" && entry.requestId !== card.requestId && entry.requestId !== second.requestId) ?? null);
   const blindPreview = JSON.parse(openbots("answer", blind.requestId, "--preview", "--json")) as { expect: string; allowable: boolean };
   const blindAllow = openbotsTry("answer", blind.requestId, "--decision", "allow", "--user-approved", "--expect", blindPreview.expect);
-  check("terminal: a card with no target is never allowed from the terminal (REFUSED, nothing sent)", blind.target === null && blindPreview.allowable === false && blindAllow.status === 1 && / \(REFUSED\)$/m.test(blindAllow.stderr) && digestNow().bots.find((bot) => bot.slug === slug)?.waiting.cards.some((entry) => entry.requestId === blind.requestId) === true, { target: blind.target, stderr: blindAllow.stderr });
+  check("terminal: a card with no command line is never allowed from the terminal (REFUSED, nothing sent)", blind.target?.kind === "request" && blindPreview.allowable === false && blindAllow.status === 1 && / \(REFUSED\)$/m.test(blindAllow.stderr) && digestNow().bots.find((bot) => bot.slug === slug)?.waiting.cards.some((entry) => entry.requestId === blind.requestId) === true, { target: blind.target, stderr: blindAllow.stderr });
   openbotsTry("answer", blind.requestId, "--decision", "decline");
   process.stdout.write(`screenshots in ${out}\n`);
 } catch (error) {

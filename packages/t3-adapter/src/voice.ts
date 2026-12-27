@@ -12,6 +12,7 @@
  * `resetVoiceInputGlobalsForTests` is not here: it lives in controller.ts, which T3's package
  * exports don't expose (only `./voice-input`).
  */
+import "./english.ts";
 export {
   VoiceInputController,
   voiceInputBlocksSubmission,
@@ -42,7 +43,8 @@ import {
   VoiceTranscriptionError,
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
-import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, type EnvironmentId, type EnvironmentSpeechModel, type EnvironmentSpeechStatus } from "@t3tools/contracts";
+import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, type EnvironmentSpeechModel, type EnvironmentSpeechStatus } from "@t3tools/contracts/speech";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { effectiveSpeechLanguage } from "@t3tools/shared/speech";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

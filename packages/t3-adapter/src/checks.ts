@@ -3,14 +3,8 @@
  * tests in bot-kit), so they never import @t3tools/contracts. Pure: contracts
  * schemas only, safe in lib-ESNext packages.
  */
-import {
-  getProviderAttachmentLimitError,
-  MIN_SCHEDULED_TASK_INTERVAL_MS,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
-  ScheduledTaskUpsertSchedule,
-} from "@t3tools/contracts";
+import { getProviderAttachmentLimitError, PROVIDER_SEND_TURN_MAX_ATTACHMENTS, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES, PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES } from "@t3tools/contracts/chatAttachment";
+import { MIN_SCHEDULED_TASK_INTERVAL_MS, ScheduledTaskUpsertSchedule } from "@t3tools/contracts/scheduledTask";
 import * as Schema from "effect/Schema";
 
 /** T3's floor for interval routines (`MIN_SCHEDULED_TASK_INTERVAL_MS`). */

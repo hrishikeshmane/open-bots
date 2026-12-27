@@ -165,7 +165,7 @@ What it does, in order:
    private folder inside `~/.openbots`, and checks the file's sha256 against that list. If they
    differ it stops there: nothing is unpacked, nothing runs, and the download is removed.
 3. Picks a Node to run OpenBots on: the `node` on your `PATH` when it is 24.13.1 or newer.
-   Otherwise it downloads Node 26.14.0 from nodejs.org into `~/.openbots/node-runtime/`, checked
+   Otherwise it downloads Node 26.15.1 from nodejs.org into `~/.openbots/node-runtime/`, checked
    against a sha256 written in the installer, and uses that. Your system's Node is never touched.
 4. Hands over to `openbots setup`, which asks nothing. Setup also turns on the always-on service,
    so OpenBots comes back after a restart ([Always on](#always-on)): a user service on Linux, a
@@ -211,7 +211,7 @@ that happens: `apt install libatomic1` on Debian and Ubuntu, `dnf install libato
 | --- | --- |
 | **Computer** | Linux on x64 or arm64, or a Mac with Apple silicon ([On a Mac](#on-a-mac)). Old distributions work too ([Older Linux](#older-linux-glibc-older-than-228)). No Intel Mac. Windows through WSL 2 only ([On Windows](windows.md)). |
 | **Apps** (optional) | Connected apps need glibc 2.35. On an older Linux (Amazon Linux 2 has 2.26) they run with OpenBots' own system libraries, nothing to install ([Older Linux](#older-linux-glibc-older-than-228)). |
-| **Node** | Nothing to install. The desktop app brings its own runtime, and the installer uses your Node when it is 24.13.1 or newer, else brings one ([The one-line installer](#the-one-line-installer)). From a checkout: Node 26.14.0 and git. |
+| **Node** | Nothing to install. The desktop app brings its own runtime, and the installer uses your Node when it is 24.13.1 or newer, else brings one ([The one-line installer](#the-one-line-installer)). From a checkout: Node 26.15.1 and git. |
 | **Claude** | A Claude plan that includes Claude Code (for example Pro or Max), an Anthropic API key, or Amazon Bedrock. Already use [Claude Code](https://code.claude.com/)? OpenBots finds it on your `PATH` and in the usual install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun and Volta) and uses its sign-in. Don't have it? The first screen installs it for you and signs you in (**Connect Claude**, [below](#set-up-only-if-something-needs-you)). Installed later by hand, it is picked up within a minute, with no restart. |
 | **Codex** (optional) | For Codex Bots: the Codex CLI, 0.166.0 or newer (an older one is named as too old, never as ready), and a ChatGPT plan that includes Codex. Once `codex` is found the same way, **Bots (Codex)** sets itself up and shows in the provider picker. Codex Bots use your own Codex sign-in ([Codex Bots](codex-bots.md#the-sign-in)). |
 | **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Claude Bots use your Claude Code sign-in and nothing else of `~/.claude`: none of your settings, hooks, `CLAUDE.md`, agents, skills, plugins or MCP servers. Codex Bots use your Codex sign-in and nothing else of `~/.codex`. |
@@ -309,7 +309,7 @@ It asks nothing, takes about half a minute plus the download, and ends with Open
 browser, signed in, on your first Bot. This is all of it on a healthy computer:
 
 ```
-OpenBots 0.6.0-alpha.15
+OpenBots 0.6.0-alpha.16
   ✓ Installed       the openbots command is in ~/.local/bin
   ✓ Server          downloaded (172 MB)
   ✓ Claude Code     2.1.335 found, signed in
@@ -739,9 +739,9 @@ you want to keep into **Instructions** and save there first.
 
 ## From a checkout
 
-For the newest code, and how contributors run it. It needs git, Node 26.14.0 (the version the chat server's own workspace builds with; `.nvmrc` names
-it) and its `corepack`, which Node 26 doesn't bring. With mise: `mise install node@26.14.0`, then
-run the steps below under `mise exec node@26.14.0 --`.
+For the newest code, and how contributors run it. It needs git, Node 26.15.1 (the version the chat server's own workspace builds with; `.nvmrc` names
+it) and its `corepack`, which Node 26 doesn't bring. With mise: `mise install node@26.15.1`, then
+run the steps below under `mise exec node@26.15.1 --`.
 
 ```sh
 git clone https://github.com/hrishikeshmane/open-bots.git && cd open-bots

@@ -330,7 +330,7 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
      */
     agentBrowser: { allowed: false, ...agentBrowserStatus(t3Settings) },
     /**
-     * T3's linked environments and guest sharing, which the launcher keeps off (`pinnedSettingsStatus`): `on` lists any
+     * T3's guest sharing, which the launcher keeps off (`pinnedSettingsStatus`): `on` lists any
      * that are on; `lastTurnedOffAt`, `lastKeys` and `turnedOffLastHour` when the supervisor last turned one back off
      * (`pinnedOffHistory`, the last day).
      */

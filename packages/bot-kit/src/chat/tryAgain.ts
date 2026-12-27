@@ -10,12 +10,19 @@ export type TryAgain = { readonly kind: "routine"; readonly routineId: string } 
 export function tryAgainOf(
   chat: {
     readonly runs: ReadonlyArray<{ readonly id: string; readonly userMessageId?: string; readonly scheduledTaskId?: string | null }>;
-    readonly items: ReadonlyArray<{ readonly kind: string; readonly runId?: string | null; readonly messageId?: string; readonly scheduledTaskId?: string | null }>;
+    readonly items: ReadonlyArray<{ readonly kind: string; readonly runId?: string | null; readonly messageId?: string; readonly standsForMessageId?: string | null; readonly scheduledTaskId?: string | null; readonly source?: string }>;
   },
   runId: string | null,
 ): TryAgain {
   if (runId === null) return { kind: "message" };
-  const run = chat.runs.find((candidate) => candidate.id === runId);
+  // A turn the server started by itself for background work: a notification stands where its message would, and nobody
+  // wrote in it since. What is tried again is the turn it followed. An ordinary turn can hold notifications too, and its
+  // own message may not be loaded, so any other turn is its own: never a routine from an earlier one.
+  const byItself = (run: { readonly id: string; readonly userMessageId?: string }) =>
+    chat.items.some((item) => item.kind === "notification" && item.source !== "system" && item.runId === run.id && item.standsForMessageId != null && item.standsForMessageId === run.userMessageId) &&
+    !chat.items.some((item) => item.kind === "user" && item.runId === run.id);
+  const at = chat.runs.findIndex((candidate) => candidate.id === runId);
+  const run = chat.runs.slice(0, at + 1).findLast((candidate) => !byItself(candidate));
   const routineId = run?.scheduledTaskId ?? chat.items.find((item) => item.kind === "user" && (item.runId === runId || (run !== undefined && item.messageId === run.userMessageId)))?.scheduledTaskId ?? null;
   return routineId ? { kind: "routine", routineId } : { kind: "message" };
 }

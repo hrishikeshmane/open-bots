@@ -54,6 +54,14 @@ describe("T3's own MCP tools for Bots (RC-07: denied by default)", () => {
     assert.deepEqual(twice, [], `classified twice: ${twice.join(", ")}`);
   });
 
+  it("no server tool changes a setting OpenBots keeps off, whoever may call it (t3Settings.mjs)", () => {
+    // Everything that answers an agent's call, in the server's source: a tool that took one of these names it.
+    const root = path.join(REPO_ROOT, "vendor", "t3code", "apps", "server", "src", "mcp", "toolkits");
+    const files = fs.readdirSync(root, { recursive: true }).filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"));
+    assert.ok(files.some((name) => fs.readFileSync(path.join(root, name), "utf8").includes("ServerSettingsPatch.fields.enableProviderUpdateChecks")), "the tool that changes settings is read (else this proves nothing)");
+    for (const name of files) assert.doesNotMatch(fs.readFileSync(path.join(root, name), "utf8"), /continueThreadsAfterServerUpdate|workflowsEnabled|guestSharingEnabled|parameters: ServerSettingsPatch/, name);
+  });
+
   it("guards exactly what the guard groups open, each tool in one group, and none of the tools that stay denied", () => {
     const opened = Object.values(GROUPS).flatMap((group) => group.TOOLS);
     assert.deepEqual(bare(T3_GUARDED_TOOLS).sort(), [...new Set(opened)].sort());

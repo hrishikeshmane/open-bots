@@ -150,6 +150,15 @@ test("the suite: npm's compile cache in a script's temp folder is not its scratc
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("the suite: the servers' shared lock folder is not scratch while it is empty; a lock left in it is", () => {
+  const dir = scratch();
+  fs.mkdirSync(path.join(dir, "t3code-provider-updates"));
+  assert.equal(scratchLeftOf(dir, "", []), null);
+  fs.mkdirSync(path.join(dir, "t3code-provider-updates", "work-1.lock"));
+  assert.deepEqual(scratchLeftOf(dir, "", [])?.names, ["t3code-provider-updates/", "t3code-provider-updates/work-1.lock/"]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test("the suite: a process that outlives its script is named, though every file of it is gone", { skip: process.platform !== "linux" && "reads /proc" }, async () => {
   const dir = scratch();
   // As a sandbox helper is left: nothing of it in the folder, only its command line names it.

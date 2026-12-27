@@ -56,7 +56,8 @@ import { runTailscale, tailscaleBin, tailscaleReadiness } from "./remote/tailsca
 import { turnOnInProcess } from "./remoteCli.mjs";
 import { readControlToken } from "./control/token.mjs";
 import { SERVER_ENV } from "./runtime.mjs";
-import { pinSettingsTick } from "./t3Settings.mjs";
+import { createSignInWatch, endBeforeStart, SIGN_IN_WATCH_SESSION } from "./signIns.mjs";
+import { pinSettingsTick, watchSettings } from "./t3Settings.mjs";
 import { restartIntended } from "./restartIntent.mjs";
 import { newServerMark, SERVER_MARK_ENV } from "./stuckHelpers.mjs";
 import { checkedConnection, createServerGuard, guardedSession } from "./serverGuard.mjs";
@@ -89,6 +90,8 @@ let fallbackWorker = null;
 let events = null;
 let proactive = null;
 let limitsSession = null;
+let signInSession = null;
+let signInWatch = null;
 let revoker = null;
 let sessionRestarter = null;
 let notifier = null;
@@ -146,6 +149,9 @@ function launch() {
     note(`refusing to start the server: its environment does not turn telemetry off (${missing.join(", ")})`);
     process.exit(1);
   }
+  // Before every start, the one after a crash too: the server continues cut-off chats as it starts.
+  pinSettings();
+  if (config.control) endBeforeStart({ file: path.join(config.t3Home, "userdata", "statev2.sqlite"), log: note });
   // T3 prints an admin token and pairing URLs to this log: owner-only.
   const log = fs.openSync(config.logFile, "a", 0o600);
   fs.fchmodSync(log, 0o600);
@@ -178,6 +184,7 @@ function launch() {
     // The port is free for anyone now, and whoever takes it may have been sent a session: the ones
     // the launcher gave out are dropped here and revoked before a server that takes them runs again.
     limitsSession?.invalidate();
+    signInSession?.invalidate();
     notifier?.serverEnded();
     note(`restarting in ${backoffMs}ms`);
     setTimeout(() => void launchOnceRevoked(), backoffMs);
@@ -226,11 +233,14 @@ function closeAll(exitCode) {
   events?.stop();
   proactive?.stop();
   sessionRestarter?.close();
-  // The worker's T3 session ends with the launcher.
-  try {
-    limitsSession?.close();
-  } catch (error) {
-    note(`could not revoke the limits session: ${error?.message ?? error}`);
+  signInWatch?.stop();
+  // The workers' T3 sessions end with the launcher.
+  for (const session of [limitsSession, signInSession]) {
+    try {
+      session?.close();
+    } catch (error) {
+      note(`could not revoke the launcher's session: ${error?.message ?? error}`);
+    }
   }
   // The notifier's session revoke is a run of the server's CLI that writes the server's database:
   // waited for (below), so it is never cut off by a service manager or left running past a stop.
@@ -294,12 +304,14 @@ const rotate = async () => {
 rotate();
 setInterval(rotate, ROTATE_EVERY_MS).unref();
 
-// T3's links to other machines and guest sharing stay off while we run (the start writes them off;
-// T3's own settings page can turn them back on): checked every minute, written back off at once.
+// T3's guest sharing and its continuing of cut-off chats stay off while we run (the start writes
+// them off; T3's own settings page can turn them back on): written back off as the file changes,
+// before each server start, and every minute for a change the watch missed.
 const PIN_SETTINGS_EVERY_MS = 60_000;
 // Readiness shows when (Diagnostics, Safety), how often (Home, from 3 in an hour) and a pin that fails (restart).
 const pinSettings = () => pinSettingsTick({ file: config.control?.paths?.t3SettingsFile, controlDir: config.control?.paths?.controlDir ?? null, note });
 setInterval(pinSettings, PIN_SETTINGS_EVERY_MS).unref();
+watchSettings({ file: config.control?.paths?.t3SettingsFile, onChange: pinSettings, note });
 
 // No credential goes to the server's port unless this install's server process holds it (serverGuard.mjs):
 // while it is down or restarting, another program could have taken the port.
@@ -315,12 +327,17 @@ if (config.control) {
   revoker = createSessionRevoker({ revoke: revokeWithT3CliAsync(t3Cli), file: path.join(config.runDir, "sessions-to-revoke.json"), server: serverNow, log: note });
   // The launcher's own session, behind the guard: limits, session restarts, saved rules, chat deletes and the
   // chat sweep all get their bearer from it.
-  limitsSession = guardedSession(launcherSession(t3Cli, { file: path.join(config.runDir, "launcher-t3-session.json"), log: note, room: () => freeBytes(config.t3Home), revoker, mayRevokeNow: () => ["none", "ours"].includes(serverNow()) }), serverGuard, { log: note });
+  const ownSession = (file, options) => guardedSession(launcherSession(t3Cli, { file: path.join(config.runDir, file), ...options, log: note, room: () => freeBytes(config.t3Home), revoker, mayRevokeNow: () => ["none", "ours"].includes(serverNow()) }), serverGuard, { log: note });
+  limitsSession = ownSession("launcher-t3-session.json");
+  // Its own, which alone may end sign-ins: the workers' can't.
+  signInSession = ownSession("sign-ins-session.json", { issue: SIGN_IN_WATCH_SESSION, tellDisk: false });
+  signInWatch = createSignInWatch({ t3Url: config.t3Url, session: signInSession, log: note });
 }
 writeWhole(config.pidFile, `${process.pid}\n`);
 // With a session an earlier launcher left, the server waits for its revoke; else it starts at once.
 if (revoker === null || revoker.pending().length === 0) launch();
 else void launchOnceRevoked();
+signInWatch?.start();
 // Before the web app or the launcher API listens, while the server boots: nothing waits on this thread yet.
 if (config.control) await preloadKits({ log: note });
 // Remote access (remote/): remote.json lives in the control dir; the static server reads it per request.

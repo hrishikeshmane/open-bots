@@ -14,7 +14,6 @@ import { CODEX_BOTS_INSTANCE_ID, codexBotsInstanceEnvironment, codexBotsInstance
 import {
   archiveThread,
   createProject,
-  createThread,
   deleteProject,
   unarchiveThread,
   pinThread,
@@ -31,18 +30,11 @@ import {
   squashAtomCommandFailure,
   type AtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  CommandId,
-  ORCHESTRATION_V2_WS_METHODS,
-  ProjectId,
-  ProviderInstanceId,
-  ProviderSessionId,
-  ScheduledTaskId,
-  ThreadId,
-  WS_METHODS,
-  type EnvironmentId,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import { CommandId, ProjectId, ProviderSessionId, ScheduledTaskId, ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_V2_WS_METHODS, type OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { type ServerSettings } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -67,11 +59,14 @@ import { isSameCreatedThread, isThreadAlreadyExists } from "./threadCreate.ts";
 import { toThreadChatView } from "./chatView.ts";
 
 /**
- * createThread that a retry can repeat (threadCreate.ts): T3 refuses an existing thread id, and
+ * `thread.create` that a retry can repeat (threadCreate.ts): T3 refuses an existing thread id, and
  * "it exists and it is ours" (same project and title) is success, anything else still an error.
+ * Sent as the command itself: T3's own apps start a thread with its first message, so from v0.1.18
+ * its client has no operation for an empty one.
  */
-const createThreadOnce = (input: Parameters<typeof createThread>[0]) =>
-  createThread(input).pipe(
+type CreateThreadCommand = Extract<OrchestrationV2Command, { readonly type: "thread.create" }>;
+const createThreadOnce = (input: Pick<CreateThreadCommand, "commandId" | "threadId" | "projectId" | "title" | "modelSelection" | "runtimeMode" | "interactionMode" | "branch" | "worktreePath">) =>
+  request(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, { ...input, type: "thread.create", createdBy: "user", creationSource: "web" }).pipe(
     Effect.catchIf(
       (error) => isThreadAlreadyExists(error, input.threadId),
       (error) =>

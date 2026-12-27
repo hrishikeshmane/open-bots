@@ -42,6 +42,8 @@ describe("signed-in devices (T3's access stream)", () => {
 
   it("keeps a label a person gave, and falls back when the browser is unknown", () => {
     expect(toAccessClient(session({}, { label: "Work laptop" }))?.name).toBe("Work laptop");
+    // A machine linked to this one is in the same list, by its own name.
+    expect(toAccessClient(session({}, { label: "T3 Code · Work laptop" }))?.name).toBe("Work laptop");
     // What it is and where it signed in from stay beside a given name (T3's clients list shows both).
     expect(toAccessClient(session({}, { label: "Work laptop", ipAddress: "192.168.1.20" }))).toMatchObject({ name: "Work laptop", described: "Chrome on macOS", ipAddress: "192.168.1.20" });
     expect(toAccessClient(session({}, { label: undefined, os: undefined, browser: undefined, deviceType: "tablet" }))?.name).toBe("A tablet");

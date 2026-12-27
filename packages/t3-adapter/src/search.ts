@@ -12,7 +12,8 @@
  *                                        the server counts every match in the chat, not just what's loaded)
  *   transcript                           a chat's whole conversation, for export (T3's transcript endpoint)
  */
-import { ThreadId as T3ThreadId, type EnvironmentId, type OrchestrationV2ThreadTranscript } from "@t3tools/contracts";
+import { ThreadId as T3ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2ThreadTranscript } from "@t3tools/contracts/orchestrationV2";
 import { messageSearchTokens } from "@t3tools/shared/paletteSearch";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";

@@ -3,6 +3,7 @@
  * our input type in, our result type out, run against the app's atom
  * registry. The client-runtime `AtomCommand` behind it is never exposed.
  */
+import "./english.ts";
 import { errorI18nMessage, resolveMarkedText, type MarkedText } from "@t3tools/client-runtime/errors";
 import { runAtomCommand, squashAtomCommandFailure, type AtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { AtomRegistry } from "effect/reactivity";
