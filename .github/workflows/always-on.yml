@@ -19,12 +19,14 @@ on:
     paths:
       - .github/workflows/always-on.yml
       - scripts/qa/systemd-e2e.mjs
+      - scripts/qa/agent-scopes-e2e.ts
       - scripts/qa/release-server.mjs
       - install.sh
       - apps/openbots/bin/openbots.mjs
       - apps/openbots/src/cli/lifecycle.mjs
       - apps/openbots/src/ownProcess.mjs
       - apps/openbots/src/leftBehind.mjs
+      - apps/openbots/src/stuckHelpers.mjs
       - apps/openbots/src/supervisor.mjs
       - apps/openbots/src/service.mjs
       - apps/openbots/src/serviceCli.mjs
@@ -41,6 +43,10 @@ on:
   schedule:
     - cron: "41 4 * * 1"
   workflow_dispatch:
+    inputs:
+      part:
+        description: "what to run: all or scopes"
+        default: "all"
 
 permissions:
   contents: read
@@ -52,6 +58,7 @@ concurrency:
 jobs:
   systemd:
     name: Always on, real systemd
+    if: (inputs.part || 'all') == 'all'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     outputs:
@@ -90,6 +97,46 @@ jobs:
           path: ${{ runner.temp }}/systemd-e2e
           if-no-files-found: ignore
           retention-days: 14
+
+  # The chat server puts each agent in a systemd scope of its own, outside OpenBots' unit and process
+  # group: real Claude Code and Codex (stub models, no sign-in) and the fake agent, each in the middle
+  # of a command, through a stop, a restart and killed servers. Nothing may be left.
+  scopes:
+    name: What a stop leaves, real systemd (${{ matrix.os }}, sandbox ${{ matrix.sandbox }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+        sandbox: ["on", "off"]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+      - run: npm install -g corepack@0.36.0 && corepack enable
+      - name: Setup (submodule, overlay install, the pinned chat server)
+        run: npm run setup
+      # As e2e-nightly.yml's suite job: OpenBots' own sandbox tools, and Ubuntu's older bubblewrap away.
+      - name: Sandbox tools
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
+          if dpkg -s bubblewrap > /dev/null 2>&1; then sudo dpkg --remove --force-depends bubblewrap; fi
+          node apps/openbots/bin/openbots.mjs --dev tools install
+      - name: Claude Code and Codex, checked
+        run: |
+          node scripts/qa/offline-suites.mjs install --into "$RUNNER_TEMP/providers"
+          echo "$RUNNER_TEMP/providers/claude/bin" >> "$GITHUB_PATH"
+          echo "OPEN_BOTS_CODEX_NATIVE=$RUNNER_TEMP/providers/codex/bin/codex" >> "$GITHUB_ENV"
+      - name: Stops, a restart and killed servers, with agents at work
+        env:
+          ROUNDS: ${{ matrix.sandbox == 'on' && 'stop,restart,server,crash-stop,crash-start' || 'open-stop,open-restart,open-server,open-crash-stop,open-crash-start' }}
+        run: node scripts/qa/agent-scopes-e2e.ts --rounds "$ROUNDS"
 
   desktop:
     name: Desktop Linux under xvfb

@@ -3,11 +3,15 @@
 // can go before it lets its second one on; that one then waits for a word nobody can send, and never
 // gets to run anything. The stop's signal to the supervisor's group doesn't reach it.
 //
+// The chat server leaves another (agentScope.ts HOLD_SCRIPT, from v0.1.18): where a user systemd runs, each
+// agent is in a scope of its own, with a `sleep` of 68 years beside it that keeps the scope loaded. The
+// server stops the scope once the agent has gone, but not always when it is going itself.
+//
 // Which ones are ours is known by a mark, and by nothing else: each supervisor makes one at random,
 // writes it to `<run>/server-marks.json` before it starts the server, and gives it to the server in
 // SERVER_MARK_ENV, which every process under it inherits. Nobody else is given it (env.mjs drops one
-// that came in from outside). Of the marked ones, only a bwrap still in that wait is ended: anything
-// that got to run, whatever it is, is not this file's.
+// that came in from outside). Of the marked ones, only a bwrap still in that wait is ended, and that
+// sleep once nothing else is in its scope: anything else, whatever it is, is not this file's.
 //
 // Linux only: elsewhere no bwrap runs, and nothing is looked for.
 import { randomUUID } from "node:crypto";
@@ -89,6 +93,51 @@ function waits(pid, procRoot) {
   }
 }
 
+/** What the server starts beside an agent, word for word. */
+const HOLDER = ["sleep", "2147483647"];
+/** A scope the server made for an agent, in its slice for one home (`agentScope.ts` unitName, ownedAgentSlice). */
+const AGENT_SCOPE = /\/app-t3code-agents-[0-9a-f]{12}\.slice\/t3code-[^/]+-[0-9a-f]{8}\.scope$/;
+
+/** The systemd unit's control group of `pid`, or null. */
+function groupOf(pid, procRoot) {
+  try {
+    // cgroup v2's line, or on a computer still on v1 the one systemd keeps for itself.
+    return /^\d+:(?:name=systemd)?:(\/.*)$/m.exec(fs.readFileSync(under(procRoot, pid, "cgroup"), "utf8"))?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The scope `pid` holds, when it is the server's sleep in an agent's scope, else null. */
+function heldScope(pid, procRoot) {
+  const args = lookAt(pid, { procRoot })?.args;
+  if (args?.length !== HOLDER.length || !HOLDER.every((word, index) => args[index] === word)) return null;
+  const scope = groupOf(pid, procRoot);
+  return scope !== null && AGENT_SCOPE.test(scope) ? scope : null;
+}
+
+/** Whether `pid` is that sleep and nothing else runs in its scope, or in a group below it. */
+function holdsAlone(pid, procRoot) {
+  const scope = heldScope(pid, procRoot);
+  if (scope === null) return false;
+  return !(everyProcess({ procRoot }) ?? []).some((each) => {
+    if (each.pid === pid || each.ended) return false;
+    const group = groupOf(each.pid, procRoot);
+    return group === scope || group?.startsWith(`${scope}/`) === true;
+  });
+}
+
+/** The marked sleeps in agents' scopes: `alone`, and `beside` one that still has company (an agent that is ending, or one that stays). */
+function holders(marks, procRoot) {
+  const found = { alone: [], beside: [] };
+  for (const each of everyProcess({ procRoot }) ?? []) {
+    if (each.ended || heldScope(each.pid, procRoot) === null || carries(each.pid, marks, procRoot) !== true) continue;
+    const seen = lookAt(each.pid, { procRoot });
+    if (seen !== null && isRecorded(seen, each.start)) found[holdsAlone(each.pid, procRoot) ? "alone" : "beside"].push(seen);
+  }
+  return found;
+}
+
 /** The bwraps in that wait whose parent has gone: `{ marked, unmarked }`, each lookAt's; `unmarked` only those that run `ownBwrap`. */
 function stuck(marks, { ownBwrap = null, procRoot = "/proc" } = {}) {
   const all = everyProcess({ procRoot }) ?? [];
@@ -108,28 +157,33 @@ function stuck(marks, { ownBwrap = null, procRoot = "/proc" } = {}) {
 }
 
 /**
- * Once this install's supervisor and server are gone: ends the helpers of theirs that wait for good,
- * each alone, after looking once more that it is that process, still marked and still waiting.
- * SIGKILL: it has run nothing yet. Resolves `{ ended, left, unproven }`, pids each: `left`, ours but
- * still there; `unproven`, in the same wait and running this install's own bwrap (`ownBwrap`) without
- * a mark, so left alone (one from a version before the mark, or someone else's).
+ * Once this install's supervisor and server are gone: ends the helpers of theirs that wait for good and
+ * the sleeps their agents' scopes were held with, each alone, after looking once more that it is that
+ * process, still marked and still waiting (or still alone in its scope). SIGKILL: neither has anything
+ * to put away. Resolves `{ ended, left, unproven }`, pids each: `left`, ours but still there;
+ * `unproven`, a bwrap in the same wait and running this install's own (`ownBwrap`) without a mark, so
+ * left alone (one from a version before the mark, or someone else's).
  * `kill`, `procRoot` and the times are for tests.
  */
 export async function endStuckHelpers(runDir, { ownBwrap = null, waitMs = 2_000, step = 100, kill = process.kill, procRoot = "/proc", platform = process.platform } = {}) {
   if (platform !== "linux") return { ended: [], left: [], unproven: [] };
   const marks = marksIn(runDir);
   const own = ownBwrap === null ? null : realOr(ownBwrap);
+  const look = () => ({ ...stuck(marks, { ownBwrap: own, procRoot }), ...holders(marks, procRoot) });
   const ended = new Set();
-  let found = stuck(marks, { ownBwrap: own, procRoot });
-  for (const until = Date.now() + waitMs; found.marked.length > 0 && Date.now() < until; found = stuck(marks, { ownBwrap: own, procRoot })) {
-    for (const seen of found.marked) {
-      if (carries(seen.pid, marks, procRoot) === true && waits(seen.pid, procRoot) && signalOurs(seen, "SIGKILL", { kill, procRoot }) !== null) ended.add(seen.pid);
+  let found = look();
+  const some = () => found.marked.length + found.alone.length + found.beside.length > 0;
+  for (const until = Date.now() + waitMs; some() && Date.now() < until; found = look()) {
+    for (const [list, still] of [[found.marked, waits], [found.alone, holdsAlone]]) {
+      for (const seen of list) {
+        if (carries(seen.pid, marks, procRoot) === true && still(seen.pid, procRoot) && signalOurs(seen, "SIGKILL", { kill, procRoot }) !== null) ended.add(seen.pid);
+      }
     }
     await nap(step);
   }
-  const left = found.marked.map(({ pid }) => pid);
+  const left = [...found.marked, ...found.alone].map(({ pid }) => pid);
   // Kept while one is left, so the next stop still knows it.
-  if (left.length === 0) fs.rmSync(fileOf(runDir), { force: true });
+  if (!some()) fs.rmSync(fileOf(runDir), { force: true });
   return { ended: [...ended].filter((pid) => !left.includes(pid)), left, unproven: found.unmarked.map(({ pid }) => pid) };
 }
 
