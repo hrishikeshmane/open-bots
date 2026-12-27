@@ -1,7 +1,8 @@
 # Codex Bots
 
 A Bot can run on Codex instead of Claude. It runs on its own hardened instance, **Bots (Codex)**
-(`codex-bots`), with its own `CODEX_HOME` in `~/.openbots/codex-bots/`, never your `~/.codex`.
+(`codex-bots`), with its own `CODEX_HOME` in `~/.openbots/codex-bots/`. Of your own Codex it uses the sign-in and
+nothing else: none of your settings, instructions, skills, MCP servers or sessions.
 Bots run only on **Bots (Claude)** (`claude-bots`) or **Bots (Codex)**: the launcher and the web
 app refuse any other provider.
 
@@ -15,13 +16,10 @@ app refuse any other provider.
    Homebrew's), writes the instance's config, runs `codex sandbox` once (no model call) and
    registers **Bots (Codex)**. If it doesn't show up, **Set up** on the **Codex** row in
    **Settings › Models and usage** does the same by hand.
-2. Log in once for it, in a terminal on the server's computer:
-
-   ```sh
-   CODEX_HOME=~/.openbots/codex-bots codex login
-   ```
-
-   (If your `codex` already uses Amazon Bedrock, skip this.) Then click **Re-check** there.
+2. Nothing to do if your own Codex is signed in on the server's computer: your Bots use that
+   sign-in ([how](#the-sign-in)). If it isn't, run `codex login` there in a terminal, and OpenBots
+   picks it up within a minute (**Re-check** does it at once). If your `codex` uses Amazon Bedrock,
+   there is nothing to sign in to.
 
    If the `codex` on your `PATH` is a launcher that wraps the real binary, set
    `OPEN_BOTS_CODEX_NATIVE` to the real binary's absolute path before `openbots start` (or in
@@ -42,6 +40,36 @@ app refuse any other provider.
    Until they've passed on this machine's Codex, Codex cards offer **Allow once** only.
 4. Create a Bot and pick **Bots (Codex)** as its provider, or move an existing Bot in its settings
    (its routines move with it).
+
+## The sign-in
+
+Your Bots share the sign-in your own Codex keeps in `~/.codex/auth.json` (or in `$CODEX_HOME`, when
+the shell or service that starts OpenBots has it). OpenBots puts a link to that file in the Bots'
+folder. It never opens or copies it, and no Bot's command can read it. Codex itself renews the
+sign-in now and then, for you and your Bots alike, so there is only ever one.
+
+- **You sign out** (`codex logout`): your Bots are signed out too. A reply already under way may
+  finish.
+- **You sign in again:** your Bots follow within a minute. With another account, a chat that was
+  just in use can say you signed in to another account. Send the message again after a few quiet
+  minutes.
+- **Your Codex keeps its sign-in in the system keyring** (`cli_auth_credentials_store = "keyring"`,
+  or `"auto"` where there is one): there is no file to share. Sign the Bots in on their own, below.
+- **Codex itself is installed inside `~/.codex`,** which is where Codex's own `install.sh` puts it: the
+  sign-in isn't shared, because OpenBots can't keep Bots out of the whole folder then. Sign the Bots
+  in on their own, or install Codex with npm or Homebrew instead. The same goes for a sign-in file
+  that is a link to a folder OpenBots doesn't keep Bots out of.
+
+To sign the Bots in on their own, for example with another account, run this while they aren't using yours:
+
+```sh
+CODEX_HOME=~/.openbots/codex-bots codex login
+```
+
+A sign-in made this way, now or with an earlier OpenBots, is used before yours and is never replaced.
+Don't run that command, or `codex logout` with that `CODEX_HOME`, while your Bots share your
+sign-in: it signs your own Codex out. To go back to sharing, run
+`CODEX_HOME=~/.openbots/codex-bots codex logout` while the Bots have their own.
 
 ## What's different from a Claude Bot
 

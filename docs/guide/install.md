@@ -23,8 +23,8 @@ already use it, OpenBots finds it and uses its sign-in, and if you don't, the fi
 installs it and signs you in (**Connect Claude**, [What you need](#what-you-need)).
 
 Use Codex and not Claude? Bots can run on Codex, with a few more steps and no first Bot made for
-you: press **Not now** on **Connect Claude**, sign Codex in once for your Bots in a terminal
-(`CODEX_HOME=~/.openbots/codex-bots codex login`: your own `~/.codex` sign-in isn't used), then
+you: press **Not now** on **Connect Claude** (your Bots use your own Codex sign-in: run
+`codex login` in a terminal if you have none yet), then
 open **New Bot › Start blank** and pick **Bots (Codex)** as its provider. OpenBot, the first
 Bot the app makes for you, waits for Claude. [Codex Bots](codex-bots.md) has the details.
 
@@ -213,8 +213,8 @@ that happens: `apt install libatomic1` on Debian and Ubuntu, `dnf install libato
 | **Apps** (optional) | Connected apps need glibc 2.35. On an older Linux (Amazon Linux 2 has 2.26) they run with OpenBots' own system libraries, nothing to install ([Older Linux](#older-linux-glibc-older-than-228)). |
 | **Node** | Nothing to install. The desktop app brings its own runtime, and the installer uses your Node when it is 24.13.1 or newer, else brings one ([The one-line installer](#the-one-line-installer)). From a checkout: Node 26.14.0 and git. |
 | **Claude** | A Claude plan that includes Claude Code (for example Pro or Max), an Anthropic API key, or Amazon Bedrock. Already use [Claude Code](https://code.claude.com/)? OpenBots finds it on your `PATH` and in the usual install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun and Volta) and uses its sign-in. Don't have it? The first screen installs it for you and signs you in (**Connect Claude**, [below](#set-up-only-if-something-needs-you)). Installed later by hand, it is picked up within a minute, with no restart. |
-| **Codex** (optional) | For Codex Bots: the Codex CLI, 0.166.0 or newer (an older one is named as too old, never as ready), and a ChatGPT plan that includes Codex. Once `codex` is found the same way, **Bots (Codex)** sets itself up and shows in the provider picker. Codex Bots still sign in once on their own ([Codex Bots](codex-bots.md)). |
-| **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Claude Bots use your Claude Code sign-in and nothing else of `~/.claude`: none of your settings, hooks, `CLAUDE.md`, agents, skills, plugins or MCP servers. Your `~/.codex` is never used. |
+| **Codex** (optional) | For Codex Bots: the Codex CLI, 0.166.0 or newer (an older one is named as too old, never as ready), and a ChatGPT plan that includes Codex. Once `codex` is found the same way, **Bots (Codex)** sets itself up and shows in the provider picker. Codex Bots use your own Codex sign-in ([Codex Bots](codex-bots.md#the-sign-in)). |
+| **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Claude Bots use your Claude Code sign-in and nothing else of `~/.claude`: none of your settings, hooks, `CLAUDE.md`, agents, skills, plugins or MCP servers. Codex Bots use your Codex sign-in and nothing else of `~/.codex`. |
 | **The sandbox** (Linux) | Nothing to install on Linux x64: OpenBots brings its own `bwrap` and `socat`, pinned by sha256 in the release and tried on your computer before they are used. Your distro's own are used instead when they work (bubblewrap 0.12 or newer: older ones have [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx)). When Claude Code would run an older one of your distro's ahead of OpenBots' own, setup prints one `sudo` step that puts OpenBots' copy first ([the sandbox tool has a known flaw](troubleshooting.md#the-sandbox-tool-claude-code-runs-has-a-known-flaw)). On arm64 there are no copies of OpenBots' own yet: your distro's `bubblewrap` (0.12.0 or newer) and `socat`, or [build them once](sandbox-without-root.md#2-or-build-them-by-hand). **Ubuntu 23.10 and later: Bots run no commands there**, also after the `sudo` step setup prints ([why](troubleshooting.md#every-command-a-bot-runs-fails)). |
 | **Disk** | About 500 MB for an install (two versions kept for a rollback, plus the server's runtime copy). A checkout with its installs is about 1.8 GB. |
 | **A proxy** (optional) | Set `HTTPS_PROXY` (`http://host:port`, with a sign-in `http://user:password@host:port`) and OpenBots' own downloads use it by themselves: the server, Debian's glibc and patchelf on an older Linux, the sandbox tools from a URL, Executor, the browser for Bots, Claude Code and `openbots update`. A host in `NO_PROXY` is reached directly (`example.com` covers the names under it, `*` covers every host). Each download is checked by size and SHA-256 (Claude Code's by its signature) after it arrives, so a proxy that answers with a page of its own fails the check, and the message says a proxy may be in the way. A proxy's password is never printed. OpenBots' calls to itself on this computer (127.0.0.1, `localhost`) never go through a proxy: it adds them to `NO_PROXY` for itself and the programs it starts, also when the proxy or `NO_PROXY` is set in `config/host.env`. What a proxy sees: [What leaves your computer](safety.md#what-leaves-your-computer). |
@@ -405,7 +405,7 @@ provider variables in the `env` block of your Claude Code settings (`~/.claude/s
 and every 30 seconds after, so a rotated token keeps working. It never writes that file or
 copies them anywhere but the Bots' entry in the server's own settings, which Bots can't read.
 For a service, setup also keeps this shell's provider variables by name (`CLAUDE_CODE_USE_BEDROCK`,
-`AWS_REGION`, `AWS_PROFILE`, `CLAUDE_CONFIG_DIR`, …; never a key without the question above).
+`AWS_REGION`, `AWS_PROFILE`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, …; never a key without the question above).
 On macOS, Bot shells and hooks start without the credentials among them (Claude Code's
 `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`); Claude's own calls still use them. On Linux that isn't in place
 yet, so settings that hold a key or token aren't used there: give the Bots that provider through
@@ -1017,7 +1017,8 @@ Bots, chats and transcripts all live under `~/.openbots` (or your `OPEN_BOTS_HOM
 removes them. Bot folders you pointed elsewhere stay where they are.
 
 There's nothing to undo in your own `~/.claude` or `~/.codex`. Claude Bots sign in with your
-Claude Code login and use nothing else of `~/.claude`, and `~/.codex` is never used. On macOS, an
+Claude Code login and use nothing else of `~/.claude`, and Codex Bots do the same with your Codex
+login and `~/.codex`: OpenBots only links to it. On macOS, an
 OpenBots from before the Bots used your login may have left a Claude Code entry for the
 `~/.openbots/claude-bots` config dir in your keychain. Delete it in Keychain Access if you want it
 gone.

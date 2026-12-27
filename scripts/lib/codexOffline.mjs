@@ -209,9 +209,9 @@ export const patchCall = (callId, patchBody) => execCall(callId, `apply_patch <<
  * kept (`requests`, bodies parsed) so checks can read what Codex sent: instructions, tools,
  * function call outputs. Other paths answer 404 and are kept too (ChatGPT-mode checks).
  *
- * @param {{ turns?: ReadonlyArray<unknown>, port?: number }} [options] a turn: output items, or a function of the request's body
+ * @param {{ turns?: ReadonlyArray<unknown>, port?: number, routes?: Record<string, () => unknown> }} [options] `routes`: a path's JSON answer; a turn: output items, or a function of the request's body
  */
-export async function startResponsesStub({ turns = [], port = 0 } = {}) {
+export async function startResponsesStub({ turns = [], port = 0, routes = {} } = {}) {
   const queue = [...turns];
   const requests = [];
   const server = createServer((req, res) => {
@@ -223,6 +223,11 @@ export async function startResponsesStub({ turns = [], port = 0 } = {}) {
         parsed = JSON.parse(body);
       } catch {}
       requests.push({ method: req.method, url: req.url, body: parsed });
+      if (routes[req.url]) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify(routes[req.url]()));
+        return;
+      }
       if (req.method !== "POST" || !String(req.url).includes("/responses")) {
         res.writeHead(404, { "content-type": "application/json" });
         res.end('{"error":{"message":"stub: not found"}}');

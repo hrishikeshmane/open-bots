@@ -5,7 +5,7 @@ vi.mock("../connection/control", () => ({ launcherControlClient: () => launcher.
 vi.mock("../connection/client", () => ({ t3: { routines: { runNow: { label: "run-now" } }, servers: { firstConnection: { label: "first-connection" } } } }));
 vi.mock("./commands", () => ({ runCommand: vi.fn() }));
 
-const { codexSendRefusal, runRoutineNowChecked } = await import("./codexBots");
+const { codexSendRefusal, refreshCodexBots, runRoutineNowChecked } = await import("./codexBots");
 const { runCommand } = await import("./commands");
 
 describe("Run now on a routine whose own model this host lacks (QA-2 B3 review)", () => {
@@ -46,6 +46,22 @@ describe("Run now on a Codex Bot's routine", () => {
     vi.mocked(runCommand).mockImplementation((async (command: { label: string }) => (order.push(command.label), { ok: true, value: undefined })) as never);
     await runRoutineNowChecked({ environmentId: "env-1" as never, id: "task-1", model: { instanceId: "codex-bots", model: "gpt" }, slug: "chief" });
     expect(order).toEqual(["first-connection", "folder", "run-now"]);
+    launcher.current = null;
+  });
+});
+
+describe("Re-check", () => {
+  it("looks for the person's own sign-in when the Bots have none, and only then", async () => {
+    const calls: Array<string> = [];
+    const info = { configPresent: true, sandbox: { available: true }, authFilePresent: false };
+    launcher.current = { codexBots: async () => (calls.push("read"), { ok: true, value: { ...info } }), ensureCodexBots: async () => (calls.push("ensure"), { ok: true }) };
+    await refreshCodexBots();
+    await refreshCodexBots();
+    expect(calls).toEqual(["read", "read"]);
+    info.authFilePresent = true;
+    await refreshCodexBots({ retrySandbox: true });
+    await refreshCodexBots({ retrySandbox: true });
+    expect(calls.slice(2)).toEqual(["ensure", "read", "read"]);
     launcher.current = null;
   });
 });

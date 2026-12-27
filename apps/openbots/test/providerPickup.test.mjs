@@ -38,7 +38,7 @@ describe("provider pickup", () => {
   const env = { PATH: "/usr/bin:/bin" };
 
   /** A pickup whose ensures and T3 writes are recorded; `fail` makes the next sync throw. */
-  const harness = () => {
+  const harness = (extra = {}) => {
     const calls = [];
     let fail = false;
     const pickup = createProviderPickup({
@@ -55,6 +55,7 @@ describe("provider pickup", () => {
           throw new Error("server restarting");
         }
       },
+      ...extra,
     });
     return { pickup, calls, failNext: () => (fail = true), syncs: () => calls.filter((call) => typeof call === "object").map((call) => call.sync) };
   };
@@ -104,6 +105,29 @@ describe("provider pickup", () => {
     const pathEntry = codex.instance.environment.find((entry) => entry.name === "PATH").value.split(":");
     assert.ok(pathEntry.includes(installed), "the dir Codex was installed in is on its PATH");
     assert.deepEqual(syncs()[0].refresh, ["codex-bots"]);
+  });
+
+  it("ensures the Codex Bots when the person signs in to their own Codex, or out, and not on a look between", async () => {
+    writeSettings({});
+    const { pickup, calls } = harness({ refusedCodexBwrap: () => null });
+    writeSettings({ "codex-bots": (await pickup.tick()).upserts[0].instance });
+    const ensures = async () => {
+      calls.length = 0;
+      await pickup.tick();
+      return calls.filter((call) => call === "ensureCodex").length;
+    };
+    fs.mkdirSync(paths.codexBotsDir, { recursive: true });
+    fs.writeFileSync(path.join(paths.codexBotsDir, "config.toml"), "");
+    await pickup.tick();
+    assert.equal(await ensures(), 0);
+    const own = path.join(home, ".codex", "auth.json");
+    fs.mkdirSync(path.dirname(own));
+    fs.writeFileSync(own, "MADE-UP");
+    assert.deepEqual([await ensures(), await ensures()], [1, 0]);
+    fs.rmSync(own);
+    assert.deepEqual([await ensures(), await ensures()], [1, 0]);
+    fs.rmSync(paths.codexBotsDir, { recursive: true });
+    writeSettings({});
   });
 
   it("writes nothing while T3 already holds the managed entry, and probes again when the CLI is updated in place", async () => {

@@ -5,7 +5,7 @@
  * in one sentence with Try again, and no plumbing words anywhere.
  */
 import { LOCKED_DOWN_HINT } from "@open-bots/bot-kit/bots";
-import { normalizeBotsProviderInfo, normalizeClaudeSetup } from "@open-bots/bot-kit/control";
+import { normalizeBotsProviderInfo, normalizeClaudeSetup, normalizeCodexBotsInfo } from "@open-bots/bot-kit/control";
 import { readinessReport, type ReadinessInput } from "@open-bots/bot-kit/readiness";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -15,13 +15,16 @@ import { SetupScreen } from "./SetupScreen";
 
 const status = { current: { instanceId: "claude-bots", configured: true, enabled: true, authenticated: false, authStatus: "unauthenticated", installed: true, status: "ready", message: null, homePath: null } as Record<string, unknown> };
 const launcher = { current: normalizeClaudeSetup({ installed: true }) };
-const codex = { current: null as null | { state: "ok"; info: { codex: { path: string } | null; loginCommand: string } } };
+const codex = { current: null as null | { state: "ok"; info: { codex: { path: string } | null; loginCommand: string; sharedSignIn?: boolean } } };
 const calls: Array<string> = [];
 const READY = normalizeBotsProviderInfo({ instanceId: "claude-bots", loginCommand: "claude", settingsPresent: true, sandbox: { available: true, missing: [], required: true, reported: true } });
 let info = READY;
 /** What the launcher's probe says; null: answering, with `info`. */
 let controlProbe: ReadinessInput["control"] | null = null;
+/** The server's word on the Codex Bots' login; null: not told. */
+let codexAuth: "authenticated" | "unauthenticated" | null = null;
 const input = (): ReadinessInput => ({
+  ...(codexAuth === null ? {} : { codexBots: { connected: true, status: { ...status.current, instanceId: "codex-bots", enabled: true, authenticated: codexAuth === "authenticated", authStatus: codexAuth, homePath: null } as never, probe: { state: "ok", info: normalizeCodexBotsInfo({ configPresent: true, ...codex.current?.info }) } } }),
   connection: { state: "connected", label: "Connected", detail: null, rawDetail: null, retryAt: null },
   serverLabel: "127.0.0.1:4773",
   serverVersion: null,
@@ -89,6 +92,7 @@ afterEach(async () => {
   vi.useRealTimers();
   calls.length = 0;
   codex.current = null;
+  codexAuth = null;
   info = READY;
   controlProbe = null;
 });
@@ -155,6 +159,31 @@ describe("the one setup screen", () => {
     await act(async () => screen.querySelector<HTMLButtonElement>("[data-testid=setup-codex-toggle]")!.click());
     expect(screen.querySelector("[data-testid=setup-codex-steps]")?.textContent).toContain("CODEX_HOME=~/.openbots/codex-bots codex login");
     expect(screen.querySelector("[data-testid=setup-codex-steps]")?.textContent).toContain("Start blank");
+  });
+
+  it("Codex here and signed in already: no sign-in step, only how to make the Bot", async () => {
+    status.current = { ...status.current, installed: false };
+    launcher.current = normalizeClaudeSetup({ installed: false });
+    codex.current = { state: "ok", info: { codex: { path: "/usr/bin/codex" }, loginCommand: "codex login", sharedSignIn: true } };
+    const screen = await openSetup();
+    await act(async () => screen.querySelector<HTMLButtonElement>("[data-testid=setup-codex-toggle]")!.click());
+    const steps = screen.querySelector("[data-testid=setup-codex-steps]")?.textContent;
+    expect(steps).toContain("Codex is signed in, and your Bots can use that.");
+    expect(steps).toContain("Start blank");
+    expect(steps).not.toContain("codex login");
+  });
+
+  it.each([
+    ["the Bots' own sign-in works", false, "authenticated", false],
+    ["the person's own is shared and refused", true, "unauthenticated", true],
+  ] as const)("Codex here, %s: the sign-in step shows only when it is needed", async (_name, sharedSignIn, auth, step) => {
+    status.current = { ...status.current, installed: false };
+    launcher.current = normalizeClaudeSetup({ installed: false });
+    codex.current = { state: "ok", info: { codex: { path: "/usr/bin/codex" }, loginCommand: "codex login", sharedSignIn } };
+    codexAuth = auth;
+    const screen = await openSetup();
+    await act(async () => screen.querySelector<HTMLButtonElement>("[data-testid=setup-codex-toggle]")!.click());
+    expect(screen.querySelector("[data-testid=setup-codex-steps]")?.textContent?.includes("codex login")).toBe(step);
   });
 
   it("no Codex: no Codex line", async () => {

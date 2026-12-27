@@ -104,8 +104,8 @@ computers.
   100, 2.4 with 200 and 6 with 400 (measured on a Linux workstation).
 - **Your secrets are out of reach.** `~/.ssh`, `~/.aws`, `~/.claude`, `~/.codex`, `~/.config/gh`,
   `~/.netrc` and more (plus any folder in `OPEN_BOTS_SECRET_DIRS`) are read-denied to the tools and
-  to sandboxed Bash. Claude Code itself reads your Claude Code sign-in to run the Bots; their tools
-  and shell can't. App tokens and keys stay in Executor, and Bots never see them.
+  to sandboxed Bash. Claude Code and Codex themselves read your sign-in to run the Bots; the Bots'
+  tools and shell can't. App tokens and keys stay in Executor, and Bots never see them.
 - **Drafts show where they go.** An outbound draft card shows the resolved destination and
   audience. A destination that's new to this Bot, outside your domain, public or a look-alike needs
   a tap on it, and anything the card can't account for makes **View full request** mandatory

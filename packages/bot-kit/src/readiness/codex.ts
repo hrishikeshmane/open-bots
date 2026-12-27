@@ -55,6 +55,12 @@ function describe(status: BotsProviderStatus): string {
   return status.authLabel ?? "Logged in";
 }
 
+/** The sign-in Codex Bots have, and whose it is: another provider's (Bedrock) is never the person's Codex sign-in. */
+const signedInWords = (status: BotsProviderStatus, info: CodexBotsInfo | null): string => {
+  const words = describe(status);
+  return info?.sharedSignIn === true && words !== "Amazon Bedrock" ? `${words}. Your own Codex sign-in, shared with your Bots.` : words;
+};
+
 /** The codex-bots checks, in order: instance, login, sandbox, approvals. */
 export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<ReadinessCheck> {
   const { status, probe } = input;
@@ -83,7 +89,7 @@ export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<
   const out: ReadinessCheck[] = [];
   const tooOld = info?.tooOld ?? null;
   if (info !== null && !info.configPresent) {
-    out.push(check({ ...instance, status: "todo", summary: "Codex Bots need Codex settings of their own: what they may read, approvals, no apps.", hint: "Set up makes them and tells the chat server about them. Your own ~/.codex is never touched.", action: "ensure-codex-bots" }));
+    out.push(check({ ...instance, status: "todo", summary: "Codex Bots need Codex settings of their own: what they may read, approvals, no apps.", hint: "Set up makes them and tells the chat server about them. Your own Codex settings are never touched.", action: "ensure-codex-bots" }));
   } else if (!status.configured) {
     out.push(check({ ...instance, status: "todo", summary: "Codex Bots aren't set up yet.", hint: "Set up gives them Codex settings of their own. Yours are never touched.", action: "ensure-codex-bots" }));
   } else if (!status.enabled && info?.devWithCodex === false) {
@@ -113,9 +119,11 @@ export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<
 
   if (!status.configured) out.push(check({ ...login, status: "off", summary: "Checked once Codex Bots are set up." }));
   else if (!status.enabled && info?.devWithCodex === false) out.push(check({ ...login, status: "off", summary: "Checked once the launcher runs with --with-codex (real Codex is off in this dev launcher)." }));
-  else if (status.authenticated) out.push(check({ ...login, status: "ok", summary: describe(status) }));
-  else if (status.authStatus === "unauthenticated") {
-    out.push(check({ ...login, status: "error", summary: "The server reports no login for codex-bots.", hint: "Log in once into the codex-bots home (never your ~/.codex): a ChatGPT login or an API key.", commands: info?.loginCommand ? [info.loginCommand] : [], action: "refresh-codex-bots" }));
+  else if (status.authenticated) out.push(check({ ...login, status: "ok", summary: signedInWords(status, info) }));
+  else if (status.authStatus === "unauthenticated" && info?.sharedSignIn === true) {
+    out.push(check({ ...login, status: "error", summary: "Your own Codex sign-in, which your Bots use, isn't accepted.", hint: "Sign in to Codex again, in a terminal on this computer.", commands: info.loginCommand ? [info.loginCommand] : [], action: "refresh-codex-bots" }));
+  } else if (status.authStatus === "unauthenticated") {
+    out.push(check({ ...login, status: "error", summary: "Codex isn't signed in for your Bots.", hint: `Sign in once, in a terminal on this computer: a ChatGPT login or an API key. ${info?.signInUnshareable === true ? "Your own Codex sign-in can't be used: OpenBots can't keep Bots out of the folder it is in, for example when Codex itself is installed there." : "Once your own Codex is signed in here, your Bots use that sign-in instead (one your Codex keeps in the system keyring can't be used)."}`, commands: info?.loginCommand ? [info.loginCommand] : [], action: "refresh-codex-bots" }));
   } else {
     out.push(check({ ...login, status: "unknown", summary: `Unverified: ${status.message ?? "The server could not check the login."}`, hint: "Re-check asks the server to probe codex-bots again (no model call).", commands: info?.loginCommand ? [info.loginCommand] : [], action: "refresh-codex-bots" }));
   }

@@ -32,6 +32,9 @@ test("Sign in to Codex logs in to the Codex Bots' own home, and the script reall
     const script = path.join(dir, "run.sh");
     fs.writeFileSync(script, signInScript({ provider: "codex", pathValue: `${bin}:/usr/bin:/bin`, env: { CODEX_HOME: "/state/codex-bots" } }).replace("\nclear\n", "\n"), { mode: 0o755 });
     assert.match(execFileSync(script, { encoding: "utf8", env: { PATH: "/usr/bin:/bin" } }), /args=login home=\/state\/codex-bots/);
+    // While the Bots use the owner's own sign-in, the window says that instead (main.mjs, codexSignIn.mjs codexLogin).
+    assert.match(signInScript({ provider: "codex" }), /not your own Codex\./);
+    assert.match(signInScript({ provider: "codex", shared: true }), /Your OpenBots Codex Bots use this sign-in\./);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

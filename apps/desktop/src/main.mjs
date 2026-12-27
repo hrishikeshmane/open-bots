@@ -702,24 +702,29 @@ function installIpc() {
 
 /**
  * Opens Terminal on a provider's login (signIn.mjs): `claude auth login` (the owner's login the
- * Bots use), or `codex login` into the Codex Bots' home. The CLI is found the way the launcher
+ * Bots use), or `codex login` into the Codex Bots' home (the owner's own while the Bots use theirs). The CLI is found the way the launcher
  * finds it, and the script gets the login shell's PATH.
  */
 async function signIn(provider) {
   await shellEnvironment({ wait: true });
   let binary = null;
   const env = {};
+  let shared = false;
   try {
     const { cliSearchPath, findOnPath } = await launcherModule(launcher, "control/sandbox.mjs");
     binary = findOnPath(provider, cliSearchPath(process.env.PATH ?? ""));
     if (provider === "codex") {
       const [{ resolveLayout }, { controlPaths }] = await Promise.all([launcherModule(launcher, "paths.mjs"), launcherModule(launcher, "control/config.mjs")]);
-      env.CODEX_HOME = controlPaths(resolveLayout({ dev: DEV })).codexBotsDir;
+      const paths = controlPaths(resolveLayout({ dev: DEV }));
+      env.CODEX_HOME = paths.codexBotsDir;
+      // A launcher from before the Bots used the owner's own sign-in has no such module.
+      const login = await launcherModule(launcher, "control/codexSignIn.mjs").then(({ codexLogin }) => codexLogin(paths), () => null);
+      if (login !== null) [env.CODEX_HOME, shared] = [login.codexHome, login.shared];
     }
   } catch (error) {
     log(`sign in: ${provider} lookup failed:`, error?.message ?? error);
   }
-  const { command, args, file } = signInCommand({ dir: app.getPath("userData"), provider, binary, pathValue: process.env.PATH ?? "", env });
+  const { command, args, file } = signInCommand({ dir: app.getPath("userData"), provider, binary, pathValue: process.env.PATH ?? "", env, shared });
   log(`sign in: Terminal runs ${binary ?? provider} (${file})`);
   execFile(command, args, (error) => {
     if (error) dialog.showErrorBox("Terminal didn't open", `Open Terminal and run \`${provider === "claude" ? "claude auth login" : "codex login"}\`.\n\n${error.message}`);

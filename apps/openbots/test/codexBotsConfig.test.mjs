@@ -48,7 +48,7 @@ function fakeMachine() {
   fs.mkdirSync(state, { recursive: true });
   const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } });
   // A host's own secret dir and the MCP server a wrapper seeds (config.mjs: $OPEN_BOTS_SECRET_DIRS, $OPEN_BOTS_DENY_MCP).
-  const paths = controlPaths(layout, { home: linkHome, env: { ...process.env, OPEN_BOTS_SECRET_DIRS: ".corp-sso", OPEN_BOTS_DENY_MCP: "agent-mcp" } });
+  const paths = controlPaths(layout, { home: linkHome, env: { ...process.env, CODEX_HOME: "", OPEN_BOTS_SECRET_DIRS: ".corp-sso", OPEN_BOTS_DENY_MCP: "agent-mcp" } });
   fs.mkdirSync(path.join(layout.projectsDir, "alpha"), { recursive: true });
   fs.writeFileSync(path.join(layout.projectsDir, "alpha", "bot.json"), "{}");
   fs.mkdirSync(path.join(layout.projectsDir, "beta"), { recursive: true });
@@ -251,6 +251,9 @@ describe("codexReadDenies", () => {
     const { entries, dropped } = codexReadDenies(paths, { keep: [codexDir] });
     assert.ok(!entries.includes(m.realHome) && !entries.includes(path.join(m.realHome, ".wrapper")));
     assert.deepEqual(dropped.map((d) => d.path).sort(), [m.realHome, path.join(m.realHome, ".wrapper")].sort());
+    // A folder that also holds a home is never denied name by name: that would take the home's own files from the Bots.
+    fs.writeFileSync(path.join(m.realHome, "plain-notes.txt"), "");
+    assert.ok(!codexReadDenies(paths, { keep: [codexDir] }).entries.includes(path.join(m.realHome, "plain-notes.txt")));
   });
 });
 

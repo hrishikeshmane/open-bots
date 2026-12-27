@@ -81,6 +81,21 @@ describe("codexReadinessChecks", () => {
     const check = byId(codexReadinessChecks(input({ status: status({ authenticated: false, authStatus: "unauthenticated" }) })))["codex-bots-login"]!;
     expect(check).toMatchObject({ status: "error", action: "refresh-codex-bots", commands: ["CODEX_HOME=/s/codex-bots codex login"] });
   });
+  it("says when the sign-in is the person's own, and gives their own command when it isn't accepted", () => {
+    const shared = info({ sharedSignIn: true, loginCommand: "codex login" });
+    const login = (over: Partial<CodexReadinessInput["status"]>, report = shared) => byId(codexReadinessChecks(input({ status: status(over), probe: { state: "ok", info: report } })))["codex-bots-login"]!;
+    expect(login({ authLabel: "ChatGPT Plus" })).toMatchObject({ status: "ok", summary: "ChatGPT Plus. Your own Codex sign-in, shared with your Bots." });
+    expect(login({ authLabel: "ChatGPT Plus" }, info()).summary).toBe("ChatGPT Plus");
+    // Another provider's sign-in isn't the one that is shared.
+    expect(login({ authLabel: "Amazon Bedrock" }).summary).toBe("Amazon Bedrock");
+    expect(login({ authenticated: false, authStatus: "unauthenticated" })).toMatchObject({ status: "error", summary: "Your own Codex sign-in, which your Bots use, isn't accepted.", commands: ["codex login"], action: "refresh-codex-bots" });
+  });
+  it("not signed in: says the person's own sign-in would do, or why theirs can't be used", () => {
+    const login = (over: Record<string, unknown>) => byId(codexReadinessChecks(input({ status: status({ authenticated: false, authStatus: "unauthenticated" }), probe: { state: "ok", info: info(over) } })))["codex-bots-login"]!;
+    expect(login({}).summary).toBe("Codex isn't signed in for your Bots.");
+    expect(login({}).hint).toMatch(/Once your own Codex is signed in here, your Bots use that sign-in instead .*system keyring/);
+    expect(login({ signInUnshareable: true }).hint).toMatch(/Your own Codex sign-in can't be used: OpenBots can't keep Bots out of the folder/);
+  });
   it("blocks Codex Bots on a sandbox that does not run, with no opt-out", () => {
     const checks = codexReadinessChecks(input({ probe: { state: "ok", info: info({ sandbox: { available: false, problem: "bwrap: no user namespaces" } }) } }));
     expect(byId(checks)["codex-sandbox"]).toMatchObject({ status: "error" });

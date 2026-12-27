@@ -254,6 +254,18 @@ export function codexHomeSecretDir(env, { home, root, projectsDir }) {
   return dir;
 }
 
+/**
+ * The folder the person's own Codex keeps its sign-in in, which the Codex Bots share (codexSignIn.mjs):
+ * `$CODEX_HOME` when it is set, else `~/.codex`. Null for a `$CODEX_HOME` whose folder can't be denied
+ * to the Bots (codexHomeSecretDir), one of OpenBots' own (the Bots', exported) or a live install's.
+ */
+export function codexSignInDir(env, { home, root, projectsDir, liveDirs = [] }) {
+  if (typeof env?.CODEX_HOME !== "string" || env.CODEX_HOME.trim() === "") return path.join(path.resolve(home), ".codex");
+  const dir = codexHomeSecretDir(env, { home, root, projectsDir });
+  if (dir === null) return null;
+  return [root, ...liveDirs].some((other) => isInside(canonicalPath(dir), canonicalPath(other))) ? null : dir;
+}
+
 let darwinTempCache;
 /** macOS's per-user temp dir (`getconf DARWIN_USER_TEMP_DIR`), or null (not macOS, or it failed). Cached. */
 export function darwinUserTempDir({ run = spawnSync } = {}) {
@@ -367,6 +379,8 @@ export function controlPaths(layout, { home = os.homedir(), env = process.env, a
     hostClaudeTemps: hostClaudeTemps(env),
     /** CODEX_HOME of the codex-bots provider instance (docs/hld/codex-bots.md): read-denied to every Bot. */
     codexBotsDir: path.join(layout.root, "codex-bots"),
+    /** Where the person's own Codex keeps the sign-in the Codex Bots share, or null (codexSignIn.mjs). */
+    codexSignInDir: codexSignInDir(env, { home, root: layout.root, projectsDir: layout.projectsDir, liveDirs: liveT3Entries(env).map((dir) => path.resolve(home, dir)) }),
     /**
      * The codex-bots instance's `TMPDIR` (FOUNDATION §11j): Codex's own temp files and an approved
      * command's go here, not to `/tmp`. Read-denied to claude-bots; codex-bots is denied the other way.

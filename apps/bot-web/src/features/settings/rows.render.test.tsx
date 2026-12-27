@@ -86,7 +86,7 @@ describe("Settings › a fold", () => {
 
 describe("Settings › a fold's summary on a phone (QA e-08)", () => {
   it("wraps under 768px instead of cutting off with \"…\"; one cut line from md up", () => {
-    act(() => root.render(createElement(Fold, { id: "builtins", title: "Built-in providers", summary: "Off, so nothing here uses your own Claude or Codex", children: null })));
+    act(() => root.render(createElement(Fold, { id: "builtins", title: "Built-in providers", summary: "Off: your Bots don't use these", children: null })));
     const summary = host.querySelector("[data-testid=fold-builtins-summary]")!;
     expect(summary.className).toMatch(/md:truncate/);
     expect(summary.className.split(/\s+/)).not.toContain("truncate");

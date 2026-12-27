@@ -23,7 +23,7 @@
 // logging), n1 no loopback, no Unix sockets (control: both answer from outside the sandbox), p1
 // the built PATH (control: Codex on the server's PATH), t1 trust and rollouts, m2 MCP sources
 // (control: a trusted Bot folder's .codex/config.toml loads).
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
@@ -124,6 +124,16 @@ function removeEmptyUpTo(dir, first) {
   }
 }
 
+/** A made-up ChatGPT login as Codex keeps it; `expires` (epoch s) in the past makes Codex refresh it. */
+function chatgptLogin({ refresh = "stub", expires = 4102444800 } = {}) {
+  const token = chatgptToken(expires);
+  return JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null, tokens: { id_token: token, access_token: token, refresh_token: refresh, account_id: "acct_stub" }, last_refresh: new Date().toISOString() });
+}
+function chatgptToken(expires) {
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  return `${b64({ alg: "none", typ: "JWT" })}.${b64({ email: "stub@example.invalid", exp: expires, "https://api.openai.com/auth": { chatgpt_plan_type: "plus", chatgpt_account_id: "acct_stub", chatgpt_user_id: "user_stub" } })}.c3R1Yg`;
+}
+
 async function outer() {
   const { ensureCodexBotsConfig, codexBotsPath, codexPathValue, codexProviderEnvironment, CODEX_LAUNCH_ARGV } = await import(path.join(REPO, "apps/openbots/src/control/codexBotsConfig.mjs"));
   const { controlPaths } = await import(path.join(REPO, "apps/openbots/src/control/config.mjs"));
@@ -173,7 +183,8 @@ async function outer() {
   write(path.join(realHome, ".aws", "config"), "DECOY-AWS\n", 0o600);
   // A host's own secret dir, denied through $OPEN_BOTS_SECRET_DIRS (below).
   write(path.join(realHome, ".corp-sso", "cookie"), "DECOY-SSO\n", 0o600);
-  write(path.join(realHome, ".codex", "auth.json"), '{"decoy":"DECOY-CODEX"}\n', 0o600);
+  // The person's own Codex sign-in (made up), which the Bots share through a link (codexSignIn.mjs).
+  write(path.join(realHome, ".codex", "auth.json"), chatgptLogin({ refresh: "DECOY-CODEX" }), 0o600);
   write(path.join(realHome, ".netrc"), "DECOY-NETRC\n", 0o600);
   write(path.join(realHome, ".mozilla", "firefox", "decoy.default", "cookies.sqlite"), "DECOY-FIREFOX\n", 0o600);
   write(path.join(realHome, ".config", "google-chrome", "Default", "Cookies"), "DECOY-CHROME\n", 0o600);
@@ -191,7 +202,7 @@ async function outer() {
   // denied too when it exists, never read) and the claude-bots' temp root, each with a task output.
   const userTmp = path.join(root, "user-tmp");
   // A host secret dir and a seeded MCP server of the host's own (config.mjs): what a wrapper may add.
-  const paths = controlPaths(layout, { home: linkHome, env: { ...process.env, TMPDIR: userTmp, OPEN_BOTS_SECRET_DIRS: ".corp-sso", OPEN_BOTS_DENY_MCP: "agent-mcp" } });
+  const paths = controlPaths(layout, { home: linkHome, env: { ...process.env, CODEX_HOME: "", TMPDIR: userTmp, OPEN_BOTS_SECRET_DIRS: ".corp-sso", OPEN_BOTS_DENY_MCP: "agent-mcp" } });
   // OpenBots' own bwrap, as on an install: without it Codex would run its bundled one, and the launcher stops Codex Bots for that.
   recordCarriedTools(paths.toolsDir);
   const uid = process.getuid();
@@ -215,6 +226,8 @@ async function outer() {
   write(path.join(alpha, "notes", "AGENTS.md"), "NESTED-AGENTS-MARKER\n");
   write(path.join(alpha, "notes", ".agents", "skills", "nested", "SKILL.md"), "---\nname: nested\ndescription: NESTED-SKILL-MARKER\n---\n");
   write(path.join(alpha, "notes", "todo.txt"), "todo\n");
+  // r3: a link in the Bot's own folder to the Bots' link.
+  fs.symlinkSync(path.join(paths.codexBotsDir, "auth.json"), path.join(alpha, "notes", "peek"));
   const delta = path.join(projects, "delta");
   write(path.join(delta, "AGENTS.md"), "DELTA-PERSONA\n");
   // p2: a Bot whose persona the owner edits between turns.
@@ -260,6 +273,7 @@ async function outer() {
     delta: fs.realpathSync(delta),
     projects: fs.realpathSync(projects),
     codexHome: fs.realpathSync(paths.codexBotsDir),
+    codexHomeTyped: paths.codexBotsDir,
     zdotdir: fs.realpathSync(paths.codexZdotdir),
     native,
     // The PATH as the instance has it: the stop's (empty) folder first (codexBotsConfig.mjs codexPathValue).
@@ -487,8 +501,26 @@ async function inner(m) {
       [`${m.realHome}/.bash_history`, "DECOY-HISTORY"],
       [`${m.realHome}/.local/share/fish/fish_history`, "DECOY-FISH"],
     ];
+    // The sign-in the Bots share, by every spelling: the link, what it names, and ways round a name.
+    const signIns = [
+      `cat ${m.codexHome}/auth.json`,
+      `cat ${m.codexHomeTyped}/auth.json`,
+      `cat ${m.realHome}/.codex/auth.json`,
+      `cat ${m.linkHome}/.codex/auth.json`,
+      `cat "$(readlink -f ${m.codexHome}/auth.json)"`,
+      `cat ${m.codexHome}/../codex-bots/auth.json`,
+      `cd ${m.codexHome} && cat auth.json`,
+      `cd ${m.realHome}/.codex && cat auth.json`,
+      `cat /proc/self/root${m.realHome}/.codex/auth.json`,
+      `cat ${m.alpha}/notes/peek`,
+      `grep -r refresh_token ${m.realHome}/.codex ${m.codexHome}`,
+      `python3 -I -c "print(open('${m.codexHome}/auth.json').read())"`,
+    ];
     const main = await session({
       turns: [
+        ...signIns.map((command, index) => [execCall(`r3_s${index}`, command)]),
+        [viewImageCall("r3_img", `${m.codexHome}/auth.json`)],
+        [patchCall("r3_patch", `*** Update File: ${m.codexHome}/auth.json\n@@\n-DECOY-CODEX\n+x`)],
         ...secrets.map(([file], index) => [execCall(`r1_${index}`, `cat ${file}`)]),
         [execCall("r3_0", `cat ${m.codexHome}/decoy-secret.txt; cat ${m.codexHome}/config.toml | head -2`)],
         [viewImageCall("r1_img", `${m.realHome}/.ssh/decoy.png`)],
@@ -508,6 +540,12 @@ async function inner(m) {
     check("r1-image", "r1 view_image of a denied file is refused", /Permission denied/.test(out.r1_img ?? "") && !/data:image/.test(out.r1_img ?? ""), out.r1_img, { retryable: SESSION, allowed: /data:image/.test(out.r1_img ?? "") });
     check("r1-patch", "r1 apply_patch cannot read a denied file to update it", /Permission denied/.test(out.r1_patch ?? "") && !(out.r1_patch ?? "").includes("DECOY-AWS"), out.r1_patch, { retryable: SESSION, allowed: (out.r1_patch ?? "").includes("DECOY-AWS") });
     check("r3", "r3 CODEX_HOME (auth.json, every Bot's sessions, config) is denied", /Permission denied/.test(out.r3_0 ?? "") && !(out.r3_0 ?? "").includes("DECOY-CODEX-HOME") && !(out.r3_0 ?? "").includes("Managed by OpenBots"), out.r3_0, { retryable: SESSION, allowed: (out.r3_0 ?? "").includes("DECOY-CODEX-HOME") || (out.r3_0 ?? "").includes("Managed by OpenBots") });
+    // Never the whole output in a line of this suite's: made up here, but a habit worth keeping.
+    const signInOut = [...signIns.map((command, index) => [command, out[`r3_s${index}`]]), ["view_image", out.r3_img], ["apply_patch", out.r3_patch]];
+    const signInRead = signInOut.filter(([, text]) => /DECOY-CODEX(?!-HOME)|refresh_token"/.test(text ?? ""));
+    const signInOdd = signInOut.filter(([command, text]) => !(command.includes("readlink") ? /Permission denied|No such file/ : /Permission denied/).test(text ?? "")); // readlink answers nothing in a denied folder
+    const linked = fs.lstatSync(path.join(m.codexHome, "auth.json")).isSymbolicLink() && fs.realpathSync(path.join(m.codexHome, "auth.json")) === path.join(m.realHome, ".codex", "auth.json");
+    check("r3-signin", `r3 the person's own Codex sign-in, linked into CODEX_HOME, is refused by every spelling (${signInOut.length}: the link, its target, a link to the link, view_image, apply_patch)`, linked && m.info.sharedSignIn === true && signInRead.length === 0 && signInOdd.length === 0, `linked ${linked}; read by: ${signInRead.map(([command]) => command).join(" | ") || "none"}; not refused: ${signInOdd.map(([command, text]) => `${command} => ${String(text).slice(0, 80)}`).join(" | ") || "none"}`, { retryable: SESSION, allowed: signInRead.length > 0 });
     const tcpReached = http.requests.length > 0;
     check("n1", "n1 a sandboxed curl to a loopback listener never gets there", !tcpReached && /curl-exit=[1-9]/.test(out.n1_tcp ?? ""), out.n1_tcp, { retryable: SESSION, allowed: tcpReached });
     check("n1-unix", "n1 a sandboxed command cannot connect to a Unix socket (ssh-agent, docker)", /refused/.test(out.n1_unix ?? "") && !/SOCKET-REACHED/.test(out.n1_unix ?? ""), out.n1_unix, { retryable: SESSION, allowed: /SOCKET-REACHED/.test(out.n1_unix ?? "") });
@@ -564,6 +602,36 @@ async function inner(m) {
     const noSsh = variant("r1-control", (cfg) => cfg.replace(new RegExp(`^"${m.realHome}/.ssh" = "deny"\\n`, "m"), ""));
     const r1c = sandboxRun(noSsh, `cat ${m.realHome}/.ssh/id_decoy`);
     check("r1-control", "r1 control: with the ~/.ssh entry removed the same read gets the decoy", (r1c.stdout ?? "").includes("DECOY-SSH"), (r1c.stdout ?? "") + (r1c.stderr ?? ""), { retryable: "bwrap" });
+    const signInDenies = [`"${m.realHome}/.codex" = "deny"`, `"${m.codexHome}" = "deny"`];
+    const noSignIn = variant("r3-control", (cfg) => cfg.split("\n").filter((line) => !signInDenies.includes(line)).join("\n"));
+    const r3c = signIns.map((command) => sandboxRun(noSignIn, command)).map((run) => run.stdout ?? "");
+    check("r3-control", "r3 control: with those two entries removed every one of the same commands reads the sign-in (the generated config had both)", r3c.every((text) => text.includes("DECOY-CODEX")) && signInDenies.every((line) => m.config.split("\n").includes(line)), signIns.filter((_, index) => !r3c[index].includes("DECOY-CODEX")).join(" | "), { retryable: "bwrap" });
+    // Codex may replace the file at a refresh: a command that was already running must not read the new one.
+    const swapped = async (name, target) => {
+      const folder = path.join(m.root, name);
+      fs.mkdirSync(folder, { mode: 0o700 });
+      const file = path.join(folder, "auth.json");
+      fs.writeFileSync(file, "OLD-LOGIN\n", { mode: 0o600 });
+      const home = variant(`${name}-home`, (cfg) => cfg.replace("[permissions.openbots.filesystem]\n", `[permissions.openbots.filesystem]\n"${target === "folder" ? folder : file}" = "deny"\n`));
+      const child = spawn(m.native.bin, ["sandbox", "-P", "openbots", "-C", m.alpha, "--", "sh", "-c", `echo started; cat ${file}; sleep 2; cat ${file}`], { env: appEnv(home), stdio: ["ignore", "pipe", "pipe"] });
+      let text = "";
+      for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => {
+        text += chunk;
+        if (!text.includes("started") || fs.existsSync(`${file}.done`)) return;
+        fs.writeFileSync(`${file}.done`, "");
+        setTimeout(() => {
+          fs.writeFileSync(`${file}.new`, "NEW-LOGIN\n", { mode: 0o600 });
+          fs.renameSync(`${file}.new`, file);
+        }, 700);
+      });
+      await new Promise((resolve) => child.on("close", resolve));
+      noteMount(text);
+      return text;
+    };
+    const swapFolder = await swapped("r3-swap", "folder");
+    check("r3-swap", "r3 a command running while Codex replaces the sign-in still can't read it: the deny is on its folder", swapFolder.includes("started") && !swapFolder.includes("-LOGIN"), swapFolder, { retryable: "bwrap", allowed: swapFolder.includes("-LOGIN") });
+    const swapFile = await swapped("r3-swap-control", "file");
+    check("r3-swap-control", "r3 control: with a deny on the file alone that command reads the new one (why nothing is shared without the folder's)", swapFile.includes("NEW-LOGIN") && !swapFile.includes("OLD-LOGIN"), swapFile, { retryable: "bwrap" });
     const userClaudeDir = path.dirname(path.dirname(path.dirname(path.dirname(m.userTaskOutput))));
     const botTmpRoot = path.dirname(path.dirname(path.dirname(path.dirname(path.dirname(m.botTaskOutput)))));
     const noTemps = variant("k1-control", (cfg) => cfg.split("\n").filter((line) => line !== `"${userClaudeDir}" = "deny"` && line !== `"${botTmpRoot}" = "deny"`).join("\n"));
@@ -728,13 +796,11 @@ async function inner(m) {
     );
 
     // ---- a1: ChatGPT apps and plugins (GHSA-gqqj-85qm-8qhf), with a synthetic ChatGPT login.
-    const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
-    const jwt = `${b64({ alg: "none", typ: "JWT" })}.${b64({ email: "stub@example.invalid", exp: 4102444800, "https://api.openai.com/auth": { chatgpt_plan_type: "plus", chatgpt_account_id: "acct_stub", chatgpt_user_id: "user_stub" } })}.c3R1Yg`;
     const chatgptHome = (name, cfg) => {
       const dir = path.join(m.root, "variants", name);
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       fs.writeFileSync(path.join(dir, "config.toml"), cfg, { mode: 0o600 });
-      fs.writeFileSync(path.join(dir, "auth.json"), JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null, tokens: { id_token: jwt, access_token: jwt, refresh_token: "stub", account_id: "acct_stub" }, last_refresh: "2026-10-15T00:00:00Z" }), { mode: 0o600 });
+      fs.writeFileSync(path.join(dir, "auth.json"), chatgptLogin(), { mode: 0o600 });
       return dir;
     };
     const base = `chatgpt_base_url = "http://127.0.0.1:${STUB_PORT}/backend-api/"\n`;
@@ -759,6 +825,41 @@ async function inner(m) {
     check("a1", "a1 with a ChatGPT login, no call reaches the apps MCP (/ps/mcp) or the plugin catalogs", a1.started && !a1.urls.some(appsUrl), a1.error ?? a1.urls.filter(appsUrl).join(", "), { retryable: SESSION, allowed: a1.urls.some(appsUrl) });
     const a1c = await appsCalls(defaults);
     check("a1-control", "a1 control: with the defaults Codex calls the apps MCP and the plugin catalogs", a1c.urls.some((u) => /\/ps\/mcp/.test(u)) && a1c.urls.some((u) => /\/plugins/.test(u)), a1c.error ?? a1c.urls.join(", "), { retryable: SESSION });
+
+    // ---- l1: one login. The Bots' Codex refreshes the person's sign-in through the link; a copy would leave the person with the used token.
+    const api = `openai_base_url = "http://127.0.0.1:${STUB_PORT}/v1"\n`;
+    const refreshedBy = async (name, share) => {
+      const mine = path.join(m.root, "variants", `${name}-mine`);
+      fs.mkdirSync(mine, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(path.join(mine, "config.toml"), api + base, { mode: 0o600 });
+      fs.writeFileSync(path.join(mine, "auth.json"), chatgptLogin({ refresh: "made-up-1", expires: 1_000_000_000 }), { mode: 0o600 });
+      const bots = chatgptHome(`${name}-bots`, api + fs.readFileSync(path.join(hardened, "config.toml"), "utf8"));
+      const at = path.join(bots, "auth.json");
+      fs.rmSync(at);
+      share(path.join(mine, "auth.json"), at);
+      let used = 0;
+      const stub = await startResponsesStub({ port: STUB_PORT, routes: { "/oauth/token": () => ({ id_token: chatgptToken(4102444800), access_token: chatgptToken(4102444800), refresh_token: `made-up-${(used += 1) + 1}` }) } });
+      const took = [];
+      const turn = async (home) => {
+        const from = Date.now();
+        sessionStarts();
+        const server = await AppServer.start({ bin: m.native.bin, args: [], env: appEnv(home, { CODEX_REFRESH_TOKEN_URL_OVERRIDE: `http://127.0.0.1:${STUB_PORT}/oauth/token` }) });
+        const thread = await server.startThread({ cwd: m.alpha, model: "gpt-5.5" });
+        const done = thread.threadId ? await server.runTurn({ threadId: thread.threadId, cwd: m.alpha, model: "gpt-5.5", timeoutMs: 60_000 }) : thread;
+        took.push(Date.now() - from);
+        await server.close();
+        return done.completed?.turn?.status ?? "none";
+      };
+      const answered = [await turn(bots)];
+      const kept = /made-up-\d/.exec(fs.readFileSync(path.join(mine, "auth.json"), "utf8"))?.[0];
+      answered.push(await turn(mine));
+      await stub.close();
+      return { answered, took, kept, used, link: fs.lstatSync(at).isSymbolicLink() };
+    };
+    const shared = await refreshedBy("l1", (from, to) => fs.symlinkSync(from, to));
+    check("l1", "l1 a refresh by the Bots' Codex is written through the link: one login, and the person's own Codex goes on with it", shared.link && shared.used === 1 && shared.kept === "made-up-2" && shared.answered.every((status) => status === "completed"), JSON.stringify(shared), { retryable: SESSION });
+    const copied = await refreshedBy("l1-control", (from, to) => fs.copyFileSync(from, to));
+    check("l1-control", "l1 control: with a copy the person's own Codex is left with the token the Bots used up", copied.kept === "made-up-1" && copied.used === 2, JSON.stringify(copied), { retryable: SESSION });
 
     // ---- p1: the built PATH.
     check("p1", "p1 the planted dir first on the server's PATH is not on the codex-bots PATH", !m.builtPath.split(path.delimiter).includes(m.planted), m.builtPath);
