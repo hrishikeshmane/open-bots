@@ -69,6 +69,7 @@ for (const [label, script, ...rest] of [
   ["launcher tests", "--test-launcher"],
   ["desktop app tests", "--test-desktop"],
   ["script tests", "--test-scripts"],
+  ["going back a version, on the pinned server's own database", "check-chats-copy.mjs"],
   ...(args.has("--build") ? [["build", "ws.mjs", "build"]] : []),
   ...(args.has("--smoke") ? [["fake turn smoke", "smoke-fake.mjs"]] : []),
 ]) {

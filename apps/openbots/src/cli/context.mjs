@@ -10,6 +10,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { askLine } from "../askLine.mjs";
+import { willChange } from "../chatsCopy.mjs";
 import { diskFullText, diskProblem } from "../diskSpace.mjs";
 import { cleanEnv } from "../env.mjs";
 import { readInstall } from "../install.mjs";
@@ -212,6 +213,16 @@ export async function descriptor(cli) {
   }
 }
 
+/** What the server answers while it isn't up yet: `{ status: "starting", migration: { current, total } | null }`, or null. */
+export async function startingAnswer(cli) {
+  try {
+    const response = await fetch(`${cli.t3Url}/.well-known/t3/environment`, { signal: AbortSignal.timeout(2000) });
+    return response.status === 503 ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** `file`'s bytes from `offset` on (at most the last MB), as text; "" when it has none. */
@@ -326,6 +337,12 @@ export function t3Cli(cli, args, { throws = false } = {}) {
     cli.die(message, word);
   }
   const t3 = serverCommand(cli);
+  // Its CLI would bring the chats' database to its own version, before the start has copied it.
+  if (willChange(cli.layout, t3.version)) {
+    const message = "this OpenBots hasn't started since the update yet, and its first start prepares your chats: start it first (`openbots start`, or `openbots restart` while the version before still runs)";
+    if (throws) throw Object.assign(new Error(message), { word: "SERVER_NOT_RUNNING" });
+    cli.die(message, "SERVER_NOT_RUNNING");
+  }
   const result = spawnSync(t3.command, [...args, "--base-dir", cli.layout.t3Home], {
     cwd: cli.layout.t3Home,
     encoding: "utf8",

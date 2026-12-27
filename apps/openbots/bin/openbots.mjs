@@ -91,11 +91,14 @@ Commands:
   service install [--cron] | status [--json] | show | restart | uninstall
                         keep OpenBots running across logouts and restarts (a systemd user service,
                         a macOS login item, or cron where there is neither)
-  update [<version>] [--yes] [--server-archive FILE]
+  update [<version>] [--yes] [--restore-chats] [--server-archive FILE]
                         the newest release from GitHub (stable ones only while this one is stable),
                         or exactly <version> (an older one goes back), checked against the release's
                         SHA256SUMS: installed beside this one with the chat server it pins, switched
-                        to, and back to this one if it doesn't come up within 2 minutes
+                        to, and back to this one if it doesn't come up. When the new chat server
+                        changes your chats' database, it is copied first. Going back to a version
+                        that can't open the newer database puts that copy back: messages since then
+                        are lost to it, so it asks (a script passes --restore-chats)
   update <release .tgz, folder or https URL> --sha256 <its sha256> [--yes]
                         the same from a release file you have
   uninstall [--yes] [--purge]
@@ -292,6 +295,8 @@ const OPTIONS = {
   name: { type: "string" },
   cron: { type: "boolean", default: false },
   purge: { type: "boolean", default: false },
+  // update to an older version that can't open the chats: go back to the copy of them too
+  "restore-chats": { type: "boolean", default: false },
   // update: the release's expected sha256 (a .tgz's, a URL's, or an unpacked folder's SHA256SUMS)
   sha256: { type: "string" },
   // setup: drop a variable from config/service.env (repeatable); nothing else removes one

@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 
 import { browserLauncher, openInBrowser } from "../browser.mjs";
+import { willChange } from "../chatsCopy.mjs";
 import { browserSessionLabel, createBrowsers } from "../control/browsers.mjs";
 import { controlPaths, controlUrl } from "../control/config.mjs";
 import { createDevices } from "../control/devices.mjs";
@@ -239,6 +240,7 @@ export async function sessionStillValid(cli, session, { listener = t3Listener(cl
 export function sessionListedLocally(cli, sessionId) {
   try {
     const t3 = resolveT3(cli.layout, cli.say);
+    if (willChange(cli.layout, t3.version)) return true;
     const result = spawnSync(t3.command, ["auth", "session", "list", "--json", "--base-dir", cli.layout.t3Home], {
       cwd: cli.layout.t3Home,
       encoding: "utf8",

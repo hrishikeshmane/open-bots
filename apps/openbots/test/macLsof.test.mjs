@@ -155,15 +155,20 @@ it("another account's program behind a connection is sent nothing, whoever else 
 });
 
 describe("start says it couldn't check, and never blames another program for it", () => {
-  const start = async (verdict, timeoutMs = 1_500) => {
-    const server = http.createServer((_request, response) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ environmentId: "e", serverVersion: "1" })));
+  /** `migrating()`: what the server says while it changes its database (503), or null: it is up. */
+  const start = async (verdict, timeoutMs = 1_500, migrating = () => null) => {
+    const server = http.createServer((_request, response) => {
+      const migration = migrating();
+      response.writeHead(migration === null ? 200 : 503, { "content-type": "application/json" }).end(JSON.stringify(migration === null ? { environmentId: "e", serverVersion: "1" } : { status: "starting", migration }));
+    });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     const { port } = server.address();
-    const runDir = path.join(scratchDir("openbots-unchecked-"), "run");
+    const root = scratchDir("openbots-unchecked-");
+    const runDir = path.join(root, "run");
     const child = spawnStandIn(path.join(runDir, "supervisor.json"), "setTimeout(() => {}, 30000);");
-    const install = { t3Port: port, t3Url: `http://127.0.0.1:${port}`, statePath: path.join(runDir, "state.json"), serverLog: path.join(runDir, "server.log"), layout: { runDir }, ports: { t3: { port } } };
+    const install = { t3Port: port, t3Url: `http://127.0.0.1:${port}`, statePath: path.join(runDir, "state.json"), serverLog: path.join(runDir, "server.log"), pidFile: path.join(runDir, "supervisor.pid"), layout: { root, runDir, t3Home: path.join(root, "t3") }, ports: { t3: { port } } };
     try {
-      return await waitForStart(install, child.pid, { keys: ["t3"], serverLogFrom: 0, ours: { check: () => (Array.isArray(verdict) ? (verdict.length > 1 ? verdict.shift() : verdict[0]) : verdict) }, timeoutMs });
+      return await waitForStart(install, child.pid, { keys: ["t3"], serverLogFrom: 0, ours: { check: () => (typeof verdict === "function" ? verdict() : Array.isArray(verdict) ? (verdict.length > 1 ? verdict.shift() : verdict[0]) : verdict) }, timeoutMs });
     } finally {
       child.kill();
       server.close();
@@ -176,6 +181,18 @@ describe("start says it couldn't check, and never blames another program for it"
     assert.deepEqual(await start({ ok: false, exposed: false, doubt: true, reason: "unseen" }), { unchecked: "unseen" });
     assert.equal((await start({ ok: false, exposed: true, reason: "theirs" }, 60_000)).problem.ports[0].code, "EADDRINUSE");
     assert.ok((await start({ ok: true, exposed: false, reason: null }, 60_000)).env);
+  });
+
+  it("a server that changes its database for longer than a start waits is asked nothing meanwhile, so it is never unchecked", { skip: process.platform === "win32" }, async () => {
+    const untold = { ok: false, exposed: true, told: false, reason: "why" };
+    for (const [after, expected] of [[{ ok: true, exposed: false, reason: null }, "up"], [untold, "unchecked"]]) {
+      const until = Date.now() + 4_000; // eight looks, and more than twice the wait
+      let early = 0;
+      const verdict = () => (Date.now() < until ? ((early += 1), untold) : after);
+      const migrating = () => (Date.now() < until ? { current: Math.floor((until - Date.now()) / 100), total: 52 } : null);
+      const said = await start(verdict, 1_500, migrating);
+      assert.deepEqual([said.env ? "up" : said.unchecked ? "unchecked" : said, early], [expected, 0]);
+    }
   });
 
   // The whole command, with netstat silent and lsof failing (emptyNetstat.mjs): real processes, on any computer.

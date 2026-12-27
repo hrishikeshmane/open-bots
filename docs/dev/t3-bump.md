@@ -47,6 +47,16 @@ against the same pin); `resolveT3` never downloads: it installs a missing runtim
 archive (a private QA stack's scratch state dir does this, offline) or names `npm run setup`.
 `package-e2e`'s `server` stage installs from a local `--server-archive` with downloads blocked.
 
+**Going back a version writes the server's tables by name.** Before a newer server changes the chats'
+database, OpenBots keeps a copy; going back puts it in place and closes what was open in it
+(`apps/openbots/src/chatsSettle.mjs`). A server that renames one of those tables or columns would leave a
+rollback with no version that starts. `npm run chats:check` (`scripts/check-chats-copy.mjs`, about 7
+seconds; the bump and `npm run check` run it) lets the pinned server make a database of its own, copies
+it, puts the copy back, and runs `chatsSettle.test.mjs` on that server's tables. When it fails, follow
+what the server did in its migrations, in `chatsSettle.mjs` and in `test/chatsDatabase.mjs`. It can't see a
+change inside a row's JSON or a new table that would do something by itself: read the new migrations for
+those. A server that adds no migration needs nothing.
+
 **The oldest Codex Codex Bots run on is the Codex the server installs by itself**
 (`CodexInstallation.ts`), kept once in `apps/openbots/src/control/codexFloor.mjs`
 (`CODEX_BOTS_MIN_VERSION`; `scripts/lib/codexOffline.mjs` re-exports it for the e2e skips). A bump

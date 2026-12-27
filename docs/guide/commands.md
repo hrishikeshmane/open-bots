@@ -18,8 +18,9 @@ most first: setup, start, open, status, stop), and `openbots <command> --help` s
 | `openbots receipts --bot <name>` | What a Bot did through your connected apps, newest first, and whether that record is intact (`--limit N` for fewer, `--json` for scripts). `--bot` takes a Bot's name as `openbots status --bots` shows it (any case) or its slug; two Bots with one name: pass the slug the error lists. |
 | `openbots skills install --to <dir>` | The openbots skills for Claude Code or Codex ([the skills](skills.md)); `--dry-run` first, `--force` replaces files you edited after a backup. |
 | `openbots service install \| status \| show \| restart \| uninstall` | Keep OpenBots running across logouts and restarts (setup does it by default; Settings › Computer turns it off and on). `show` prints the unit or crontab lines first; `restart` restarts it through the service. |
-| `openbots update` | Move to the newest release: it is checked against the release's `SHA256SUMS`, installed beside this one and switched to, and OpenBots goes back by itself if it doesn't come up within 2 minutes. It says the version it moved from and to. |
-| `openbots update <version>` | Install exactly that release, an older one included. |
+| `openbots update` | Move to the newest release: it is checked against the release's `SHA256SUMS`, installed beside this one and switched to, and OpenBots goes back by itself if it doesn't come up within 2 minutes (longer only while your chats are being copied or changed for it). It says the version it moved from and to. |
+| `openbots update <version>` | Install exactly that release, an older one included. It asks first when your chats have to go back too ([what you lose](install.md#going-back-a-version)). |
+| `openbots update <version> --restore-chats` | The same from a script: accept losing what came since. `--yes` doesn't. |
 | `openbots update <.tgz, folder or URL> --sha256 <sha256>` | The same from a release file you have. |
 | `openbots uninstall [--purge]` | Remove the service, the command and the installed versions. Your data stays unless `--purge`, or you answer yes when it asks (at a terminal, with its size). |
 | `openbots open` | Open OpenBots in this computer's browser with a new signed-in link. Where there is no browser, or with `--print`, it prints the link and a QR code. |
