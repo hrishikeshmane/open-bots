@@ -16,7 +16,7 @@
  * waits for the owner, so it doesn't count), and no pending background task. Pure, so Node scripts
  * can use it.
  */
-import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
 import { BOTS_PROVIDER_INSTANCE_ID } from "./botsInstance.ts";

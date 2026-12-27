@@ -2,8 +2,10 @@
  * Routines ↔ T3 scheduled tasks, as pure mappers (contracts types only), so Node scripts can use
  * them too (script.ts runs under type stripping and avoids client-runtime state modules).
  */
-import type { ScheduledTask, ScheduledTaskSchedule, ScheduledTaskUpsertInput, ScheduledTaskWebhookDelivery, ScheduledTaskWebhookDeliverySummary } from "@t3tools/contracts";
-import { ProviderInstanceId, ScheduledTaskId, scheduledTaskThreadMode } from "@t3tools/contracts";
+import type { ScheduledTask, ScheduledTaskSchedule, ScheduledTaskUpsertInput, ScheduledTaskWebhookDelivery, ScheduledTaskWebhookDeliverySummary } from "@t3tools/contracts/scheduledTask";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import { scheduledTaskThreadMode } from "@t3tools/contracts/scheduledTask";
 
 import type { ModelRef, RoutineInput, RoutineSchedule, RoutineView, RoutineWebhookView, WebhookDeliverySummaryView, WebhookDeliveryView, WebhookRoutineInput } from "./types.ts";
 import { modelRefOf, toModelSelection } from "./modelSelection.ts";

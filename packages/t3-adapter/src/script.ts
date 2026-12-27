@@ -11,24 +11,13 @@
  *     ...
  *   }));
  */
+import "./english.ts";
 import { applyOrchestrationV2ProjectionEvent } from "@t3tools/client-runtime/state/orchestration-v2-projection";
-import {
-  CommandId,
-  MessageId,
-  ORCHESTRATION_PROTOCOL_HEADER,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadStreamItem,
-  ProjectId,
-  ProviderInstanceId,
-  ProviderSessionId,
-  RunId,
-  RuntimeRequestId,
-  ScheduledTaskId,
-  ThreadId,
-  TurnItemId,
-  WsRpcGroup,
-} from "@t3tools/contracts";
+import { CommandId, MessageId, ProjectId, ProviderSessionId, RunId, RuntimeRequestId, ScheduledTaskId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_PROTOCOL_HEADER, ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
+import { OrchestrationV2ThreadProjection, OrchestrationV2ThreadStreamItem } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { WsRpcGroup } from "@t3tools/contracts/rpc";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -21,18 +21,11 @@
 import { secretRequestFailureMessage } from "@t3tools/client-runtime/secret-request";
 import { assetUrlStateFromResult, createAssetEnvironmentAtoms } from "@t3tools/client-runtime/state/assets";
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
-import {
-  getProviderAttachmentLimitError,
-  ORCHESTRATION_V2_WS_METHODS,
-  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  UploadChatImageAttachment,
-  type ChatFileAttachment,
-  type EnvironmentId,
-  type RunId,
-  type ThreadId,
-  type TurnItemId,
-} from "@t3tools/contracts";
-import { MessageId, ProviderInstanceId, RuntimeRequestId } from "@t3tools/contracts";
+import { getProviderAttachmentLimitError, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES, UploadChatImageAttachment, type ChatFileAttachment } from "@t3tools/contracts/chatAttachment";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { type EnvironmentId, type RunId, type ThreadId, type TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { MessageId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -380,7 +373,7 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
       if (state === null || projection === null) return null;
       return mapper(projection, {
         status: state.status,
-        error: Option.getOrNull(state.error),
+        error: Option.getOrNull(state.error)?.message ?? null,
         history: { hasMoreHistory: state.history.hasMoreHistory, loading: state.history.loading, error: state.history.error },
       });
     }).pipe(Atom.withLabel(`t3-adapter:thread-chat:${key}`));

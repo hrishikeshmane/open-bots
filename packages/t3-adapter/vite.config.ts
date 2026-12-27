@@ -6,6 +6,8 @@ export default defineConfig({
   // its imports resolve from this package, which has both.
   resolve: { dedupe: ["@t3tools/contracts", "effect"] },
   test: {
+    // The tests import single files; the package's entries start the translations themselves.
+    setupFiles: ["./src/english.ts"],
     environment: "node",
     include: ["src/**/*.test.ts"],
   },

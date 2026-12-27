@@ -5,7 +5,8 @@
 import { ConnectionBlockedError, ConnectionOnboarding, type ConnectionCatalogEntry, type SupervisorConnectionState, connectionProjectionPhase } from "@t3tools/client-runtime/connection";
 import { Persistence } from "@t3tools/client-runtime/platform";
 import { createAtomCommandScheduler, createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
-import { ProviderInstanceId, type EnvironmentId } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { resolveRemotePairingTarget, stripPairingTokenFromUrl } from "@t3tools/shared/remote";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import * as Effect from "effect/Effect";

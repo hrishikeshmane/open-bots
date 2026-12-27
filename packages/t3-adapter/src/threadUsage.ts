@@ -11,8 +11,9 @@
  *
  * usage.ts re-exports all of them.
  */
-import type { OrchestrationV2ThreadHistoryPage, OrchestrationV2ThreadProjection } from "@t3tools/contracts";
-import { MessageId, OrchestrationV2ThreadProjection as ThreadProjectionSchema, ScheduledTaskId, ThreadId as ThreadIdBrand } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadHistoryPage, OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import { MessageId, ScheduledTaskId, ThreadId as ThreadIdBrand } from "@t3tools/contracts/baseSchemas";
+import { OrchestrationV2ThreadProjection as ThreadProjectionSchema } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

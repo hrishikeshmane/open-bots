@@ -24,8 +24,10 @@
 import { subscribe } from "@t3tools/client-runtime/rpc";
 import { createAuthEnvironmentAtoms } from "@t3tools/client-runtime/state/auth";
 import { createEnvironmentCommand } from "@t3tools/client-runtime/state/runtime";
-import type { AuthAccessStreamEvent, AuthClientSession, EnvironmentId } from "@t3tools/contracts";
-import { AuthSessionId, WS_METHODS } from "@t3tools/contracts";
+import type { AuthAccessStreamEvent, AuthClientSession } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

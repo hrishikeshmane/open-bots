@@ -5,7 +5,7 @@
  * agent session and ends the chat's earlier ones, so nothing here checks freshness.
  * Pure (contracts types only) so the launcher and Node scripts use it.
  */
-import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 
 type Projection = Pick<OrchestrationV2ThreadProjection, "runs" | "providerSessions"> & Partial<Pick<OrchestrationV2ThreadProjection, "providerThreads">>;
 

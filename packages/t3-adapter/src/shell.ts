@@ -4,7 +4,9 @@
  * the attention inputs bot-kit derives avatar states from.
  */
 import type { EnvironmentShellState } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, OrchestrationProjectShell, OrchestrationV2ShellStreamItem, OrchestrationV2ThreadFamily, OrchestrationV2ThreadShell, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import type { OrchestrationV2ShellStreamItem, OrchestrationV2ThreadFamily, OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -174,11 +176,11 @@ function threadList(rows: ReadonlyArray<OrchestrationV2ThreadShell>): ReadonlyAr
 
 export function toShellView(state: EnvironmentShellState): ShellView {
   const snapshot = Option.getOrNull(state.snapshot);
-  if (snapshot === null) return { ...EMPTY_SHELL, status: state.status, error: Option.getOrNull(state.error) };
+  if (snapshot === null) return { ...EMPTY_SHELL, status: state.status, error: Option.getOrNull(state.error)?.message ?? null };
   return {
     status: state.status,
     loaded: true,
-    error: Option.getOrNull(state.error),
+    error: Option.getOrNull(state.error)?.message ?? null,
     projects: projectList(snapshot.projects),
     threads: threadList(snapshot.threads),
     archivedThreads: threadList(snapshot.archivedThreads),

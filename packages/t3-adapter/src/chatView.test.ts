@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { applyOrchestrationV2ProjectionEvent } from "@t3tools/client-runtime/state/orchestration-v2-projection";
-import { OrchestrationV2ThreadStreamItem, type OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import { OrchestrationV2ThreadStreamItem, type OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";

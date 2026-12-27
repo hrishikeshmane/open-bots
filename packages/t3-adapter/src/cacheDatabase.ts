@@ -64,6 +64,8 @@ export interface CacheDatabase {
   readonly load: (environmentId: string, kind: CacheKind, key: string, instead?: Effect.Effect<void>) => Effect.Effect<Option.Option<string>, CacheDatabaseError>;
   /** `current` is asked as the write's transaction starts: false (a clear or a newer save came first) writes nothing. */
   readonly save: (environmentId: string, kind: CacheKind, key: string, payload: string, current?: () => boolean) => Effect.Effect<void, CacheDatabaseError>;
+  /** Writes only if `may` says so of the stored payload (undefined: none), asked in the write's own transaction. Whether it wrote. */
+  readonly replace: (environmentId: string, kind: CacheKind, key: string, payload: string, may: (stored: string | undefined) => boolean) => Effect.Effect<boolean, CacheDatabaseError>;
   readonly remove: (environmentId: string, kind: CacheKind, key: string) => Effect.Effect<void, CacheDatabaseError>;
   readonly clearEnvironment: (environmentId: string) => Effect.Effect<void, CacheDatabaseError>;
 }
@@ -462,6 +464,23 @@ export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLim
           stores.meta.put({ bytes: payload.length, usedAt: usedAt() } satisfies CacheMeta, id);
           prune(stores, id);
           return () => undefined;
+        }),
+      ),
+    replace: (environmentId, kind, key, payload, may) =>
+      withDatabase((database) =>
+        transact(database, "readwrite", "replace", (stores) => {
+          const id = entryKey(environmentId, kind, key);
+          let wrote = false;
+          const request = stores.payload.get(id);
+          request.onsuccess = () => {
+            const raw: unknown = request.result;
+            if (!may(typeof raw === "string" ? raw : undefined)) return;
+            stores.payload.put(payload, id);
+            stores.meta.put({ bytes: payload.length, usedAt: usedAt() } satisfies CacheMeta, id);
+            prune(stores, id);
+            wrote = true;
+          };
+          return () => wrote;
         }),
       ),
     remove: (environmentId, kind, key) =>

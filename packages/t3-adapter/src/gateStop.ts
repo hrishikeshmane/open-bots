@@ -5,7 +5,7 @@
  * it for done. The chat view reads it as what it is: a failed run with an error item that says why, so
  * each of them says so, and the chat offers Try again with the message still there.
  */
-import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 
 type Projection = OrchestrationV2ThreadProjection;
 type Run = Projection["runs"][number];

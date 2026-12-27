@@ -19,15 +19,13 @@ import {
 } from "@t3tools/client-runtime/state/thread-execution";
 import { resolveThreadWorkingStartedAt, threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import { deriveThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
+// Types only: declares `inlineMath` (remark-math adds it to mdast's node types). thread-workflows
+// reaches T3's markdownLinks.ts, which compares with it but doesn't import what declares it, so a
+// package that never shows a formula (bot-kit, fake-agent) could not compile that file.
+import type {} from "@t3tools/shared/markdownMath";
 import { turnItemIsWorkspacePreparation } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { commandProgramName } from "@t3tools/client-runtime/work-log/command-label";
-import {
-  idleCompactionOf,
-  orchestrationV2RunWorkStartedAt,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+import { idleCompactionOf, orchestrationV2RunWorkStartedAt, type OrchestrationV2ProjectedTurnItem, type OrchestrationV2ThreadProjection, type OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { resolveT3McpToolDefinition, resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput, htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 

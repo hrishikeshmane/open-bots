@@ -12,7 +12,7 @@
  * the same refusal on Codex 0.164, so the chat shows the model card. Remove once T3's schema knows the
  * value (FOUNDATION "Upstream asks").
  */
-import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 
 import { GATE_STOP_CODE } from "./gateStop.ts";
 import type { ThreadChatView } from "./types.ts";
