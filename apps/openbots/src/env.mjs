@@ -21,6 +21,8 @@ export const SCRUBBED_ENV_PATTERNS = Object.freeze([
   /^CLAUDE_AGENT_SDK_VERSION$/,
   /^CLAUDE_CODE_(SESSION_ID|CHILD_SESSION|SESSION_ATTENDED|MESSAGING_SOCKET|MESSAGING_TOKEN|ENTRYPOINT|EXECPATH)$/,
   /^AI_AGENT$/,
+  // Another OpenBots' mark (stuckHelpers.mjs): this one's processes are not that server's.
+  /^OPEN_BOTS_SERVER_MARK$/,
 ]);
 
 /**

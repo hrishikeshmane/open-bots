@@ -128,7 +128,7 @@ export function endsWithArgs(seen, args) {
 }
 
 /** Every process there is; null when it can't be told. */
-function everyProcess({ run = spawnSync, procRoot = "/proc" } = {}) {
+export function everyProcess({ run = spawnSync, procRoot = "/proc" } = {}) {
   if (!hasProc(procRoot)) {
     const all = ps(["-A"], run);
     return all === null || all.length === 0 ? null : all;
