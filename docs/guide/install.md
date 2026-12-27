@@ -787,7 +787,8 @@ browser connect to. `openbots setup` is the same as on Linux, with less to do:
 - **git.** A Bot can't keep a repository inside its own folder on a Mac; one in its `$TMPDIR` works
   ([A Bot and git](safety.md#a-bot-and-git)).
 - **Ports.** Before it hands a credential to a port, OpenBots checks with `netstat` and `ps` that its
-  own server holds it, as it does with `/proc` on Linux.
+  own server holds it, as it does with `/proc` on Linux. Where macOS gives it an empty `netstat` table, it
+  asks `lsof`, which shows only your own account's programs.
 - **Always on.** A login item (launchd), [Always on](#always-on).
 - **Not on a Mac yet:** the Bots' browser (the Computer). It runs inside a Linux sandbox
   (bubblewrap) that walls it off from your files and your network, and a Mac has no such box for

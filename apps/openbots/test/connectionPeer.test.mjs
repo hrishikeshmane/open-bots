@@ -14,6 +14,7 @@ import { after, describe, it } from "node:test";
 import { freshFetch } from "../src/control/freshFetch.mjs";
 import { connectionPeer } from "../src/listener.mjs";
 import { checkedConnection, createServerGuard, ServerNotOurs } from "../src/serverGuard.mjs";
+import { netstatIsSilent } from "./macTables.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 const mac = process.platform === "darwin";
@@ -100,9 +101,11 @@ describe("who holds the far end of a real connection", { skip: !mac && process.p
     try {
       const pids = [ours.pid];
       t.diagnostic(`nobody accepted it, our own process listens: ${table(mine).join(" | ")}`);
-      // macOS names the process that listens until one accepts, and a listener that ends takes its connections with it.
-      assert.equal(await peerOf(mine, ours.port, pids, mac ? ["ours"] : ["waiting"]), mac ? "ours" : "waiting", table(mine).join("\n"));
-      assert.equal(await peerOf(theirs, other.port, pids, mac ? ["other"] : ["waiting"]), mac ? "other" : "waiting", table(theirs).join("\n"));
+      // macOS's netstat names the process that listens until one accepts, and a listener that ends takes its
+      // connections with it. Its lsof (no netstat table here) says it as Linux does.
+      const named = mac && !netstatIsSilent();
+      assert.equal(await peerOf(mine, ours.port, pids, named ? ["ours"] : ["waiting"]), named ? "ours" : "waiting", table(mine).join("\n"));
+      assert.equal(await peerOf(theirs, other.port, pids, named ? ["other"] : ["waiting"]), named ? "other" : "waiting", table(theirs).join("\n"));
     } finally {
       for (const { pid } of [ours, other]) process.kill(pid, "SIGCONT");
       mine.destroy();

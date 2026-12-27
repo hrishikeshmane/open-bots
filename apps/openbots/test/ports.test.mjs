@@ -22,6 +22,9 @@ import {
   startupProblem,
   writeRecordedPorts,
 } from "../src/ports.mjs";
+import { macListeners } from "../src/listener.mjs";
+import { freePorts } from "./freePorts.mjs";
+import { macRun } from "./macTables.mjs";
 
 describe("the ports an install runs on (fresh-install QA FI-03)", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-ports-"));
@@ -125,6 +128,19 @@ describe("a port another program holds fails start fast, naming the port (fix/cl
     assert.equal(portHolder(port), null, "nothing listens any more");
   });
 
+  it("on a Mac whose netstat prints nothing, lsof finds and names a program of ours on every address, and nothing seen names nobody", async () => {
+    const [free] = await freePorts(1);
+    const run = macRun({ lsof: `p${process.pid}\nu501\nf12\ntIPv4\nPTCP\nn*:${free}\nTST=LISTEN\n` });
+    const unseen = macRun({});
+    const mac = (how) => (port, options) => macListeners(port, { ...options, run: how });
+    assert.equal(await portBindError(free, "127.0.0.1", { platform: "darwin", listeners: mac(run) }), "EADDRINUSE");
+    assert.equal(await portBindError(free, "127.0.0.1", { platform: "darwin", listeners: mac(unseen) }), null);
+    assert.match(portHolder(free, { platform: "darwin", uid: 501, mac: mac(run) }), new RegExp(`^pid ${process.pid}`));
+    assert.equal(portHolder(free, { platform: "darwin", uid: 501, mac: mac(unseen) }), null);
+    // The bind failed all the same (another account's): the message says it couldn't see who, not that nobody is there.
+    assert.match(busyPortsMessage([{ key: "t3", label: "server", port: free, code: "EADDRINUSE", holder: null }]), /is in use by another program\. OpenBots couldn't see which program: it may be another account's/);
+  });
+
   it("checks every key it is given, waits for a busy one to free up when told to, and says nothing of free ones", async () => {
     const codes = new Map([[4801, "EADDRINUSE"], [4803, "EACCES"]]);
     const busy = await busyPorts(resolved(4801, 4802, 4803), ["t3", "web", "control"], { bindError: async (port) => codes.get(port) ?? null, holder: (port) => (port === 4801 ? "pid 7, python3 http.server" : null) });
@@ -169,9 +185,9 @@ describe("a port another program holds fails start fast, naming the port (fix/cl
       { key: "web", label: "web app", port: 5174, code: "EADDRINUSE", holder: null },
       { key: "control", label: "launcher API", port: 4779, code: "EADDRINUSE", holder: "a program of another user" },
     ]);
-    assert.match(two, /^Ports 5174 \(the web app\) and 4779 \(the launcher API; a program of another user\) are in use by other programs\. Pick free ports with --port/);
+    assert.match(two, /^Ports 5174 \(the web app\) and 4779 \(the launcher API; a program of another user\) are in use by other programs\. OpenBots couldn't see which program: it may be another account's, or closed by now\. Pick free ports with --port/);
     const during = busyPortsMessage([{ key: "t3", label: "server", port: 4773, code: "EADDRINUSE", holder: null }], { during: true });
-    assert.match(during, /^Port 4773 \(the server\) was taken by another program while OpenBots started\. Everything this start began is stopped\. Pick free ports/);
+    assert.match(during, /^Port 4773 \(the server\) was taken by another program while OpenBots started\. OpenBots couldn't see which program: it may be another account's, or closed by now\. Everything this start began is stopped\. Pick free ports/);
     assert.match(busyPortsMessage([{ key: "web", label: "web app", port: 80, code: "EACCES", holder: null }]), /^Port 80 \(the web app\) can't be opened here \(EACCES\)\. Pick free ports/);
     for (const text of [one, two, during]) assert.doesNotMatch(text, /\bt3\b/i);
   });

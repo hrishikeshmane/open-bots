@@ -15,6 +15,7 @@ import { loadScriptClient } from "../src/limits/kit.mjs";
 import { guardedWatch, t3Connector } from "../src/limits/t3.mjs";
 import { startGate } from "../src/remote/gate.mjs";
 import { checkedConnection, createServerGuard, guardedSession, ServerNotOurs } from "../src/serverGuard.mjs";
+import { netstatIsSilent } from "./macTables.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 const skip = process.platform !== "linux" && process.platform !== "darwin";
@@ -168,7 +169,9 @@ describe("a credential goes out only on a connection to this install's server", 
     try {
       const started = Date.now();
       const sent = freshFetch(`http://127.0.0.1:${server.port}/x`, { headers: { authorization: "Bearer x" }, createConnection: checkedConnection(guardFor(server), { acceptWaitMs: 300 }) });
-      if (process.platform === "linux") {
+      // A Mac that gives this program no netstat table reads lsof (listener.mjs macSockets), which says it as Linux does.
+      const lsof = netstatIsSilent();
+      if (process.platform === "linux" || lsof) {
         // Linux says nobody has the connection until it is accepted: it is waited for, then sent nothing.
         await assert.rejects(sent, (error) => notOurs(error) && error.verdict.exposed === false);
         assert.ok(Date.now() - started >= 300, "it waited");

@@ -87,6 +87,8 @@ export async function verifyPairTargets(cli) {
   }
   const served = readSupervisorConfig(cli);
   const web = checkListener(cli.webPort, { pids: supervisorPid !== null && served?.webRoot && served.webPort === cli.webPort ? [supervisorPid] : null });
+  // Nobody was seen there, and another account's program could not have been: no link, and nobody blamed.
+  if (web.supported && web.listening === null) cli.die(`OpenBots couldn't check who holds its web app's port: ${web.reason}, and a link could hand it the pairing code and the launcher token`, "PORT_UNCHECKED");
   if (web.supported && web.listening && !web.ok) {
     const vite = await devViteHolds(cli, web);
     if (!vite.ok) cli.die(`${web.reason}${vite.why ? ` (${vite.why})` : ""}: not this install's web app, and the link would hand it the pairing code and the launcher token.`, "NOT_THIS_INSTALL");
