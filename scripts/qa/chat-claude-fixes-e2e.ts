@@ -11,7 +11,7 @@
 //      request" at 390 (RC-10, RC-15);
 //   2. Stop while it waits: no card, no "Needs you", "Stopped before you answered" (RC-05);
 //   3. `/script memory-edit` + Deny: "Denied · Edit MEMORY.md" outside the fold (RC-14);
-//   4. `/script stale-approval`: a run that fails while its card waits: no card, "Not answered",
+//   4. `/script stale-approval`: a run whose agent crashes while its card waits: no card, "Not answered",
 //      the roster row isn't waiting (RC-05);
 //   5. a thought, then a slowly written reply: the pending row says "Writing" (RC-04);
 //   6. single line breaks kept (RC-13);
@@ -188,7 +188,7 @@ try {
     { sleep: 2_500 },
     read("denied"),
     ...shots("04-denied-1440"),
-    // 4. a run that fails while its card waits
+    // 4. a run whose agent crashes while its card waits
     ...send("/script stale-approval"),
     // Its run ends with the request still open: wait for that run's outcome line (a fixed 4 s read the
     // feed before it, on a loaded host), then read whatever is there.

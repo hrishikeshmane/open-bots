@@ -80,7 +80,7 @@ exactly one *kind* key, plus options for that kind. Any step may carry a `"note"
 | `slow: label` | `ms` (default 10000), `as: think/tool/plan` | a visible reasoning line, a running tool or a running plan entry, then a cancellable wait | the pending-row label for Stop tests |
 | `compact: summary` | `ms` | `compaction_update` and `compaction_summary_chunk` | `compaction` |
 | `usage: { used, size }` | | `usage_update` (`size` 0: window unknown) | the chat's context usage (the composer's ring) |
-| `fail: message` | `code` | the prompt fails with an ACP error (`code`, its JSON-RPC code; an internal error, -32603, by default) | `error`, run `failed` |
+| `fail: message` | `code`, `crash` | the prompt fails with an ACP error (`code`, its JSON-RPC code; an internal error, -32603, by default); with `crash: true` the agent's process ends instead | `error`, run `failed` |
 | `end: stopReason` | | ends the turn now (`end_turn`, `cancelled`, `max_tokens`, `max_turn_requests`, `refusal`) | |
 
 **Options on every tool step** (`run`, `edit`, `read`, `search`, `web`, `fetch`, `tool`, `mcp`):
@@ -90,7 +90,7 @@ exactly one *kind* key, plus options for that kind. Any step may carry a `"note"
 - `ask`: `true` or `{title, description, options: [allow_once, allow_always, reject_once, reject_always]}`. It sends `session/request_permission` about the same `toolCallId` before the tool runs, which is how bot-web links the approval to its draft (§1.4 of the chat guide).
   - **`title`, `description` and the option names never reach T3's approval card.** The `approval_request` item's `prompt` is the step's own `title` (a file change's paths), and the item carries no `options`. T3 offers its own decisions.
   - `options` only decides which of T3's decisions the agent can answer. `accept` picks `allow_once`, `acceptForSession` picks `allow_always`, and `decline` picks `reject_once`. If the chosen kind is missing, T3 answers `cancelled`. T3 never picks `reject_always`.
-  - `leaveOpen: true` sends the request and carries on without waiting; the tool never runs and no branch applies. From server v0.1.18 a turn that then ends well goes on until the card is answered, and one that fails has its card closed with no answer (before, the card stayed pending on a finished run).
+  - `leaveOpen: true` sends the request and carries on without waiting; the tool never runs and no branch applies. From server v0.1.18 a turn that then ends well goes on until the card is answered, and one whose agent crashes (`fail` with `crash`) has its card closed with no answer; don't end such a turn with a plain `fail`, or the chat's next turn never ends (before, the card stayed pending on a finished run).
 - `onAccept`, `onDecline`, `onCancel`. A decline marks the tool `failed` with `declinedOutput` (MCP default: "The user declined this tool call."). A cancel with no `onCancel` ends the turn `cancelled`. After a branch the script carries on with the next step. Put `{ "end": "end_turn" }` in a branch to stop there.
 
 **Live MCP calls** (`"live": true` on an `mcp` step, no `output` or `error`): once allowed, the
@@ -122,7 +122,7 @@ adapter and the fake Executor through a fake turn (`src/bot-mcp.ts`; scripts/qa/
 | `approval` | Plain approval cards: a connectors write (`notes_notes_create`) and `rm -rf` | dynamic_tool, command_execution, approval_request ×2 (`allow`, `always`, `deny`) |
 | `memory-edit` | A MEMORY.md edit that asks first: the file-change card (path only), Allow, Deny, or Stop while it waits | reasoning, file_change, approval_request, assistant_message (`allow`, `deny`) |
 | `batch` | Several asks in a row (batch approvals): three file writes asked together (`together`), then two Gmail sends asked together | reasoning, file_change ×3, dynamic_tool ×2, approval_request ×5, assistant_message (`allow`, `deny`) |
-| `stale-approval` | A card its run leaves unanswered: asks to edit MEMORY.md, doesn't wait (`ask.leaveOpen`), then fails | reasoning, file_change, approval_request closed with no answer, error, run `failed` (`default`) |
+| `stale-approval` | A card its run leaves unanswered: asks to edit MEMORY.md, doesn't wait (`ask.leaveOpen`), then crashes | reasoning, file_change, approval_request closed with no answer, error, run `failed` (`default`) |
 | `question` | Question card: a single choice and a free-text field, with branching | user_input_request (`lisbon`, plus `custom`, a custom answer that takes the `*` branch) |
 | `describe` | The answer to the launcher's "Describe a Bot" turn: one JSON object (bot-kit describe.ts `DescribeDraft`), a "Garden Helper" with a weekend routine, Google Calendar and `weatherly`, an app OpenBots doesn't know (the draft drops it and says so) | assistant_message |
 | `intro` | A new Bot's answer to the creation intro: a role summary, a three-field question card, then a USER.md edit that asks first | user_input_request, file_change, approval_request, assistant_message (`answer` saves, `skip` declines the save) |

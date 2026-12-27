@@ -993,7 +993,7 @@ comparison between runs on one host, not what a person's screen shows. Read the 
 `packages/fake-agent` is registered on the isolated server as instance
 `fake` (driver `acpRegistry`, local command). `/script <name>` plays a step script
 (`demo` walks the mockup; `inbox-draft`, `approval`, `memory-edit`, `question`, `question-other` (a choice that takes your own words), `secret`, `plan`, `tools`,
-`slow`, `fail`, `routine`, `markdown` cover one card each; `stale-approval` fails its run while
+`slow`, `fail`, `routine`, `markdown` cover one card each; `stale-approval` crashes the agent while
 a card waits, so nobody ever answers it; `quiet`, `routine-failure`, `plan-limit` the
 reply markers; `intro` plays by itself for an older Bot's restarted intro turn (new Bots open on
 OpenBots' own hello and send none), a message whose first line is `[open-bots intro]`, and `describe` for a first line `[open-bots describe]` (Describe a Bot's draft turn); `handoff`, `injected-page` write handoff blocks, and a delivered `<handoff-…>`

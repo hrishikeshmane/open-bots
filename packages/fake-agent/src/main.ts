@@ -243,6 +243,7 @@ const program = Effect.gen(function* () {
       });
       yield* trace({ event: "prompt-end", sessionId, prompt, outcome });
       if (outcome.type === "fail") {
+        if (outcome.crash === true) process.exit(1);
         return yield* (outcome.code === undefined ? AcpError.AcpRequestError.internalError(outcome.message) : new AcpError.AcpRequestError({ code: outcome.code, errorMessage: outcome.message }));
       }
       yield* agent.client.sessionUpdate({
