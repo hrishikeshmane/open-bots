@@ -33,6 +33,9 @@ function marksIn(runDir) {
   }
 }
 
+/** Whether a supervisor ran here that no stop has cleaned up after (a service manager's restart, a crash). */
+export const helpersMayBeLeft = (runDir) => marksIn(runDir).length > 0;
+
 /**
  * A new supervisor's mark, recorded in `runDir` beside those of earlier ones that no stop followed.
  * One that can't be recorded (a full disk) never keeps the server down: a stop then proves nothing by it.

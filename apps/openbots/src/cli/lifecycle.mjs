@@ -27,7 +27,7 @@ import { createServerGuard } from "../serverGuard.mjs";
 import { markStopped, stopMarked } from "../service.mjs";
 import { leftWords } from "../processGroup.mjs";
 import { createServiceCli } from "../serviceCli.mjs";
-import { endStuckHelpers } from "../stuckHelpers.mjs";
+import { endStuckHelpers, helpersMayBeLeft } from "../stuckHelpers.mjs";
 import { stepLine, wordOf } from "../statusWords.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../t3Settings.mjs";
 import { versionThatRuns } from "../update.mjs";
@@ -206,7 +206,7 @@ async function endLeftovers(cli) {
     const stopped = await stopUnlocked(cli, { quietIfStopped: true });
     // One that could not be ended still has the chats' database open, whatever port this start would take.
     if (!stopped.gone) dieNotStopped(cli, stopped, "no second one was started", { who: "this install's server from before" });
-  }
+  } else if (helpersMayBeLeft(cli.layout.runDir)) await endHelpers(cli);
 }
 
 /**

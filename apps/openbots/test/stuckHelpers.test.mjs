@@ -10,6 +10,7 @@ import { after, describe, it } from "node:test";
 
 import { cleanEnv } from "../src/env.mjs";
 import { lookAt, signalOurs } from "../src/ownProcess.mjs";
+import { ourProcess } from "../src/pidFile.mjs";
 import { endStuckHelpers, newServerMark, SERVER_MARK_ENV } from "../src/stuckHelpers.mjs";
 import { freePorts } from "./freePorts.mjs";
 import { scratchDir } from "./scratch.mjs";
@@ -107,7 +108,7 @@ describe("sandbox helpers that wait for good", { skip }, () => {
     assert.equal(SERVER_MARK_ENV in cleanEnv({}, { [SERVER_MARK_ENV]: "another's", PATH: "/bin" }), false);
   });
 
-  it("`restart` and `stop` end what their server's children left, say what they can't prove, and touch nothing else", async () => {
+  it("`restart`, a start after a service manager's stop, and `stop` end what their server's children left, say what they can't prove, and touch nothing else", async () => {
     const state = path.join(fs.realpathSync(scratchDir("openbots-stuck-")), "state");
     plantStandInServer(state);
     const own = program("bwrap", path.join(state, "tools", "bin"));
@@ -136,9 +137,19 @@ describe("sandbox helpers that wait for good", { skip }, () => {
       assert.equal(runs(first), false, "a restart ends the one before it");
       const second = await left(2);
       assert.equal(runs(second), true);
+      // As a service manager restarts it: the supervisor alone is told to stop, then the next one starts.
+      const run = path.join(state, "run");
+      const supervisor = ourProcess(Number(fs.readFileSync(path.join(run, "supervisor.pid"), "utf8")), path.join(run, "supervisor.json"));
+      assert.equal(signalOurs(supervisor, "SIGTERM"), "process");
+      await until("the supervisor has stopped", () => !runs(supervisor));
+      assert.equal(runs(second), true, "(witness) that alone leaves it");
+      const next = await cli(["start", "--no-web"], env);
+      assert.equal(next.status, 0, next.stdout + next.stderr);
+      assert.equal(runs(second), false, "the next start ends it");
+      const third = await left(3);
       const stopped = await cli(["stop"], env);
       assert.equal(stopped.status, 0, stopped.stdout + stopped.stderr);
-      assert.equal(runs(second), false);
+      assert.equal(runs(third), false);
       assert.match(stopped.stdout, new RegExp(`left alone: a sandbox process that waits for nothing \\(pid ${unproven.pid}\\)`));
       assert.match(stopped.stdout, /OpenBots stopped/);
       assert.doesNotMatch(stopped.stdout, new RegExp(`\\b${elsewhere.pid}\\b`));
