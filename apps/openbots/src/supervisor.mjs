@@ -294,7 +294,7 @@ const rotate = async () => {
 rotate();
 setInterval(rotate, ROTATE_EVERY_MS).unref();
 
-// T3's links to other machines and guest sharing stay off while we run (the start writes them off;
+// T3's guest sharing stays off while we run (the start writes them off;
 // T3's own settings page can turn them back on): checked every minute, written back off at once.
 const PIN_SETTINGS_EVERY_MS = 60_000;
 // Readiness shows when (Diagnostics, Safety), how often (Home, from 3 in an hour) and a pin that fails (restart).

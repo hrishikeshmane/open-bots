@@ -6,7 +6,7 @@ import { ChevronRightIcon, ShieldAlertIcon } from "lucide-react";
 import { launcherInfo, useLauncher } from "../../features/connection/launcher";
 
 /**
- * The server's links to other machines, or guest sharing, keep turning back on (3 times in an hour,
+ * The server's guest sharing keeps turning back on (3 times in an hour,
  * or the pin fails: readiness `serverLinksHomeNotice`). A safety line goes where the person is, not
  * one tap away: on a computer or tablet above every page, as VersionSkewBanner (with a Bot, "/"
  * opens its chat, so a Home-only line reached no one); on a phone atop its home, the roster (`phone`).

@@ -105,8 +105,16 @@ a call that would leave the Bot (another project, another Bot's task, a host pat
 Otherwise they are denied with the rest. `request_secret` stays denied (`secrets.mjs` opens nothing): every secret lives in
 Executor. Codex Bots are offered none of T3's tools (`T3_CODEX_ENABLED_TOOLS` is empty): Codex has no
 hook, and its config can approve, ask about or withhold a tool but not refuse one argument, so
-`t3_environment_read` could be pointed at a linked machine. **Bots get none
-of T3's browser tools:** every `preview_*`/`t3_preview_*` tool is denied (`T3_BROWSER_TOOLS`) and the launcher sets
+`t3_environment_read` could be pointed at a linked machine.
+
+**Links to other machines can't be switched off** (from server v0.1.16; before it the launcher kept
+`linkedEnvironmentsEnabled` false). A machine links itself with an ordinary pairing code; the link
+lasts 30 days from its last use and shows in the devices list, where it can be removed. Read-only
+reads every chat; Supervised also starts chats of its own; full access can also write in the
+person's. The remote-access gate doesn't forward the route (`gate.mjs`). The server's one switch is
+an administrator's policy file outside the person's home, which OpenBots never writes.
+
+**Bots get none of T3's browser tools:** every `preview_*`/`t3_preview_*` tool is denied (`T3_BROWSER_TOOLS`) and the launcher sets
 T3's `enableAgentBrowserAccess: false`, because an agent tab opens in the user's persistent T3
 browser profile (their sign-ins) and reaches every loopback port (FOUNDATION.md §11e;
 `GET /v1/bots-provider` `agentBrowser.allowed: false`). A Bot's own browser is the Computer

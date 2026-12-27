@@ -268,19 +268,22 @@ export function launcherT3Settings(settings, { dev = null, models = null, builtI
   // version from registry.npmjs.org (ModelManifest.ts, provider-core maintenanceResolver.ts).
   // OpenBots pins its provider CLIs' behaviour and says nothing leaves the computer by itself.
   next.enableProviderUpdateChecks = false;
-  // T3's linked environments and guest sharing (betas since .3841): off, always (security review
-  // of the bump). A linked machine's agents can read chats here and start work; guest links let
-  // someone outside watch and steer a chat. A Bot can't use a link either way (t3Guard/api.mjs).
+  // No suggested next message (on by default from v0.1.16): Claude Code makes one with a second model
+  // call after a turn, which the owner pays for and no OpenBots screen shows.
+  next.promptSuggestionsEnabled = false;
+  // T3's guest sharing (a beta since .3841): off, always (security review of the bump): guest links
+  // let someone outside watch and steer a chat. Links to other machines had a switch here too; from
+  // v0.1.16 the server has none, so nothing here can keep them off (docs/dev/provider-instances.md).
+  // A Bot can't use a link either way (t3Guard/api.mjs).
   for (const key of PINNED_OFF_SETTINGS) next[key] = false;
   return next;
 }
 
 /** T3 settings the launcher keeps off (start, and `pinSettingsOff` while it runs). */
-export const PINNED_OFF_SETTINGS = Object.freeze(["linkedEnvironmentsEnabled", "guestSharingEnabled"]);
+export const PINNED_OFF_SETTINGS = Object.freeze(["guestSharingEnabled"]);
 
 // What each one is called, and whether that name is plural (so the sentences agree in number).
 const PINNED_LABELS = Object.freeze({
-  linkedEnvironmentsEnabled: { label: "links to your other machines", plural: true, risk: "another computer could read your chats and start work here" },
   guestSharingEnabled: { label: "guest sharing", plural: false, risk: "someone outside could watch your chats" },
 });
 

@@ -107,7 +107,8 @@ const KINDS: ReadonlySet<string> = new Set(["desktop", "mobile", "tablet"]);
 
 /** One T3 client session → our view, or null for the computer's own (pure, tested). */
 export function toAccessClient(session: AuthClientSession): AccessClientView | null {
-  const label = session.client.label ?? "";
+  // A machine linked here names itself "T3 Code · <its name>" (PeerLinks.ts): its name is what a person knows.
+  const label = (session.client.label ?? "").replace(/^T3 Code · (?=\S)/, ""); // t3-copy-ok: removed, never shown
   if (CLI_SUBJECTS.has(session.subject)) return null;
   const device = DEVICE_LABEL.exec(label);
   const browserToken = BROWSER_LABEL.exec(label);

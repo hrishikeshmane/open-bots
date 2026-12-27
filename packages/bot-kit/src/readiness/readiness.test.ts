@@ -827,47 +827,33 @@ describe("the server's HOME", () => {
   });
 });
 
-describe("the server's links to other machines and guest sharing", () => {
+describe("the server's guest sharing", () => {
   const pinned = (fields: Record<string, unknown>) => okControl(devInfo({ sandbox: { available: true, missing: [], required: true, reported: true }, pinnedOff: { on: [], warning: null, ...fields } }));
   const at = (iso: string) => `at ${iso.slice(11, 16)}`;
 
   it("is a readiness error about the chat server, for every install, not a Claude settings line (QA alpha.12 P2)", () => {
-    const on = readinessReport(input({ control: pinned({ on: ["linkedEnvironmentsEnabled"], warning: "The server's links … are on." }) }));
+    const on = readinessReport(input({ control: pinned({ on: ["guestSharingEnabled"], warning: "The server's guest sharing is on." }) }));
     expect(byId(on, "server-links")).toMatchObject({
       group: "server",
       status: "error",
       blocking: false,
-      summary: "Another computer could read your chats and start work here: OpenBots turns them off within a minute.",
+      summary: "Someone outside could watch your chats: OpenBots turns it off within a minute.",
     });
     // Bots still run (nothing to block), but Safety and the account menu say so.
     expect(on.ready).toBe(true);
     expect(safetyCheckNeedingLook(on)?.id).toBe("server-links");
-    expect(settingsWarnings(devInfo({ pinnedOff: { on: ["linkedEnvironmentsEnabled"], warning: "on" } })).some((entry) => entry.id === "server-links")).toBe(false);
+    expect(settingsWarnings(devInfo({ pinnedOff: { on: ["guestSharingEnabled"], warning: "on" } })).some((entry) => entry.id === "server-links")).toBe(false);
     // No Claude Bots at all (the fake agent, or Codex only): still there.
     const noClaude = readinessReport(input({ bots: bots({ configured: false, enabled: false, authenticated: false, authStatus: "unknown" }), providers: [provider("fake", "acpRegistry")], control: pinned({ on: ["guestSharingEnabled"], warning: "on" }) }));
     expect(byId(noClaude, "server-links")).toMatchObject({ status: "error", summary: "Someone outside could watch your chats: OpenBots turns it off within a minute." });
   });
 
   it("says when OpenBots last turned it back off (the last day), and is gone when nothing happened", () => {
-    const after = readinessReport(input({ formatTime: at, control: pinned({ lastTurnedOffAt: "2026-10-29T11:59:00.000Z", lastKeys: ["linkedEnvironmentsEnabled", "guestSharingEnabled"], turnedOffLastHour: 1 }) }));
-    expect(byId(after, "server-links")).toMatchObject({ status: "error", summary: "Another computer could read your chats and start work here, and someone outside could watch your chats: OpenBots turned them off again at 11:59." });
+    const after = readinessReport(input({ formatTime: at, control: pinned({ lastTurnedOffAt: "2026-10-29T11:59:00.000Z", lastKeys: ["guestSharingEnabled"], turnedOffLastHour: 1 }) }));
+    expect(byId(after, "server-links")).toMatchObject({ status: "error", summary: "Someone outside could watch your chats: OpenBots turned it off again at 11:59." });
     expect(byId(after, "server-links")?.hint).toMatch(/server's own settings/);
     expect(byId(readinessReport(input({ control: pinned({}) })), "server-links")).toBeUndefined();
     expect(byId(readinessReport(input()), "server-links")).toBeUndefined();
-  });
-
-  it("agrees in number like the launcher's words and names both when both are on (review S1)", () => {
-    const of = (fields: Record<string, unknown>) => byId(readinessReport(input({ formatTime: at, control: pinned(fields) })), "server-links");
-    expect(of({ on: ["linkedEnvironmentsEnabled"], warning: "on" })).toMatchObject({ title: "Links to other machines", summary: "Another computer could read your chats and start work here: OpenBots turns them off within a minute." });
-    expect(of({ on: ["guestSharingEnabled"], warning: "on" })?.summary).toBe("Someone outside could watch your chats: OpenBots turns it off within a minute.");
-    const both = of({ lastTurnedOffAt: "2026-10-29T11:59:00.000Z", lastKeys: ["linkedEnvironmentsEnabled", "guestSharingEnabled"], turnedOffLastHour: 1 });
-    expect(both).toMatchObject({
-      title: "Links to other machines and guest sharing",
-      summary: "Another computer could read your chats and start work here, and someone outside could watch your chats: OpenBots turned them off again at 11:59.",
-    });
-    expect(both?.hint).toMatch(/^Something turned links to your other machines and guest sharing on in the server's own settings\. Leave them off there; OpenBots keeps them off either way\.$/);
-    const home = devInfo({ pinnedOff: { on: [], warning: null, lastTurnedOffAt: "2026-10-29T11:59:00.000Z", lastKeys: ["linkedEnvironmentsEnabled"], turnedOffLastHour: 3 } });
-    expect(serverLinksHomeNotice(home, 0)).toBe("Links to other machines keep turning back on: OpenBots turned them off 3 times in the last hour.");
   });
 
   it("a pin that fails says restart OpenBots, and reaches where you land after about 2 minutes on (review S3)", () => {
@@ -879,8 +865,6 @@ describe("the server's links to other machines and guest sharing", () => {
     const info = devInfo({ pinnedOff: { lastTurnedOffAt: null, lastKeys: [], turnedOffLastHour: 0, ...failing } });
     expect(serverLinksHomeNotice(info, Date.parse(since) + 60_000)).toBeNull();
     expect(serverLinksHomeNotice(info, Date.parse(since) + 2 * 60_000)).toBe("Guest sharing is on and OpenBots couldn't turn it off: restart OpenBots.");
-    const links = devInfo({ pinnedOff: { warning: null, lastTurnedOffAt: null, lastKeys: [], turnedOffLastHour: 0, on: ["linkedEnvironmentsEnabled"], pinFailingSince: since } });
-    expect(serverLinksHomeNotice(links, Date.parse(since) + 3 * 60_000)).toBe("Links to other machines are on and OpenBots couldn't turn them off: restart OpenBots.");
     // Off again (the setting no longer on): no longer failing words.
     expect(byId(readinessReport(input({ control: pinned({ pinFailingSince: since }) })), "server-links")).toBeUndefined();
     expect(normalizeBotsProviderInfo({ pinnedOff: { on: [], pinFailingSince: since } }).pinnedOff?.pinFailingSince).toBe(since);
