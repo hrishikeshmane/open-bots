@@ -931,6 +931,8 @@ export type ChatItem = ChatItemCommon &
       }
     | {
         readonly kind: "notification";
+        /** The message it stands in for: its run's `userMessageId` when it opened the turn. Null for a note inside a turn. */
+        readonly standsForMessageId?: string | null;
         /** delegated_task | subagent | command | monitor | background_task | system today. */
         readonly source: string;
         readonly outcome: string;

@@ -159,6 +159,16 @@ function outputIds(output: ReturnType<typeof compactDynamicToolOutput>): Readonl
   return ids;
 }
 
+/** The message a turn item was made from, by the server's id for it (IdAllocator.ts `userTurnItem`); null for any other item. */
+function messageIdOfItem(itemId: string): string | null {
+  const encoded = /^turn-item:message:(.+)$/.exec(itemId)?.[1];
+  try {
+    return encoded === undefined ? null : decodeURIComponent(encoded);
+  } catch {
+    return null;
+  }
+}
+
 function notificationSource(value: unknown): string {
   return value && typeof value === "object" && "kind" in value && typeof value.kind === "string" ? value.kind : "background_task";
 }
@@ -314,6 +324,7 @@ export function toChatItem(row: Row): ChatItem {
       return {
         ...common,
         kind: "notification",
+        standsForMessageId: messageIdOfItem(item.id),
         source: notificationSource(item.source),
         outcome: item.outcome,
         // Only the server's own row ("T3 Code restarted and resumed this turn", its fixed note line)

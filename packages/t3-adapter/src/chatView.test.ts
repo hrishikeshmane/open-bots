@@ -240,6 +240,11 @@ describe("toChatItem for real-provider-only items", () => {
     expect(map({ type: "user_message", messageId: "m", text: "Morning scan", attachments: [], inputIntent: "turn_start", scheduledTaskId: "task-1" })).toMatchObject({ kind: "user", scheduledTaskId: "task-1", position: 3, nativeId: "n1" });
     expect(map({ type: "subagent", subagentId: "s", origin: "provider_native", driver: "claudeAgent", providerInstanceId: "c", childThreadId: "child", prompt: "Look", result: null })).toMatchObject({ kind: "subagent", childThreadId: "child" });
     expect(map({ type: "notification", source: { kind: "delegated_task", taskIds: [] }, outcome: "completed", summary: "Done" })).toMatchObject({ kind: "notification", source: "delegated_task", summary: "Done" });
+    // What opened a turn has its message's id in its own (the server's IdAllocator); a note inside a turn has none.
+    const note = { type: "notification", source: { kind: "background_task" }, outcome: "completed", summary: "Done" };
+    expect(map({ ...note, id: "turn-item:message:message%3Athread%3At1%3Aordinal%3A1" })).toMatchObject({ standsForMessageId: "message:thread:t1:ordinal:1" });
+    expect(map(note)).toMatchObject({ standsForMessageId: null });
+    expect(map({ ...note, id: "turn-item:message:%zz" })).toMatchObject({ standsForMessageId: null });
     expect(map({ type: "error", failure: { class: "usage_limit", message: "Limit", code: null, retryable: false, resetAt: "2026-10-15T00:00:00Z" }, retry: { attempt: 2, maxAttempts: 5, retryDelayMs: 1000 } })).toMatchObject({
       kind: "error",
       failureClass: "usage_limit",
