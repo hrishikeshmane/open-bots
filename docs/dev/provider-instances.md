@@ -196,8 +196,19 @@ user's Claude temp dirs and `<state>/bot-tmp` when they exist, FOUNDATION.md §1
 Set up runs `POST /v1/codex-bots/ensure` first, then `t3.bots.ensureCodexProviderInstance`, then a
 provider refresh (`lib/codexBots.ts` `setUpCodexBots`); never register it before the config exists.
 The launcher does the same by itself once `codex` is found (below), so Set up is only a repair.
-Codex Bots still sign in once on their own (`CODEX_HOME=<state>/codex-bots codex login`): Codex has no
-setting that moves only its login, and a copied `auth.json` would split one ChatGPT login in two.
+Codex Bots sign in with the person's own Codex login (the owner's call, 2026-12-27;
+`control/codexSignIn.mjs`): Codex has no setting that moves only its login, so
+`<state>/codex-bots/auth.json` is a symbolic link to theirs (`paths.codexSignInDir`: `$CODEX_HOME`,
+kept in service.env, else `~/.codex`). A refresh is written through it: 0.166.0 rewrites the target
+in place, 0.180.0 replaces the target, and the link stays (measured; the offline suite's l1). A copy,
+or a hard link on 0.180.0, would split one ChatGPT login in two: its refresh tokens work once. Each
+ensure makes the link, after `config.toml`, only while the profile denies the whole folder the file is
+really in: a deny on the file alone lets a command already running read the file Codex replaces it
+with (r3-swap-control). The deny on `~/.codex` is dropped when the running Codex is installed inside
+it, so nothing is shared then (`signInUnshareable`). A file there (the Bots' own login) or somebody
+else's link is never replaced. The link goes when the person signs out; the pickup looks every 30 s.
+`codex login` and `codex logout` with the Bots' `CODEX_HOME` revoke the login the link names, so
+`loginCommand` is the person's own while it is shared (`sharedSignIn`). OpenBots only stats the file.
 The launcher's `config.toml` (`codexBotsConfig.mjs`) selects the `openbots` permission profile (the
 same host-secret read denies, resolved spellings, plus the user's browser profiles and shell histories
 by name, config.mjs `hostPrivatePaths`: Codex can't hide the whole home as the dedicated `$HOME` does

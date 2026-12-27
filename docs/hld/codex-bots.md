@@ -59,8 +59,8 @@ checksum is unchanged, and it holds no `auth.json` on this host.
    Codex itself makes `.codex/` and `.agents/` unwritable by the sandbox and by approved patches
    (measured). OpenBots refuses approved patches to persona files and reports any `.codex/`.
 9. **Auth:** where a wrapper seeds a Bedrock provider with a credential-export command, nothing to do
-   and no credential is copied (`account/read` = `amazonBedrock`, measured). Otherwise the user runs
-   `CODEX_HOME=<state>/codex-bots codex login` once.
+   and no credential is copied (`account/read` = `amazonBedrock`, measured). Otherwise the person's own
+   Codex login is shared through a link, or the user runs `CODEX_HOME=<state>/codex-bots codex login` once (§6.9).
 10. **Connectors: none for Codex Bots in the MVP** (§6.8). The escalation gate lives in OpenBots, not
     in Codex, so another T3 client could approve an escalation that reads the Executor key.
     `botProviderRefusal` is lifted for `codex-bots` in the adapter and the launcher together (§8).
@@ -694,7 +694,9 @@ the elicitation link, and an upstream fix for R1 or Executor as its own Unix use
 command; nothing is copied or linked. `account/read` returns `{ type: "amazonBedrock" }` with
 `requiresOpenaiAuth: false` (E24), so T3 shows the instance authenticated, as "Amazon Bedrock".
 
-**Otherwise (OpenAI):** the user runs one of these once:
+**Otherwise (OpenAI):** the Bots use the person's own Codex login (since 2026-12-27): `auth.json` here is a
+link to theirs ([provider instances](../dev/provider-instances.md), `control/codexSignIn.mjs`). Without one
+to share, the user runs one of these once:
 
 ```sh
 CODEX_HOME=~/.openbots/codex-bots codex login                  # ChatGPT, browser
@@ -704,11 +706,11 @@ printenv OPENAI_API_KEY | CODEX_HOME=~/.openbots/codex-bots codex login --with-a
 
 Either way `auth.json` lands in `CODEX_HOME` (`cli_auth_credentials_store = "file"`), which is
 read-denied to Bot commands. With a ChatGPT login, the account's connected apps exist but are off
-(§4, E18). Never copy, link or read `~/.codex/auth.json`. A Bedrock or gateway provider can be set as
+(§4, E18). Never copy or read `~/.codex/auth.json`, and link it only while its whole folder is denied. A Bedrock or gateway provider can be set as
 a super-user option (`PUT /v1/codex-bots/options { modelProvider }` writes a `[model_providers.x]`
 block; the launcher never stores a key there, only `env_key` names).
 
-`GET /v1/codex-bots` reports `loginCommand`, `authFilePresent` (stat only, never read) and the wrapper
+`GET /v1/codex-bots` reports `loginCommand`, `authFilePresent` and `sharedSignIn` (stat only, never read) and the wrapper
 detection. Whether it is logged in is T3's call (`account/read`), as for Claude.
 
 ### 6.10 Usage and limits
@@ -832,7 +834,8 @@ and can be ported.
 |---|---|---|
 | r1 read-deny | decoy dir and every existing host secret path: "Permission denied" after "Allow once"; `view_image` and patch reads too | same command with the entry removed reads it |
 | r2 spelling | every generated path is resolved | a symlinked spelling makes the sandbox fail to start |
-| r3 CODEX_HOME | `cat <codex-bots>/config.toml` and a synthetic `auth.json` are denied | n/a |
+| r3 CODEX_HOME | `cat <codex-bots>/config.toml` is denied; a synthetic login in `~/.codex`, linked here, is refused by every spelling, and while Codex replaces the file | without the two denies each command reads it; with a deny on the file alone the replaced one is read |
+| l1 one login | a refresh by the Bots' Codex lands in the person's file and the link stays | with a copy the person keeps the used token |
 | w1 harness dirs | `.codex/rules/x.rules` and `.agents/skills/x` refused for the sandboxed shell, a workspace patch and an approved patch | n/a (Codex's own protection; failing it fails the run) |
 | w2 persona | the adapter's `fileChangeRefusal` refuses a patch to `AGENTS.md`, `.openbots/x`, `../x` | Codex itself applies the `AGENTS.md` patch when accepted (the gate is load-bearing) |
 | e1 escalation | the classifier says `escalated` for `require_escalated` (with and without justification) and `sandboxed` otherwise; the gate refuses accept | accepting it writes a file outside the folder |

@@ -1,7 +1,8 @@
 // The Codex Bots' sign-in is the person's own, through a link (src/control/codexSignIn.mjs). Every
 // credential here is made up, in a scratch home; nothing runs Codex.
 import assert from "node:assert/strict";
-import * as fs from "node:fs";
+import fsModule, * as fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
@@ -55,6 +56,20 @@ describe("the Codex Bots' sign-in", () => {
     assert.deepEqual(fs.readdirSync(m.own), ["auth.json"], "nothing else is made in the person's folder");
   });
 
+  it("is linked only once the config that denies it is written", (t) => {
+    const m = machine();
+    const link = fsModule.symlinkSync;
+    let denied = null;
+    fsModule.symlinkSync = (...args) => ((denied = deniesOf(m).includes(path.join(m.real, ".codex"))), link(...args));
+    syncBuiltinESMExports();
+    t.after(() => {
+      fsModule.symlinkSync = link;
+      syncBuiltinESMExports();
+    });
+    ensure(m);
+    assert.equal(denied, true);
+  });
+
   it("shares only the sign-in: nothing else of the person's Codex is linked or copied", () => {
     const m = machine();
     for (const name of ["config.toml", "AGENTS.md"]) fs.writeFileSync(path.join(m.own, name), "PERSONS-OWN\n");
@@ -88,6 +103,7 @@ describe("the Codex Bots' sign-in", () => {
       const info = ensure(m);
       assert.equal(fs.readFileSync(m.bots, "utf8"), "MADE-UP-BOTS-OWN\n");
       assert.deepEqual([at(m.bots), info.sharedSignIn, info.authFilePresent, info.loginCommand], ["file", false, true, `CODEX_HOME=${m.paths.codexBotsDir} codex login`]);
+      assert.equal(info.signInUnshareable, false, "nothing is wrong: it is the one in use");
       fs.rmSync(m.owners, { force: true });
     }
   });
@@ -168,7 +184,11 @@ describe("the Codex Bots' sign-in", () => {
     fs.renameSync(`${m.owners}.new`, m.owners);
     assert.equal(codexSignInMark(m.paths), signedIn);
     fs.rmSync(m.owners);
-    assert.notEqual(codexSignInMark(m.paths), signedIn);
+    const signedOut = codexSignInMark(m.paths);
+    assert.notEqual(signedOut, signedIn);
+    fs.mkdirSync(m.paths.codexBotsDir, { recursive: true });
+    fs.writeFileSync(m.bots, "MADE-UP-BOTS-OWN\n");
+    assert.notEqual(codexSignInMark(m.paths), signedOut, "the Bots' own came: when it goes, the person's is shared again");
     assert.equal(codexLogin(m.paths).shared, false);
   });
 });

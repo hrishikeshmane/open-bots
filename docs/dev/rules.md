@@ -61,7 +61,9 @@ Never re-enable them, and start every T3 (private QA ones too) through the launc
 One exception, the owner's call (2026-11-09): Claude Bots sign in with the owner's own Claude Code
 login store (`CLAUDE_SECURESTORAGE_CONFIG_DIR`, [provider instances](provider-instances.md)), so
 Claude Code itself may refresh that one login there, as any `claude` the owner runs does. Nothing
-else of `~/.claude` is read or written for Bots, and OpenBots never touches the store.
+else of `~/.claude` is read or written for Bots, and OpenBots never touches the store. The same for
+Codex Bots and the owner's Codex login (2026-12-27): a link to `~/.codex/auth.json`, which Codex
+itself may refresh; OpenBots never opens it (`control/codexSignIn.mjs`).
 
 Bring in from Claude Code and Codex (docs/design/import.md) is the one read of those homes, and
 it is the owner's own action: on a tap, `POST /v1/import/scan` (`admin`, the computer only) reads

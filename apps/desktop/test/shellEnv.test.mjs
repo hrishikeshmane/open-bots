@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { captureCommand, captureShellEnvironment, environmentPatch, extractEnvironment, loginShellCandidates, mergePaths, readShellCache, runProbe, shellCacheKey, writeShellCache } from "../src/shellEnv.mjs";
+import { SHELL_ENV_NAMES, captureCommand, captureShellEnvironment, environmentPatch, extractEnvironment, loginShellCandidates, mergePaths, readShellCache, runProbe, shellCacheKey, writeShellCache } from "../src/shellEnv.mjs";
 
 test("a real shell prints what the capture command asks for, between markers", () => {
   const output = execFileSync("/bin/sh", ["-c", captureCommand(["PATH", "AWS_REGION", "UNSET_ONE"])], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", AWS_REGION: "us-west-2" } });
@@ -119,4 +119,8 @@ test("a probe past its time is killed with its group; one that has exited is not
     process.kill = kill;
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("the app takes where the person's own Claude Code and Codex keep their sign-ins from the shell", () => {
+  for (const name of ["CLAUDE_CONFIG_DIR", "CODEX_HOME"]) assert.ok(SHELL_ENV_NAMES.includes(name), name);
 });

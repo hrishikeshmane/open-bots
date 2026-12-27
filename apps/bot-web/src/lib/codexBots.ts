@@ -40,7 +40,7 @@ export function refreshCodexBots(options: { readonly fresh?: boolean; readonly r
     return Promise.resolve();
   }
   const retry = options.retrySandbox === true && probe.state === "ok" && probe.info.configPresent && probe.info.sandbox.available === false;
-  const signIn = options.retrySandbox === true && probe.state === "ok" && probe.info.configPresent && !probe.info.authFilePresent;
+  const signIn = options.retrySandbox === true && probe.state === "ok" && probe.info.configPresent && probe.info.authFilePresent === false;
   if (probe.state !== "ok") publish({ state: "checking" });
   inflight = (async () => {
     if (retry) await control.ensureCodexBots({ retrySandbox: true });
