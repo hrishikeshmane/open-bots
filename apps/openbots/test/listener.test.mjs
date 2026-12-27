@@ -6,7 +6,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { checkListener, checkListenerAway, connectionPeer, loopbackListeners, netstatListeners, processesHolding, processGroup, processInfo, socketHolders } from "../src/listener.mjs";
+import { checkListener, checkListenerAway, connectionPeer, loopbackListeners, macListeners, processesHolding, processGroup, processInfo, socketHolders } from "../src/listener.mjs";
+import { netstatIsSilent } from "./macTables.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 /** An address as /proc/net/tcp{,6} prints it: 32-bit words in host byte order. */
@@ -120,7 +121,7 @@ describe("who listens on a loopback port (/proc; security review of FI-03)", () 
     assert.deepEqual(at(4862, [700]).holders, [900]);
     assert.match(at(4863, [700]).reason, /a process of another user \(uid 4242\) listens on 127\.0\.0\.1:4863/, "another user's listener on every address");
     assert.deepEqual([at(4864, [701]).listening, at(4865, [703]).listening], [false, false], "[::1] and another address don't take 127.0.0.1");
-    assert.deepEqual(netstatListeners(4864, { v6Loopback: true, run }), [{ uid: me, pid: 701 }]);
+    assert.deepEqual(macListeners(4864, { v6Loopback: true, run }), { listeners: [{ uid: me, pid: 701 }], everyone: true });
     assert.match(checkListener(4861, { pids: [702], uid: me, platform: "darwin", run: (command) => (command === "/usr/sbin/netstat" ? { status: 0, stdout: netstat } : { status: 1, stdout: "" }) }).reason, /a process that is gone or can't be read/, "no owner from ps: refused");
     assert.equal(checkListener(4861, { pids: [700], uid: me, platform: "darwin", run: () => ({ status: 1, stdout: "" }) }).supported, false, "no netstat: unsupported");
   });
@@ -234,6 +235,6 @@ describe("who listens on a loopback port (/proc; security review of FI-03)", () 
     } finally {
       server.close();
     }
-    assert.equal(checkListener(port, { pids: [process.pid] }).listening, false, "closed");
+    assert.equal(checkListener(port, { pids: [process.pid] }).listening, netstatIsSilent() ? null : false, "closed");
   });
 });

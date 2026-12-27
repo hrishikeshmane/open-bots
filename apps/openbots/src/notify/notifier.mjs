@@ -206,7 +206,7 @@ export function createNotifier({ paths, t3, t3Url, defaultClickOrigin = null, lo
     try {
       const verdict = guard.check();
       if (!verdict.ok) {
-        if (verdict.exposed && session !== null) {
+        if ((verdict.exposed || verdict.doubt) && session !== null) {
           note(`notifier: ${verdict.reason}; its server session is revoked, and a new one is made once this install's server holds the port again`);
           const old = session;
           session = null;
