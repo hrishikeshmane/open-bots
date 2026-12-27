@@ -22,6 +22,7 @@ import { serviceProblemText, serviceWords } from "../service.mjs";
 import { hostEnvFile } from "../serviceEnv.mjs";
 import { slowNotice } from "../slowNotice.mjs";
 import { statusBlockers } from "../statusBlockers.mjs";
+import { versionThatRuns } from "../update.mjs";
 import { currentServerLog, descriptor, fileSize, neverStarted, NOT_SET_UP, notRunningWords, notSetUp, ownEnvironmentId, readFrom, readPid, refuseConflictingPorts, sharedText, stateLine, supervisorAlive, t3Listener } from "./context.mjs";
 import { leftPids, serviceCli } from "./lifecycle.mjs";
 
@@ -136,12 +137,14 @@ export async function status(cli) {
   }
   if (cli.values.json) {
     process.stdout.write(
-      `${JSON.stringify({ running, supervisorPid: alive ? pid : null, left, root: cli.layout.root, version: cli.version, installed: install?.version ?? null, ports: { t3: cli.t3Port, web: cli.webPort, control: cli.ctlPort, recorded: cli.recordedPorts }, service, hostSettings: cli.hostSettings, nativeSettings, serverHome: { path: cli.layout.serverHome, dedicated: cli.layout.dedicatedHome }, credentialDirs, blockers, channels, state, environment: foreign ? null : env }, null, 2)}\n`,
+      `${JSON.stringify({ running, supervisorPid: alive ? pid : null, left, root: cli.layout.root, version: cli.version, runningVersion: running ? versionThatRuns(cli.layout, pid, cli.version).runs : null, installed: install?.version ?? null, ports: { t3: cli.t3Port, web: cli.webPort, control: cli.ctlPort, recorded: cli.recordedPorts }, service, hostSettings: cli.hostSettings, nativeSettings, serverHome: { path: cli.layout.serverHome, dedicated: cli.layout.dedicatedHome }, credentialDirs, blockers, channels, state, environment: foreign ? null : env }, null, 2)}\n`,
     );
   } else if (running) {
     // Ids, pids and the server's own version are for --verbose, the dev stack (whose people stop it by pid) and --json.
     // The page a person opens (what `start` says is up); the server's own address with --verbose.
-    show(`running: OpenBots ${cli.version} at ${state?.webUrl ?? cli.t3Url}${cli.values.verbose ? `, server ${env.serverVersion} at ${cli.t3Url}, environment ${env.environmentId}` : ""}`);
+    const { runs, next } = versionThatRuns(cli.layout, pid, cli.version);
+    show(`running: OpenBots ${runs} at ${state?.webUrl ?? cli.t3Url}${cli.values.verbose ? `, server ${env.serverVersion} at ${cli.t3Url}, environment ${env.environmentId}` : ""}`);
+    if (next !== null) show(next);
     if (cli.values.verbose || cli.layout.dev) show(`supervisor pid ${pid}, server pid ${state?.t3Pid ?? "?"}, restarts ${state?.restarts ?? 0}`);
     else if (state?.restarts > 0) show(`the server restarted by itself ${state.restarts === 1 ? "once" : `${state.restarts} times`} since the start (\`openbots logs\` says why)`);
     if (portsShown) show(`ports: ${portsLine}`);

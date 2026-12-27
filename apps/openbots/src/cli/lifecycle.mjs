@@ -29,6 +29,7 @@ import { leftWords } from "../processGroup.mjs";
 import { createServiceCli } from "../serviceCli.mjs";
 import { stepLine, wordOf } from "../statusWords.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../t3Settings.mjs";
+import { versionThatRuns } from "../update.mjs";
 import { wslInfo, wslRefusal } from "../wsl.mjs";
 import { chooseFirstStartPorts, currentServerLog, descriptor, devViteHolds, fileSize, locked, managedService, NOT_SET_UP, notSetUp, readFrom, readPid, readState, refuseConflictingPorts, remoteCli, runningNow, serverCommand, serviceRecord, setAsideVariables, sleep, stateLine, supervisorAlive } from "./context.mjs";
 import { fakeAgentEnv, fakeAgentPath } from "./devFakeAgent.mjs";
@@ -224,7 +225,9 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
     const env = await waitForHealth(cli, existing);
     if (!env) cli.die(`OpenBots is already running here (supervisor pid ${existing}), but its server doesn't answer; its log is ${homeShort(currentServerLog(cli))}`, "SERVER_UNHEALTHY");
     // The page a person opens, as `start` and `status` say it (the server's own address only without the web app).
-    cli.say(`already running: OpenBots ${cli.version} at ${readState(cli)?.webUrl ?? cli.t3Url}`);
+    const { runs, next } = versionThatRuns(cli.layout, existing, cli.version);
+    cli.say(`already running: OpenBots ${runs} at ${readState(cli)?.webUrl ?? cli.t3Url}`);
+    if (next !== null) cli.say(next);
     return null;
   }
   await endLeftovers(cli);

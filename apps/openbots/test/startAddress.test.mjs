@@ -35,6 +35,21 @@ describe("the address start and status give", { skip: process.platform === "win3
       assert.match(again.stdout, new RegExp(`^\\[openbots\\] already running: OpenBots \\S+ at http://127\\.0\\.0\\.1:${web}$`, "m"));
       assert.doesNotMatch(again.stdout, new RegExp(`127\\.0\\.0\\.1:${t3}\\b`));
 
+      // An update that wasn't restarted into: both name the version that runs, and what switches to the new one.
+      const file = path.join(state, "run", "state.json");
+      const recorded = JSON.parse(fs.readFileSync(file, "utf8"));
+      fs.writeFileSync(file, JSON.stringify({ ...recorded, appDir: path.join(state, "app", "versions", "0.0.1") }));
+      const next = /^\[openbots\] ! OpenBots \S+ is installed but not running yet: `openbots restart` switches to it/m;
+      const old = await cli(["status"], env);
+      assert.match(old.stdout, /^\[openbots\] running: OpenBots 0\.0\.1 at /m);
+      assert.match(old.stdout, next);
+      assert.equal(JSON.parse((await cli(["status", "--json"], env)).stdout).runningVersion, "0.0.1");
+      const oldStart = await cli(["start", "--print", "--web-root", webRoot], env);
+      assert.match(oldStart.stdout, /already running: OpenBots 0\.0\.1 at /);
+      assert.match(oldStart.stdout, next);
+      fs.writeFileSync(file, JSON.stringify(recorded));
+      assert.doesNotMatch(status.stdout, next);
+
       const verbose = await cli(["status", "--verbose"], env);
       assert.match(verbose.stdout, new RegExp(`running: OpenBots \\S+ at http://127\\.0\\.0\\.1:${web}, server \\S+ at http://127\\.0\\.0\\.1:${t3}, environment `));
       assert.match(verbose.stdout, new RegExp(`ports: server :${t3}, web app :${web}, launcher API :${control}`));
