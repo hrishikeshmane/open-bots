@@ -1576,8 +1576,8 @@ are disabled in dev (Codex would also run thread-title generation).
   persistence = "none"` (rollouts are still written, which the gate needs: t1);
   `shell_environment_policy` filters plus `set.ZDOTDIR` to an empty `0555` dir; `[mcp_servers.t3-code]`
   with a placeholder URL, deny-by-default with lists of its own (`codexBotsConfig.mjs`:
-  `enabled_tools` = `T3_CODEX_ENABLED_TOOLS`, only `t3_environment_read`, on `approve`;
-  `disabled_tools` = every other tool claude-bots classifies, the T3 guard's included, since Codex
+  `enabled_tools` = `T3_CODEX_ENABLED_TOOLS`, empty: `t3_environment_read` can name a linked machine;
+  `disabled_tools` = every tool claude-bots classifies, the T3 guard's included, since Codex
   has no hooks); trust entries for the Bot folders only. Required keys are rewritten on every ensure;
   dotted top-level keys and unknown MCP servers are dropped and reported. Codex refuses its helper
   aliases in a `CODEX_HOME` under `/tmp`, so never put one there.
@@ -1896,7 +1896,7 @@ credential caches or runs another T3 build says so in the launcher's environment
   is ever written. Open now: routines (`schedule_task`, `list_scheduled_tasks`,
   `delete_scheduled_task`), helpers (`delegate_task`, `task_status`, `task_cancel`,
   `t3_background_wait`) and Pages (`html_render`, `html_preview`). Codex Bots get none of them:
-  Codex has no hooks, and `codexBotsConfig.mjs` keeps its own list (`t3_environment_read` only).
+  Codex has no hooks, and `codexBotsConfig.mjs` keeps its own list (empty).
   The persona says "if you have the tool" (bot-kit `OPEN_BOTS_RULES`), and the routine proposal block
   stays the fallback.
 - **Fail-closed properties** (measured on Claude 2.1.302 and 2.1.319, `t3Guard/index.mjs` header):

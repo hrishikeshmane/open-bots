@@ -3,6 +3,7 @@
 #    moves apps/bot-mobile to T3 main's mobile versions (its patched tarballs are named by file,
 #    and T3 renames them): without that, pnpm cannot resolve the workspace and the install fails.
 #  - weekly: try the newest nightly tag end to end (what `npm run t3:bump` does).
+#  - after either, on main: one open issue while it is red (scripts/canary-issue.mjs).
 name: t3-canary
 
 on:
@@ -15,7 +16,7 @@ on:
         description: "main or tag"
         default: tag
 
-# Least privilege: the jobs only read the repo (sec-beta P3).
+# Least privilege: the jobs only read the repo (sec-beta P3); `notice` asks for issues on the job.
 permissions:
   contents: read
 
@@ -23,6 +24,15 @@ jobs:
   canary:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      # Untrusted: upstream's code runs in this job. canary-issue.mjs cleans it again.
+      first_error: ${{ steps.first-error.outputs.first_error }}
+    env:
+      CANARY_LOG: /tmp/canary.log
+    defaults:
+      run:
+        # bash with pipefail: a step piped into tee still fails.
+        shell: bash
     steps:
       # Submodules come from `npm run setup` (shallow, not recursive), as in ci.yml: T3 Code's repo
       # has nested submodule paths with no URL, which make checkout's pass over submodules fail.
@@ -37,15 +47,49 @@ jobs:
           # step). Node 25+ ships without corepack, which brings T3's pnpm (from its packageManager).
           node-version: 26.14.0
       - run: npm install -g corepack@0.36.0 && corepack enable
-      - run: npm run setup
+      - run: npm run setup 2>&1 | tee -a "$CANARY_LOG"
       - name: Against T3 main (compile-only)
         if: github.event.schedule == '17 6 * * *' || inputs.mode == 'main'
-        run: node scripts/t3-bump.mjs --main
+        run: node scripts/t3-bump.mjs --main 2>&1 | tee -a "$CANARY_LOG"
       - name: Newest nightly tag (full bump checks)
         if: github.event.schedule == '43 7 * * 1' || inputs.mode == 'tag'
         run: |
-          node scripts/t3-bump.mjs
-          npm run t3 -- start --no-web
-          npm run smoke:fake
-          npm run t3 -- stop
-          git status --short
+          {
+            node scripts/t3-bump.mjs
+            npm run t3 -- start --no-web
+            npm run smoke:fake
+            npm run t3 -- stop
+            git status --short
+          } 2>&1 | tee -a "$CANARY_LOG"
+      - name: The first error, for the notice
+        id: first-error
+        if: failure()
+        run: node scripts/canary-issue.mjs first-error "$CANARY_LOG" >> "$GITHUB_OUTPUT"
+
+  # The only job here that can write, and it runs only our own script from this checkout: never
+  # upstream's code, no install, no submodule. A run from another branch says nothing.
+  notice:
+    needs: canary
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    # Two runs at once would each open an issue.
+    concurrency:
+      group: canary-notice
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - run: node scripts/canary-issue.mjs report
+        env:
+          CANARY_RESULT: ${{ needs.canary.result }}
+          CANARY_FIRST_ERROR: ${{ needs.canary.outputs.first_error }}
+          CANARY_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}

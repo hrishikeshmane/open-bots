@@ -88,7 +88,7 @@ const deny = (reason) => ({ decision: "deny", reason });
 const MAX_INPUT_DEPTH = 32;
 
 /** Whether `value` holds an `environmentId` key at any depth (deeper than MAX_INPUT_DEPTH counts as one). */
-function namesEnvironment(value, depth = 0) {
+export function namesEnvironment(value, depth = 0) {
   if (value === null || typeof value !== "object") return false;
   if (depth > MAX_INPUT_DEPTH) return true;
   if (!Array.isArray(value) && Object.hasOwn(value, "environmentId")) return true;

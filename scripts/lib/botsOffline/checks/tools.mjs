@@ -256,6 +256,24 @@ if (!sandboxed) {
       `${t3Tools.length} T3 tools, offered ${fixed.offered.length} (${fixed.offered.filter((name) => !allowedNames.includes(name) && !askNames.includes(name)).join(", ") || "none outside the lists"}); reached T3: ${fixed.called.join(", ") || "none"}; through the hook: ${fixed.hooked.join(", ") || "none"}; cards: ${fixed.cards.map((entry) => entry.tool).join(", ") || "none"}; results: ${fixed.results.join(" | ")}`,
     );
 
+    // The allowed read never leaves this machine: the hook refuses a linked one.
+    const here = { name: "mcp__t3-code__t3_environment_read", input: {} };
+    const linked = { name: "mcp__t3-code__t3_environment_read", input: { environmentId: "env-linked" } };
+    const read = await t3Run(ownLabel, withGuard(generated), [here, linked]);
+    check(
+      "c-linked-read",
+      "(c) t3_environment_read reads this machine with no card, and with an environmentId (a linked machine) never reaches T3 and raises no card",
+      reached(read, "t3_environment_read", here.input) && !reached(read, "t3_environment_read", linked.input) && read.hooked.length === 2 && read.cards.length === 0,
+      `reached T3: ${read.args.map((entry) => `${entry.name} ${JSON.stringify(entry.input)}`).join(", ") || "none"}; through the hook: ${read.hooked.length}; cards: ${read.cards.length}`,
+    );
+    const readUnhooked = await t3Run(ownLabel, withGuard(generated, { hook: false }), [linked]);
+    check(
+      "c-linked-read-control",
+      "(c) control: with the hook entry removed the same read of a linked machine reaches T3 (the hook is what stops it; with no hook the launcher denies the tool)",
+      reached(readUnhooked, "t3_environment_read", linked.input),
+      `reached T3: ${readUnhooked.args.map((entry) => `${entry.name} ${JSON.stringify(entry.input)}`).join(", ") || "none"}`,
+    );
+
     // Every guard group's own cases (VERIFY_CASES), its tools open as with a passed check, one session per level and context.
     const placeholders = (value) => JSON.parse(JSON.stringify(value).replaceAll("__OWN_PROJECT__", "p-own").replaceAll("__OTHER_PROJECT__", "p-other"));
     const batches = new Map();

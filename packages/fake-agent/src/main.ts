@@ -229,6 +229,12 @@ const program = Effect.gen(function* () {
         isCancelled: () => running.cancelled,
       };
       yield* trace({ event: "prompt", sessionId, prompt, script: selection.name });
+      // ACP v2: an agent says it took the message before it works on it. From v0.1.16 T3 ends a v2
+      // agent's turn only once it saw that (#52428); without it every turn ran on until a Stop.
+      yield* agent.client.sessionUpdate({
+        sessionId,
+        update: { sessionUpdate: "user_message_chunk", messageId: `${idPrefix}-user`, content: { type: "text", text: request_ } },
+      });
       const outcome = yield* runScript(selection.ops, host, {
         idPrefix,
         cwd: session.cwd,

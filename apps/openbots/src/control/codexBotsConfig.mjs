@@ -69,20 +69,24 @@ export const CODEX_MANAGED_ENV_NAMES = Object.freeze(["PATH", "AWS_CONFIG_FILE",
 const STATE_FILE = "codex-bots-config.state.json";
 /** A placeholder transport for T3's own server: T3 supplies the real URL and bearer per thread. */
 export const T3_MCP_PLACEHOLDER_URL = "http://127.0.0.1:9/mcp";
+/** The second name T3 registers its server under for Codex, for the tools it calls outside Code Mode. */
+export const T3_CODEX_DIRECT_SERVER = "t3-code-direct";
 
 const T3_PREFIX = "mcp__t3-code__";
 const bare = (rule) => (rule.startsWith(T3_PREFIX) ? rule.slice(T3_PREFIX.length) : rule);
 /**
  * Codex Bots keep their own T3 lists, never derived from claude-bots' allow and ask lists: Codex
  * has no hooks, so nothing the T3 guard opens for Claude Bots (t3Guard/index.mjs) reaches a Codex
- * Bot. The one T3 tool that runs without a card: the environment read (links are off).
+ * Bot. None runs without a card. The environment read did, but with an `environmentId` it reads a
+ * linked machine, and Codex's config can approve, ask about or withhold a tool, never refuse one
+ * argument of it (docs/dev/provider-instances.md): so a Codex Bot isn't offered it.
  */
-export const T3_CODEX_APPROVED_TOOLS = Object.freeze(["t3_environment_read"]);
+export const T3_CODEX_APPROVED_TOOLS = Object.freeze([]);
 /** T3 tools that ask on a Codex Bot (the default `prompt`): none. */
 export const T3_CODEX_ASK_TOOLS = Object.freeze([]);
 /**
  * The only T3 tools a Codex Bot is offered (`enabled_tools`): the approved ones and the ones that
- * ask. Anything else T3 defines, a tool a T3 bump adds included, is not offered at all (stricter
+ * ask, none today (an empty list offers nothing: verify:codex-bots-offline m1). Anything else T3 defines, a tool a T3 bump adds included, is not offered at all (stricter
  * than claude-bots, where `test/t3Tools.test.mjs` has to classify every new tool first).
  */
 export const T3_CODEX_ENABLED_TOOLS = Object.freeze([...T3_CODEX_APPROVED_TOOLS, ...T3_CODEX_ASK_TOOLS]);
@@ -635,9 +639,13 @@ export function managedCodexConfig({ denies, botFolders = [], hostSkills = [], z
         disabled_tools: [...T3_CODEX_DISABLED_TOOLS],
         tools,
       },
+      // T3 attaches the same server to every Codex thread a second time, under this name, for
+      // `delegate_task` and `t3_thread_wait` (CodexAdapterV2.ts CODEX_T3_DIRECT_MCP_SERVER). The
+      // thread's own `enabled_tools` wins over one here, so the server is off, and both its tools too.
+      [T3_CODEX_DIRECT_SERVER]: { url: T3_MCP_PLACEHOLDER_URL, enabled: false, default_tools_approval_mode: "prompt", disabled_tools: [...T3_CODEX_DISABLED_TOOLS] },
       // `$OPEN_BOTS_DENY_MCP`: a wrapper that seeds a server into a virgin home finds it
       // "already configured" and leaves it off. Never ours (`computer` included).
-      ...Object.fromEntries(injectedMcpServers.filter((name) => name !== "t3-code" && name !== COMPUTER_SERVER).map((name) => [name, { command: "/bin/false", enabled: false }])),
+      ...Object.fromEntries(injectedMcpServers.filter((name) => name !== "t3-code" && name !== T3_CODEX_DIRECT_SERVER && name !== COMPUTER_SERVER).map((name) => [name, { command: "/bin/false", enabled: false }])),
       // The Bots' browser (computer/enable.mjs codexComputerServer), while a Codex Bot has its
       // Computer on: one table for the instance; the server answers "off" for the other Bots.
       ...(computer === null ? {} : { [COMPUTER_SERVER]: computer }),

@@ -640,6 +640,9 @@ describe("linked environments and guest sharing stay off (security review of the
     assert.match(pinnedSettingsStatus({ linkedEnvironmentsEnabled: true }).warning, /^The server's links to your other machines are on\. OpenBots keeps them off/);
     assert.match(pinnedSettingsStatus({ guestSharingEnabled: true }).warning, /^The server's guest sharing is on\. OpenBots keeps it off/);
     assert.match(pinnedSettingsStatus({ guestSharingEnabled: true }).warning, /turns it off again/);
+    // Each names its own risk: a Bot can't use a link (the guard), another computer could.
+    assert.match(pinnedSettingsStatus({ linkedEnvironmentsEnabled: true }).warning, /off: another computer could read your chats and start work here\. /);
+    assert.match(pinnedSettingsStatus({ guestSharingEnabled: true }).warning, /off: someone outside could watch your chats\. /);
     assert.equal(pinnedOffLogLine(["guestSharingEnabled"]), "turned guest sharing (guestSharingEnabled) off again in the server's settings; OpenBots keeps it off");
     assert.equal(pinnedOffLogLine(["linkedEnvironmentsEnabled"]), "turned links to your other machines (linkedEnvironmentsEnabled) off again in the server's settings; OpenBots keeps them off");
     assert.equal(

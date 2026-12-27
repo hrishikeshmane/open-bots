@@ -837,7 +837,7 @@ describe("the server's links to other machines and guest sharing", () => {
       group: "server",
       status: "error",
       blocking: false,
-      summary: "Another computer could reach your Bots' tools: OpenBots turns them off within a minute.",
+      summary: "Another computer could read your chats and start work here: OpenBots turns them off within a minute.",
     });
     // Bots still run (nothing to block), but Safety and the account menu say so.
     expect(on.ready).toBe(true);
@@ -850,7 +850,7 @@ describe("the server's links to other machines and guest sharing", () => {
 
   it("says when OpenBots last turned it back off (the last day), and is gone when nothing happened", () => {
     const after = readinessReport(input({ formatTime: at, control: pinned({ lastTurnedOffAt: "2026-10-29T11:59:00.000Z", lastKeys: ["linkedEnvironmentsEnabled", "guestSharingEnabled"], turnedOffLastHour: 1 }) }));
-    expect(byId(after, "server-links")).toMatchObject({ status: "error", summary: "Another computer could reach your Bots' tools and someone outside could watch your chats: OpenBots turned them off again at 11:59." });
+    expect(byId(after, "server-links")).toMatchObject({ status: "error", summary: "Another computer could read your chats and start work here, and someone outside could watch your chats: OpenBots turned them off again at 11:59." });
     expect(byId(after, "server-links")?.hint).toMatch(/server's own settings/);
     expect(byId(readinessReport(input({ control: pinned({}) })), "server-links")).toBeUndefined();
     expect(byId(readinessReport(input()), "server-links")).toBeUndefined();
@@ -858,12 +858,12 @@ describe("the server's links to other machines and guest sharing", () => {
 
   it("agrees in number like the launcher's words and names both when both are on (review S1)", () => {
     const of = (fields: Record<string, unknown>) => byId(readinessReport(input({ formatTime: at, control: pinned(fields) })), "server-links");
-    expect(of({ on: ["linkedEnvironmentsEnabled"], warning: "on" })).toMatchObject({ title: "Links to other machines", summary: "Another computer could reach your Bots' tools: OpenBots turns them off within a minute." });
+    expect(of({ on: ["linkedEnvironmentsEnabled"], warning: "on" })).toMatchObject({ title: "Links to other machines", summary: "Another computer could read your chats and start work here: OpenBots turns them off within a minute." });
     expect(of({ on: ["guestSharingEnabled"], warning: "on" })?.summary).toBe("Someone outside could watch your chats: OpenBots turns it off within a minute.");
     const both = of({ lastTurnedOffAt: "2026-10-29T11:59:00.000Z", lastKeys: ["linkedEnvironmentsEnabled", "guestSharingEnabled"], turnedOffLastHour: 1 });
     expect(both).toMatchObject({
       title: "Links to other machines and guest sharing",
-      summary: "Another computer could reach your Bots' tools and someone outside could watch your chats: OpenBots turned them off again at 11:59.",
+      summary: "Another computer could read your chats and start work here, and someone outside could watch your chats: OpenBots turned them off again at 11:59.",
     });
     expect(both?.hint).toMatch(/^Something turned links to your other machines and guest sharing on in the server's own settings\. Leave them off there; OpenBots keeps them off either way\.$/);
     const home = devInfo({ pinnedOff: { on: [], warning: null, lastTurnedOffAt: "2026-10-29T11:59:00.000Z", lastKeys: ["linkedEnvironmentsEnabled"], turnedOffLastHour: 3 } });
