@@ -172,7 +172,7 @@ describe("start says it couldn't check, and never blames another program for it"
   it("can't tell, look after look: unchecked, and once is not enough; nobody seen: unchecked in the end; another program: its port is taken", { skip: process.platform === "win32" }, async () => {
     assert.deepEqual(await start({ ok: false, exposed: true, told: false, reason: "why" }, 60_000), { unchecked: "why" });
     const untold = { ok: false, exposed: true, told: false, reason: "why" };
-    assert.ok((await start([untold, untold, untold, { ok: true, exposed: false, reason: null }], 60_000)).env, "a busy computer's lsof ran out of time");
+    assert.ok((await start([untold, untold, untold, { ok: true, exposed: false, reason: null }], 60_000)).env, "three looks were ended before they answered");
     assert.deepEqual(await start({ ok: false, exposed: false, doubt: true, reason: "unseen" }), { unchecked: "unseen" });
     assert.equal((await start({ ok: false, exposed: true, reason: "theirs" }, 60_000)).problem.ports[0].code, "EADDRINUSE");
     assert.ok((await start({ ok: true, exposed: false, reason: null }, 60_000)).env);
