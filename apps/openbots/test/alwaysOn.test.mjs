@@ -108,7 +108,7 @@ function cliFor(layout, manager, { running = true, platform = "linux", values = 
     runtime,
     ops: {
       running: () => up,
-      waitRunning: async () => ((up = true), true),
+      waitRunning: async () => ((up = true), { up: true }),
       waitStopped: async () => ((up = false), true),
       startDetached: async () => {
         events.push("startDetached");

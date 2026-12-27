@@ -55,7 +55,8 @@ function github({ url, repo, token }) {
         if (releases.length < PAGE) return found;
       }
     },
-    retitle: (id, name) => ask("PATCH", `releases/${id}`, { name }),
+    // With its tag: a draft changed without one loses it (GitHub names it untagged-…), and then nothing finds it by its tag.
+    retitle: (id, name, tag) => ask("PATCH", `releases/${id}`, { name, tag_name: tag }),
   };
 }
 
@@ -82,7 +83,7 @@ export async function retitle(api, { result, version, ...run }) {
   const title = failed ? words.failed : words.passed;
   // A pass takes away the two warnings above and nothing else: a title a person wrote stays.
   if (!failed && ![words.notOpened, words.failed].includes(draft.name)) return { level: "notice", text: `${verdict} The draft's title has no warning of this workflow's: ${JSON.stringify(draft.name)}.`, red: false };
-  const now = await api.retitle(draft.id, title);
+  const now = await api.retitle(draft.id, title, run.tag);
   if (now.draft !== true) return { level: "error", text: `${verdict} The release was published in the same moment, so its public title is now ${JSON.stringify(title)}: check it.`, red: true };
   return { level: failed ? "error" : "notice", text: `${verdict} The draft's title is now ${JSON.stringify(title)}.`, red: failed };
 }
