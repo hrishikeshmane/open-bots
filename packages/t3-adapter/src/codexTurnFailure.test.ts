@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { runFailureOfChat, codexTurnFailureReason, CODEX_TURN_FAILURE_CODES, createCodexTurnFailureOverlay, latestRunCodexFailure, withRunFailure, parseCodexTurnFailureReason, runNativeTurnIds } from "./codexTurnFailure.ts";
+import { runFailureOfChat, codexTurnFailureReason, CODEX_TURN_FAILURE_CODES, createCodexTurnFailureOverlay, latestRunCodexFailure, withRunFailure, parseCodexTurnFailureReason, runNativeTurnIds, START_FAILURE_CODE, startFailureReason } from "./codexTurnFailure.ts";
 import { replayThreadChat } from "./fixtures.ts";
 import { toThreadPreview } from "./threadView.ts";
 
@@ -119,5 +119,27 @@ describe("the failure beside the chat (review follow-ups 4, 5)", () => {
     expect(withRunFailure({ ...summary, latestRunId: "run:later" }, failure)).toEqual({ ...summary, latestRunId: "run:later" });
     expect(withRunFailure({ ...summary, status: "running" }, failure)).toEqual({ ...summary, status: "running" });
     expect(withRunFailure(summary, null)).toBe(summary);
+  });
+});
+
+describe("the chat view of a turn the launcher stopped because the agent never started", () => {
+  const NOT_STARTED = "The provider could not start this turn. Retry the turn; if it keeps failing, check the provider setup and server logs.";
+  const stream = JSON.parse(text.replaceAll(JSON.stringify(REASON), JSON.stringify(startFailureReason(NOT_STARTED)))).stream as typeof recorded.stream;
+
+  it("is the failed turn with the server's own words, which a retry may help, not a stop", () => {
+    const chat = replayThreadChat(stream)!;
+    const run = chat.runs.at(-1)!;
+    expect(run.status).toBe("failed");
+    const ofRun = chat.items.filter((item) => item.runId === run.id);
+    expect(ofRun.map((item) => item.kind).filter((kind) => kind.startsWith("interrupt"))).toEqual([]);
+    expect(ofRun.find((item) => item.kind === "error")).toMatchObject({ status: "failed", failureClass: "provider_error", code: START_FAILURE_CODE, message: NOT_STARTED, retryable: null });
+    expect(runFailureOfChat(chat)).toEqual({ runId: run.id, message: NOT_STARTED });
+  });
+
+  it("the roster's row says it failed too", () => {
+    const projection = stream.at(-1)!.projection as never;
+    const failure = latestRunCodexFailure(projection)!;
+    expect(failure.message).toBe(NOT_STARTED);
+    expect(withRunFailure({ status: "interrupted", latestRunId: failure.runId, lastError: null }, failure)).toMatchObject({ status: "failed", lastError: NOT_STARTED });
   });
 });

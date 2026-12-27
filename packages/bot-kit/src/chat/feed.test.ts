@@ -560,6 +560,11 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
     const blocker = { checkId: "sandbox", title: "The sandbox isn't ready", message: "Bots can't start until the sandbox is ready. Install it, then try again.", details: "TOOLS_MISSING: the launcher's next step", action: "sandbox" as const, since };
     const card = (chat: ThreadChatView, runBlocker: typeof blocker | null) => only(derive(chat, { runBlocker, botsInstanceId: "claude-bots" }), "error")[0]!;
     expect(card(failed(START_FAILED), blocker)).toMatchObject({ title: blocker.title, message: blocker.message, details: blocker.details });
+    // The launcher's own end of such a chat (t3-adapter `startFailureReason`) carries the same sentence, so the same card.
+    const ended = failed(START_FAILED);
+    const own = { ...ended, items: ended.items.map((item) => (item.kind === "error" ? { ...item, code: "agent_not_started" } : item)) };
+    expect(card(own, blocker)).toMatchObject({ title: blocker.title, message: blocker.message });
+    expect(card(own, null)).toMatchObject({ title: "Something went wrong", action: "retry", canRetry: true });
     // The same sentence with no sandbox blocker (any other start failure): the plain retry card.
     expect(card(failed(START_FAILED), null)).toMatchObject({ title: "Something went wrong", action: "retry" });
     // Another failure while the sandbox isn't ready keeps its own card; so does a start failure on another provider.

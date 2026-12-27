@@ -11,6 +11,10 @@
  * it back (`withCodexTurnFailures`): a failed run with T3's own error item, the state T3 records for
  * the same refusal on Codex 0.164, so the chat shows the model card. Remove once T3's schema knows the
  * value (FOUNDATION "Upstream asks").
+ *
+ * The same way for a chat whose agent can't start: the server starts such a turn again by itself, for
+ * ever (control/startLoops.mjs). The launcher stops that with `startFailureReason`, which carries what
+ * the turns before it failed on, so the chat ends on that failure and not on a stop nobody made.
  */
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 
@@ -48,6 +52,21 @@ export function parseCodexTurnFailureReason(reason: string | null | undefined): 
   return { code: match[1]!, message: match[2]! };
 }
 
+const START_REASON = /^The agent did not start: ([\s\S]+)$/;
+/** The code of the error item a `startFailureReason` is read back as. */
+export const START_FAILURE_CODE = "agent_not_started";
+
+/** The stop reason for a turn the server keeps starting: `message` is what the turns before it failed on. */
+export const startFailureReason = (message: string): string => `The agent did not start: ${message.trim().slice(0, CODEX_TURN_FAILURE_MESSAGE_CHARS)}`;
+
+/** The failure any of the launcher's own stops carries, or null. A turn that didn't start may once the cause is fixed: `retryable` isn't known. */
+function parseLauncherStop(reason: string | null | undefined): (CodexTurnFailure & { readonly retryable: boolean | null }) | null {
+  const codex = parseCodexTurnFailureReason(reason);
+  if (codex !== null) return { ...codex, retryable: false };
+  const start = typeof reason === "string" ? START_REASON.exec(reason) : null;
+  return start === null ? null : { code: START_FAILURE_CODE, message: start[1]!, retryable: null };
+}
+
 /** Codex's own ids for a run's turns (each provider turn's native ref), oldest first. */
 export function runNativeTurnIds(projection: Pick<Projection, "attempts" | "providerTurns">, runId: string): ReadonlyArray<string> {
   const attempts = new Set(projection.attempts.flatMap((attempt) => (attempt.runId === runId ? [attempt.id as string] : [])));
@@ -61,14 +80,14 @@ export function runNativeTurnIds(projection: Pick<Projection, "attempts" | "prov
 }
 
 /** The run's interrupt request read as an error item: the same item, T3's error shape. */
-function errorItemOf(item: Extract<TurnItem, { type: "run_interrupt_request" }>, failure: CodexTurnFailure): TurnItem {
+function errorItemOf(item: Extract<TurnItem, { type: "run_interrupt_request" }>, failure: NonNullable<ReturnType<typeof parseLauncherStop>>): TurnItem {
   const { message: _reason, ...base } = item;
   return {
     ...base,
     type: "error",
     status: "failed",
     title: "Provider error",
-    failure: { class: "provider_error", message: failure.message, code: failure.code, retryable: false },
+    failure: { class: "provider_error", message: failure.message, code: failure.code, retryable: failure.retryable },
   } as TurnItem;
 }
 
@@ -109,7 +128,7 @@ function once<K extends object>(cache: WeakMap<K, K>, key: K, make: () => K): K 
 function overlay(projection: Rewritten, caches: Caches): Rewritten | null {
   const failed = new Set<string>();
   for (const item of [...projection.turnItems, ...projection.visibleTurnItems.map((row) => row.item)]) {
-    if (item.type === "run_interrupt_request" && item.runId !== null && parseCodexTurnFailureReason(item.message) !== null) failed.add(item.runId);
+    if (item.type === "run_interrupt_request" && item.runId !== null && parseLauncherStop(item.message) !== null) failed.add(item.runId);
   }
   // Only a run T3 settled as interrupted: one still stopping stays as T3 has it until it is.
   const settled = new Set(projection.runs.flatMap((run) => (run.status === "interrupted" && failed.has(run.id) ? [run.id as string] : [])));
@@ -120,7 +139,7 @@ function overlay(projection: Rewritten, caches: Caches): Rewritten | null {
     // T3's "Stopped" for the stop the launcher made: the run failed, nobody stopped it.
     if (item.type === "run_interrupt_result") return null;
     if (item.type !== "run_interrupt_request") return item;
-    const failure = parseCodexTurnFailureReason(item.message);
+    const failure = parseLauncherStop(item.message);
     return failure === null ? item : once(caches.items, item, () => errorItemOf(item, failure));
   };
   return {
@@ -136,7 +155,7 @@ function overlay(projection: Rewritten, caches: Caches): Rewritten | null {
 
 /**
  * A run that failed though the shell row says otherwise, with what it failed on: one the launcher
- * stopped for a Codex failure (the row: `interrupted`), or one the Bots' gate stopped (gateStop.ts; `completed`).
+ * stopped for a Codex failure or a start that kept failing (the row: `interrupted`), or one the Bots' gate stopped (gateStop.ts; `completed`).
  */
 export interface RunFailure {
   readonly runId: string;
@@ -154,7 +173,7 @@ export function latestRunCodexFailure(projection: Pick<Projection, "runs" | "tur
   if (latest === null || latest.status !== "interrupted") return null;
   for (const item of projection.turnItems) {
     if (item.type !== "run_interrupt_request" || item.runId !== latest.id) continue;
-    const failure = parseCodexTurnFailureReason(item.message);
+    const failure = parseLauncherStop(item.message);
     if (failure !== null) return { runId: latest.id, message: failure.message };
   }
   return null;
@@ -164,7 +183,7 @@ export function latestRunCodexFailure(projection: Pick<Projection, "runs" | "tur
 export function runFailureOfChat(chat: Pick<ThreadChatView, "runs" | "items">): RunFailure | null {
   const latest = chat.runs.filter((run) => run.status !== "queued").reduce<ThreadChatView["runs"][number] | null>((best, run) => (best === null || run.ordinal > best.ordinal ? run : best), null);
   if (latest === null || latest.status !== "failed") return null;
-  const codes = [...Object.values(CODEX_TURN_FAILURE_CODES), GATE_STOP_CODE];
+  const codes = [...Object.values(CODEX_TURN_FAILURE_CODES), START_FAILURE_CODE, GATE_STOP_CODE];
   const item = chat.items.findLast((candidate) => candidate.kind === "error" && candidate.runId === latest.id);
   if (item?.kind !== "error" || item.code === null || !codes.includes(item.code)) return null;
   return { runId: latest.id, message: item.message, ...(item.code === GATE_STOP_CODE ? { code: item.code } : {}) };

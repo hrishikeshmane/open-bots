@@ -7,6 +7,8 @@
 //   1. no sandbox tools on the Bot's PATH (the launcher's own, which has none until step 2; a host's
 //      own bwrap and socat are hidden from it): the first turn fails at start for the sandbox, and
 //      Claude saved no transcript for the session T3 recorded;
+//      The pinned server starts such a turn again by itself, for ever (v0.1.18): the launcher ends
+//      that after three (control/startLoops.mjs), and the chat still says why it failed;
 //   2. the tools installed, the next send just goes: it replies, and the chat's earlier message
 //      reaches the model, because the pinned server starts a fresh session with a context handoff
 //      when the one it resumes has no conversation (T3 #37610, in every server since 0.1.15). The
@@ -193,6 +195,11 @@ const serverLog = (from = 0) => {
     return "";
   }
 };
+/** The chats' database with its journal, in bytes. */
+const databaseSize = () => {
+  const dir = path.join(scratch, "t3home", "userdata");
+  return fs.readdirSync(dir).filter((name) => name.startsWith("statev2.sqlite")).reduce((sum, name) => sum + (fs.statSync(path.join(dir, name), { throwIfNoEntry: false })?.size ?? 0), 0);
+};
 /** What the launcher's looks wrote to claude-bots so far, a log line each, said once the write is done. */
 const launcherWrites = () => {
   try {
@@ -294,11 +301,19 @@ try {
   }
   const written = launcherWrites();
   const logFrom = serverLog().length;
+  const databaseBefore = databaseSize();
   const first = await turn("hello STALE-ONE");
   const why = /Sandbox required but unavailable[^\n'"]{0,160}/.exec(serverLog(logFrom))?.[0] ?? null;
   check("1: the first turn fails before Claude starts (the sandbox is unavailable)", first.runs.at(-1)?.status === "failed" && (why !== null || errorsOf(first).some((text) => /sandbox/i.test(text))), { status: first.runs.at(-1)?.status, errors: errorsOf(first), logged: why });
   check("1: the Bot's PATH was the one without a sandbox all along (no look wrote during the turn)", launcherWrites() === written && instancePath() === barePath, { writes: launcherWrites() - written, path: instancePath() });
   check("1: Claude saved no transcript for the session T3 started", transcripts().length === 0, transcripts());
+
+  // The server's own starts end, and stay ended, on the failure the first turn had.
+  await sleep(8_000);
+  const quiet = await chatNow();
+  const grew = databaseSize() - databaseBefore;
+  check("1: the server's own starts of the failed turn ended within four, on the same failure", quiet.runs.length >= 2 && quiet.runs.length <= 6 && !quiet.activity.working && quiet.runs.every((run) => run.status === "failed") && errorsOf(quiet).join() === errorsOf({ ...quiet, runs: quiet.runs.slice(0, 1) }).join(), { runs: quiet.runs.map((run) => run.status), last: errorsOf(quiet) });
+  check("1: they added little to the chats' database", grew < 20 * 1024 * 1024, `${(grew / 1024 / 1024).toFixed(1)} MB`);
 
   // 2. The tools arrive (the launcher's own copies, else this host's on the launcher's PATH).
   const beforeTools = launcherWrites();
@@ -328,6 +343,8 @@ try {
   const third = await turn("and STALE-THREE");
   const sent3 = bodies.slice(before3).join("\n");
   check("3: a third turn replies on the same session (its request carries STALE-TWO, no new handoff needed)", third.runs.at(-1)?.status === "completed" && repliesOf(third).includes("done") && sent3.includes("STALE-TWO") && sent3.includes("STALE-THREE"), { status: third.runs.at(-1)?.status, replies: repliesOf(third), errors: errorsOf(third) });
+  const ended = fs.readFileSync(path.join(scratch, "logs", "supervisor.log"), "utf8").split("\n").filter((line) => line.includes("the agent never started"));
+  check("the launcher ended the server's own starts once, and no turn of the person's", ended.length === 1, ended);
   check("the launcher had nothing left to write: no look wrote during the later turns", launcherWrites() === settled, launcherWrites() - settled);
   say(`stub model requests: ${requests} (no other model was reachable)`);
 } catch (error) {

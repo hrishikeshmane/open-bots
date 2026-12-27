@@ -2822,3 +2822,9 @@ until the user agrees.
    `codex_error_info: "model_not_found"` for a codex-bots run T3 still has running) and stops the
    run with a reason the adapter reads back as the failed run with T3's error item
    (`t3-adapter/src/codexTurnFailure.ts`). With the fix both go, and codex-honesty-e2e M stays green.
+   **The server starts a failed Claude turn again without end** (v0.1.18). Claude Code that refuses to start
+   writes its reason as an ordinary `result` before the turn is attached. `ClaudeAdapter.ts` skips only
+   "No conversation found" there and offers any other result as a wake, so `ProviderContinuationService`
+   starts a turn that fails the same way. Draft: "A `result` from a query that has had no turn, with
+   `is_error` and `num_turns` 0, is a failed start and no wake." Meanwhile the launcher stops the chat after
+   three such turns (`control/startLoops.mjs`). With the fix that goes, and claude-stale-session-e2e stays green.

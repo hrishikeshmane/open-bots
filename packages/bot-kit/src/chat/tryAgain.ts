@@ -15,7 +15,10 @@ export function tryAgainOf(
   runId: string | null,
 ): TryAgain {
   if (runId === null) return { kind: "message" };
-  const run = chat.runs.find((candidate) => candidate.id === runId);
+  // A turn the server started by itself has a notification where others have a message: what is tried again is the turn it followed.
+  const byItself = new Set(chat.items.flatMap((item) => (item.kind === "notification" && item.runId ? [item.runId] : [])));
+  const at = chat.runs.findIndex((candidate) => candidate.id === runId);
+  const run = chat.runs.slice(0, at + 1).findLast((candidate) => !byItself.has(candidate.id));
   const routineId = run?.scheduledTaskId ?? chat.items.find((item) => item.kind === "user" && (item.runId === runId || (run !== undefined && item.messageId === run.userMessageId)))?.scheduledTaskId ?? null;
   return routineId ? { kind: "routine", routineId } : { kind: "message" };
 }

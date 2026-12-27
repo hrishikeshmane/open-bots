@@ -21,6 +21,14 @@ describe("tryAgainOf", () => {
     const plain = [...items, { kind: "user", runId: "run-3", messageId: "m-3", scheduledTaskId: null }];
     expect(tryAgainOf({ runs: [ownerRun, run], items: plain }, "run-3")).toEqual({ kind: "routine", routineId: "scheduled-task:digest" });
   });
+  it("goes back to what the turn followed when the server started it by itself", () => {
+    const own = (id: string) => ({ id, userMessageId: `m-${id}` });
+    const told = (runId: string) => ({ kind: "notification", runId });
+    const later = [...items, told("run-3"), told("run-4")];
+    expect(tryAgainOf({ runs: [ownerRun, routineRun, own("run-3"), own("run-4")], items: later }, "run-4")).toEqual({ kind: "routine", routineId: "scheduled-task:inbox" });
+    expect(tryAgainOf({ runs: [routineRun, ownerRun, own("run-3"), own("run-4")], items: later }, "run-4")).toEqual({ kind: "message" });
+    expect(tryAgainOf({ runs: [own("run-3")], items: later }, "run-3")).toEqual({ kind: "message" });
+  });
   it("sends the person's message again for their own run", () => {
     expect(tryAgainOf({ runs: [ownerRun, routineRun], items }, "run-1")).toEqual({ kind: "message" });
   });

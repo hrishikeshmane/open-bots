@@ -74,7 +74,7 @@ import { newId } from "./uuid.ts";
 export { TERMINAL_RUN_STATUSES } from "./threadView.ts";
 export { DraftTurnError, runDraftTurn, type DraftTurnIds, type DraftTurnInput, type DraftTurnOps, type DraftTurnResult } from "./draftTurn.ts";
 export { keepEverythingAnswers, RESUME_COMPACTION_ANSWERS } from "./resumeCompaction.ts";
-export { runFailureOfChat, codexTurnFailureReason, CODEX_TURN_FAILURE_CODES, runNativeTurnIds, withRunFailure } from "./codexTurnFailure.ts";
+export { runFailureOfChat, codexTurnFailureReason, CODEX_TURN_FAILURE_CODES, runNativeTurnIds, startFailureReason, withRunFailure } from "./codexTurnFailure.ts";
 export type { ThreadItemView, ThreadView } from "./threadView.ts";
 /** @deprecated names kept for existing scripts: the same plain types as the live thread slice. */
 export type ScriptThreadView = ThreadView;
@@ -417,9 +417,9 @@ function makeClient(options: ScriptOptions) {
       /** Cancels one queued run (T3 `queued-run.cancel`): a delivery T3 queued behind a run that intervened. */
       cancelQueuedRun: (threadId: string, runId: string) =>
         dispatch({ type: "queued-run.cancel", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), runId: RunId.make(runId) }),
-      /** Interrupts one run (Stop on a handoff, or a delivery that didn't start fresh). Holds the queue, like Stop. */
-      interruptRun: (threadId: string, runId: string, reason?: string) =>
-        dispatch({ type: "run.interrupt", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), runId: RunId.make(runId), holdQueue: true, ...(reason === undefined ? {} : { reason }) }),
+      /** Interrupts one run (Stop on a handoff, or a delivery that didn't start fresh). Holds the queue, like Stop; `holdQueue: false`: what the person queued goes out. */
+      interruptRun: (threadId: string, runId: string, reason?: string, { holdQueue = true }: { readonly holdQueue?: boolean } = {}) =>
+        dispatch({ type: "run.interrupt", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), runId: RunId.make(runId), ...(holdQueue ? { holdQueue } : {}), ...(reason === undefined ? {} : { reason }) }),
       /** The thread's raw projection (pure helpers such as delivery.ts read it). */
       projection: (threadId: string) => projection(threadId),
       thread: (threadId: string) => projection(threadId).pipe(Effect.map(toThreadView)),
@@ -798,7 +798,7 @@ export interface ShellLookups {
   readonly projection: (threadId: string) => Promise<OrchestrationV2ThreadProjection>;
   readonly deliver: (input: { readonly threadId: string; readonly messageId: string; readonly commandId: string; readonly text: string; readonly senderThreadId?: string; readonly freshContext?: boolean; readonly intent?: "auto" }) => Promise<void>;
   readonly cancelQueuedRun: (threadId: string, runId: string) => Promise<void>;
-  readonly interruptRun: (threadId: string, runId: string, reason?: string) => Promise<void>;
+  readonly interruptRun: (threadId: string, runId: string, reason?: string, options?: { readonly holdQueue?: boolean }) => Promise<void>;
   /**
    * Declines an approval card with words for the agent (T3's `feedback`: the provider reads them as
    * the denial's reason, in the same turn). Only a live card whose provider takes feedback
@@ -842,7 +842,7 @@ export function watchShell(
         projection: (threadId) => run(client.projection(threadId)),
         deliver: (input) => run(client.deliver(input)).then(() => undefined),
         cancelQueuedRun: (threadId, runId) => run(client.cancelQueuedRun(threadId, runId)).then(() => undefined),
-        interruptRun: (threadId, runId, reason) => run(client.interruptRun(threadId, runId, reason)).then(() => undefined),
+        interruptRun: (threadId, runId, reason, options) => run(client.interruptRun(threadId, runId, reason, options)).then(() => undefined),
         endSessionAllows: (threadId) => run(client.endSessionAllows(threadId)),
         declineWithFeedback: (threadId, requestId, feedback) => run(client.declineWithFeedback(threadId, requestId, feedback)).then(() => undefined),
       });

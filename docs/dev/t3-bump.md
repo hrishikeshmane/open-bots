@@ -61,3 +61,6 @@ moves with it; then update the number in `docs/guide/codex-bots.md` and `docs/gu
   (`httpResponseErrorGuard.ts`): the longer wait at a start and the port check read it.
 - A linked machine and an outside agent sign in as `mcp-client`, a link's codes are labelled "· via …",
   and a Bot's own tools are no session (`src/signIns.mjs`; `node scripts/qa/sign-ins-e2e.ts`).
+- A turn it starts by itself for background work has a `notification` from `background_task` and no message.
+  Three of those that fail in a row are how the launcher knows a chat whose agent can't start
+  (`control/startLoops.mjs`; `node scripts/qa/claude-stale-session-e2e.ts`).
