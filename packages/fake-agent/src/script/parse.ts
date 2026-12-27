@@ -75,7 +75,7 @@ const STEP_OPTIONS: Record<StepKind, ReadonlyArray<string>> = {
   slow: ["ms", "as"],
   compact: ["ms"],
   usage: [],
-  fail: ["code"],
+  fail: ["code", "crash"],
   end: [],
 };
 
@@ -375,7 +375,8 @@ function parseStep(value: unknown, reader: Reader): Op {
     }
     case "fail": {
       const code = optional(step, "code", (v) => r.at("code").int(v));
-      return { op: "fail", message: r.nonEmpty(head), ...(code === undefined ? {} : { code }) };
+      const crash = optional(step, "crash", (v) => r.at("crash").boolean(v)) === true;
+      return { op: "fail", message: r.nonEmpty(head), ...(code === undefined ? {} : { code }), ...(crash ? { crash: true as const } : {}) };
     }
     case "end":
       return { op: "end", stopReason: head === true ? "end_turn" : r.oneOf(head, STOP_REASONS) };

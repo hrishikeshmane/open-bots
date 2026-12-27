@@ -9,7 +9,7 @@ import { upcomingRuns } from "../../bot-kit/src/routines/week.ts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ScheduledTaskSchedule } from "@t3tools/contracts";
+import type { ScheduledTaskSchedule } from "@t3tools/contracts/scheduledTask";
 
 type T3Schedule = ScheduledTaskSchedule;
 // T3's server source, by its real path (the test runs from packages/t3-adapter; the typecheck sees the

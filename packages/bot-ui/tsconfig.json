@@ -6,7 +6,7 @@
     "erasableSyntaxOnly": false,
     "verbatimModuleSyntax": false,
     "jsx": "react-jsx",
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
     // T3's useCopyToClipboard copy types its timer as NodeJS.Timeout (as bot-web does).
     "types": ["node"],
     "plugins": [

@@ -2,7 +2,7 @@
 import { record, records, strings, text } from "./shape.ts";
 import type { ControlResult, Transport } from "./transport.ts";
 
-/** The server's links to other machines and guest sharing (`GET /v1/bots-provider` `pinnedOff`). */
+/** The server's guest sharing, kept off (`GET /v1/bots-provider` `pinnedOff`). */
 export interface BotsPinnedOff {
   readonly on: ReadonlyArray<string>;
   readonly warning: string | null;
@@ -162,7 +162,7 @@ export interface BotsProviderInfo {
    */
   readonly agentBrowser?: BotsAgentBrowser;
   /**
-   * T3's linked environments and guest sharing, which the launcher keeps off: `on` names any that are on; when its
+   * T3's guest sharing, which the launcher keeps off: `on` names any that are on; when its
    * supervisor last turned one back off (the last day: `lastTurnedOffAt`, `lastKeys`) and how often in the last hour
    * (an older launcher sends none of it).
    */

@@ -11,6 +11,19 @@ are in [docs/build/](docs/build/PLAN.md).
   kept beside it ([how](docs/guide/install.md#going-back-a-version)). Chats take about twice the disk after
   such an update.
 - **An update no longer gives up while a large database is still being changed.**
+- **A newer chat server (v0.1.18).** It changes your chats' database the first time it starts, so this update
+  makes the copy described above. Your Bots, chats and signed-in browsers stay.
+- **Another computer's server, or an outside program, is signed out of your chats.** The new chat server has no
+  switch that keeps such links off, so OpenBots ends them as soon as they sign in, and before each start.
+  Browsers and phones stay signed in. It is a safeguard, not a wall: give a pairing link or code only to your
+  own devices ([more](docs/guide/safety.md#who-holds-a-key-to-the-launcher)).
+- **Try again runs the routine when the reply that failed came from a routine's background work.** Before, it
+  sent your last message again.
+- **Dictation leaves the cursor where you put it** when you move it while you speak.
+- **When an app connects, the chat server looks up this computer's own name.** If the name isn't in the
+  computer's hosts file, your network's DNS server is asked. Only the name is sent
+  ([what leaves your computer](docs/guide/safety.md#what-leaves-your-computer)).
+- **Running from a clone needs Node 26.15.1.** An installed OpenBots brings what it needs.
 
 ## 0.6.0-alpha.15
 

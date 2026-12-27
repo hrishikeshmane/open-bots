@@ -1,4 +1,5 @@
-// A started, idle OpenBots server makes no outbound request at all, with OpenBots open in a browser
+// A started, idle OpenBots server makes no outbound request but the lookup of this computer's own name
+// (which this run's hosts file answers), with OpenBots open in a browser
 // past the server's 5-minute provider refresh (QA v0.6 P1, privacy review M2 and L1;
 // docs/guide/safety.md "What leaves your computer"). OFFLINE: the whole run is inside a user, network
 // and mount namespace of its own (`unshare -Urnm`): only loopback, plus a dummy default route that
@@ -128,6 +129,19 @@ for (const dir of masked) {
   if (result.status !== 0) throw new Error(`could not mask the resolver socket dir ${dir}: ${result.stderr.trim()}`);
 }
 say(`resolver socket dirs masked: ${masked.length === 0 ? "none found" : masked.join(", ")}`);
+
+// From v0.1.18 the server looks up this computer's own name each time an app connects (its list of ways
+// to open this machine from another, RemoteOpenTargets.ts), and no setting stops it. Where /etc/hosts
+// doesn't hold the name, that question goes to the network's DNS server (safety.md says so). Here the
+// name is in a hosts file of this namespace, so any lookup still seen below is of another name.
+{
+  const hosts = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "offline-hosts-")), "hosts");
+  fs.writeFileSync(hosts, `127.0.0.1 localhost ${os.hostname()}\n::1 localhost ${os.hostname()}\n`);
+  const result = spawnSync("mount", ["--bind", hosts, "/etc/hosts"], { encoding: "utf8" });
+  // The mount keeps the file itself; its folder needn't stay.
+  fs.rmSync(path.dirname(hosts), { recursive: true, force: true });
+  if (result.status !== 0) throw new Error(`could not give the namespace its own /etc/hosts: ${result.stderr.trim()}`);
+}
 
 function ip(...args: Array<string>) {
   const result = spawnSync("ip", args, { encoding: "utf8" });
@@ -455,6 +469,15 @@ try {
   // Usage is the plan card under Claude in Settings › Models and usage (the account menu has none since 2026-10-20).
   const usage = [{ goto: `${web}/settings#providers` }, { waitFor: "[data-testid=plan-card]" }, { sleep: 5000 }];
   const mark = { eval: "Date.now()" };
+  // From v0.1.18 the server asks for prices only while some provider's usage may be read (`usageAccess`, which
+  // Set up gives claude-bots). No Bot provider is set up here, so the fake one is given it; the server watches the file.
+  if (settingsFile === undefined) throw new Error("no server settings.json in this run's state");
+  const open = JSON.parse(fs.readFileSync(settingsFile, "utf8")) as { providerInstances: Record<string, Record<string, unknown>> };
+  if (open.providerInstances["fake"] === undefined) throw new Error("no fake provider in this run's settings.json");
+  open.providerInstances["fake"]["usageAccess"] = "allowed";
+  fs.writeFileSync(`${settingsFile}.e2e`, JSON.stringify(open, null, 2), { mode: 0o600 });
+  fs.renameSync(`${settingsFile}.e2e`, settingsFile);
+  await sleep(2000);
   const priceSteps = path.join(root, "price-steps.json");
   fs.writeFileSync(priceSteps, JSON.stringify([{ goto: relink }, { waitFor: "[data-testid=app-shell]" }, mark, ...pages, mark, ...usage, mark, { sleep: 65_000 }, mark, ...usage, ...pages, mark]), { mode: 0o600 });
   proxyLog = [];

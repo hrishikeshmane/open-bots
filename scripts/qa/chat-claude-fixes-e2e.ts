@@ -11,8 +11,8 @@
 //      request" at 390 (RC-10, RC-15);
 //   2. Stop while it waits: no card, no "Needs you", "Stopped before you answered" (RC-05);
 //   3. `/script memory-edit` + Deny: "Denied · Edit MEMORY.md" outside the fold (RC-14);
-//   4. `/script stale-approval`: the request T3 leaves pending on a finished run (real Claude's
-//      shape after a Stop): no card, "Not answered", the roster row isn't waiting (RC-05);
+//   4. `/script stale-approval`: a run whose agent crashes while its card waits: no card, "Not answered",
+//      the roster row isn't waiting (RC-05);
 //   5. a thought, then a slowly written reply: the pending row says "Writing" (RC-04);
 //   6. single line breaks kept (RC-13);
 //   7. an image goes through the adapter's upload step, then the send;
@@ -188,7 +188,7 @@ try {
     { sleep: 2_500 },
     read("denied"),
     ...shots("04-denied-1440"),
-    // 4. what real Claude leaves after a Stop
+    // 4. a run whose agent crashes while its card waits
     ...send("/script stale-approval"),
     // Its run ends with the request still open: wait for that run's outcome line (a fixed 4 s read the
     // feed before it, on a loaded host), then read whatever is there.
@@ -366,7 +366,7 @@ try {
   const deniedLines = [...(denied?.outcomes ?? []).filter((line) => line.startsWith("Denied") && line.includes("MEMORY.md")), ...(denied?.worked ?? []).filter((line) => /\bDeclined\b/.test(line))];
   check("a Deny leaves one line that says so ('Denied · Edit MEMORY.md' or the fold's 'Declined …')", deniedLines.length === 1, { outcomes: denied?.outcomes, worked: denied?.worked });
   const stale = at("stale");
-  check("a request left pending on a finished run: no card, not 'Needs you'", stale?.cards.length === 0 && (stale.status ?? "").includes("Needs you") === false, stale);
+  check("a card its run left unanswered: no card, not 'Needs you'", stale?.cards.length === 0 && (stale.status ?? "").includes("Needs you") === false, stale);
   check("…it reads 'Not answered'", stale?.outcomes.some((line) => line.startsWith("Not answered")) === true, { outcomes: stale?.outcomes, page: seen.get("stale-state") });
   check("…and the roster row doesn't need you", stale?.row !== null && stale?.row !== undefined && stale.row !== "needs-you", stale?.row);
   check("no edit that nobody allowed says 'Memory updated'", stale?.chips.some((chip) => chip.includes("Memory updated")) === false, stale?.chips);
@@ -379,15 +379,15 @@ try {
   const replay = (report.evals ?? []).map((value) => (value.startsWith('{"label":"replay"') ? (JSON.parse(value) as { first: boolean; again: boolean; copies: number; attachments: number | null; runs: number | null }) : null)).find((value) => value !== null);
   check("the same message and command id again (Retry after a lost answer) is replayed: one copy, one run", replay?.first === true && replay.again === true && replay.copies === 1 && replay.attachments === 1 && replay.runs === 1, replay);
   // In T3: the Stop's card is closed (bot-web's `cancel`, or the ACP adapter's own cancel if it got
-  // there first), and so is the one the stale script left open: the chat that saw it closed it
-  // there too (`closeLeftOpen`), so T3 no longer refuses snooze or resume for it.
+  // there first), and so is the one the stale script left unanswered: the server closes it as the
+  // run fails (from v0.1.18), or the chat that saw it does (`closeLeftOpen`). Nobody's answer either way.
   // Once more on a network error: after the browser run, fetch may reuse a keep-alive socket the
   // server has closed ("fetch failed" on the ticket POST).
   const readThread = () => withT3Script(t3(), (client) => client.thread(threadId));
   const requests = (await readThread().catch(() => readThread())).requests;
   say(`T3's requests: ${JSON.stringify(requests.map((request) => ({ status: request.status, decision: request.decision ?? null })))}`);
   check("in T3 the stopped run's request is closed", requests[0] !== undefined && requests[0].status !== "pending", requests[0]);
-  check("…and the one left open on a finished run, closed by the chat that saw it (cancel)", requests[2]?.status === "resolved" && requests[2].decision === "cancel", requests[2]);
+  check("…and the one its failed run left, with nobody's answer", (requests[2]?.status === "cancelled" && (requests[2].decision ?? null) === null) || (requests[2]?.status === "resolved" && requests[2].decision === "cancel"), requests[2]);
   say(`screenshots in ${out}`);
 } catch (error) {
   exitCode = 1;

@@ -12,6 +12,7 @@
  * T3 churn in `connection`, `platform`, `relay`, `rpc` and `state/session`
  * lands here and nowhere else.
  */
+import "./english.ts";
 import { Connection, ConnectionBlockedError, Connectivity, Wakeups } from "@t3tools/client-runtime/connection";
 import { ClientCapabilities, Persistence, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
@@ -29,7 +30,8 @@ import {
   createThreadEnvironmentAtoms,
   ThreadHistoryController,
 } from "@t3tools/client-runtime/state/threads";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as ClientState from "@t3tools/client-runtime/state/client-state";
 import { RelayWebClientId } from "@t3tools/contracts/relay";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -238,7 +240,9 @@ function hostLayer(host: T3Host, gate: ServerGate, questions: QuestionsOut) {
     ThreadHistoryController.layer,
   );
 
-  return layerSnapshotLoaders.pipe(
+  // T3's sync engines, one per server or thread, under every atom below (their layer, as T3 web has it).
+  return ClientState.layer({ usageLimitSources: true }).pipe(
+    Layer.provideMerge(layerSnapshotLoaders),
     Layer.provideMerge(layerFirstConnection),
     Layer.provideMerge(Connection.layerWithOptions({ usageLimitSources: true })),
     Layer.provideMerge(Layer.mergeAll(layerTransport, layerPlatform, layerCrypto)),
@@ -265,13 +269,12 @@ export function makeT3Runtime(host: T3Host) {
   const session = createEnvironmentSessionAtoms(atomRuntime);
   const server = createServerEnvironmentAtoms(atomRuntime, {
     initialConfigValueAtom: session.initialConfigValueAtom,
-    usageLimitSources: true,
   });
   const snapshotAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => Option.getOrNull(get(shell.stateValueAtom(environmentId)).snapshot)),
   );
   /** Thread commands (create, pin, settle, runtime mode, turns, approvals, …). */
-  const threads = createThreadEnvironmentAtoms(atomRuntime, snapshotAtom, shell.statusAtom, shell.commandHistoryAtom);
+  const threads = createThreadEnvironmentAtoms(atomRuntime, snapshotAtom, shell.commandHistoryAtom);
   /** One thread's live projection (snapshot, then events), for thread.ts. */
   const threadState = createEnvironmentThreadStateAtoms(atomRuntime);
   /** Orchestration queries (cross-chat message search), for search.ts. */

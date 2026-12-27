@@ -826,6 +826,7 @@ describe("control API", () => {
       fs.writeFileSync(path.join(folder, "bot.json"), "{}");
       const lines = [
         { type: "session_meta", payload: { id: "s1", cwd: folder } },
+        { type: "turn_context", payload: { permission_profile: { file_system: { entries: [{ access: "deny" }] } } } },
         { type: "response_item", payload: { type: "function_call", name: "exec_command", arguments: JSON.stringify({ cmd: "cat USER.md" }), call_id: "call_ok" } },
         { type: "response_item", payload: { type: "function_call", name: "exec_command", arguments: JSON.stringify({ cmd: "cat USER.md", sandbox_permissions: "require_escalated" }), call_id: "call_esc" } },
       ];
@@ -861,7 +862,7 @@ describe("control API", () => {
       fs.mkdirSync(folder, { recursive: true });
       fs.writeFileSync(path.join(folder, "bot.json"), "{}");
       const call = { type: "response_item", payload: { type: "function_call", name: "exec_command", arguments: JSON.stringify({ cmd: "ls" }), call_id: "call_held" } };
-      fs.writeFileSync(path.join(day, "rollout-2026-10-16T00-00-00-s2.jsonl"), `${[{ type: "session_meta", payload: { id: "s2", cwd: folder } }, call].map((line) => JSON.stringify(line)).join("\n")}\n`);
+      fs.writeFileSync(path.join(day, "rollout-2026-10-16T00-00-00-s2.jsonl"), `${[{ type: "session_meta", payload: { id: "s2", cwd: folder } }, { type: "turn_context", payload: { permission_profile: { file_system: { entries: [{ access: "deny" }] } } } }, call].map((line) => JSON.stringify(line)).join("\n")}\n`);
       // The Codex the last ensure recorded, which the offline suite passed on.
       const before = path.join(machine.root, "codex-before");
       fs.writeFileSync(before, "native codex\n", { mode: 0o755 });

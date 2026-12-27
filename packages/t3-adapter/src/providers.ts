@@ -2,7 +2,8 @@
  * Server config → our provider and server-info views. Pure (contracts types
  * only), so both the browser areas and Node scripts use it.
  */
-import { PROVIDER_SEND_TURN_MAX_FILE_BYTES, type ServerConfig, type ServerProvider } from "@t3tools/contracts";
+import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
+import { type ServerConfig, type ServerProvider } from "@t3tools/contracts/server";
 
 import { serverCopy } from "./copy.ts";
 import { effortOf } from "./modelSelection.ts";

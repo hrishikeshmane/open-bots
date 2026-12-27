@@ -5,7 +5,7 @@
  * Writes outside project roots go through the launcher control API instead.
  */
 import { createAtomCommandScheduler, createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
-import { WS_METHODS } from "@t3tools/contracts";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 
 import { wrapCommand } from "./commands.ts";
 import type { T3Runtime } from "./runtime.ts";

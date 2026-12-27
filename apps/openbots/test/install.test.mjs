@@ -793,7 +793,7 @@ describe("uninstall.mjs", () => {
     const layout = layoutFor();
     install2(layout);
     writeInstall(layout, { version: "2.0.0" });
-    const node = path.join(nodeRuntimeDir(layout), "v26.14.0", "bin");
+    const node = path.join(nodeRuntimeDir(layout), "v26.15.1", "bin");
     fs.mkdirSync(node, { recursive: true });
     fs.writeFileSync(path.join(node, "node"), "#!/bin/sh\n", { mode: 0o755 });
     const plan = uninstallPlan(layout, {});

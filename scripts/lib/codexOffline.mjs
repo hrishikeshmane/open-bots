@@ -333,16 +333,29 @@ export async function startMcpStub({ tools, port = 0 }) {
 
 /**
  * The Supervised turn T3 sends (vendor/t3code/apps/server/src/orchestration-v2/Adapters/
- * CodexAdapterV2.ts codexRuntimeModeTurnDefaults, "approval-required").
+ * CodexAdapter.ts codexRuntimeModeTurnDefaults, "approval-required").
  */
 export const SUPERVISED_TURN = Object.freeze({ approvalPolicy: "untrusted", approvalsReviewer: "user", sandboxPolicy: { type: "readOnly" } });
 
 /**
  * The config overrides the pinned T3 sends with every thread/start and thread/resume
- * (CodexAdapterV2.ts `CODEX_THREAD_CONFIG`, and its `t3-code` entry's tool timeout), so the
+ * (CodexAdapter.ts `CODEX_THREAD_CONFIG`, and its `t3-code` entry's tool timeout), so the
  * suite's sessions see what a Bot's session sees under `--strict-config`. Update on a T3 bump.
  */
-export const T3_THREAD_CONFIG = Object.freeze({ "tools.update_plan.enabled": true, mcp_optional_startup_grace_ms: 10_000 });
+export const T3_THREAD_CONFIG = Object.freeze({
+  "tools.update_plan.enabled": true,
+  mcp_optional_startup_grace_ms: 10_000,
+  "features.concurrent_reasoning_summaries": true,
+  // CODEX_MCP_TOOL_REFRESH_CONFIG, from Codex 0.164 on.
+  "features.mcp_tool_list_changed": true,
+  suppress_unstable_features_warning: true,
+});
+/**
+ * What the pinned T3 also sends on the resume that continues a chat after a server restart
+ * (CodexAdapter.ts `codexLoadPermissions`, Supervised), and only then: with
+ * `continueThreadsAfterServerUpdate` off, as the launcher keeps it, it never does.
+ */
+export const SUPERVISED_RESUME = Object.freeze({ approvalPolicy: "untrusted", approvalsReviewer: "user", sandbox: "read-only" });
 const T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
 /** The two tools T3 registers a second time for Codex (provider-core mcpSession.ts `CODEX_DIRECT_ONLY_T3_TOOLS`). */
 export const T3_DIRECT_TOOLS = Object.freeze(["t3_thread_wait", "delegate_task"]);
@@ -362,7 +375,7 @@ export function t3McpServers(url) {
 
 /**
  * `codex app-server` over stdio, driven like T3: initialize (clientInfo "T3 Code",
- * experimentalApi), thread/start with T3's per-thread config (CodexAdapterV2.ts
+ * experimentalApi), thread/start with T3's per-thread config (CodexAdapter.ts
  * codexThreadRuntimeParams), Supervised turn/start. Server requests (approvals) go to
  * `answer(method, params)`; everything is kept in `log`.
  */

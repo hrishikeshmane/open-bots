@@ -181,6 +181,19 @@ function parseArguments(payload) {
   }
 }
 
+const isTurnContext = (entry) => entry?.type === "turn_context";
+
+/**
+ * Whether the newest turn in `file` runs with the Bots' read denies. Codex (0.166.0 and newer)
+ * records each turn's permissions, and only the Bots' profile puts a `deny` in them: the server's
+ * resume of a chat it continues by itself replaces that profile (t3Settings.mjs CONTINUE_SETTING).
+ * No record counts as no denies.
+ */
+export function hasReadDenies(file, { limits = ROLLOUT_LIMITS } = {}) {
+  const entries = findLineFromEnd(file, '"type":"turn_context"', isTurnContext, { limits }).entry?.payload?.permission_profile?.file_system?.entries;
+  return Array.isArray(entries) && entries.some((entry) => entry?.access === "deny");
+}
+
 /**
  * What a command approval would run: `sandboxed` (in the Bot's sandbox), `escalated` (the model
  * asked to leave it, or for extra permissions), `stdin` (input to a running process: Codex asks
@@ -410,6 +423,9 @@ export function codexApprovalCheck(paths, { callId, kind, folder, prepare = fals
     const cwd = typeof found.cwd === "string" && path.isAbsolute(found.cwd) ? canonicalPath(found.cwd) : null;
     if (cwd === null) return { verdict: "unknown", reason: "the session's folder is not known", ...(kind === "file-change" ? { paths: [] } : {}) };
     if (cwd !== asking) return { verdict: "unknown", reason: "the call comes from another session, not the asking Bot's", ...(kind === "file-change" ? { paths: [] } : {}) };
+  }
+  if (found !== null && !hasReadDenies(found.file, { limits })) {
+    return { verdict: "unknown", reason: "this chat may be running without the limits on what a Bot can read; restart OpenBots, then ask again", ...(kind === "file-change" ? { paths: [] } : {}) };
   }
   // A working folder that makes Codex pass over the bwrap it runs here: the call would run in another
   // one. Each folder on the way: a script that only looks like a patch runs as a command in `workdir`.

@@ -713,7 +713,8 @@ try {
   // As T3's own settings page would: guest sharing on.
   fs.writeFileSync(settingsFile, `${JSON.stringify({ ...server(), guestSharingEnabled: true }, null, 2)}\n`);
   const flippedAt = Date.now();
-  await until("the launcher turns guest sharing back off", async () => fs.existsSync(pinnedLog) && server().guestSharingEnabled === false, (ok) => ok, 90_000);
+  // Off is the server's default: its own rewrite of the file leaves the key out.
+  await until("the launcher turns guest sharing back off", async () => fs.existsSync(pinnedLog) && server().guestSharingEnabled !== true, (ok) => ok, 90_000);
   say(`guest sharing turned back off after ${Math.round((Date.now() - flippedAt) / 1000)} s`);
   const textOf = (selector: string) => desk.evaluate(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? null`) as Promise<string | null>;
   await desk.goto(`${web}/settings#diagnostics`);

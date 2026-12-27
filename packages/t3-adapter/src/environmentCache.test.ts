@@ -4,16 +4,10 @@ import { fileURLToPath } from "node:url";
 
 import { EnvironmentSupervisor } from "@t3tools/client-runtime/connection";
 import { applyOrchestrationV2ProjectionEvent } from "@t3tools/client-runtime/state/orchestration-v2-projection";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  OrchestrationV2ThreadStreamItem,
-  ThreadId,
-  type OrchestrationV2ShellSnapshot,
-  type OrchestrationV2ThreadDetailSnapshot,
-  type OrchestrationV2ThreadProjection,
-  type ServerConfig,
-} from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestrationV2ThreadStreamItem, type OrchestrationV2ShellSnapshot, type OrchestrationV2ThreadDetailSnapshot, type OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import { type ServerConfig } from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

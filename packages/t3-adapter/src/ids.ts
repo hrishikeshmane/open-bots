@@ -4,13 +4,5 @@
  * stable across T3 releases so far. bot-kit's domain schemas use them
  * (bot-kit domain/t3.ts).
  */
-export {
-  CommandId,
-  EnvironmentId,
-  MessageId,
-  ProjectId,
-  ProviderInstanceId,
-  RuntimeRequestId,
-  ScheduledTaskId,
-  ThreadId,
-} from "@t3tools/contracts";
+export { CommandId, EnvironmentId, MessageId, ProjectId, RuntimeRequestId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
+export { ProviderInstanceId } from "@t3tools/contracts/providerInstance";

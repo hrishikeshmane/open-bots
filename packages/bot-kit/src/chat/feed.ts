@@ -396,7 +396,8 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
       if (failure === undefined || !runSettled(runId)) continue;
       const run = itemsByRun.get(runId) ?? [];
       const after = run.slice(run.indexOf(reply) + 1);
-      const lastWords = runsById.get(runId)?.status === "failed" && apiFailure(failure.code) !== null && after.every((item) => item.kind === "error");
+      // The server's checkpoint of the turn may come after them (v0.1.18 on): it is nobody's words.
+      const lastWords = runsById.get(runId)?.status === "failed" && apiFailure(failure.code) !== null && after.every((item) => item.kind === "error" || item.kind === "checkpoint");
       if (lastWords || marker(reply, "provider-error", () => providerErrorReply(reply.text))) errorReplies.set(runId, reply);
     }
     // A reply cut off by a dropped stream: Claude Code sends the words it had again as a message of

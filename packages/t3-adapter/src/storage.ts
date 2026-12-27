@@ -25,6 +25,7 @@ import {
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
   Persistence,
   forgetRemovedConnectionsInCatalog,
+  lastConnectedRoutesFromCatalog,
   putRemoteDpopTokenInCatalog,
   registerConnectionInCatalog,
   removeCatalogValue,
@@ -32,6 +33,7 @@ import {
   replaceCatalogValue,
   setConnectionEnabledInCatalog,
   setConnectionPinnedInCatalog,
+  setLastConnectedRouteInCatalog,
   setRoutesInCatalog,
 } from "@t3tools/client-runtime/platform";
 import * as Context from "effect/Context";
@@ -141,6 +143,7 @@ const memoryEnvironmentCache = Persistence.EnvironmentCacheStore.of({
   saveShell: Effect.fn("Persistence.EnvironmentCacheStore.saveShell")(() => Effect.void),
   loadThread: Effect.fn("Persistence.EnvironmentCacheStore.loadThread")(() => Effect.succeedNone),
   saveThread: Effect.fn("Persistence.EnvironmentCacheStore.saveThread")(() => Effect.void),
+  saveThreadIfNewer: Effect.fn("Persistence.EnvironmentCacheStore.saveThreadIfNewer")(() => Effect.succeed(false)),
   removeThread: Effect.fn("Persistence.EnvironmentCacheStore.removeThread")(() => Effect.void),
   loadServerConfig: Effect.fn("Persistence.EnvironmentCacheStore.loadServerConfig")(() => Effect.succeedNone),
   saveServerConfig: Effect.fn("Persistence.EnvironmentCacheStore.saveServerConfig")(() => Effect.void),
@@ -176,6 +179,10 @@ export const layerWithStorage = (storage: KeyValueStorage, indexedDb?: IDBFactor
           Effect.map((document) => document.pinnedEnvironmentIds),
           Effect.mapError((error) => targetError("list-pinned-targets", error)),
         ),
+        listLastConnectedRoutes: catalog.read.pipe(
+          Effect.map(lastConnectedRoutesFromCatalog),
+          Effect.mapError((error) => targetError("list-targets", error)),
+        ),
       });
       const registrationStore = Persistence.ConnectionRegistrationStore.of({
         register: Effect.fn("Persistence.ConnectionRegistrationStore.register")((registration, routes) =>
@@ -203,6 +210,11 @@ export const layerWithStorage = (storage: KeyValueStorage, indexedDb?: IDBFactor
           catalog
             .update((document) => setConnectionPinnedInCatalog(document, environmentId, pinned))
             .pipe(Effect.mapError((error) => targetError("set-connection-pinned", error))),
+        ),
+        setLastConnectedRoute: Effect.fn("Persistence.ConnectionRegistrationStore.setLastConnectedRoute")((environmentId, routeId) =>
+          catalog
+            .update((document) => setLastConnectedRouteInCatalog(document, environmentId, routeId))
+            .pipe(Effect.mapError((error) => targetError("set-connection-routes", error))),
         ),
       });
       const profileStore = ProfileStore.make({

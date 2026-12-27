@@ -11,24 +11,13 @@
  *     ...
  *   }));
  */
+import "./english.ts";
 import { applyOrchestrationV2ProjectionEvent } from "@t3tools/client-runtime/state/orchestration-v2-projection";
-import {
-  CommandId,
-  MessageId,
-  ORCHESTRATION_PROTOCOL_HEADER,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2ThreadStreamItem,
-  ProjectId,
-  ProviderInstanceId,
-  ProviderSessionId,
-  RunId,
-  RuntimeRequestId,
-  ScheduledTaskId,
-  ThreadId,
-  TurnItemId,
-  WsRpcGroup,
-} from "@t3tools/contracts";
+import { CommandId, MessageId, ProjectId, ProviderSessionId, RunId, RuntimeRequestId, ScheduledTaskId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_PROTOCOL_HEADER, ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
+import { OrchestrationV2ThreadProjection, OrchestrationV2ThreadStreamItem } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { WsRpcGroup } from "@t3tools/contracts/rpc";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -44,6 +33,7 @@ import { runDraftTurn, type DraftTurnInput, type DraftTurnResult } from "./draft
 import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
 import { userMessagesIn } from "./olderMessages.ts";
 import { gatedRespond } from "./approvalGate.ts";
+import { toSignInEvent, type SignInEvent, type SignInRecord } from "./signIns.ts";
 import { modelRefOf } from "./modelSelection.ts";
 import type { CodexApprovalCheck } from "./codexBots.ts";
 import { pendingApprovalTarget } from "./policy.ts";
@@ -84,7 +74,7 @@ import { newId } from "./uuid.ts";
 export { TERMINAL_RUN_STATUSES } from "./threadView.ts";
 export { DraftTurnError, runDraftTurn, type DraftTurnIds, type DraftTurnInput, type DraftTurnOps, type DraftTurnResult } from "./draftTurn.ts";
 export { keepEverythingAnswers, RESUME_COMPACTION_ANSWERS } from "./resumeCompaction.ts";
-export { runFailureOfChat, codexTurnFailureReason, CODEX_TURN_FAILURE_CODES, runNativeTurnIds, withRunFailure } from "./codexTurnFailure.ts";
+export { runFailureOfChat, codexTurnFailureReason, CODEX_TURN_FAILURE_CODES, runNativeTurnIds, startFailureReason, withRunFailure } from "./codexTurnFailure.ts";
 export type { ThreadItemView, ThreadView } from "./threadView.ts";
 /** @deprecated names kept for existing scripts: the same plain types as the live thread slice. */
 export type ScriptThreadView = ThreadView;
@@ -427,9 +417,9 @@ function makeClient(options: ScriptOptions) {
       /** Cancels one queued run (T3 `queued-run.cancel`): a delivery T3 queued behind a run that intervened. */
       cancelQueuedRun: (threadId: string, runId: string) =>
         dispatch({ type: "queued-run.cancel", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), runId: RunId.make(runId) }),
-      /** Interrupts one run (Stop on a handoff, or a delivery that didn't start fresh). Holds the queue, like Stop. */
-      interruptRun: (threadId: string, runId: string, reason?: string) =>
-        dispatch({ type: "run.interrupt", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), runId: RunId.make(runId), holdQueue: true, ...(reason === undefined ? {} : { reason }) }),
+      /** Interrupts one run (Stop on a handoff, or a delivery that didn't start fresh). Holds the queue, like Stop; `holdQueue: false`: what the person queued goes out. */
+      interruptRun: (threadId: string, runId: string, reason?: string, { holdQueue = true }: { readonly holdQueue?: boolean } = {}) =>
+        dispatch({ type: "run.interrupt", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), runId: RunId.make(runId), ...(holdQueue ? { holdQueue } : {}), ...(reason === undefined ? {} : { reason }) }),
       /** The thread's raw projection (pure helpers such as delivery.ts read it). */
       projection: (threadId: string) => projection(threadId),
       thread: (threadId: string) => projection(threadId).pipe(Effect.map(toThreadView)),
@@ -592,6 +582,13 @@ function makeClient(options: ScriptOptions) {
           }
           return found as ReadonlyMap<string, UserMessageOrigin>;
         }),
+      /** Everyone signed in and every open pairing code, then each change (`access:read`), until the socket closes. */
+      signIns: rpc.subscribeAuthAccess({}).pipe(Stream.map(toSignInEvent), Stream.filter((event) => event !== null), Stream.mapError(scriptError)),
+      /** Ends a sign-in or voids a pairing code (`access:write`); false when it was gone already, or the code was used. */
+      endSignIn: (kind: SignInRecord["kind"], id: string) =>
+        (kind === "session" ? http("POST", "/api/auth/clients/revoke", { sessionId: id }) : http("POST", "/api/auth/pairing-links/revoke", { id })).pipe(
+          Effect.map((answer) => (answer as { readonly revoked?: unknown } | null)?.revoked === true),
+        ),
       /** The live shell: a snapshot, then every project and thread change (plain views), until the socket closes. */
       shell: rpc["orchestration.subscribeShell"]({}).pipe(Stream.map(toShellItemView), Stream.mapError(scriptError)),
       /**
@@ -801,7 +798,7 @@ export interface ShellLookups {
   readonly projection: (threadId: string) => Promise<OrchestrationV2ThreadProjection>;
   readonly deliver: (input: { readonly threadId: string; readonly messageId: string; readonly commandId: string; readonly text: string; readonly senderThreadId?: string; readonly freshContext?: boolean; readonly intent?: "auto" }) => Promise<void>;
   readonly cancelQueuedRun: (threadId: string, runId: string) => Promise<void>;
-  readonly interruptRun: (threadId: string, runId: string, reason?: string) => Promise<void>;
+  readonly interruptRun: (threadId: string, runId: string, reason?: string, options?: { readonly holdQueue?: boolean }) => Promise<void>;
   /**
    * Declines an approval card with words for the agent (T3's `feedback`: the provider reads them as
    * the denial's reason, in the same turn). Only a live card whose provider takes feedback
@@ -845,11 +842,35 @@ export function watchShell(
         projection: (threadId) => run(client.projection(threadId)),
         deliver: (input) => run(client.deliver(input)).then(() => undefined),
         cancelQueuedRun: (threadId, runId) => run(client.cancelQueuedRun(threadId, runId)).then(() => undefined),
-        interruptRun: (threadId, runId, reason) => run(client.interruptRun(threadId, runId, reason)).then(() => undefined),
+        interruptRun: (threadId, runId, reason, options) => run(client.interruptRun(threadId, runId, reason, options)).then(() => undefined),
         endSessionAllows: (threadId) => run(client.endSessionAllows(threadId)),
         declineWithFeedback: (threadId, requestId, feedback) => run(client.declineWithFeedback(threadId, requestId, feedback)).then(() => undefined),
       });
       return client.shell.pipe(Stream.runForEach((item) => Effect.sync(() => handlers.onItem(item))));
+    }),
+    Effect.scoped,
+  );
+  return Effect.runPromise(program, handlers.signal ? { signal: handlers.signal } : undefined).catch((error: unknown) => {
+    if (handlers.signal?.aborted) return;
+    throw scriptError(error);
+  });
+}
+
+/**
+ * One long-lived session that follows who is signed in and which pairing codes are open. Resolves
+ * and rejects as `watchShell` does. Needs `access:read`, and `access:write` for `end`.
+ */
+export function watchSignIns(
+  options: ScriptOptions,
+  handlers: { readonly onEvent: (event: SignInEvent) => void; readonly onOpen?: (end: (kind: SignInRecord["kind"], id: string) => Promise<boolean>) => void; readonly signal?: AbortSignal },
+): Promise<void> {
+  const refusal = reservedServerReason(options.url);
+  if (refusal !== null) return Promise.reject(new T3ScriptError({ message: refusal }));
+  if (handlers.signal?.aborted) return Promise.resolve();
+  const program = makeClient(options).pipe(
+    Effect.flatMap((client) => {
+      handlers.onOpen?.((kind, id) => Effect.runPromise(client.endSignIn(kind, id)));
+      return client.signIns.pipe(Stream.runForEach((event) => Effect.sync(() => handlers.onEvent(event))));
     }),
     Effect.scoped,
   );

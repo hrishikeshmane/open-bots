@@ -36,9 +36,9 @@ export interface PermissionAsk {
   readonly description?: string;
   readonly options: ReadonlyArray<{ readonly kind: PermissionKind; readonly name: string }>;
   /**
-   * Send the request and carry on without waiting for the answer; the tool never runs. Its run
-   * then ends with the request still pending, as T3's Claude adapter leaves a Stop-cut approval
-   * (real-Claude QA RC-05). A later answer is ignored, and no branch runs.
+   * Send the request and carry on without waiting for the answer; the tool never runs. From
+   * server v0.1.18 a run that then ends well goes on until the card is answered; one whose agent
+   * crashes (`fail` with `crash`) has it closed with no answer. A later answer is ignored, and no branch runs.
    */
   readonly leaveOpen?: true;
 }
@@ -145,7 +145,7 @@ export type Op =
   /** ACP `usage_update`: how full the context is (`size` 0: the window is unknown). */
   | { readonly op: "usage"; readonly used: number; readonly size: number }
   /** Fails the turn with an ACP error: `code` is its JSON-RPC code (-32603, an internal error, by default). */
-  | { readonly op: "fail"; readonly message: string; readonly code?: number }
+  | { readonly op: "fail"; readonly message: string; readonly code?: number; /** The agent's process ends instead of answering. */ readonly crash?: true }
   | { readonly op: "end"; readonly stopReason: StopReason };
 
 export type Ops = ReadonlyArray<Op>;

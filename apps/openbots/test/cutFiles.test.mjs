@@ -154,7 +154,7 @@ for (const dev of [false, true]) {
       assert.equal(next.providerInstances.codex.enabled, false);
       assert.equal(next.providerInstances.claudeAgent.enabled, false);
       assert.equal(next.providerInstances["claude-bots"], undefined);
-      assert.equal(next.linkedEnvironmentsEnabled, false);
+      assert.equal(next.guestSharingEnabled, false);
       assert.equal(next.guestSharingEnabled, false);
       assert.equal(next.continueThreadsAfterServerUpdate, false);
       // Said once, naming both files, with the word and its next step.

@@ -10,6 +10,8 @@ import { describe, expect, it } from "vite-plus/test";
 interface Update {
   readonly sessionUpdate: string;
   readonly state?: string;
+  readonly stopReason?: string;
+  readonly error?: { readonly message?: string };
   readonly content?: { readonly text?: string };
 }
 interface Message {
@@ -56,6 +58,12 @@ describe("a prompt on the wire", () => {
       expect(kinds.length).toBeGreaterThan(2);
     });
   }
+
+  it("ends in idle when the turn fails too, with the reason, so the server doesn't count it as still at work", async () => {
+    const last = (await promptUpdates("/fail usage")).at(-1);
+    expect(last).toMatchObject({ sessionUpdate: "state_update", state: "idle", stopReason: "error" });
+    expect(last?.error?.message).toMatch(/limit/i);
+  });
 
   it("announces the person's own words, not the instructions the server wraps them in", async () => {
     expect((await promptUpdates("hello there"))[0]?.content?.text).toBe("hello there");

@@ -51,7 +51,7 @@ export interface DictationTarget {
   readonly text: string;
   /** The caret or selection in it (the field's), else the end. */
   readonly readSelection: () => { readonly start: number; readonly end: number } | null;
-  /** Writes the draft (and puts the caret after what was added). */
+  /** Writes the draft and the caret with it: after what was added, or where the person has moved it since. */
   readonly commit: (text: string, selection: { readonly start: number; readonly end: number }) => void;
   readonly disabled?: boolean | undefined;
   /** The composer's field: ⌘D goes to the composer that has the focus. */
@@ -102,7 +102,7 @@ export function useDictation(target: DictationTarget, options: { readonly scope?
       environmentId: () => live.environmentId,
       locale: () => live.locale,
       onDurationLimit: () => void controller?.stop(),
-      onError: (message) => void controller?.interruptRecording(message),
+      onError: (message) => void controller?.interruptRecording({ message }),
     });
     const engine = (): VoiceRecorder => (live.engine === "server" ? capture.recorder : binding.recorder);
     const recorder: VoiceRecorder = {

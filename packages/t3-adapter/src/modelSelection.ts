@@ -5,7 +5,9 @@
  * provider decides. Every command that writes a model builds it here, so an effort is never lost
  * on one path and kept on another.
  */
-import { ProviderInstanceId, type ModelSelection, type ServerProviderModel } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type ServerProviderModel } from "@t3tools/contracts/server";
 import { isReasoningSelect } from "@t3tools/client-runtime/model-traits";
 
 import type { ModelEffortView, ModelOptionView, ModelRef } from "./types.ts";

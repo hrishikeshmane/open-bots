@@ -592,8 +592,9 @@ try {
   check("MUST 3/I1 (390×500): a lone approval shows its target, Deny and Allow once in view", shown(approvalIn(w("scout-500"))), approvalIn(w("scout-500")));
   check("NIT 9 (390): one 'View full request' control on the phone (the 44px line under the target, ⋯ at its end); a tap on it opens the full request", waiting.get("phone-link") === false && waiting.get("phone-full") === true, { link: waiting.get("phone-link"), full: waiting.get("phone-full") });
   const unknown = approvalIn(w("chief-1440-expanded"));
-  // v0.7 §0: Allow once is always the primary, and a card with no command line still names what it was for.
-  check("v0.7: when the provider didn't share the command line, the card names what the run was for and Allow once stays the primary", /^A command( for “.+”)?\. The Bot didn't share the exact line\.$/.test(unknown?.target?.text ?? "") && unknown?.allow[0]?.tone === "primary" && unknown.deny[0]?.tone === "secondary", unknown);
+  // v0.7 §0: Allow once is always the primary, and a card with no command line still names what it is
+  // about: from v0.1.18 the server passes on the agent's own title for the step.
+  check("v0.7: when the provider didn't share the command line, the card shows the agent's own words for it and Allow once stays the primary", unknown?.target?.text === "Fake action: publish the notes" && unknown?.allow[0]?.tone === "primary" && unknown.deny[0]?.tone === "secondary", unknown);
   const labels = waiting.get("sr-labels") as { show: string | null; also: string | null; live: string | null } | undefined;
   check("SHOULD 8: screen readers hear what Show brings ('Show next decision: …', the name the line shows)", labels?.show !== null && labels?.show !== undefined && labels.show === `Show next decision: ${(labels.also ?? "").replace(/^Also waiting: /, "")}`, labels);
   check("WP4 r1: a handoff in front, an approval behind: the hint says a send denies 1 of the 2 waiting", w("chief-1440")?.composer?.placeholder === "Deny 1 of 2 and redirect Chief of Staff…", w("chief-1440")?.composer);

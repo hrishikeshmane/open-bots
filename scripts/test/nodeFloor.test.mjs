@@ -11,12 +11,12 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 
 describe("the checkout's Node floor", () => {
   it("refuses an older Node with the version to install and the next step", () => {
-    assert.equal(nodeFloorProblem("18.20.2", "26.14.0"), "This checkout needs Node 26.14.0 (the version in .nvmrc), and this is Node 18.20.2. Install it (nvm, fnm or mise read .nvmrc), then run the same command again.");
+    assert.equal(nodeFloorProblem("18.20.2", "26.15.1"), "This checkout needs Node 26.15.1 (the version in .nvmrc), and this is Node 18.20.2. Install it (nvm, fnm or mise read .nvmrc), then run the same command again.");
     assert.match(nodeFloorProblem("v24.11.0", null), /^This checkout needs Node 24\.13\.1 or newer, and this is Node 24\.11\.0\./);
   });
 
   it("lets the floor and anything newer through", () => {
-    for (const version of [FLOOR, "24.13.2", "24.14.0", "26.12.1", "26.14.0", "30.0.0"]) assert.equal(nodeFloorProblem(version, "26.14.0"), null, version);
+    for (const version of [FLOOR, "24.13.2", "24.14.0", "26.12.1", "26.15.1", "30.0.0"]) assert.equal(nodeFloorProblem(version, "26.15.1"), null, version);
     assert.equal(olderThan("24.13.0"), true);
     assert.equal(olderThan("25.0.0"), false);
   });

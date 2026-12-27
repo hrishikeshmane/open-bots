@@ -7,7 +7,7 @@
  * The chat builder grows FeedItem rendering on top of this; new T3 item
  * types arrive as plain `type` strings with their common fields.
  */
-import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 
 import { latestRunCodexFailure } from "./codexTurnFailure.ts";
 import { withoutSenderNote } from "./copy.ts";

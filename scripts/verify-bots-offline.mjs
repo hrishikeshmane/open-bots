@@ -33,6 +33,8 @@
 //       is not on it, and a session with it never runs that git (control: with the server's PATH
 //       Claude runs it at session start, outside the sandbox); every non-system dir on it is the
 //       user's, writable by nobody else, and write-denied by the bots settings;
+//   (ss) the server's own settings file cannot be written by Write, Edit or a command, each allowed;
+//       control: without the denies on the server's folder each one writes it;
 //   (w) a sandboxed shell command cannot write a Bot folder's persona and harness files
 //       (AGENTS.md, bot.json, .mcp.json, .claude/, .openbots/: literal denyWrite paths, since the
 //       Linux sandbox skips glob entries), by `echo >>` nor by a python one-liner the permission
@@ -211,6 +213,7 @@ try {
   await import("./lib/botsOffline/checks/botFolder.mjs");
   await import("./lib/botsOffline/checks/network.mjs");
   await import("./lib/botsOffline/checks/botFiles.mjs");
+  await import("./lib/botsOffline/checks/serverSettings.mjs");
   await import("./lib/botsOffline/checks/tools.mjs");
   await import("./lib/botsOffline/checks/otherBots.mjs");
   await import("./lib/botsOffline/checks/botsApart.mjs");

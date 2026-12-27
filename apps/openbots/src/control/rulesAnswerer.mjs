@@ -48,6 +48,7 @@ import { botLevel, loadPermissionsKit, recordLevelUse } from "./permissions.mjs"
 import { cardAction, editAction, fakeCard } from "./rulesLevel.mjs";
 import { awayEntries, createAwayDecliner } from "./awayDecline.mjs";
 import { createCodexTurnWatch } from "./codexTurnFailures.mjs";
+import { createStartLoopWatch } from "./startLoops.mjs";
 import { createSignInRefusalWatch } from "./signInRefusal.mjs";
 import { createFolderTurns } from "./folderTurns.mjs";
 import { createHandAllows } from "./handAllows.mjs";
@@ -536,6 +537,8 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
   });
   // Codex Bot runs Codex ended in a way T3 can't read (codexTurnFailures.mjs): stopped as failed. Same shell, same session.
   const codexTurns = createCodexTurnWatch({ paths, lookups: () => lookups, log, ...codexTurnOptions });
+  // A chat the server starts again and again though its agent can't start (startLoops.mjs). Same shell, same session.
+  const startLoops = createStartLoopWatch({ lookups: () => lookups, log });
   // A claude-bots turn Claude Code ended authentication_failed (signInRefusal.mjs): remembered, for status, Settings and readiness. Same shell.
   const refusals = createSignInRefusalWatch({ paths, log, ...refusalOptions });
 
@@ -760,6 +763,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     else if (item.kind === "thread-removed") {
       threads.delete(item.threadId);
       codexTurns.forget(item.threadId);
+      startLoops.forget(item.threadId);
       sessionAllows.forget(item.threadId);
     } else if (item.kind !== "thread") return;
     const list = item.kind === "snapshot" ? item.threads : item.kind === "thread" ? [item.thread] : [];
@@ -774,6 +778,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       handAllows.noticed(thread);
       sessionAllows.observe(thread, { first: item.kind === "snapshot" });
       codexTurns.observe(thread);
+      void startLoops.observe(thread);
       refusals.observe(thread);
       if (pending && pending.kind !== "user_input") {
         void consider(thread.id, pending.id).catch((error) => log(`rules: ${error?.message ?? error}`));
@@ -939,6 +944,6 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       }
       return { ok: true, rule, existing, answered: answeredOrigin, summary: seen.qualified.summary };
     },
-    status: () => ({ connected: lookups !== null, answered, answeredByLevel, answeredQuestions, away: away.status(), codexTurns: codexTurns.status(), problems: Object.fromEntries(problems) }),
+    status: () => ({ connected: lookups !== null, answered, answeredByLevel, answeredQuestions, away: away.status(), codexTurns: codexTurns.status(), startLoops: startLoops.status(), problems: Object.fromEntries(problems) }),
   };
 }

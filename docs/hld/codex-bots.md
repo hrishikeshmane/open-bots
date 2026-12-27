@@ -534,7 +534,9 @@ rights (E8). The model's call can, and Codex writes it to the rollout before it 
   window back only while the call is not found or its line starts earlier (64 MB per file, 96 MB per
   lookup), so a long session never hides the call behind a head limit (Fable round 1, item 3). It
   returns `sandboxed` only when the call's JSON `arguments` has no `sandbox_permissions` other than
-  `use_default` and no `additional_permissions`. Not found after five tries 200 ms apart means
+  `use_default` and no `additional_permissions`, and the session's newest `turn_context` records the
+  Bots' read denies: the server's resume of a chat it continues by itself drops them (`p3-restart`),
+  so there every kind is `unknown`, also when no permissions are recorded. Not found after five tries 200 ms apart means
   `unknown`, and the launcher counts it (`GET /v1/codex-bots` `approvalChecks`; readiness warns while
   the last lookup failed).
 - **bot-web:** the command card of a Codex Bot asks first. Anything but `sandboxed` shows the

@@ -2638,6 +2638,14 @@ against T3 main daily (`t3-bump --main`, pin untouched) and tries the newest nig
   at `start`; superseded version directories are not deleted automatically.
 - **Secrets in logs**: T3 prints an admin startup token and pairing URL to
   `~/opne-bots-dev/logs/server.log` (`t3.log` before 0.2.0; the next start renames it). Treat logs as secret.
+- **A Codex Bot can, very rarely, show a picture that is kept from it** (server v0.1.18; the owner keeps
+  `view_image` on, so Codex Bots can look at pictures). A chat the server continues by itself loses the Bot's
+  read denies. OpenBots keeps that setting off and writes it back off at once, and refuses every command and
+  file change in such a chat, but `view_image` asks nobody. It takes both: the person turned the server's
+  "continue" setting on themselves, and Codex crashed within about 0.1 s of that. Pictures only, no text
+  files. It closes when the server keeps the permission profile in a chat it continues:
+  read how it resumes one after each server bump (`verify:codex-bots-offline` `p3-restart` checks Codex's
+  half only).
 - **AL2 compat** depends on the bookworm glibc copy and PyPI patchelf; other hosts skip it.
 - **Claude internals in the MCP policy** (§11a): `allowedMcpServers`/`deniedMcpServers` in user
   settings, the `.mcp.json` ancestor walk, the settings schema and the transcript attachment
@@ -2822,3 +2830,9 @@ until the user agrees.
    `codex_error_info: "model_not_found"` for a codex-bots run T3 still has running) and stops the
    run with a reason the adapter reads back as the failed run with T3's error item
    (`t3-adapter/src/codexTurnFailure.ts`). With the fix both go, and codex-honesty-e2e M stays green.
+   **The server starts a failed Claude turn again without end** (v0.1.18). Claude Code that refuses to start
+   writes its reason as an ordinary `result` before the turn is attached. `ClaudeAdapter.ts` skips only
+   "No conversation found" there and offers any other result as a wake, so `ProviderContinuationService`
+   starts a turn that fails the same way. Draft: "A `result` from a query that has had no turn, with
+   `is_error` and `num_turns` 0, is a failed start and no wake." Meanwhile the launcher stops the chat after
+   three such turns (`control/startLoops.mjs`). With the fix that goes, and claude-stale-session-e2e stays green.
