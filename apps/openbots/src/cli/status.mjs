@@ -207,7 +207,7 @@ export function serverKeepsExiting(cli, state) {
   const exit = last?.signal ? `; last stopped by ${last.signal}` : Number.isInteger(last?.code) ? `; last exit code ${last.code}` : "";
   // Who holds the port right now (Linux: its socket's owner); where that can't be seen the server log's listen error says it.
   const listener = t3Listener(cli);
-  const held = listener.supported && listener.listening !== null ? listener.listening && !listener.ok : new RegExp(`EADDRINUSE[^\\n]*:${cli.t3Port}\\b`).test(readFrom(currentServerLog(cli), fileSize(currentServerLog(cli)) - 64 * 1024));
+  const held = listener.supported && listener.listening !== null ? listener.listening && !listener.ok : new RegExp(`EADDRINUSE[^\\n]*:${cli.t3Port}\\b`).test(readFrom(currentServerLog(cli), Math.max(0, fileSize(currentServerLog(cli)) - 64 * 1024)));
   const why = held
     ? `: its port ${cli.t3Port} is held by ${portHolder(cli.t3Port) ?? "another program"}. Stop that program, or move this install: \`openbots restart --port N\``
     : ". `openbots logs` shows why; `openbots stop` stops it";

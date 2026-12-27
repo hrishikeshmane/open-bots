@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { FAKE_EXECUTOR_LOCK, holdFakeExecutor } from "../src/control/executor.mjs";
 import { PACKAGED } from "../src/kit.mjs";
+import { lsofText } from "./macTables.mjs";
 import { scratchDir } from "./scratch.mjs";
 import { until as waitUntil } from "./until.mjs";
 import { freePort } from "./freePorts.mjs";
@@ -458,6 +459,51 @@ describe("pair, status and token never hand a secret to a listener that isn't th
       assert.match(verbose.stdout, new RegExp(`running: OpenBots \\S+ at http://127\\.0\\.0\\.1:\\d+, server fake at http://127\\.0\\.0\\.1:${machine.ports.t3}, environment env-ours\\n`));
       assert.match(verbose.stdout, /ports: server :\d+, web app :\d+, launcher API :\d+/);
       assert.match(verbose.stdout, /supervisor pid \d+, server pid 1, restarts 2/);
+    } finally {
+      machine.done();
+    }
+  });
+
+  it("on a Mac where only this account's programs can be seen, a port nobody was seen on gets no link", { skip: process.platform === "win32" }, async () => {
+    const machine = await install(["t3", "control"], { control: "prove" });
+    const web = await freePort();
+    machine.record({ t3: machine.ports.t3, web, control: machine.ports.control });
+    const table = path.join(path.dirname(machine.state), "lsof");
+    const env = { ...machine.env, NODE_OPTIONS: `--import ${new URL("./emptyNetstat.mjs", import.meta.url).pathname}?lsof=${table}` };
+    const pid = Number(fs.readFileSync(path.join(machine.runDir, "supervisor.pid"), "utf8"));
+    const seen = (...ports) => fs.writeFileSync(table, ports.length === 0 ? "" : lsofText([pid, process.getuid(), ports.map((port) => ["IPv4", `127.0.0.1:${port}`, "LISTEN"])]));
+    const pair = async () => {
+      const result = await cliAsync(["pair"], env);
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.doesNotMatch(result.stdout, /pairing code|open: /);
+      return result.stderr;
+    };
+    const unseen = (port, whose) => new RegExp(`no program of this account listens on 127\\.0\\.0\\.1:${port}, and another account's can't be seen here: not this install's ${whose}`);
+    try {
+      seen();
+      assert.match(await pair(), unseen(machine.ports.t3, "server"));
+      seen(machine.ports.t3);
+      assert.match(await pair(), unseen(machine.ports.control, "launcher API"));
+      seen(machine.ports.t3, machine.ports.control);
+      assert.match(await pair(), unseen(web, "web app"));
+      assert.ok(!JSON.stringify(machine.requests()).includes(TOKEN));
+    } finally {
+      machine.done();
+    }
+  });
+
+  it("status takes the server's own listen error for a port whose holder can't be seen", { skip: process.platform === "win32" }, async () => {
+    const machine = await install(["control"]);
+    const port = await freePort();
+    const table = path.join(path.dirname(machine.state), "lsof");
+    fs.writeFileSync(table, "");
+    try {
+      machine.record({ t3: port, web: await freePort(), control: machine.ports.control });
+      fs.writeFileSync(path.join(machine.runDir, "state.json"), JSON.stringify({ restarts: 3, lastExit: { code: 1 } }));
+      fs.mkdirSync(path.join(machine.state, "logs"), { recursive: true });
+      fs.writeFileSync(path.join(machine.state, "logs", "server.log"), `Error: listen EADDRINUSE: address already in use 127.0.0.1:${port}\n`);
+      const status = await cliAsync(["status"], { ...machine.env, NODE_OPTIONS: `--import ${new URL("./emptyNetstat.mjs", import.meta.url).pathname}?lsof=${table}` });
+      assert.match(status.stdout, new RegExp(`its port ${port} is held by another program`));
     } finally {
       machine.done();
     }
