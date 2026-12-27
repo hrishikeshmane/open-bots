@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
 import { T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_BROWSER_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "../src/control/botsPolicy.mjs";
 import { managedRules } from "../src/control/botsRules.mjs";
 import { buildBotsSettings } from "../src/control/botsSettingsMerge.mjs";
-import { T3_CODEX_APPROVED_TOOLS, T3_CODEX_DISABLED_TOOLS, T3_CODEX_ENABLED_TOOLS } from "../src/control/codexBotsConfig.mjs";
+import { T3_CODEX_APPROVED_TOOLS, T3_CODEX_DIRECT_SERVER, T3_CODEX_DISABLED_TOOLS, T3_CODEX_ENABLED_TOOLS } from "../src/control/codexBotsConfig.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { GROUPS } from "../src/control/t3Guard/index.mjs";
 import { REPO_ROOT, resolveLayout } from "../src/paths.mjs";
@@ -128,6 +129,14 @@ describe("T3's own MCP tools for Bots (RC-07: denied by default)", () => {
     assert.deepEqual(without.hooks.PreToolUse, [theirs]);
     assert.equal(buildBotsSettings({ hooks: { PreToolUse: [stale] } }, null, managedRules(testPaths())).hooks, undefined);
     assert.ok(!(settings.permissions.allow ?? []).some((rule) => rule.startsWith(PREFIX)));
+  });
+
+  it("drift: T3 registers its tools for Codex under two server names, both closed in the Codex config", () => {
+    const adapters = path.join(REPO_ROOT, "vendor", "t3code", "apps", "server", "src", "orchestration-v2", "Adapters");
+    const source = ["CodexAdapter.ts", "CodexAdapterV2.ts"].map((name) => path.join(adapters, name)).filter((file) => fs.existsSync(file)).map((file) => fs.readFileSync(file, "utf8")).join("\n");
+    const names = [...source.matchAll(/^const CODEX_T3_(?:DIRECT_)?MCP_SERVER = "([^"]+)";$/gm)].map((match) => match[1]);
+    assert.deepEqual(names, ["t3-code", T3_CODEX_DIRECT_SERVER]);
+    assert.equal([...source.matchAll(/\[`mcp_servers\.\$\{CODEX_T3_\w+\}`\]: \{/g)].length, 2, "T3 attaches exactly those two");
   });
 
   it("offers Codex Bots no T3 tool: the guarded ones are off, and so is the environment read (it can name a linked machine)", () => {

@@ -105,7 +105,8 @@ a call that would leave the Bot (another project, another Bot's task, a host pat
 Otherwise they are denied with the rest. `request_secret` stays denied (`secrets.mjs` opens nothing): every secret lives in
 Executor. Codex Bots are offered none of T3's tools (`T3_CODEX_ENABLED_TOOLS` is empty): Codex has no
 hook, and its config can approve, ask about or withhold a tool but not refuse one argument, so
-`t3_environment_read` could be pointed at a linked machine. **Bots get none
+`t3_environment_read` could be pointed at a linked machine. T3 attaches its server to
+Codex a second time as `t3-code-direct`, for `delegate_task` and `t3_thread_wait`: that one is off too. **Bots get none
 of T3's browser tools:** every `preview_*`/`t3_preview_*` tool is denied (`T3_BROWSER_TOOLS`) and the launcher sets
 T3's `enableAgentBrowserAccess: false`, because an agent tab opens in the user's persistent T3
 browser profile (their sign-ins) and reaches every loopback port (FOUNDATION.md §11e;
