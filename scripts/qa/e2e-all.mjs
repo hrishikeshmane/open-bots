@@ -27,7 +27,8 @@
 // DIR/results.md the table: pass (exit 0), fail (its FAIL lines), skip (exit 2: something the
 // script needs is missing on this host), timeout, or quarantined (it failed only on checks
 // e2eQuarantine.mjs names, each with its cause and fix: reported, not failing the run). What a script
-// leaves in its own temp dir once it exited and its stack was stopped is a LEFT line naming the script
+// leaves in its own temp dir once it exited and its stack was stopped, and a process that still names
+// that dir 10 s later, is a LEFT line naming the script and the process
 // (every script removes its scratch with removeState.mjs): it fails the run, never the script's row. A script that leaves its private stack up is
 // followed by `openbots stop` on the state dirs its own log names; a lane whose ports are still
 // busy after that (or are held by something this run did not start) is retired, never freed by
@@ -46,7 +47,7 @@ import { seedSandboxTools } from "../lib/privateStack.mjs";
 
 import { QUARANTINE, applyQuarantine, quarantineProblems } from "./e2eQuarantine.mjs";
 import { skipSaid, suiteEnd } from "./e2eEnd.mjs";
-import { scratchLeftOf, suiteLeftLine } from "./removeState.mjs";
+import { holdersStaying, scratchLeftOf, suiteLeftLine } from "./removeState.mjs";
 import { stopTree } from "../lib/ownProcesses.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -354,7 +355,7 @@ async function runOne(script, lane) {
   if ((await busyPorts(lane)).length > 0) ({ dirs: stopped, notStopped } = await stopStacksOf(logFile, env, lane, scriptTmp));
   const left = await settled(lane);
   const text = fs.readFileSync(logFile, "utf8");
-  const scratchLeft = scratchLeftOf(scriptTmp, text);
+  const scratchLeft = scratchLeftOf(scriptTmp, text, await holdersStaying(scriptTmp));
   // A stack that would not stop still has its files open.
   for (const line of notStopped) process.stdout.write(`${script}: its OpenBots did not stop: ${line}\n`);
   if (left.length === 0 && notStopped.length === 0) {

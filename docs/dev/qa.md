@@ -1332,7 +1332,9 @@ that starts the launcher, Claude Code or Codex without one (it names the few tha
 such as the real-turn scripts, with why).
 Every script removes the scratch it made with `removeState` (`scripts/qa/removeState.mjs`), so its
 `TMPDIR` is empty once it exits and its stack is stopped: anything still in it is a leftover, and so
-is a `state left:` line of its own (a folder elsewhere it could not remove). Node's compile cache
+is a `state left:` line of its own (a folder elsewhere it could not remove). So is a process that
+still names that folder in its command line, environment or working folder 10 s after that, even when
+all its files are gone (Linux; elsewhere by its command line only). Node's compile cache
 (`node-compile-cache/`, which npm turns on under the temp folder) is not a script's scratch and is
 not counted. Each is printed as a
 `LEFT` line naming the script, what is there and any process that names the folder, listed under
