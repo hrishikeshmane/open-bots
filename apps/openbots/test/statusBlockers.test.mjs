@@ -104,7 +104,7 @@ describe("status blockers", () => {
     fs.rmSync(cache);
   });
 
-  it("says the sign-in ended when the server's probe, newer than the login file, refused it; a sign-in since then counts", () => {
+  it("says not signed in when the server's probe, newer than the login file, says so, and not that a sign-in ended: the file may hold no Claude sign-in; a sign-in since then counts", () => {
     fs.mkdirSync(paths.claudeBotsDir, { recursive: true });
     const login = path.join(paths.claudeBotsDir, ".credentials.json");
     fs.writeFileSync(login, "{}");
@@ -117,7 +117,7 @@ describe("status blockers", () => {
     const written = fs.statSync(login).mtime.getTime() / 1000;
     try {
       probe("unauthenticated", written + 60);
-      assert.deepEqual(blockers(), [{ id: "sign-in", text: "the Bots' Claude sign-in has ended (Claude no longer accepts it): `openbots open`, and its first screen signs you in again" }]);
+      assert.deepEqual(blockers(), [{ id: "sign-in", text: "the Bots aren't signed in to Claude: `openbots open`, and its first screen signs you in" }]);
       // Signed in again after that probe: the file is newer, so the old answer no longer counts.
       probe("unauthenticated", written - 60);
       assert.deepEqual(blockers(), []);
