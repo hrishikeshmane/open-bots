@@ -41,6 +41,7 @@ export function loadScriptClient() {
     withT3Script: checked("withT3Script", client.withT3Script),
     withRoutinesSession: checked("withRoutinesSession", client.withRoutinesSession),
     watchShell: checked("watchShell", client.watchShell),
+    watchSignIns: checked("watchSignIns", client.watchSignIns),
   }));
   return script;
 }

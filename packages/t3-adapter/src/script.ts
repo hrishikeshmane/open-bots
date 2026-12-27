@@ -33,6 +33,7 @@ import { runDraftTurn, type DraftTurnInput, type DraftTurnResult } from "./draft
 import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
 import { userMessagesIn } from "./olderMessages.ts";
 import { gatedRespond } from "./approvalGate.ts";
+import { toSignInEvent, type SignInEvent, type SignInRecord } from "./signIns.ts";
 import { modelRefOf } from "./modelSelection.ts";
 import type { CodexApprovalCheck } from "./codexBots.ts";
 import { pendingApprovalTarget } from "./policy.ts";
@@ -581,6 +582,13 @@ function makeClient(options: ScriptOptions) {
           }
           return found as ReadonlyMap<string, UserMessageOrigin>;
         }),
+      /** Everyone signed in and every open pairing code, then each change (`access:read`), until the socket closes. */
+      signIns: rpc.subscribeAuthAccess({}).pipe(Stream.map(toSignInEvent), Stream.filter((event) => event !== null), Stream.mapError(scriptError)),
+      /** Ends a sign-in or voids a pairing code (`access:write`); false when it was gone already, or the code was used. */
+      endSignIn: (kind: SignInRecord["kind"], id: string) =>
+        (kind === "session" ? http("POST", "/api/auth/clients/revoke", { sessionId: id }) : http("POST", "/api/auth/pairing-links/revoke", { id })).pipe(
+          Effect.map((answer) => (answer as { readonly revoked?: unknown } | null)?.revoked === true),
+        ),
       /** The live shell: a snapshot, then every project and thread change (plain views), until the socket closes. */
       shell: rpc["orchestration.subscribeShell"]({}).pipe(Stream.map(toShellItemView), Stream.mapError(scriptError)),
       /**
@@ -839,6 +847,30 @@ export function watchShell(
         declineWithFeedback: (threadId, requestId, feedback) => run(client.declineWithFeedback(threadId, requestId, feedback)).then(() => undefined),
       });
       return client.shell.pipe(Stream.runForEach((item) => Effect.sync(() => handlers.onItem(item))));
+    }),
+    Effect.scoped,
+  );
+  return Effect.runPromise(program, handlers.signal ? { signal: handlers.signal } : undefined).catch((error: unknown) => {
+    if (handlers.signal?.aborted) return;
+    throw scriptError(error);
+  });
+}
+
+/**
+ * One long-lived session that follows who is signed in and which pairing codes are open. Resolves
+ * and rejects as `watchShell` does. Needs `access:read`, and `access:write` for `end`.
+ */
+export function watchSignIns(
+  options: ScriptOptions,
+  handlers: { readonly onEvent: (event: SignInEvent) => void; readonly onOpen?: (end: (kind: SignInRecord["kind"], id: string) => Promise<boolean>) => void; readonly signal?: AbortSignal },
+): Promise<void> {
+  const refusal = reservedServerReason(options.url);
+  if (refusal !== null) return Promise.reject(new T3ScriptError({ message: refusal }));
+  if (handlers.signal?.aborted) return Promise.resolve();
+  const program = makeClient(options).pipe(
+    Effect.flatMap((client) => {
+      handlers.onOpen?.((kind, id) => Effect.runPromise(client.endSignIn(kind, id)));
+      return client.signIns.pipe(Stream.runForEach((event) => Effect.sync(() => handlers.onEvent(event))));
     }),
     Effect.scoped,
   );

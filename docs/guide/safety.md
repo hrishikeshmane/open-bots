@@ -266,6 +266,12 @@ what it is and the address it signed in from) does the same for that one, and so
 **Disconnect this browser** ends that browser's own key. Restarting OpenBots doesn't bring a key
 back.
 
+Only browsers and phones belong in that list. The chat server would also take another machine's
+server, or an outside program, that has a pairing code: OpenBots signs those out as soon as they sign
+in, with any device they paired, and before each start (`openbots logs` says which). That is a
+safeguard, not a wall: someone with a code can use it as a browser does, so give a link or code only to
+your own devices.
+
 Before this, every browser on the computer shared one key. The first start of a version with
 per-browser keys replaces it: each browser that held the old one swaps it for its own the next time
 it opens, for two weeks, and shows your Bots on that visit with no reload. **Sign out others** ends

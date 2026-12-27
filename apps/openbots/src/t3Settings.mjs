@@ -273,9 +273,9 @@ export function launcherT3Settings(settings, { dev = null, models = null, builtI
   next.promptSuggestionsEnabled = false;
   // T3's guest sharing (a beta since .3841): off, always (security review of the bump): guest links
   // let someone outside watch and steer a chat. Links to other machines had a switch here too; from
-  // v0.1.16 the server has none, so nothing here can keep them off (docs/dev/provider-instances.md).
+  // v0.1.16 the server has none, so whatever signs in that way is signed out again (signIns.mjs).
   // A Bot can't use a link either way (t3Guard/api.mjs).
-  for (const key of PINNED_OFF_SETTINGS) next[key] = false;
+  for (const key of [...PINNED_OFF_SETTINGS, WORKFLOWS_SETTING]) next[key] = false;
   return next;
 }
 
@@ -290,10 +290,13 @@ export const PINNED_OFF_SETTINGS = Object.freeze(["guestSharingEnabled"]);
  * On is the server's default, and the server leaves a default out of the file: missing counts as on.
  */
 const CONTINUE_SETTING = "continueThreadsAfterServerUpdate";
+/** The server's own workflows (a beta, off by default): off too, without a word. A run of one starts agents by itself, no OpenBots screen shows it, and putting back a copy of the chats doesn't close it. */
+const WORKFLOWS_SETTING = "workflowsEnabled";
 
 // What each one is called, and whether that name is plural (so the sentences agree in number).
 const PINNED_LABELS = Object.freeze({
   guestSharingEnabled: { label: "guest sharing", plural: false, risk: "someone outside could watch your chats" },
+  [WORKFLOWS_SETTING]: { label: "the server's workflows", plural: true, risk: "one could start agents by itself" },
   [CONTINUE_SETTING]: { label: "continuing cut-off chats", plural: false, risk: "a Codex Bot could read files it is denied" },
 });
 
@@ -312,7 +315,7 @@ export function pinnedSettingsStatus(settings) {
 /** The supervisor's log line after `pinSettingsOff` turned `keys` off: names exactly those. */
 export function pinnedOffLogLine(keys) {
   const named = keys.map((key) => `${PINNED_LABELS[key]?.label ?? key} (${key})`).join(" and ");
-  return `turned ${named} off again in the server's settings; OpenBots keeps ${keys.length > 1 ? "both" : pinnedNumber(keys).it} off`;
+  return `turned ${named} off again in the server's settings; OpenBots keeps ${keys.length === 2 ? "both" : pinnedNumber(keys).it} off`;
 }
 
 /**
@@ -325,6 +328,7 @@ export function pinSettingsOff(file) {
   const settings = readT3Settings(file);
   const { on } = pinnedSettingsStatus(settings);
   const continues = isRecord(settings) && (settings[CONTINUE_SETTING] !== false || continueOffInProjects(settings.projectSettingsOverrides) !== settings.projectSettingsOverrides);
+  if (isRecord(settings) && settings[WORKFLOWS_SETTING] === true) on.push(WORKFLOWS_SETTING);
   if (on.length === 0 && !continues) return [];
   const next = { ...settings };
   for (const key of on) next[key] = false;

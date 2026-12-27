@@ -108,12 +108,32 @@ hook, and its config can approve, ask about or withhold a tool but not refuse on
 `t3_environment_read` could be pointed at a linked machine. T3 attaches its server to
 Codex a second time as `t3-code-direct`, for `delegate_task` and `t3_thread_wait`: that one is off too.
 
-**Links to other machines can't be switched off** (from server v0.1.16; before it the launcher kept
-`linkedEnvironmentsEnabled` false). A machine links itself with an ordinary pairing code; the link
-lasts 30 days from its last use and shows in the devices list, where it can be removed. Read-only
-reads every chat; Supervised also starts chats of its own; full access can also write in the
-person's. The remote-access gate doesn't forward the route (`gate.mjs`). The server's one switch is
-an administrator's policy file outside the person's home, which OpenBots never writes.
+**Links to other machines, and outside agents, are signed out** (`src/signIns.mjs`). From server
+v0.1.16 nothing in the server's settings turns links off (its one switch is an administrator's policy
+file outside the person's home, which OpenBots never writes), and any version takes an outside agent
+with an ordinary pairing code. Left alone, read-only reads every chat, Supervised also starts chats,
+and full access also writes in the person's; a full-access link can pair more devices too. So:
+
+- **Codes hold less.** Every code OpenBots hands out leaves out `source-control:write`
+  (`remote/deviceSessions.mjs` `BROWSER_SERVER_SCOPES`; a phone's holds two scopes). The server wants
+  that scope for full access, so it refuses such a link or agent and leaves the code unused. A code a
+  browser paired before this makes on the server directly can still hold it.
+- **The rest is ended.** Before each server start, in the server's database; while it runs, as each
+  sign-in appears on the server's live list (about 30 ms). A session a link's code made can make codes
+  under any label, and the server doesn't keep who made one, so whatever was made while such a session
+  was signed in goes too, a browser paired in those moments included. The log says each one
+  (`sign-ins: …`). The watch has a session of its own (`openbots-sign-ins`, `access:read` and
+  `access:write`), so the other workers' can't end sign-ins.
+- **It is not a guarantee.** A sign-in is known by the subject the server gives it (`mcp-client`), which
+  follows from the route the code was spent on. A program with a pairing code can spend it as a browser
+  does, and is one from then on: a pairing code is the key. What a link did in the moment before it was
+  ended stays done. The remote-access gate forwards none of these routes (`gate.mjs`), so a link needs
+  this computer or a forwarded port.
+- **A Bot is never touched.** Its server tools use a credential the server keeps in memory
+  (`McpSessionRegistry.ts`), which is no session and is in neither list. The launcher's own sessions
+  have subjects only the server's command line sets.
+
+`node scripts/qa/sign-ins-e2e.ts` shows all of it on a real server.
 
 **Bots get none of T3's browser tools:** every `preview_*`/`t3_preview_*` tool is denied (`T3_BROWSER_TOOLS`) and the launcher sets
 T3's `enableAgentBrowserAccess: false`, because an agent tab opens in the user's persistent T3

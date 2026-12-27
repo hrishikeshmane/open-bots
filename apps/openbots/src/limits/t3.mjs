@@ -241,13 +241,14 @@ export function cachedSession({ mint, revoke = null, revokeNow = null, file = nu
  * launcher's thread; revoked on the thread only at `close()`, as the launcher stops. `revoker`
  * (sessionRevoker.mjs): revokes what is dropped until it is revoked. With one, a session an earlier
  * launcher left in the file (it was killed) is dropped and not used: its server ended too.
+ * `issue` (`{ label, scopes }`): another session than the workers' (signIns.mjs SIGN_IN_WATCH_SESSION).
  */
-export function launcherSession(t3, { revoker = null, mayRevokeNow = () => true, ...options } = {}) {
+export function launcherSession(t3, { revoker = null, mayRevokeNow = () => true, issue = {}, ...options } = {}) {
   const revokeNow = revokeWithT3Cli(t3);
-  if (revoker === null) return cachedSession({ ...options, mint: mintWithT3CliAsync(t3), revoke: revokeWithT3CliAsync(t3), revokeNow });
+  if (revoker === null) return cachedSession({ ...options, mint: mintWithT3CliAsync(t3, issue), revoke: revokeWithT3CliAsync(t3), revokeNow });
   const session = cachedSession({
     ...options,
-    mint: mintWithT3CliAsync(t3),
+    mint: mintWithT3CliAsync(t3, issue),
     revoke: (id) => void revoker.add(id),
     revokeNow: (id) => {
       revoker.leave(id);

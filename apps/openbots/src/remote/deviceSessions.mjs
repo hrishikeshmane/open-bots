@@ -24,6 +24,29 @@ import { browserSessionLabel } from "../control/browsers.mjs";
 import { deviceSessionLabel } from "../control/devices.mjs";
 
 export const DEVICE_PAIRING_TTL = "2m";
+/**
+ * What a paired browser may do on the server: the server's own standard scopes for one, without
+ * `source-control:write`. No OpenBots screen commits, pushes or answers a pull request, and a code
+ * without it can't be spent on a full-access link or outside agent (the server asks for that scope
+ * first, and leaves the code unused). packages/t3-adapter/src/signIns.test.ts compares it with the server's list.
+ */
+export const BROWSER_SERVER_SCOPES = Object.freeze([
+  "orchestration:read",
+  "orchestration:operate",
+  "settings:write",
+  "providers:manage",
+  "environment:maintain",
+  "preview:operate",
+  "diagnostics:read",
+  "terminal:read",
+  "terminal:operate",
+  "filesystem:read",
+  "filesystem:write",
+  "relay:read",
+  "access:read",
+  "access:write",
+  "relay:write",
+]);
 export const DEVICE_SERVER_SCOPES = Object.freeze(["orchestration:read", "orchestration:operate"]);
 
 /**
@@ -67,10 +90,10 @@ export const devicePairingArgs = (deviceId) => ["auth", "pairing", "create", "--
 /**
  * An approved browser's pairing on this computer (control/pairingRequests.mjs): what `openbots pair`
  * mints (label `bot-web:<browser id>`, control/browsers.mjs browserSessionLabel, so Settings joins the
- * session to the browser's launcher token; the server's own scopes for a paired browser), for 2
- * minutes, since the browser exchanges it at once.
+ * session to the browser's launcher token; BROWSER_SERVER_SCOPES), for 2 minutes, since the
+ * browser exchanges it at once.
  */
-export const browserPairingArgs = (browserId = null) => ["auth", "pairing", "create", "--json", "--ttl", DEVICE_PAIRING_TTL, "--label", browserId === null ? "bot-web" : browserSessionLabel(browserId)];
+export const browserPairingArgs = (browserId = null, ttl = DEVICE_PAIRING_TTL) => ["auth", "pairing", "create", "--json", "--ttl", ttl, "--label", browserId === null ? "bot-web" : browserSessionLabel(browserId), ...BROWSER_SERVER_SCOPES.flatMap((scope) => ["--scope", scope])];
 
 /** The device's sessions in a `auth session list --json` answer: `[{ sessionId, issuedAt }]`, not revoked. */
 export function deviceSessionsIn(listJson, deviceId) {

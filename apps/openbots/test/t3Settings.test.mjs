@@ -56,7 +56,7 @@ describe("the T3 settings the launcher writes", () => {
     assert.equal(user.providerInstances.codex.enabled, true);
     // A missing or odd file starts from nothing but the launcher's keys.
     for (const empty of [undefined, null, [], "x"]) {
-      assert.deepEqual(launcherT3Settings(empty, { builtInHomes: homes }), { providerInstances: offBuiltIns, autoResumeLimitedThreads: true, continueThreadsAfterServerUpdate: false, textGenerationModelSelection: { ...BOTS_TEXT_GENERATION }, enableAgentBrowserAccess: false, enableProviderUpdateChecks: false, promptSuggestionsEnabled: false, guestSharingEnabled: false });
+      assert.deepEqual(launcherT3Settings(empty, { builtInHomes: homes }), { providerInstances: offBuiltIns, autoResumeLimitedThreads: true, continueThreadsAfterServerUpdate: false, textGenerationModelSelection: { ...BOTS_TEXT_GENERATION }, enableAgentBrowserAccess: false, enableProviderUpdateChecks: false, promptSuggestionsEnabled: false, guestSharingEnabled: false, workflowsEnabled: false });
     }
   });
 
@@ -637,6 +637,27 @@ describe("guest sharing stays off (security review of the .3841 bump)", () => {
       assert.doesNotThrow(() => watchSettings({ file: undefined, onChange: refuse, note: refuse }).close());
     } finally {
       open.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the server's own workflows are off at every start, and written back off, logged but never told as guest sharing", () => {
+    for (const dev of [null, { withClaude: false, fakeAgent }]) assert.equal(launcherT3Settings({ workflowsEnabled: true }, { dev, builtInHomes: homes }).workflowsEnabled, false);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-pin-workflows-"));
+    try {
+      const file = path.join(dir, "settings.json");
+      const lines = [];
+      const tick = () => pinSettingsTick({ file, controlDir: dir, note: (line) => lines.push(line) });
+      fs.writeFileSync(file, JSON.stringify({ workflowsEnabled: true, continueThreadsAfterServerUpdate: false, theme: "dark" }));
+      tick();
+      assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { workflowsEnabled: false, continueThreadsAfterServerUpdate: false, theme: "dark" });
+      assert.match(lines[0], /^turned the server's workflows \(workflowsEnabled\) off again .* keeps them off$/);
+      assert.equal(pinnedOffHistory(dir).lastTurnedOffAt, null);
+      // Off is the server's default, which it leaves out of the file: nothing to write.
+      fs.writeFileSync(file, JSON.stringify({ continueThreadsAfterServerUpdate: false }));
+      tick();
+      assert.equal(lines.length, 1);
+    } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
