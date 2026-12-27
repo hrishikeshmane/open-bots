@@ -52,11 +52,13 @@ import * as path from "node:path";
 
 import { listBots } from "../control/bots.mjs";
 import { closerOf } from "../control/closers.mjs";
+import { seatOf } from "../control/roomSeats.mjs";
 import { listRoomSlugs } from "../control/roomStore.mjs";
 import { loadHandoffsKit, readLedger } from "../control/handoffs.mjs";
 import { readManaged, writeManaged } from "../control/fsguard.mjs";
 import { readClock } from "../limits/clock.mjs";
 import { importKit } from "../kit.mjs";
+import { canonicalPath } from "../paths.mjs";
 import { heldChannelMessages } from "../channels/held.mjs";
 import { LOG_FILE } from "./config.mjs";
 
@@ -305,14 +307,15 @@ export function createPushPipeline({
 
   /**
    * Room seats' chats (rooms phase 1, R6): `[{ threadId, slug, room }]`, read straight from each room's
-   * files (names and ids only). A room that doesn't read gives nothing: its cards just don't push.
+   * files (names and ids only), or from `only` one room's. A room that doesn't read gives nothing: its
+   * cards just don't push.
    */
-  function roomSeats() {
+  function roomSeats(only = null) {
     const seats = [];
     if (typeof paths.roomsStateDir !== "string") return seats;
     let slugs = [];
     try {
-      slugs = listRoomSlugs(paths);
+      slugs = only === null ? listRoomSlugs(paths) : [only];
     } catch {
       return seats;
     }
@@ -330,6 +333,12 @@ export function createPushPipeline({
     }
     return seats;
   }
+
+  /** A seat's card needs the owner like any other: "Writer (Launch crew) needs you", opening the seat's chat (bot-web sends it to its room). */
+  const addSeats = (to, seats) => {
+    const names = new Map([...to.values()].filter((entry) => entry.home).map((entry) => [entry.slug, entry.name]));
+    for (const seat of seats) to.set(seat.threadId, { slug: seat.slug, name: `${names.get(seat.slug) ?? seat.slug} (${seat.room})`, home: false });
+  };
 
   /** Re-joins the Bot listing with the shell: which thread is whose home, and the Bots' names. */
   function refreshBots() {
@@ -352,10 +361,31 @@ export function createPushPipeline({
         if (thread.projectId === record.project.id && thread.id !== record.homeThread.id) next.set(thread.id, { slug: record.slug, name, home: false });
       }
     }
-    // A room seat's card needs the owner like any other: "Writer (Launch crew) needs you", opening the seat's chat (bot-web sends it to its room).
-    const names = new Map([...next.values()].map((entry) => [entry.slug, entry.name]));
-    for (const seat of roomSeats()) next.set(seat.threadId, { slug: seat.slug, name: `${names.get(seat.slug) ?? seat.slug} (${seat.room})`, home: false });
+    addSeats(next, roomSeats());
+    const before = homes;
     homes = next;
+    // A card that already waits in a chat known only now is told now (once: the push log and the queue have its key).
+    for (const threadId of next.keys()) {
+      const thread = before.has(threadId) ? undefined : threads.get(threadId);
+      if (thread?.pendingRuntimeRequest) consider(null, thread);
+    }
+  }
+
+  /**
+   * Looks again whose `thread` is, once it has something to tell and nobody is known to have it. One look
+   * at its first sight is no answer: the server has a chat before the launcher has written whose it is (a
+   * room makes a member's new chat, then names it in its file: roomHost.mjs; a new Bot's chat is pinned
+   * after it is made). Its folder says where to look, so a chat of nobody's reads nothing, and a room
+   * member's reads that room alone.
+   */
+  function lookAgain(prev, thread) {
+    if (!thread.pendingRuntimeRequest && detectPushCandidates(prev, thread, { now: now(), since: pushOnSince }).length === 0) return;
+    const folder = projects.get(thread.projectId)?.workspaceRoot;
+    if (typeof folder !== "string") return;
+    const seat = seatOf(paths, folder);
+    // This chat alone: another one its room names now is told what waits in it by the next full look.
+    if (seat !== null) addSeats(homes, roomSeats(seat.room).filter(({ threadId }) => threadId === thread.id));
+    else if (canonicalPath(path.dirname(folder)) === canonicalPath(paths.projectsDir)) refreshBots();
   }
 
   /** Queues a candidate for the next batch when push, a toggle that may want it, and the Bot allow it. */
@@ -776,7 +806,10 @@ export function createPushPipeline({
           const since = owner === undefined ? undefined : handBacks.get(owner);
           if (since !== undefined && Date.parse(item.thread.latestUserMessageAt ?? "") > since) handBacks.delete(owner);
           // A new home thread (a Bot just made) is found once its project is a Bot's.
-          if (!homes.has(item.thread.id) && prev === null) refreshBots();
+          if (!homes.has(item.thread.id)) {
+            if (prev === null) refreshBots();
+            else lookAgain(prev, item.thread);
+          }
           consider(prev, item.thread);
           return;
         }

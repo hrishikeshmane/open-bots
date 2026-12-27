@@ -37,12 +37,14 @@ describe("setup again while a Bot replies", () => {
     fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
     fs.writeFileSync(settingsFile, JSON.stringify({ providerInstances: { "claude-bots": { ...kit.botsProviderInstanceConfig(paths.claudeBotsDir, environment, true), ...over } } }));
   };
-  const setup = async () => {
+  let answered;
+  const setup = async (server = {}) => {
     const changes = [];
     const t3 = {
       upsertProviderInstance: (id, value) => (calls.push({ upsert: id, names: (value.environment ?? []).map((entry) => entry.name).toSorted() }), Promise.resolve()),
       refreshProvider: (id) => (calls.push({ refresh: id }), Promise.resolve()),
       providers: Promise.resolve([]),
+      ...server,
     };
     const result = await setUpBots(
       {
@@ -57,6 +59,7 @@ describe("setup again while a Bot replies", () => {
       { changes, waitMs: 0 },
     );
     assert.equal(result.problem, null, "setup's step went through");
+    answered = result.signedIn;
     return changes;
   };
   const upserts = () => calls.filter((call) => call.upsert);
@@ -95,6 +98,31 @@ describe("setup again while a Bot replies", () => {
       assert.deepEqual(await setup(), ["Bots' instance"]);
       assert.deepEqual(upserts(), [{ upsert: "claude-bots", names: ["AWS_REGION", "PATH"] }]);
     }
+  });
+
+  it("says not signed in when the server's check says so, also when that check took all the time setup waits", async () => {
+    owner({});
+    for (const [authStatus, says] of [["unauthenticated", false], ["authenticated", true]]) {
+      fs.rmSync(settingsFile, { force: true });
+      // As the server does it: a refresh ends once its check has. The time setup waits here is 0.
+      const row = { instanceId: "claude-bots", enabled: true, authStatus: "unknown", checkedAt: "2026-01-01T00:00:00.000Z" };
+      const server = {
+        refreshProvider: async () => {
+          const checkedAt = new Date().toISOString();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          Object.assign(row, { authStatus, checkedAt });
+        },
+        get providers() {
+          return Promise.resolve([row]);
+        },
+      };
+      await setup(server);
+      assert.equal(answered, says, authStatus);
+    }
+    // A check from before it asked is an old answer: nothing is said.
+    fs.rmSync(settingsFile, { force: true });
+    await setup({ providers: Promise.resolve([{ instanceId: "claude-bots", enabled: true, authStatus: "unauthenticated", checkedAt: "2026-01-01T00:00:00.000Z" }]) });
+    assert.equal(answered, null);
   });
 
   it("takes a variable away: one the owner's settings dropped, or changed", async () => {

@@ -950,13 +950,15 @@ export async function setUpBots(ctx, paths, { changes, refresh = false, probe = 
       let status = null;
       let settled = false;
       const deadline = asked + waitMs;
-      while (Date.now() < deadline) {
+      for (;;) {
         const providers = await withT3Script(options, (t3) => t3.providers);
         status = kit.botsProviderStatus({ providers }, kit.BOTS_PROVIDER_INSTANCE_ID);
         if (probeSettled(status, providers.find((provider) => provider.instanceId === kit.BOTS_PROVIDER_INSTANCE_ID)?.checkedAt, asked)) {
           settled = true;
           break;
         }
+        // After the look: a refresh ends with its probe, which may have taken all that time.
+        if (Date.now() >= deadline) break;
         if (!probing && status.configured) {
           probing = true;
           await withT3Script(options, (t3) => t3.refreshProvider(kit.BOTS_PROVIDER_INSTANCE_ID)).catch(() => {});

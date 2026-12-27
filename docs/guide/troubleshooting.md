@@ -276,7 +276,7 @@ first: if the reply still says "Sign in again", use **Try another way** there, r
 Claude stopped accepting the sign-in (it ended, or was signed out elsewhere). Press **Sign in** on
 the card, or **Finish setting up** in the sidebar: **Connect Claude** signs you in again in the
 browser and brings you back to the chat, with no reload: press **Try again** on the card for the
-message that failed. `openbots status` says "the Bots' Claude sign-in has ended" once the server has
+message that failed. `openbots status` says "the Bots aren't signed in to Claude" once the server has
 checked it. A sign-in made in a terminal (`claude`, then `/login`) works too.
 
 **The desktop app says "OpenBots couldn't start".**
