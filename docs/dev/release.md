@@ -203,7 +203,10 @@ it runs on. Its header lists the options; a release build is
   a throwaway state dir and private ports, waits for its window to connect to the server, checks
   that setup ran from the bundled archive and that nothing downloaded it, that what the app
   installed holds `NOTICES.md` and every avatar animation, quits the app and checks OpenBots
-  still answers. `--starts N` then restarts the launcher N times in a row (a start that loses its
+  still answers. The state folder is one only this user can change, so the launcher opens its
+  private door ([control-api.md](control-api.md)): the check opens the app once more as a new one
+  and sees it ask for its pairing through that door, and the command pair over the port when
+  there is none. `--starts N` then restarts the launcher N times in a row (a start that loses its
   own supervisor fails here), and `--browser` fetches the browser a Bot's computer runs with the
   launcher the app installed: `openbots tools install` on Linux, the packaged installer itself on
   a Mac (no Bot browser there yet), each the pinned archive for that system. The app's own binary

@@ -42,7 +42,7 @@ const close = (server) =>
   new Promise((resolve) => {
     servers.delete(server);
     server.close(resolve);
-    server.closeAllConnections();
+    server.closeAllConnections?.();
   });
 afterEach(async () => {
   for (const child of [...children]) await stop(child);
@@ -295,11 +295,11 @@ describe("no door: the port, on a connection checked as it opens", { skip }, () 
     const other = await stranger();
     let came = 0;
     const planted = net.createServer((socket) => ((came += 1), socket.destroy()));
+    servers.add(planted);
     await new Promise((resolve) => planted.listen(path.join(controlDir, `door-${other.port}`), resolve));
     fs.chmodSync(path.join(controlDir, `door-${other.port}`), 0o600);
     await nothingSent(await everyone(machine, other.port), other);
     assert.equal(came, 0);
-    await new Promise((resolve) => planted.close(resolve));
   });
   it("nor one that others could open, in a folder that is right", async () => {
     const machine = install(safe);
