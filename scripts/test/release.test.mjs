@@ -98,10 +98,26 @@ describe("the release workflow", () => {
     assert.equal(grants.length, 1);
     const release = workflow.slice(workflow.indexOf("\n  release:\n"));
     assert.ok(release.includes("contents: write"));
-    assert.match(release, /if: github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/v'\)/);
+    assert.match(release, /^    if: .*&& github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/v'\) && needs\.assemble\.result == 'success' && /m);
     assert.match(release, /gh release create "\$TAG" release-assets\/\* --draft --verify-tag/);
     assert.doesNotMatch(workflow, /--draft=false"?\s*$/m, "nothing publishes the draft");
     assert.doesNotMatch(workflow, /npm publish|id-token: write/);
+  });
+
+  it("opens the shipped Mac app on macOS 27: a failure or a hang stops the draft, and no machine for it is said in the title", () => {
+    const newest = workflow.slice(workflow.indexOf("\n  mac-newest:\n"), workflow.indexOf("\n  # Dry runs only"));
+    const release = workflow.slice(workflow.indexOf("\n  release:\n"));
+    assert.match(newest, /^    needs: desktop$/m);
+    assert.match(newest, /name: desktop-mac-arm64\n/, "the very file the release attaches");
+    assert.doesNotMatch(newest, /continue-on-error/);
+    // GitHub calls a job past its own limit cancelled, as one no machine took: each step's limit must come first.
+    const [job, ...steps] = [...newest.matchAll(/^ +timeout-minutes: (\d+)$/gm)].map((match) => Number(match[1]));
+    assert.equal(steps.length, [...newest.matchAll(/^      - /gm)].length, "every step has a limit");
+    assert.ok(steps.reduce((sum, minutes) => sum + minutes, 0) < job, "and together they are under the job's");
+    assert.match(release, /needs: \[package, assemble, mac-newest\]/);
+    assert.match(release, /&& contains\(fromJSON\('\["success", "cancelled"\]'\), needs\.mac-newest\.result\)$/m);
+    assert.match(release, /if \[ "\$MAC_NEWEST" != success \]; then\n\s+title="\$title \(NOT opened on macOS 27\)"/);
+    assert.equal([...release.matchAll(/--title "\$title"/g)].length, 2, "a new draft, and one a later run mends");
   });
 
   it("never skips the private-word scan by weakening it: the tag carries the record, and the workflow checks it", () => {
