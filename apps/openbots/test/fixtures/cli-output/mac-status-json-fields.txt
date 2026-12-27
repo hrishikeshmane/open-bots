@@ -9,6 +9,7 @@ exit 1
     "left",
     "root",
     "version",
+    "runningVersion",
     "installed",
     "ports",
     "service",

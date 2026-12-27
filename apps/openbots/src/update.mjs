@@ -415,4 +415,13 @@ export function supervisorVersion(layout, pid) {
   }
 }
 
+/**
+ * What `status` and `start` say of the version that runs. After an update that wasn't restarted into,
+ * the version asked (`version`) is not the one the supervisor `pid` is: `runs` names the one that is, and `next` what to do.
+ */
+export function versionThatRuns(layout, pid, version) {
+  const runs = supervisorVersion(layout, pid) ?? version;
+  return { runs, next: runs === version ? null : `! OpenBots ${version} is installed but not running yet: \`openbots restart\` switches to it (it stops replies in progress)` };
+}
+
 export { installVersion, readInstall };
