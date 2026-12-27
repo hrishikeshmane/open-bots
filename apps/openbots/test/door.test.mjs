@@ -118,10 +118,15 @@ const CALLERS = {
 const everyone = async (machine, port) => Object.fromEntries(await Promise.all(Object.entries(CALLERS).map(async ([who, call]) => [who, await call(machine, port)])));
 const allServed = (answers) => assert.deepEqual(Object.entries(answers).filter(([, { ok }]) => !ok), []);
 /** Nobody was served, and the stranger, who was connected to, was sent not one byte. */
-function nothingSent(answers, other, { came = true } = {}) {
+async function nothingSent(answers, other) {
   assert.deepEqual(Object.entries(answers).filter(([, { ok }]) => ok), []);
+  await tried(other, Object.keys(CALLERS).length);
   assert.equal(other.sent(), "", "the stranger was sent nothing");
-  if (came) assert.ok(other.came() >= Object.keys(CALLERS).length, `(witness) they did try its port: ${other.came()}`);
+}
+/** Waits until the stranger took `times` connections: a busy one takes them after its callers were already refused. */
+async function tried(other, times) {
+  for (const until = Date.now() + 10_000; other.came() < times && Date.now() < until; ) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(other.came() >= times, `(witness) they did try its port: ${other.came()}`);
 }
 
 describe("where the door may be", { skip }, () => {
@@ -216,7 +221,7 @@ describe("the API's door", { skip }, () => {
     await stop(dead);
     assert.ok(fs.lstatSync(file).isSocket(), "(witness) the dead one's socket is there");
     const other = await stranger(first.port);
-    nothingSent(await everyone(machine, first.port), other);
+    await nothingSent(await everyone(machine, first.port), other);
     await stop(other.child);
     const second = await api(machine, first.port);
     allServed(await everyone(machine, first.port));
@@ -246,7 +251,7 @@ describe("the launcher is down and another program holds its port", { skip }, ()
     const machine = install(safe);
     const other = await stranger();
     const answers = await everyone(machine, other.port);
-    nothingSent(answers, other);
+    await nothingSent(answers, other);
     assert.match(answers["the command"].said, new RegExp(`^NOT_THIS_INSTALL .*pid ${other.child.pid}\\).*nothing was sent to it$`));
   });
   it("the same when it takes the port between the command's proof and its call", async () => {
@@ -260,8 +265,8 @@ describe("the launcher is down and another program holds its port", { skip }, ()
     };
     const call = createControlCall({ layout: machine.layout, port, die, running: () => true, wait: { look: () => null }, fetch: swapped });
     await assert.rejects(call.apiTry("GET", "/v1/health"), (error) => error.word === "NOT_THIS_INSTALL" && error.lost === false);
+    await tried(other, 1);
     assert.equal(other.sent(), "");
-    assert.equal(other.came(), 1, "(witness) the call did try its port");
   });
 });
 
@@ -281,7 +286,7 @@ describe("no door: the port, on a connection checked as it opens", { skip }, () 
       assert.deepEqual(came, { door: 0, port: 5 });
       await close(server);
       const other = await stranger(port);
-      nothingSent(await everyone(machine, port), other);
+      await nothingSent(await everyone(machine, port), other);
     });
   }
   it("a door someone could have put in such a folder is used by none of them", async () => {
@@ -292,7 +297,7 @@ describe("no door: the port, on a connection checked as it opens", { skip }, () 
     const planted = net.createServer((socket) => ((came += 1), socket.destroy()));
     await new Promise((resolve) => planted.listen(path.join(controlDir, `door-${other.port}`), resolve));
     fs.chmodSync(path.join(controlDir, `door-${other.port}`), 0o600);
-    nothingSent(await everyone(machine, other.port), other);
+    await nothingSent(await everyone(machine, other.port), other);
     assert.equal(came, 0);
     await new Promise((resolve) => planted.close(resolve));
   });
@@ -310,7 +315,7 @@ describe("no door: the port, on a connection checked as it opens", { skip }, () 
         const machine = install(safe);
         const other = await stranger();
         fs.writeFileSync(path.join(machine.paths.controlDir, `door-${other.port}.json`), JSON.stringify(record(other.child.pid)));
-        nothingSent(await everyone(machine, other.port), other);
+        await nothingSent(await everyone(machine, other.port), other);
       }),
     );
   });
@@ -347,7 +352,7 @@ server.listen(0, "127.0.0.1", () => {
     assert.deepEqual(await command(machine, port), { ok: true });
     await stop(child);
     const other = await stranger(port);
-    nothingSent(await everyone(machine, port), other);
+    await nothingSent(await everyone(machine, port), other);
   });
   it("an older command with a newer launcher: the port serves it as before", async () => {
     const machine = install(safe);

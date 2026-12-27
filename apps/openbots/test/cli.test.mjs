@@ -616,7 +616,7 @@ describe("pair, status and token never hand a secret to a listener that isn't th
     const machine = await install(["t3", "control"], { control: "prove", dev });
     const vite = await fakeVite({ cwd: viteCwd, defaultServerUrl: viteServer ?? `http://127.0.0.1:${machine.ports.t3}` });
     machine.record({ t3: machine.ports.t3, web: vite.port, control: machine.ports.control });
-    fs.writeFileSync(path.join(machine.runDir, "supervisor.json"), JSON.stringify({ webRoot: path.join(machine.state, "dist"), webPort: vite.port }));
+    fs.writeFileSync(path.join(machine.runDir, "supervisor.json"), JSON.stringify({ webRoot: path.join(machine.state, "dist"), webPort: vite.port, control: { port: machine.ports.control } }));
     // Past the checks, minting the pairing code needs a real T3 runtime; the test stops there (an unusable glibc dir).
     const pair = await cliAsync(["pair"], { ...machine.env, OPEN_BOTS_GLIBC_DIR: path.join(machine.state, "no-glibc") });
     vite.close();
