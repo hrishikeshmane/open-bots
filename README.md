@@ -51,7 +51,7 @@ Everything else is in [Install in detail](docs/guide/install.md).
 
 ### Run it from a clone
 
-For the newest code, or to change OpenBots. You need git, Node 26.14.0 (the version in `.nvmrc`)
+For the newest code, or to change OpenBots. You need git, Node 26.15.1 (the version in `.nvmrc`)
 and corepack, on Linux or a Mac:
 
 ```sh

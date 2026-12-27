@@ -96,7 +96,7 @@ depend on T3's workspace packages with `workspace:*`. Their `node_modules` live 
 
 ## Commands
 
-Run them from the repo root. A checkout needs Node 26.14.0, T3's development Node (`.nvmrc` and
+Run them from the repo root. A checkout needs Node 26.15.1, T3's development Node (`.nvmrc` and
 `.node-version` name it), and corepack for pnpm 12.26.0. Node 26 ships without corepack, so run
 `npm install -g corepack` once. CONTRIBUTING.md's "Set up a checkout" has the first-run steps.
 

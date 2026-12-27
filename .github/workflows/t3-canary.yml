@@ -35,7 +35,7 @@ jobs:
         with:
           # The pinned T3's development Node (engines.node; scripts/test/toolchain.test.mjs keeps this in
           # step). Node 25+ ships without corepack, which brings T3's pnpm (from its packageManager).
-          node-version: 26.14.0
+          node-version: 26.15.1
       - run: npm install -g corepack@0.36.0 && corepack enable
       - run: npm run setup
       - name: Against T3 main (compile-only)

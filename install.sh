@@ -31,14 +31,14 @@
 set -eu
 
 REPO="hrishikeshmane/open-bots"
-NODE_VERSION="26.14.0"
+NODE_VERSION="26.15.1"
 NODE_MIN="24.13.1"
-# sha256 of each Node tarball, from nodejs.org/dist/v26.14.0/SHASUMS256.txt and, for the glibc 2.17
+# sha256 of each Node tarball, from nodejs.org/dist/v26.15.1/SHASUMS256.txt and, for the glibc 2.17
 # build (Linux x64 with a glibc older than 2.28), unofficial-builds.nodejs.org's.
-NODE_SHA256_linux_x64="a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c"
-NODE_SHA256_linux_arm64="206121672327663b8b41d73a3a72bd412f4e5d336aad55cbdb3abe4af06787c7"
-NODE_SHA256_darwin_arm64="1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a1fe"
-NODE_SHA256_linux_x64_glibc_217="7246f95a8b7c15169886b10be73125aec216449e885afdb59e5fbc7ef052231c"
+NODE_SHA256_linux_x64="1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd"
+NODE_SHA256_linux_arm64="445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5"
+NODE_SHA256_darwin_arm64="61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515"
+NODE_SHA256_linux_x64_glibc_217="3636c81eac6454e240dee3f3fe525f10f88046e5881949e3d3975a7f15dd694c"
 
 fail() {
   if "${tty_err:-false}"; then printf '\r\033[2K' >&2; fi
