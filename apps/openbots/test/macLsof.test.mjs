@@ -14,7 +14,7 @@ import { waitForStart } from "../src/cli/lifecycle.mjs";
 import { checkListener, checkListenerAway, connectionPeer, macListeners } from "../src/listener.mjs";
 import { portHolder } from "../src/ports.mjs";
 import { checkedConnection, createServerGuard, ServerNotOurs } from "../src/serverGuard.mjs";
-import { freePorts } from "./freePorts.mjs";
+import { freePort, freePorts } from "./freePorts.mjs";
 import { lsofText, macRun } from "./macTables.mjs";
 import { scratchDir } from "./scratch.mjs";
 import { baseEnv, cli, plantStandInServer, processesNaming } from "./standInServer.mjs";
@@ -193,6 +193,31 @@ describe("start says it couldn't check, and never blames another program for it"
       const said = await start(verdict, 1_500, migrating);
       assert.deepEqual([said.env ? "up" : said.unchecked ? "unchecked" : said, early], [expected, 0]);
     }
+  });
+
+  it("a server that keeps ending on a full disk: said at once to a person, after the whole wait to a service, never for another reason", { skip: process.platform === "win32" }, async () => {
+    const wait = async ({ log, restarts, endOnFullDisk, timeoutMs }) => {
+      const root = scratchDir("openbots-full-start-");
+      const runDir = path.join(root, "run");
+      fs.mkdirSync(runDir);
+      const child = spawnStandIn(path.join(runDir, "supervisor.json"), "setTimeout(() => {}, 30000);");
+      const port = await freePort(); // nothing listens: the server is between two starts
+      const install = { t3Port: port, t3Url: `http://127.0.0.1:${port}`, statePath: path.join(runDir, "state.json"), serverLog: path.join(runDir, "server.log"), pidFile: path.join(runDir, "supervisor.pid"), layout: { root, runDir, t3Home: root }, ports: { t3: { port } } };
+      const before = "an older start: database or disk is full\n";
+      fs.writeFileSync(install.serverLog, `${before}${log}\n`);
+      fs.writeFileSync(install.statePath, JSON.stringify({ restarts }));
+      try {
+        const { disk, ...said } = await waitForStart(install, child.pid, { keys: ["t3"], serverLogFrom: before.length, timeoutMs, endOnFullDisk });
+        return { ...said, disk: /^the disk holding .* is full/.test(disk?.text ?? "") };
+      } finally {
+        child.kill();
+      }
+    };
+    const full = "[cause]: Error: database or disk is full";
+    assert.deepEqual(await wait({ log: full, restarts: 2, endOnFullDisk: true, timeoutMs: 60_000 }), { diskFull: true, disk: true });
+    assert.deepEqual(await wait({ log: full, restarts: 2, endOnFullDisk: false, timeoutMs: 1_200 }), { timedOut: true, disk: true });
+    assert.deepEqual(await wait({ log: full, restarts: 1, endOnFullDisk: true, timeoutMs: 1_200 }), { timedOut: true, disk: true });
+    assert.deepEqual(await wait({ log: "Error: boom", restarts: 5, endOnFullDisk: true, timeoutMs: 1_200 }), { timedOut: true, disk: false });
   });
 
   // The whole command, with netstat silent and lsof failing (emptyNetstat.mjs): real processes, on any computer.

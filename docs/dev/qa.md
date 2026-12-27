@@ -211,6 +211,7 @@ fail](#checks-that-sometimes-fail).
 | `perf-vs-t3.ts` | `node scripts/qa/perf-vs-t3.ts [--runs 3] [--only load,routes,switch,walk,settings,sidebar,typing,idle,start,panel,memory] [--web LABEL=DIR] [--no-reference] [--net MBPS,RTT] [--reduced-motion] [--cpu-profile DIR] [--load-profile DIR] [--typing-trace DIR]` (after `perf.ts --bots 30 --keep-running`) | OpenBots' web app against the server's own reference client, same stack and data; typing on a fixed clock; `walk` twenty taps on twenty Bots, then the page's memory; `panel` and `memory` only when named ([Performance](performance.md)) | by hand | 34 s (load 6), --runs 1 --only load,switch, after a perf.ts seed (327 s) |
 | `wsl-e2e.mjs` | `node scripts/qa/wsl-e2e.mjs --tarball T --ports S,W,C --release-port R` (`--not-wsl-ok` on plain Linux) | OpenBots inside WSL 2: install.sh, start, a fake-agent turn, the Windows browser opener | CI (the Windows WSL workflow) | 35 s (load 1), --not-wsl-ok on Linux: steps 2, 3, 5 pass |
 | `wsl-ci.sh` | `sh scripts/qa/wsl-ci.sh <tarball dir> <OUT>` (inside WSL) | Sets up a fresh Ubuntu in WSL and runs wsl-e2e | CI (the Windows WSL workflow) | not run here: only inside WSL |
+| `agent-scopes-e2e.ts` | `node scripts/qa/agent-scopes-e2e.ts [--rounds stop,crash-stop]` | The server's systemd scope per agent: real Claude Code and Codex (stub models) and the fake agent, each mid-command, through a stop, a restart and killed servers; what is left, and when each went. A `KNOWN` line is a limit that is left as it is, not a pass: with no sandbox a command outlives a killed server until the next start | CI: `always-on.yml`, a throwaway runner only | about 3 min |
 | `systemd-e2e.mjs` | `node scripts/qa/systemd-e2e.mjs --on-a-throwaway-runner --tarball T` | Always on under a real systemd user manager: install, restart, stop, uninstall ([Always on](#always-on-against-a-real-systemd-ci-runners-only)) | CI (the always-on workflow); in the suite it always skips (exit 2): it runs only with `--on-a-throwaway-runner` on a GitHub runner | about 4½ min on a runner; it makes a user, so never on a computer you use |
 | `soak-probe.mjs` | run by soak.mjs (a worker thread) | The soak's probe of the launcher's event loop; keeps every answer over 50 ms with its time (`launcherSlow`) for soak-prof's `read` | used by other scripts | runs inside the scripts that use it |
 | `soak-prof.mjs` | `node scripts/qa/soak-prof.mjs attach --pid PID --expect supervisor.mjs --out DIR --minutes 130`, `stop …`, `read --out DIR [--samples FILE]` | A CPU profile of a running launcher for hours, and every block over 50 ms with its stack | by hand | ~15 ms of the launcher's thread a 20 s chunk |
@@ -1120,10 +1121,12 @@ home (`hostFreeEnv`), and is in the suite (`--only full-disk`, `--only upload-re
   unprivileged user and mount namespace (`unshare -Urm`) and mounts a 160 MB tmpfs over the stack's
   server data folder, so a filled one gives the kernel's own ENOSPC and `statfs` 0 blocks free, as a
   real full disk does, to the server's SQLite, the server's CLI and the launcher's free-space probe.
-  Stopped, filled to its last 150 KB and started again, the server starts and fills the rest, so the
-  launcher's new server session meets the full disk: the log says so once, `status` says the disk is
-  full, and after the filler goes the log says the session is back with no restart. (Filled to the
-  last byte the server can't start at all.) It skips (exit 2) where unprivileged user namespaces are
+  Stopped, filled to its last 40 KB and started again, `start` says the disk is full within a minute
+  (the server can't start: it writes a database to own its folder). With room, started again and
+  filled once the server answers (the launcher is held until then, so it has asked for nothing yet),
+  the launcher's new server session meets the full disk: the
+  log says so once, `status` says the disk is full, and after the filler goes the log says the
+  session is back with no restart. It skips (exit 2) where unprivileged user namespaces are
   refused (Ubuntu 24.04's AppArmor default, macOS). A quota'd loop file needs root (`losetup`).
 - `upload-restart-e2e.ts` (PR #180): `openbots restart` while a file's upload is part way over the
   wire. Chrome runs through a loopback proxy of the script (`--proxy-port`) that sends the CSV's body

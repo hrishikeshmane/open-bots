@@ -113,7 +113,7 @@ function child(mode, w, { env = {} } = {}) {
   let stderr = "";
   proc.stdout.on("data", (chunk) => (stdout += chunk));
   proc.stderr.on("data", (chunk) => (stderr += chunk));
-  const exited = new Promise((resolve) => proc.once("exit", (code, signal) => resolve({ code, signal, stdout, stderr })));
+  const exited = new Promise((resolve) => proc.once("close", (code, signal) => resolve({ code, signal, stdout, stderr })));
   const said = (marker) =>
     new Promise((resolve, reject) => {
       const look = () => stdout.includes(marker) && (resolve(), true);

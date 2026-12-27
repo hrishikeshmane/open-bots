@@ -44,7 +44,8 @@ async function run(result, releases, { commit = COMMIT, annotated = true, onPatc
     if (request.method === "GET" && at === `git/tags/${TAG_OBJECT}`) return answer({ object: { type: "commit", sha: commit } });
     if (request.method === "GET" && at === "releases") return answer(releases.slice((Number(searchParams.get("page")) - 1) * 100, Number(searchParams.get("page")) * 100));
     const one = releases.find((each) => at === `releases/${each.id}`);
-    if (request.method === "PATCH" && one) return onPatch(one), Object.assign(one, JSON.parse(body)), answer(one);
+    // As GitHub does: a draft changed without its tag loses it.
+    if (request.method === "PATCH" && one) return onPatch(one), Object.assign(one, one.draft ? { tag_name: "untagged-0" } : {}, JSON.parse(body)), answer(one);
     return answer({}, 404);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -58,12 +59,12 @@ async function run(result, releases, { commit = COMMIT, annotated = true, onPatc
 }
 
 describe("a draft release's title after the macOS 27 check", () => {
-  it("passed: the warning goes, and nothing but the title is sent", async () => {
+  it("passed: the warning goes, and nothing but the title and the draft's own tag is sent", async () => {
     const releases = [release({ id: 9, tag_name: "v1.2.2", draft: false, name: "OpenBots 1.2.2" }), release()];
     const before = structuredClone(releases);
     const { code, said, writes } = await run("success", releases);
     assert.equal(code, 0, said);
-    assert.deepEqual(writes.map(({ method, url, body }) => ({ method, url, body })), [{ method: "PATCH", url: `/repos/${REPO}/releases/7`, body: { name: passed } }]);
+    assert.deepEqual(writes.map(({ method, url, body }) => ({ method, url, body })), [{ method: "PATCH", url: `/repos/${REPO}/releases/7`, body: { name: passed, tag_name: TAG } }]);
     assert.deepEqual(releases, [before[0], { ...before[1], name: passed }]);
   });
 

@@ -88,6 +88,7 @@ const SPECIAL = {
   "handoffs-e2e.ts": { minutes: 20 },
   "rooms-e2e.ts": { minutes: 20 },
   "missed-run-e2e.ts": { minutes: 20 },
+  "agent-scopes-e2e.ts": { notRun: "needs a throwaway computer's own user systemd: the always-on workflow runs it" },
   "package-e2e.mjs": { notRun: "packs and installs the release file: run it by hand (`--ports`)" },
   // About 5 minutes when it passes (measured 288-303 s at load 1-29); the limit is left as it was.
   "quiet-e2e.ts": { minutes: 35 },

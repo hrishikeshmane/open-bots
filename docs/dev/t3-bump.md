@@ -74,3 +74,6 @@ moves with it; then update the number in `docs/guide/codex-bots.md` and `docs/gu
 - A turn it starts by itself for background work has a `notification` from `background_task` and no message.
   Three of those that fail in a row are how the launcher knows a chat whose agent can't start
   (`control/startLoops.mjs`; `node scripts/qa/claude-stale-session-e2e.ts`).
+- Where a user systemd runs, each agent is in a scope of its own (`app-t3code-agents-<hash>.slice/t3code-….scope`)
+  with `sleep 2147483647` beside it (`agentScope.ts` `HOLD_SCRIPT`). A stop ends one the server left by exactly
+  those words and names (`stuckHelpers.mjs`); the always-on workflow's `agent-scopes-e2e.ts` fails when they change.
