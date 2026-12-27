@@ -254,6 +254,15 @@ export const T3_DENIED_TOOLS = [
   "t3_thread_update",
   "t3_thread_organize",
   "t3_thread_interrupt",
+  // Ends a run that ignores Stop, by killing its agent's process: any chat's.
+  "t3_thread_force_stop",
+  // Puts a thread in one of the server's own groups, or takes it out: any chat's, on a linked machine too.
+  "t3_thread_group",
+  // Widgets for the server's own phone app, which nobody here has: what a Bot put there no one would
+  // see, and the list and the delete reach every other Bot's.
+  "t3_widget_set",
+  "t3_widget_list",
+  "t3_widget_delete",
   "t3_workflow_stop",
   // Durable workflow runs on this server: start one, list and read any run, answer its questions.
   "t3_workflow",
