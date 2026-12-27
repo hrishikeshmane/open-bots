@@ -18,6 +18,7 @@ import { lookAt, signalOurs } from "../src/ownProcess.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { ourProcess } from "../src/pidFile.mjs";
 import { runUpdate } from "../src/update.mjs";
+import { makeDatabase } from "./chatsDatabase.mjs";
 import { freePorts } from "./freePorts.mjs";
 import { scratchDir } from "./scratch.mjs";
 import { baseEnv, cli, plantStandInServer } from "./standInServer.mjs";
@@ -164,8 +165,7 @@ describe("a stop that failed deletes nothing", { concurrency: 3 }, () => {
     try {
       // A supervisor that goes when told to and leaves one more in its group (its last run of the server's program).
       fs.mkdirSync(it.run, { recursive: true });
-      fs.mkdirSync(path.join(it.t3Home, "userdata"), { recursive: true });
-      fs.writeFileSync(path.join(it.t3Home, "userdata", "statev2.sqlite"), "every chat");
+      makeDatabase(path.join(it.t3Home, "userdata", "statev2.sqlite"), { head: 134, say: ["every chat"] });
       const pidFile = path.join(path.dirname(it.state), "last.pid");
       const supervisor = spawnStandIn(path.join(it.run, "supervisor.json"), `const last = require("node:child_process").spawn("sleep", ["120"], { stdio: "ignore" }); last.unref(); process.on("SIGTERM", () => process.exit(0)); require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(last.pid)); setInterval(() => {}, 1000);`, { stdio: "ignore", detached: true });
       it.keep(lookAt(supervisor.pid));

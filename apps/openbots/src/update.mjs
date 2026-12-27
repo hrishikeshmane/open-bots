@@ -14,7 +14,7 @@
 // sha256 in its t3-pin.json and installed as a runtime (runtime.mjs installServerRuntime; keyed by
 // server version, so the running one is untouched), the release is installed beside the current one
 // (install.mjs: `--version`), its own `setup --check` runs, and only then `current` switches,
-// OpenBots restarts on it, and if it isn't up within 2 minutes `current` goes back and the previous
+// OpenBots restarts on it, and if it isn't up in time (chatsWords.mjs startWait) `current` goes back and the previous
 // version starts again on its own runtime: a rollback downloads nothing (docs/hld/t3-runtime-fetch.md).
 // Two versions are kept, and the runtimes they pin.
 import { spawnSync } from "node:child_process";
@@ -23,11 +23,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { dropOrder, goingBack, orderRestore, readCopy, refusesNewer, roomFor } from "./chatsCopy.mjs";
+import { refusalWords, timeWords } from "./chatsWords.mjs";
 import { childReason } from "./childReason.mjs";
 import { downloadFetch, rethrowWithProxyNote } from "./downloadFetch.mjs";
 import { PAYLOAD, SUMS_FILE, appPaths, archiveServerPin, currentVersion, firstLink, installedServerVersions, installVersion, isReleaseVersion, newerVersion, pruneVersions, readInstall, removeTree, sumMismatches, switchCurrent, writeInstall } from "./install.mjs";
 import { pruneUnpinnedRuntimes } from "./runtime.mjs";
-import { serverArchivePin } from "./serverFetch.mjs";
+import { serverArchivePin, serverVersion } from "./serverFetch.mjs";
 import { StatusError } from "./statusWords.mjs";
 
 export const UPDATE_HEALTHY_MS = 120_000;
@@ -318,17 +320,23 @@ function prune(layout, keep, runningVersion) {
   pruneUnpinnedRuntimes(layout, installedServerVersions(layout));
 }
 
+/** The chat server's version a release's pin names, or null. */
+const serverOf = (pin) => (typeof pin?.tag === "string" ? serverVersion(pin.tag) : null);
+
 /**
  * The update itself, its steps injected (tests drive it): `fetch()`, `install(release)` (the
  * server's runtime and the release; it may be async),
  * `check(version)` (the new version's `setup --check`), `restart(version)`, `healthy(version, ms)`,
  * (`restart` answers the pid of what ran before when it could not be stopped, else null: then `from` stays current and nothing is pruned.)
+ * `mayRestore(words)` (going back means the chats go back too: asked first, never taken from `--yes`),
  * `confirm()`, `runningVersion()` (the installed version the running supervisor is, else null). Returns `{ outcome: "current" | "refused" | "switched" | "updated" | "rolled-back", from, to }` (`refused`: the same version with other files).
  */
-export async function runUpdate({ layout, say, fetch, install, check, restart, healthy, confirm, running, runningVersion = () => null }) {
+export async function runUpdate({ layout, say, fetch, install, check, restart, healthy, confirm, running, runningVersion = () => null, mayRestore = async () => false }) {
   const from = currentVersion(layout);
   if (from === null) throw new Error(`nothing is installed to update: install OpenBots first (\`${INSTALL_COMMAND}\`)`);
   const release = await fetch();
+  let chatsGoBack = false;
+  const server = serverOf(release.serverPin);
   try {
     if (release.version === from) {
       if (sameFiles(layout, release)) {
@@ -338,6 +346,15 @@ export async function runUpdate({ layout, say, fetch, install, check, restart, h
       // Refused, not a no-op: the CLI exits 1 so a script can tell (QA v0.6).
       say(sameVersionDiffers(from));
       return { outcome: "refused", from, to: from };
+    }
+    if (server !== null) {
+      const back = goingBack(layout, server);
+      if (!back.opens && back.copy === null && back.problem !== null) throw new StatusError("CHATS_UNREADABLE", `your chats' database can't be read (${back.problem}), and OpenBots ${release.version} might change it: ${from} stays current`);
+      if (!back.opens && back.copy === null) throw new StatusError("CHATS_TOO_NEW", `OpenBots ${release.version} can't open your chats, which a newer one changed, and there is no copy of them from before: ${from} stays current`);
+      chatsGoBack = !back.opens;
+      if (chatsGoBack && !(await mayRestore(`${back.problem === null ? `OpenBots ${release.version} can't open your chats as they are now` : `your chats' database can't be read (${back.problem})`}. Going back to it puts back the copy from ${timeWords(back.copy.at)}: every message, routine and sign-in since then is lost to it (the newer chats are kept in a folder beside them).`))) return { outcome: "refused", from, to: from };
+      const room = roomFor(layout, server);
+      if (room?.ok === false) throw new StatusError("DISK_FULL", `${refusalWords(layout, release.version).noRoom(room)}. ${from} stays current`);
     }
     say(`updating OpenBots ${from} -> ${release.version}`);
     await install(release);
@@ -352,6 +369,7 @@ export async function runUpdate({ layout, say, fetch, install, check, restart, h
     say(RESTART_WARNING);
     restartNow = await confirm();
   }
+  if (chatsGoBack) orderRestore(layout, server);
   switchCurrent(layout, to);
   writeInstall(layout, { version: to, previous: from, updatedAt: new Date().toISOString() });
   if (!wasRunning || !restartNow) {
@@ -363,6 +381,7 @@ export async function runUpdate({ layout, say, fetch, install, check, restart, h
   if (stuck !== null) {
     switchCurrent(layout, from);
     writeInstall(layout, { version: from, previous: to });
+    dropOrder(layout);
     throw Object.assign(new Error(`OpenBots ${from} (pid ${stuck}) did not stop: it still runs, so it was not updated. ${from} stays current; ${to} is installed beside it`), { word: "SERVER_NOT_STOPPED" });
   }
   if (await healthy(to, UPDATE_HEALTHY_MS)) {
@@ -370,7 +389,10 @@ export async function runUpdate({ layout, say, fetch, install, check, restart, h
     say(`OpenBots ${from} -> ${to}: ${to} is up (${from} is kept for a rollback)`);
     return { outcome: "updated", from, to };
   }
-  say(`OpenBots ${to} didn't come up within ${UPDATE_HEALTHY_MS / 60_000} minutes: going back to ${from}`);
+  say(`OpenBots ${to} didn't come up in time: going back to ${from}`);
+  // Its start puts the copy back only if it can't open what the newer one left.
+  const before = serverOf(archiveServerPin(path.join(appPaths(layout).versionsDir, from)));
+  if (before !== null && refusesNewer(before) && readCopy(layout) !== null) orderRestore(layout, before);
   switchCurrent(layout, from);
   writeInstall(layout, { version: from, previous: to, rolledBackAt: new Date().toISOString() });
   const stays = await restart(from);

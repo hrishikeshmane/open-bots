@@ -5,6 +5,8 @@ import * as path from "node:path";
 import { botsLaunchArgs, botsSettingsId, prepareGate } from "../control/botsGate.mjs";
 import { botsModelsInfo } from "../control/botsSettingsState.mjs";
 import { CODEX_LAUNCH_ARGS, codexProviderEnvironment, syncCodexStop } from "../control/codexBotsConfig.mjs";
+import { noteRan } from "../chatsCopy.mjs";
+import { chatsRefusal, prepareChats, startWait, tellRestored } from "../chatsWords.mjs";
 import { controlPaths } from "../control/config.mjs";
 import { vaultLeft } from "../control/executorSidecar.mjs";
 import { prepareControl } from "../control/launcher.mjs";
@@ -32,13 +34,13 @@ import { stepLine, wordOf } from "../statusWords.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../t3Settings.mjs";
 import { versionThatRuns } from "../update.mjs";
 import { wslInfo, wslRefusal } from "../wsl.mjs";
-import { chooseFirstStartPorts, currentServerLog, descriptor, devViteHolds, fileSize, locked, managedService, NOT_SET_UP, notSetUp, readFrom, readPid, readState, refuseConflictingPorts, remoteCli, runningNow, serverCommand, serviceRecord, setAsideVariables, sleep, stateLine, supervisorAlive } from "./context.mjs";
+import { chooseFirstStartPorts, currentServerLog, descriptor, devViteHolds, fileSize, locked, managedService, NOT_SET_UP, notSetUp, readFrom, readPid, readState, refuseConflictingPorts, remoteCli, runningNow, serverCommand, serviceRecord, setAsideVariables, sleep, startingAnswer, stateLine, supervisorAlive } from "./context.mjs";
 import { fakeAgentEnv, fakeAgentPath } from "./devFakeAgent.mjs";
 import { deliverPairing, printPairing, verifyPairTargets } from "./pairing.mjs";
 
 export async function waitForHealth(cli, pid, timeoutMs = 120_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  const goOn = waitingFor(cli, timeoutMs);
+  while (await goOn()) {
     const env = await descriptor(cli);
     if (env) return env;
     if (!supervisorAlive(cli, pid)) return null;
@@ -48,34 +50,49 @@ export async function waitForHealth(cli, pid, timeoutMs = 120_000) {
 }
 
 export const START_TIMEOUT_MS = 120_000;
+/** Looks in a row that can't tell who holds the server's port before a start gives up: one can be ended before it answers. */
+const UNTOLD_LOOKS = 4;
+
+/** Whether to go on waiting for this install's server: `timeoutMs`, longer while its database is copied or changed (chatsWords.mjs startWait). */
+export const waitingFor = (cli, timeoutMs) =>
+  startWait({ layout: cli.layout, timeoutMs, state: async () => ({ answer: await startingAnswer(cli), pid: supervisorAlive(cli, readPid(cli)) ? readPid(cli) : null, restarts: readState(cli)?.restarts ?? 0 }) });
 
 /**
  * After `start` spawned the supervisor: the server healthy and the supervisor's own listeners
  * (`keys`: the web app's, the launcher API's) bound, or why not: `{ env }`, or `{ problem }` (a
  * port taken meanwhile, or a listener that failed; ports.mjs startupProblem), `{ died: true }`,
- * `{ timedOut: true }`. `serverLogFrom`: the server log's size when this start began. An answer on
+ * `{ timedOut: true }`, or `{ unchecked: reason }`: the server answers, but who holds its port can't be
+ * told, so this start doesn't go on (never called a taken port: nobody was seen taking it). `serverLogFrom`: the server log's size when this start began. An answer on
  * the server's port counts only from a socket this supervisor's process group holds
  * (serverGuard.mjs; failing closed on Linux): a program that took the port and answers the
  * server's /.well-known path is a taken port, not a started server.
  */
-export async function waitForStart(cli, pid, { keys, serverLogFrom }) {
-  const deadline = Date.now() + START_TIMEOUT_MS;
+export async function waitForStart(cli, pid, { keys, serverLogFrom, ours = createServerGuard({ port: cli.t3Port, pids: () => processGroup(pid) }), timeoutMs = START_TIMEOUT_MS }) {
+  const goOn = waitingFor(cli, timeoutMs);
   const taken = { ports: [{ key: "t3", label: "server", port: cli.t3Port, code: "EADDRINUSE" }], other: [] };
-  const ours = createServerGuard({ port: cli.t3Port, pids: () => processGroup(pid) });
-  while (Date.now() < deadline) {
+  let unseen = null;
+  let untold = 0;
+  while (await goOn()) {
     const state = readState(cli);
     const problem = startupProblem({ serverLog: readFrom(cli.serverLog, serverLogFrom), state, ports: cli.ports, keys });
     if (problem.ports.length > 0 || problem.other.length > 0) return { problem };
     if (!supervisorAlive(cli, pid)) return { died: true };
+    // Null too while it changes its database (503): such a look asks nobody who holds the port, so it is never one that couldn't tell.
     const env = await descriptor(cli);
+    unseen = null;
     if (env) {
       const verdict = ours.check();
-      if (!verdict.ok && verdict.exposed) return { problem: taken };
+      untold = verdict.told === false ? untold + 1 : 0;
+      if (untold >= UNTOLD_LOOKS) return { unchecked: verdict.reason };
+      if (untold === 0 && !verdict.ok && verdict.exposed) return { problem: taken };
+      // It answered, and no program of this account was seen there: the server ending just then, or
+      // another account's program, which our server's own listen error names on a later look.
+      if (verdict.doubt || untold > 0) unseen = verdict.reason;
       if (verdict.ok && listenersSettled(state, keys)) return { env };
     }
     await sleep(500);
   }
-  return { timedOut: true };
+  return unseen === null ? { timedOut: true } : { unchecked: unseen };
 }
 
 /** Puts back the ports this install had before a start that failed (none: no ports.json). */
@@ -249,6 +266,9 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
   if (removed.length > 0) cli.say(`removed ${removed.length} leftover server runtime cop${removed.length === 1 ? "y" : "ies"}`);
   // A first start in a new state dir unpacks (and on an old glibc, patches) the cached server: this can take a while.
   const t3 = serverCommand(cli);
+  await prepareChats(cli, t3.version);
+  // The service manager asked it to stop meanwhile (a large copy takes a while).
+  if (cli.stopRequested) cli.die("stopped while starting", "SERVER_UNHEALTHY");
   writeT3Settings(cli);
   // A port another program holds is checked again as late as can be, right before the spawn (copying
   // the runtime above can take a while; the early check spared that copy when a port was already taken).
@@ -317,19 +337,26 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
     if (problem?.other.length > 0) {
       cli.die(`the ${problem.other[0].label} did not start (${problem.other[0].message}); ${all}. See ${cli.supervisorLog}`, "SERVER_UNHEALTHY");
     }
+    if (started.unchecked) cli.die(`OpenBots couldn't check who holds its port ${cli.t3Port}, so it didn't go on: ${started.unchecked}; ${all}`, "PORT_UNCHECKED");
     const why = started.timedOut ? `did not become healthy in ${START_TIMEOUT_MS / 60_000} minutes` : "stopped while starting";
     cli.die(`the server ${why}; ${all}. See ${cli.serverLog} and ${cli.supervisorLog}`, "SERVER_UNHEALTHY");
   }
   cli.beforeDie.splice(cli.beforeDie.indexOf(restorePorts), 1);
+  noteRan(cli.layout, t3.version, cli.version);
   // OpenBots' own version and the page a person opens (the web app; the server's address without
   // one); the server's (the engine's) version and address are in `status --verbose` and the logs.
   cli.say(`OpenBots ${cli.version} is up: ${webRoot ? cli.webUrl : cli.t3Url}`);
   cli.say(`${stateLine(cli)}; logs ${homeShort(cli.layout.logDir)}`);
+  // A service's start says it to a log only: the next command a person runs says it to them.
+  if (!foreground && !cli.values["from-service"]) tellRestored(cli);
   if (cli.layout.dev) {
     cli.say(`provider: fake agent${cli.values["with-claude"] ? " (+ claude-bots enabled: real Claude)" : " (claude-bots off)"}${cli.values["with-codex"] ? " (+ codex-bots enabled: real Codex)" : "; codex-bots off"}; the server's built-in codex and claudeAgent off`);
   }
   return supervisor;
 }
+
+/** How often `openbots run` looks whether the chats let it start by now. */
+const REFUSED_RECHECK_MS = 5_000;
 
 /**
  * `openbots run`: OpenBots in the foreground, for a service manager (install-v04 §3.8 item 2). The
@@ -358,6 +385,15 @@ export async function runForeground(cli) {
       setTimeout(() => supervisorGroup("SIGKILL"), 25_000).unref();
       void stopManagedExecutor(cli.layout, cli.say);
     });
+  }
+  // It can't start on the chats as they are: said once, then looked at again now and then. Ending
+  // here would have the service manager start it again and again.
+  let refusal = supervisorAlive(cli, readPid(cli)) ? null : chatsRefusal(cli);
+  if (refusal !== null) cli.say(`not started: ${refusal.message}. It starts by itself once it can`);
+  while (refusal !== null) {
+    for (let waited = 0; waited < REFUSED_RECHECK_MS && !stopping; waited += 500) await sleep(500);
+    if (stopping) process.exit(0);
+    refusal = chatsRefusal(cli);
   }
   markStopped(cli.layout.runDir, false);
   child = await locked(cli, () => startUnlocked(cli, { foreground: true }));
@@ -620,8 +656,8 @@ export const serviceCli = (cli, { throwing = false } = {}) =>
     ops: {
       running: () => supervisorAlive(cli, readPid(cli)),
       waitRunning: async (timeoutMs) => {
-        const deadline = Date.now() + timeoutMs;
-        while (Date.now() < deadline) {
+        const goOn = waitingFor(cli, timeoutMs);
+        while (await goOn()) {
           if (await runningNow(cli)) return true;
           await sleep(1_000);
         }
@@ -658,6 +694,16 @@ async function afterRestart(cli) {
   cli.say("open tabs reconnect by themselves; for a new browser, `openbots pair` gives a link");
 }
 
+/** Before a start or a restart touches anything: this OpenBots can't open the chats as they are, or has no room to change them. */
+export function refuseChats(cli, { unlessRunning = false } = {}) {
+  if (unlessRunning && supervisorAlive(cli, readPid(cli))) return;
+  const refusal = chatsRefusal(cli);
+  if (refusal === null) return;
+  // cron's watchdog would try it every few minutes: it stays stopped until `openbots start` or the next boot.
+  if (cli.values["from-service"]) markStopped(cli.layout.runDir, true);
+  cli.die(refusal.message, refusal.word);
+}
+
 export async function runLifecycle(cli, command) {
   switch (command) {
     case "start":
@@ -666,6 +712,7 @@ export async function runLifecycle(cli, command) {
       refuseConflictingPorts(cli, { keys: cli.layout.dev && cli.values["no-web"] ? ["t3", "control"] : ["t3", "web", "control"] });
       // The cron watchdog: an install that is up, or that was stopped by hand, is left as it is.
       if (cli.values["if-stopped"] && (supervisorAlive(cli, readPid(cli)) || stopMarked(cli.layout.runDir))) break;
+      refuseChats(cli, { unlessRunning: true });
       // With systemd or launchd, the service manager starts it (a cron line's own start never routes).
       if (!cli.values["from-service"] && managedService(cli)) await serviceCli(cli).through("start");
       else {
@@ -673,6 +720,7 @@ export async function runLifecycle(cli, command) {
         await locked(cli, () => startUnlocked(cli));
       }
       // A phone URL the last stop took away comes back (remoteCli.mjs resumeAfterStart).
+      tellRestored(cli);
       await remoteCli(cli).resumeAfterStart();
       // No pairing link into a service's log. A person at a desktop gets it opened in their browser.
       if (!cli.values.quiet && !cli.values["from-service"]) await deliverPairing(cli);
@@ -708,6 +756,7 @@ export async function runLifecycle(cli, command) {
         if (notSetUp(cli)) cli.die(NOT_SET_UP, "SERVER_MISSING");
         cli.die(`this install (${homeShort(cli.layout.root)}) was never started, so there is nothing to restart: use \`openbots start\` (with --port, --web-port and --control-port to pick its ports).`, "NOTHING_TO_RESTART");
       }
+      refuseChats(cli);
       // It comes back on the ports it had: a port variable in the shell never moves it (a flag does, and says so).
       setAsideVariables(cli, { keys: cli.layout.dev && cli.values["no-web"] ? ["t3", "control"] : ["t3", "web", "control"], whileRunning: false });
       // It says it will come back: the supervisor's last /v1/health says "restart", so open chats
@@ -718,6 +767,7 @@ export async function runLifecycle(cli, command) {
         // The phone URL goes with the stop and comes back after the start, as below.
         await remoteCli(cli).releaseForStop();
         await serviceCli(cli).through("restart");
+        tellRestored(cli);
         await remoteCli(cli).resumeAfterStart();
         await afterRestart(cli);
         break;

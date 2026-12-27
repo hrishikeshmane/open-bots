@@ -1,6 +1,6 @@
 {
   "name": "@open-bots/bot-mobile",
-  "version": "0.6.0-alpha.14",
+  "version": "0.6.0-alpha.15",
   "private": true,
   "main": "index.ts",
   "description": "OpenBots for iPhone and Android: an Expo app on the same Expo, React Native and library versions as T3 Code's mobile app, talking to an OpenBots host through @open-bots/t3-adapter.",

@@ -447,6 +447,16 @@ try {
     check(`the launcher starts again ${starts} times in a row`, good === starts, `${good} of ${starts}${bad ? `; ${bad}` : ""}`);
   }
 
+  // The app's binary is the launcher's Node, so its SQLite is what copies the chats before an update
+  // and puts them back (chatsCopy.mjs). An Electron without it would lose that without a word.
+  {
+    step = "copying the chats and putting them back";
+    const trial = NodePath.join(import.meta.dirname, "..", "..", "..", "scripts", "lib", "chatsTrial.mjs");
+    const tried = NodeChildProcess.spawnSync(nodeShim, [trial, "--launcher", NodePath.join(state, "app", "current"), "--database", NodePath.join(state, "t3", "userdata", "statev2.sqlite")], { env, encoding: "utf8", timeout: 120_000 });
+    const said = `${tried.stdout}${tried.stderr}`.trim();
+    check("the app's binary copies the chats' database before an update and puts it back", tried.status === 0 && /"ok":true,"runtime":"Electron /.test(tried.stdout), said.slice(-500));
+  }
+
   // The browser a Bot's computer runs, fetched by the launcher this app installed: the pinned
   // archive for this system, its size and sha256 checked before it is unpacked. On Linux through
   // `openbots tools install` (what a person runs). A Mac has no Bot browser yet, so its command
@@ -599,7 +609,7 @@ if (failed) {
     console.log(NodeFS.readFileSync(file, "utf8").split("\n").filter((line) => /^\[|^===|Listening/.test(line)).slice(-12).join("\n"));
   }
   if (process.platform === "darwin") {
-    // What the launcher's own check of the server's port reads on macOS (listener.mjs netstatListeners).
+    // What the launcher's own check of the server's port reads on macOS (listener.mjs macSockets).
     const table = NodeChildProcess.spawnSync("/usr/sbin/netstat", ["-anv", "-p", "tcp"], { encoding: "utf8" });
     say(`netstat -anv -p tcp (exit ${table.status}), its header and LISTEN rows:`);
     console.log(String(table.stdout ?? "").split("\n").filter((line) => /^Proto|LISTEN/.test(line)).slice(0, 12).join("\n"));

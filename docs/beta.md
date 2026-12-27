@@ -113,7 +113,8 @@ openbots update
 
 It finds the newest release on GitHub, checks it against the release's `SHA256SUMS`, installs it
 beside the running version and switches to it, and goes back to the previous version by itself if
-the new one doesn't come up within 2 minutes. Your Bots and chats carry over. A release file you
+the new one doesn't come up within 2 minutes (longer only while your chats are being copied or
+changed for it). Your Bots and chats carry over. A release file you
 were given works too: `openbots update ./openbots-<version>.tgz --sha256 <its sha256>`. From a
 clone, `git pull` and the clone's steps again instead.
 

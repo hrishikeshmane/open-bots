@@ -286,8 +286,9 @@ credential takes its token from one of those, never from a cached copy across a 
 **The look at the port is not the check that counts: the connection is.** The server can end, and
 another program take the port, between the look and the send (it happened on a CI runner). So a
 request that carries a credential goes out on a connection from `checkedConnection`: opened first,
-its other end checked (Linux: the far end's own row in `/proc/net/tcp`; macOS: `netstat`), then
-written to. That covers the ticket request, the WebSocket's upgrade, a phone's request through the
+its other end checked (Linux: the far end's own row in `/proc/net/tcp`; macOS: `netstat`, or
+`lsof` when `netstat` exits 0 with no output, listener.mjs `macSockets`), then written to. `lsof` shows this
+account's programs alone, so nothing seen there is "can't tell" (`listening: null`), never a free port. That covers the ticket request, the WebSocket's upgrade, a phone's request through the
 gate and the signed webhook posts. The launcher's `loadScriptClient()` refuses a call without a
 `connection`. With Node's `http`, pass it as `createConnection` and leave `agent` out: beside one,
 `agent: false` included, Node ignores it. Never `fetch` a credential to that port.

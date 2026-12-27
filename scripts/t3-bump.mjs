@@ -154,6 +154,8 @@ await step("test", process.execPath, [path.join(repoRoot, "scripts", "ws.mjs"), 
     .map((name) => path.join("test", name));
   await step("launcher tests", process.execPath, ["--import", "./test/standInPath.mjs", "--test", ...launcherTests], { cwd: launcherDir });
 }
+// A restore writes the server's own tables by name (check-chats-copy.mjs). T3's main has no archive to ask.
+if (!mainMode) await step("going back a version, on the new server's database", process.execPath, [path.join(repoRoot, "scripts", "check-chats-copy.mjs")]);
 await step("build", process.execPath, [path.join(repoRoot, "scripts", "ws.mjs"), "build"]);
 // Codex Bots against the new T3's parameters and the installed Codex (no model: loopback stubs in a
 // netns). Exit 2 = no native Codex here: skipped, said so. A pass re-stamps the binary (codexVerify.mjs).

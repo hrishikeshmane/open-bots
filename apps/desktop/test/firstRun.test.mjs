@@ -85,6 +85,7 @@ test("the app's own pages show setup's steps and a failure's words", () => {
 test("the couldn't-start page says what a person at the app can do, by the launcher's word", () => {
   // A port another program holds: the terminal's next step names --port flags; the window says to close it and Try again.
   assert.equal(failureDetail("Port 4773 (the server; pid 7, python3) is in use by another program.", "PORT_BUSY"), "Port 4773 (the server; pid 7, python3) is in use by another program. Close the program it names, then Try again.");
+  assert.equal(failureDetail("OpenBots couldn't check who holds its port 4783", "PORT_UNCHECKED"), "OpenBots couldn't check who holds its port 4783. Try again. If it says the same, report it with this message: it holds nothing private.");
   assert.equal(failureDetail("No space left on this computer's disk", "DISK_FULL"), `No space left on this computer's disk. ${DESKTOP_NEXT.DISK_FULL}`);
   assert.equal(failureDetail("the launcher did not answer", "SERVER_COMMAND_FAILED"), "the launcher did not answer", "a word the app has no step for: the message alone");
   assert.equal(failureDetail("the launcher did not answer", null), "the launcher did not answer");

@@ -296,6 +296,7 @@ const IN_PLACE_OK = Object.freeze({
   "src/control/sandbox.mjs path.join(visible, \"marker\")": "the sandbox trial's scratch folder",
   "src/update.mjs tarball": "a download into the update's work folder, hash-checked",
   "src/compatFetch.mjs tarball": "into the fetch's work folder",
+  "src/chatsCopy.mjs probe": "one letter, to try whether files here can share their blocks; removed at once",
 });
 const WHOLE_TARGET = /^(?:tmp|temp|tempFile|tempPath|fd|`\$\{[a-zA-Z.]+\}\.tmp`|path\.join\((?:tmp|staging|work)\b.*)(?: wx)?$/u;
 

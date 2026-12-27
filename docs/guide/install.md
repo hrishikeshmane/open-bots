@@ -216,7 +216,7 @@ that happens: `apt install libatomic1` on Debian and Ubuntu, `dnf install libato
 | **Codex** (optional) | For Codex Bots: the Codex CLI, 0.166.0 or newer (an older one is named as too old, never as ready), and a ChatGPT plan that includes Codex. Once `codex` is found the same way, **Bots (Codex)** sets itself up and shows in the provider picker. Codex Bots use your own Codex sign-in ([Codex Bots](codex-bots.md#the-sign-in)). |
 | **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Claude Bots use your Claude Code sign-in and nothing else of `~/.claude`: none of your settings, hooks, `CLAUDE.md`, agents, skills, plugins or MCP servers. Codex Bots use your Codex sign-in and nothing else of `~/.codex`. |
 | **The sandbox** (Linux) | Nothing to install on Linux x64: OpenBots brings its own `bwrap` and `socat`, pinned by sha256 in the release and tried on your computer before they are used. Your distro's own are used instead when they work (bubblewrap 0.12 or newer: older ones have [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx)). When Claude Code would run an older one of your distro's ahead of OpenBots' own, setup prints one `sudo` step that puts OpenBots' copy first ([the sandbox tool has a known flaw](troubleshooting.md#the-sandbox-tool-claude-code-runs-has-a-known-flaw)). On arm64 there are no copies of OpenBots' own yet: your distro's `bubblewrap` (0.12.0 or newer) and `socat`, or [build them once](sandbox-without-root.md#2-or-build-them-by-hand). **Ubuntu 23.10 and later: Bots run no commands there**, also after the `sudo` step setup prints ([why](troubleshooting.md#every-command-a-bot-runs-fails)). |
-| **Disk** | About 500 MB for an install (two versions kept for a rollback, plus the server's runtime copy). A checkout with its installs is about 1.8 GB. |
+| **Disk** | About 500 MB for an install (two versions kept for a rollback, plus the server's runtime copy). When an update changes your chats' database, OpenBots keeps a copy of it too ([Going back](#going-back-a-version)). A checkout with its installs is about 1.8 GB. |
 | **A proxy** (optional) | Set `HTTPS_PROXY` (`http://host:port`, with a sign-in `http://user:password@host:port`) and OpenBots' own downloads use it by themselves: the server, Debian's glibc and patchelf on an older Linux, the sandbox tools from a URL, Executor, the browser for Bots, Claude Code and `openbots update`. A host in `NO_PROXY` is reached directly (`example.com` covers the names under it, `*` covers every host). Each download is checked by size and SHA-256 (Claude Code's by its signature) after it arrives, so a proxy that answers with a page of its own fails the check, and the message says a proxy may be in the way. A proxy's password is never printed. OpenBots' calls to itself on this computer (127.0.0.1, `localhost`) never go through a proxy: it adds them to `NO_PROXY` for itself and the programs it starts, also when the proxy or `NO_PROXY` is set in `config/host.env`. What a proxy sees: [What leaves your computer](safety.md#what-leaves-your-computer). |
 | **A short home path** | The sandbox's sockets live in `~/.openbots/bot-tmp`, and that path must be 72 bytes or less: a home folder of up to about 50 characters (`/home/you` is fine). Setup and the app's first screen say so when it's too long; then pick a shorter state folder with `OPEN_BOTS_HOME` ([Another state dir](#another-state-dir)) and run `openbots setup` again. |
 
@@ -281,7 +281,8 @@ it has started; before that, at a terminal, it is `setup`, so a setup stopped ha
   setup; from then on use `openbots`.
 - **Disk:** about 500 MB for an install: each version is about 35 MB, setup keeps two, the
   server's runtime in `~/.openbots/runtime` is about 300 MB, and its archive in the cache 143 to
-  172 MB. An update keeps the runtimes the two kept versions pin. Chats grow from there.
+  172 MB. An update keeps the runtimes the two kept versions pin. Chats grow from there, and
+  the copy an update makes of them ([Going back](#going-back-a-version)) takes as much again.
 
 ### Files setup writes
 
@@ -308,7 +309,7 @@ It asks nothing, takes about half a minute plus the download, and ends with Open
 browser, signed in, on your first Bot. This is all of it on a healthy computer:
 
 ```
-OpenBots 0.6.0-alpha.14
+OpenBots 0.6.0-alpha.15
   ✓ Installed       the openbots command is in ~/.local/bin
   ✓ Server          downloaded (172 MB)
   ✓ Claude Code     2.1.335 found, signed in
@@ -649,7 +650,7 @@ only; on a prerelease it takes whatever is newest. When nothing is newer it says
 nothing. Running the one-line installer again does the same.
 
 `openbots update <version>` installs exactly that release, an older one included: that's how you
-go back to a version you liked better.
+go back to a version you liked better ([what happens to your chats](#going-back-a-version)).
 
 What it does, before any of the release runs: it downloads the release's `SHA256SUMS` and its
 `openbots-<version>.tgz` over https, checks the file's sha256 against that list, checks that the
@@ -661,7 +662,8 @@ changes nothing. Then it installs the release beside the running one, runs its o
 and asks before the restart, since a restart stops replies in progress and reconnects phones and browsers. `--yes`
 skips the question; without a terminal and without `--yes` it switches to the new version but
 keeps the running one until `openbots restart`. If the new version doesn't come up within 2
-minutes (or you press Ctrl-C while it waits) it goes back to the previous one by itself, on its
+minutes (longer only while your chats are being copied or changed for it), or you press Ctrl-C while
+it waits, it goes back to the previous one by itself, on its
 own server, with nothing to download. Two versions are kept, and the servers they pin.
 
 **From a file you have:** `openbots update <release> --sha256 <sha256>` takes a release tarball
@@ -680,6 +682,35 @@ first time it opens after the update it swaps its old key for one of its own and
 with no reload ([Who holds a key](safety.md#who-holds-a-key-to-the-launcher)).
 
 A checkout updates with `git pull && npm run setup && npm run build && openbots restart`.
+
+### Going back a version
+
+Some updates bring a chat server that changes the database your chats are in. An older version may
+not open it then. So before the new server starts for the first time, OpenBots copies the database,
+and going back works:
+
+- **It takes time and room once.** About 18 seconds for 4 GB on a fast disk, and as much disk as your
+  chats take, except on a disk that can share the space (APFS on a Mac, Btrfs, XFS). The update checks
+  the room before it changes anything, and says how much is missing. One copy is kept, until the next
+  such update has made its own.
+- **An update that doesn't come up** goes back by itself. If the version before can't open the changed
+  database, its copy is put back and OpenBots says so.
+- **`openbots update <older version>`** asks first when it has to put the copy back, with "no" as the
+  answer unless you type yes. `--yes` doesn't answer that question: a script passes `--restore-chats`.
+- **What you lose:** every message, routine and sign-in since the copy was made. The newer database is
+  kept in `~/.openbots/control/chats-set-aside/`, and OpenBots never deletes it. `openbots status` and each
+  `openbots update` say where it is and how big. Delete that folder when you don't need it. Files you
+  attached and the server's own settings aren't in the copy: they stay as they are.
+- **Nothing happens twice.** What was waiting, running or open when the copy was made is stopped: messages,
+  questions and approvals, handoffs, group chats, and Slack or Telegram messages a Bot already had. A
+  routine that ran since isn't run again, and one that was changed or deleted since comes back
+  paused. OpenBots says what it stopped, so you can ask again for what you still need.
+- **A browser or phone you signed out since stays signed out.** If the newer database can't be read, all
+  of them are signed out.
+
+An older OpenBots started another way (an older desktop app, for example) never touches a database it can't
+open: it stops and names the version to start (`CHATS_TOO_NEW`). And if your chats' database is there but can't
+be read, a version that might change it doesn't start either, and says why (`CHATS_UNREADABLE`).
 
 ### Your Bots after an update
 
@@ -787,7 +818,8 @@ browser connect to. `openbots setup` is the same as on Linux, with less to do:
 - **git.** A Bot can't keep a repository inside its own folder on a Mac; one in its `$TMPDIR` works
   ([A Bot and git](safety.md#a-bot-and-git)).
 - **Ports.** Before it hands a credential to a port, OpenBots checks with `netstat` and `ps` that its
-  own server holds it, as it does with `/proc` on Linux.
+  own server holds it, as it does with `/proc` on Linux. Where macOS gives it an empty `netstat` table, it
+  asks `lsof`, which shows only your own account's programs.
 - **Always on.** A login item (launchd), [Always on](#always-on).
 - **Not on a Mac yet:** the Bots' browser (the Computer). It runs inside a Linux sandbox
   (bubblewrap) that walls it off from your files and your network, and a Mac has no such box for
@@ -957,7 +989,7 @@ misbehaves. See [Your phone](remote-access.md).
 
 ## Start over without removing anything else
 
-`openbots reset` deletes only the server's data: every chat, the server's own settings, paired
+`openbots reset` deletes only the server's data, and the copies of it an update kept: every chat, the server's own settings, paired
 browsers and sessions, and routines. It asks you to type that folder's path back (or pass
 `--confirm <path>`), and stops OpenBots first.
 

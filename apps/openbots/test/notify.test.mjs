@@ -1306,7 +1306,8 @@ describe("notifier (supervisor side)", () => {
       assert.deepEqual(tokens(), ["bearer-1", "bearer-1"]);
       assert.equal(minted, 1);
       // Another program took the port: nothing is sent, and the session it may have seen is revoked.
-      verdict = { ok: false, exposed: true, reason: "a process of another user (uid 4242) listens on 127.0.0.1:4773" };
+      // (`doubt`: nobody was seen there, and another account's program could not have been: the same.)
+      verdict = { ok: false, exposed: false, doubt: true, reason: "no program of this account listens on 127.0.0.1:4773, and another account's can't be seen here" };
       workers[0].emit("message", { type: "need-token", reason: "reconnect" });
       await until("the exposed session is revoked", () => commands.includes("auth session revoke s-1"));
       await settle();

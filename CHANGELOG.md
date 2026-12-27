@@ -5,9 +5,25 @@ are in [docs/build/](docs/build/PLAN.md).
 
 ## Unreleased
 
+- **Going back a version works after an update that changed your chats' database.** OpenBots copies the database
+  before a newer chat server changes it. An update that doesn't come up puts the copy back by itself, and
+  `openbots update <older version>` asks first, because messages since the copy are lost. The newer chats are
+  kept beside it ([how](docs/guide/install.md#going-back-a-version)). Chats take about twice the disk after
+  such an update.
+- **An update no longer gives up while a large database is still being changed.**
+
+## 0.6.0-alpha.15
+
+- **Fixed: on macOS 27 the desktop app never started and said another program had taken port 4783.** macOS
+  gave the app an empty list of open ports. OpenBots now asks a second tool (`lsof`) when that happens. If it
+  still can't check who holds its port, it says so (`PORT_UNCHECKED`) and doesn't blame another program.
 - **`openbots stop` and `openbots restart` end the sandbox processes Claude Code can leave waiting** (Linux).
   They ran nothing and used almost nothing, but stayed until the computer restarted. One that OpenBots can't
   show is its own is left alone and named.
+- **A Bot can't read another computer that is linked to yours.** OpenBots keeps such links off; a Bot is now refused
+  even if one is there, whatever its permission level. Codex Bots no longer read this computer's name and settings either.
+- **A Codex Bot can't ask for a helper outside the checks.** Its request always came with a card, but one Allow
+  would have started a helper that Claude Bots' limits don't cover.
 
 ## 0.6.0-alpha.14
 

@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 
 import { browserLauncher, openInBrowser } from "../browser.mjs";
+import { willChange } from "../chatsCopy.mjs";
 import { browserSessionLabel, createBrowsers } from "../control/browsers.mjs";
 import { controlPaths, controlUrl } from "../control/config.mjs";
 import { createDevices } from "../control/devices.mjs";
@@ -88,6 +89,8 @@ export async function verifyPairTargets(cli) {
   }
   const served = readSupervisorConfig(cli);
   const web = checkListener(cli.webPort, { pids: supervisorPid !== null && served?.webRoot && served.webPort === cli.webPort ? [supervisorPid] : null });
+  // Nobody was seen there, and another account's program could not have been: no link, and nobody blamed.
+  if (web.supported && web.listening === null) cli.die(`OpenBots couldn't check who holds its web app's port: ${web.reason}, and a link could hand it the pairing code and the launcher token`, "PORT_UNCHECKED");
   if (web.supported && web.listening && !web.ok) {
     const vite = await devViteHolds(cli, web);
     if (!vite.ok) cli.die(`${web.reason}${vite.why ? ` (${vite.why})` : ""}: not this install's web app, and the link would hand it the pairing code and the launcher token.`, "NOT_THIS_INSTALL");
@@ -238,6 +241,7 @@ export async function sessionStillValid(cli, session, { listener = t3Listener(cl
 export function sessionListedLocally(cli, sessionId) {
   try {
     const t3 = resolveT3(cli.layout, cli.say);
+    if (willChange(cli.layout, t3.version)) return true;
     const result = spawnSync(t3.command, ["auth", "session", "list", "--json", "--base-dir", cli.layout.t3Home], {
       cwd: cli.layout.t3Home,
       encoding: "utf8",

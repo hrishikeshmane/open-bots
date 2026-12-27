@@ -56,6 +56,16 @@ describe("what this install's supervisor says about a silent launcher API", linu
     }
   });
 
+  it("nobody seen on the port, where another account's program could not be: still starting, never taken", async () => {
+    const [port] = await freePorts(1);
+    const made = await install({ port });
+    try {
+      assert.equal(launcherState(made.layout, port, { check: () => ({ supported: true, listening: null, ok: false, reason: "", holders: [] }) }), "starting");
+    } finally {
+      await made.stop();
+    }
+  });
+
   it("another program on the port is never waited for, and never called busy", async () => {
     const other = net.createServer();
     await new Promise((resolve) => other.listen(0, "127.0.0.1", resolve));

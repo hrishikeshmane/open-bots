@@ -22,6 +22,7 @@ export function setupPlan({ packaged, installed, bundled, newer }) {
  */
 export const DESKTOP_NEXT = Object.freeze({
   PORT_BUSY: "Close the program it names, then Try again.",
+  PORT_UNCHECKED: "Try again. If it says the same, report it with this message: it holds nothing private.",
   DISK_FULL: "Free some space on this computer, then Try again.",
   UPSTREAM_FAILED: "Check that this computer is online, and its proxy settings if you use a proxy, then Try again.",
 });

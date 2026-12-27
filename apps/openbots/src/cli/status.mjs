@@ -5,6 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { channelsStatusText, channelsSummaries } from "../channels/statusLine.mjs";
+import { chatsReport, setAsideWords } from "../chatsWords.mjs";
 import { controlPaths, controlUrl, credentialLines, credentialLookingDirs } from "../control/config.mjs";
 import { readControlToken } from "../control/token.mjs";
 import { createControlCall } from "../controlCall.mjs";
@@ -170,6 +171,9 @@ export async function status(cli) {
     if (unset) show(`${NOT_SET_UP} (${cli.values.verbose === true ? `it will use ${portsLine}; ` : ""}state ${homeShort(cli.layout.root)})`);
     else show(cli.recordedPorts === null ? `not running: this install hasn't started yet (${cli.values.verbose === true ? `it will use ${portsLine}` : notRunningWhere}; state ${cli.layout.root})` : `not running (${notRunningWhere}; ${stateLine(cli)})`);
     stoppedDiskLine(cli, show);
+    const { refusal, note } = cli.values.json ? {} : chatsReport(cli.layout, { version: cli.version });
+    if (refusal) show(`! ${refusal.message}`);
+    if (note) show(note);
   }
   // Apps on an old glibc run with OpenBots' own system libraries (executorCompat.mjs): nothing for a
   // person to do about it, so only with --verbose. Apps that don't run are a blocker above.
@@ -179,6 +183,7 @@ export async function status(cli) {
     if (appsLine) show(appsLine);
     // Channels and always-on are setup's to make: nothing to say before it ran.
     if (!unset) show(channelsLine(channels));
+    for (const line of setAsideWords(cli.layout)) show(line);
     const home = os.homedir();
     const short = (p) => (p === home || p.startsWith(`${home}${path.sep}`) ? `~${p.slice(home.length)}` : p);
     // Only when there are some: "host settings: 0" was a line nobody could use (release-check).
@@ -205,9 +210,9 @@ export function serverKeepsExiting(cli, state) {
   if (restarts === 0) return null;
   const last = state?.lastExit;
   const exit = last?.signal ? `; last stopped by ${last.signal}` : Number.isInteger(last?.code) ? `; last exit code ${last.code}` : "";
-  // Who holds the port right now (Linux: its socket's owner); elsewhere the server log's listen error says it.
+  // Who holds the port right now (Linux: its socket's owner); where that can't be seen the server log's listen error says it.
   const listener = t3Listener(cli);
-  const held = listener.supported ? listener.listening && !listener.ok : new RegExp(`EADDRINUSE[^\\n]*:${cli.t3Port}\\b`).test(readFrom(currentServerLog(cli), fileSize(currentServerLog(cli)) - 64 * 1024));
+  const held = listener.supported && listener.listening !== null ? listener.listening && !listener.ok : new RegExp(`EADDRINUSE[^\\n]*:${cli.t3Port}\\b`).test(readFrom(currentServerLog(cli), Math.max(0, fileSize(currentServerLog(cli)) - 64 * 1024)));
   const why = held
     ? `: its port ${cli.t3Port} is held by ${portHolder(cli.t3Port) ?? "another program"}. Stop that program, or move this install: \`openbots restart --port N\``
     : ". `openbots logs` shows why; `openbots stop` stops it";

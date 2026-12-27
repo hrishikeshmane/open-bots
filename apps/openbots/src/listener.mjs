@@ -4,8 +4,14 @@
 // own process: the supervisor (the launcher API, the web app) or a process in its group (T3).
 // Linux: the socket's owner is in /proc/net/tcp{,6}; which process holds it, in /proc/<pid>/fd
 // (readable for this user's processes only). macOS: `netstat -anv` lists every user's listening
-// sockets with the pid that holds each, and `ps` says whose that pid is (lsof sees only this user's
-// processes, so it can't tell a foreign listener). Where neither can be read `supported` is false.
+// sockets with the pid that holds each, and `ps` says whose that pid is. Where that can't be read
+// `supported` is false.
+//
+// macOS 27 gives programs no netstat table at all: exit 0, not one byte (issue #603: on 27.3 those
+// signed ad hoc, as the desktop app is; on GitHub's 27.0.1 every one tried). Only then is `lsof` asked
+// (macSockets). Without root it shows this user's processes alone, so it can say "one of ours holds
+// this", never "nobody does": with nothing seen `listening` is null, not false, and no caller may read
+// that as a free port.
 import { execFile, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -104,37 +110,120 @@ function netstatRowShape(table) {
   return null;
 }
 
-/** netstat's local address (`127.0.0.1.4773`, `*.4773`, `::1.4773`) taking 127.0.0.1:`port` (and [::1] with `v6Loopback`). */
-function netstatTakesLoopback(local, port, { v6Loopback = false } = {}) {
-  const at = local.lastIndexOf(".");
-  if (at < 0 || Number(local.slice(at + 1)) !== port) return false;
-  const address = local.slice(0, at);
-  return ["127.0.0.1", "*", "0.0.0.0", "::", "::ffff:127.0.0.1"].includes(address) || (v6Loopback && address === "::1");
+/** An address as netstat or lsof prints it that takes 127.0.0.1 (and [::1] with `v6Loopback`). */
+const nameTakesLoopback = (address, { v6Loopback = false } = {}) => ["127.0.0.1", "*", "0.0.0.0", "::", "::ffff:127.0.0.1"].includes(address) || (v6Loopback && address === "::1");
+
+/** `<address><separator><port>` as `{ address, port }` (`*.*`: port NaN); lsof's [::1] without its brackets. */
+function endOf(text, separator) {
+  const at = text.lastIndexOf(separator);
+  return { address: text.slice(0, Math.max(at, 0)).replace(/^\[(.*)\]$/, "$1"), port: at < 0 ? Number.NaN : Number(text.slice(at + 1)) };
+}
+
+/** netstat's table as rows `{ near, far, state, pid }`, or null for one this doesn't know. */
+function netstatRows(table) {
+  const shape = netstatRowShape(table);
+  if (shape === null) return null;
+  return table.split("\n").flatMap((line) => {
+    const match = shape.exec(line.trim())?.groups;
+    return match ? [{ near: endOf(match.local, "."), far: endOf(match.foreign, "."), state: match.state, pid: Number(match.pid) }] : [];
+  });
 }
 
 /**
- * macOS: LISTEN sockets that take 127.0.0.1:`port` (and [::1] with `v6Loopback`), every user's,
- * from `netstat -anv -p tcp`: `[{ uid, pid }]`, `uid` from `ps` (null: the process is gone). null
- * when netstat can't be run, prints no table, or prints one whose columns this doesn't know.
+ * `lsof -F` output as rows `{ near, far, state, pid, uid }`, or null for one this doesn't know: a line
+ * a field, `p` and `u` for each process, then `f`, `n` (`near` or `near->far`) and `TST=<state>` for
+ * each of its sockets.
  */
-export function netstatListeners(port, { v6Loopback = false, run = spawnSync } = {}) {
-  const table = run("/usr/sbin/netstat", ["-anv", "-p", "tcp"], { encoding: "utf8", timeout: 5000, env: { PATH: "/usr/bin:/bin:/usr/sbin" } });
-  if (table.status !== 0 || typeof table.stdout !== "string" || !/\bLocal Address\b/.test(table.stdout)) return null;
-  const row = netstatRowShape(table.stdout);
-  if (row === null) return null;
-  const pids = [];
-  for (const line of table.stdout.split("\n")) {
-    const match = row.exec(line.trim())?.groups;
-    if (match?.state === "LISTEN" && netstatTakesLoopback(match.local, port, { v6Loopback })) pids.push(Number(match.pid));
+function lsofRows(text) {
+  const rows = [];
+  let holder = { pid: Number.NaN, uid: Number.NaN };
+  for (const line of text.split("\n")) {
+    const value = line.slice(1);
+    if (line[0] === "p") holder = { pid: Number(value), uid: Number.NaN };
+    else if (line[0] === "u") holder.uid = value === "" ? Number.NaN : Number(value);
+    else if (line[0] === "f") rows.push({ holder, name: "", state: null });
+    else if (line[0] === "n" && rows.length > 0) rows.at(-1).name = value;
+    else if (line.startsWith("TST=") && rows.length > 0) rows.at(-1).state = line.slice(4);
   }
-  if (pids.length === 0) return [];
-  const owners = run("/bin/ps", ["-o", "pid=,uid=", "-p", [...new Set(pids)].join(",")], { encoding: "utf8", timeout: 5000, env: { PATH: "/usr/bin:/bin" } });
+  if (rows.length === 0 || rows.some((row) => !Number.isInteger(row.holder.pid) || !Number.isInteger(row.holder.uid) || row.name === "" || row.state === null)) return null;
+  return rows.map(({ holder: { pid, uid }, name, state }) => {
+    const [near, far = ""] = name.split("->");
+    return { near: endOf(near, ":"), far: endOf(far, ":"), state, pid, uid };
+  });
+}
+
+const NETSTAT = Object.freeze(["/usr/sbin/netstat", Object.freeze(["-anv", "-p", "tcp"])]);
+const LSOF = "/usr/sbin/lsof";
+// -w: without its warnings (a disk that is slow or gone); an error is still said, and then it can't tell.
+const lsofCommand = (port) => [LSOF, ["-w", "-nP", "-a", `-iTCP:${port}`, "-FpuftnPT"]];
+const MAC_RUN = Object.freeze({ encoding: "utf8", timeout: 5000, maxBuffer: 16 * 1024 * 1024, env: { PATH: "/usr/bin:/bin:/usr/sbin" } });
+
+/** What came back from a command, for the log: its exit code and byte count, never the output itself. */
+const cameBack = ({ status, stdout }) => `${Number.isInteger(status) ? `exit ${status}` : "no exit code"}, ${Buffer.byteLength(String(stdout ?? ""))} bytes`;
+const silent = ({ stdout, stderr }) => stdout === "" && (stderr ?? "") === "";
+
+/**
+ * macOS: the sockets that name `port`, as `{ rows, everyone }`, or `{ rows: null, reason }` when it
+ * can't tell. `everyone`: every user's (netstat); false: only this user's (lsof, asked when netstat
+ * exits 0 with no output at all, and for nothing else: a netstat that fails, or prints a table this
+ * doesn't know, can't tell). A generator, so there is one reader for both ways to run a command
+ * (macSocketsNow, macSocketsAway): it yields `[command, args]` and takes `{ status, stdout, stderr }`.
+ */
+function* macSockets(port) {
+  const table = yield NETSTAT;
+  if (table.status !== 0 || typeof table.stdout !== "string" || !silent(table)) {
+    const rows = table.status === 0 && typeof table.stdout === "string" ? netstatRows(table.stdout) : null;
+    return rows === null ? { rows, reason: `netstat can't be read here (${cameBack(table)})` } : { rows, everyone: true };
+  }
+  const listed = yield lsofCommand(port);
+  // Exit 1 and not a word: no socket of this user's names the port.
+  if (listed.status === 1 && silent(listed)) return { rows: [], everyone: false };
+  const rows = listed.status === 0 && typeof listed.stdout === "string" ? lsofRows(listed.stdout) : null;
+  return rows === null ? { rows, reason: `netstat can't be read here (${cameBack(table)}), nor lsof (${cameBack(listed)})` } : { rows, everyone: false };
+}
+
+/** macSockets on this thread. */
+function macSocketsNow(port, run) {
+  const steps = macSockets(port);
+  let step = steps.next();
+  while (!step.done) step = steps.next(run(step.value[0], step.value[1], MAC_RUN));
+  return step.value;
+}
+
+/** A command off this thread: spawnSync's `{ status, stdout, stderr }`. */
+const runAway = (command, args) =>
+  new Promise((resolve) => {
+    execFile(command, args, MAC_RUN, (error, stdout, stderr) => resolve({ status: error === null ? 0 : typeof error.code === "number" ? error.code : null, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") }));
+  });
+const netstatAsync = () => runAway(...NETSTAT);
+const lsofAsync = (port) => runAway(...lsofCommand(port));
+
+/** macSockets off this thread. */
+async function macSocketsAway(port, { netstat, lsof }) {
+  const steps = macSockets(port);
+  let step = steps.next();
+  while (!step.done) step = steps.next(await (step.value[0] === LSOF ? lsof(port) : netstat()));
+  return step.value;
+}
+
+/**
+ * macOS: LISTEN sockets that take 127.0.0.1:`port` (and [::1] with `v6Loopback`), as `{ listeners:
+ * [{ uid, pid }], everyone }` (`uid` null: the process is gone), or `{ listeners: null, reason }` when
+ * it can't tell. `everyone: false`: only this user's could be seen, so an empty list doesn't say that
+ * nobody listens (macSockets).
+ */
+export function macListeners(port, { v6Loopback = false, run = spawnSync, sockets = macSocketsNow(port, run) } = {}) {
+  if (sockets.rows === null) return { listeners: null, reason: sockets.reason };
+  const { everyone } = sockets;
+  const rows = sockets.rows.filter((row) => row.state === "LISTEN" && row.near.port === port && nameTakesLoopback(row.near.address, { v6Loopback }));
+  if (!everyone || rows.length === 0) return { listeners: rows.map(({ uid, pid }) => ({ uid, pid })), everyone };
+  const owners = run("/bin/ps", ["-o", "pid=,uid=", "-p", [...new Set(rows.map((row) => row.pid))].join(",")], { encoding: "utf8", timeout: 5000, env: { PATH: "/usr/bin:/bin" } });
   const uids = new Map();
   for (const line of String(owners.stdout ?? "").split("\n")) {
     const [pid, uid] = line.trim().split(/\s+/).map(Number);
     if (Number.isInteger(pid) && Number.isInteger(uid)) uids.set(pid, uid);
   }
-  return pids.map((pid) => ({ uid: uids.get(pid) ?? null, pid }));
+  return { listeners: rows.map(({ pid }) => ({ uid: uids.get(pid) ?? null, pid })), everyone };
 }
 
 /** The pids among `pids` holding a socket with one of these inodes (only this user's fds are readable). */
@@ -302,17 +391,20 @@ function verdict(port, listeners, { pids, uid, unheld, holdersOf, names }) {
  * Is the listener on 127.0.0.1:`port` this install's? `pids`: the processes that may hold it, or
  * null for "any process of this user". Answers `{ supported: false }` where the listeners can't be
  * read (no /proc/net on Linux, no netstat on macOS, another platform); else `{ supported: true,
- * listening, ok, reason, holders }`: when another process of this user holds it, `holders` are the
+ * listening, ok, reason, holders }`. On macOS `listening` is null when no process of this user's listens
+ * and another user's could not have been seen (macSockets): not ok, and no proof that the port is free.
+ * Else: when another process of this user holds it, `holders` are the
  * pids that do and `reason` names them. Every socket that takes the port must pass: another user's
  * listener on 0.0.0.0 next to ours is refused (`holders` stays empty). `names: false`: `holders` is
  * left empty and the reason names no pid, which spares reading every process of the computer.
  */
-export function checkListener(port, { pids = null, uid = process.getuid?.() ?? null, procRoot = "/proc", platform = process.platform, run = spawnSync, names = true, tables } = {}) {
+export function checkListener(port, { pids = null, uid = process.getuid?.() ?? null, procRoot = "/proc", platform = process.platform, run = spawnSync, names = true, tables, sockets } = {}) {
   const unsupported = (reason) => ({ supported: false, listening: null, ok: null, reason, holders: [] });
   if (uid === null) return unsupported("no user id here");
   if (platform === "darwin") {
-    const listeners = netstatListeners(port, { run });
-    if (listeners === null) return unsupported("netstat can't be read here");
+    const { listeners, everyone, reason } = macListeners(port, { run, ...(sockets === undefined ? {} : { sockets }) });
+    if (listeners === null) return unsupported(reason);
+    if (listeners.length === 0 && !everyone) return { supported: true, listening: null, ok: false, reason: `no program of this account listens on 127.0.0.1:${port}, and another account's can't be seen here`, holders: [] };
     return verdict(port, listeners, {
       pids,
       uid,
@@ -335,19 +427,12 @@ export function checkListener(port, { pids = null, uid = process.getuid?.() ?? n
   });
 }
 
-/** `netstat -anv -p tcp` off this thread: spawnSync's `{ status, stdout }`. */
-const netstatAsync = () =>
-  new Promise((resolve) => {
-    execFile("/usr/sbin/netstat", ["-anv", "-p", "tcp"], { encoding: "utf8", timeout: 5000, maxBuffer: 16 * 1024 * 1024, env: { PATH: "/usr/bin:/bin:/usr/sbin" } }, (error, stdout) => resolve({ status: error ? 1 : 0, stdout: String(stdout ?? "") }));
-  });
-
-/** checkListener with the system's table read off this thread (Linux's /proc files, macOS's netstat): the launcher's thread answers meanwhile. */
+/** checkListener with the system's table read off this thread (Linux's /proc files, macOS's netstat or lsof): the launcher's thread answers meanwhile. */
 export async function checkListenerAway(port, options = {}) {
-  const { procRoot = "/proc", platform = process.platform, netstat = netstatAsync, run = spawnSync } = options;
+  const { procRoot = "/proc", platform = process.platform, netstat = netstatAsync, lsof = lsofAsync } = options;
   if (platform === "linux") return checkListener(port, { ...options, tables: await socketTables(procRoot) });
   if (platform !== "darwin") return checkListener(port, options);
-  const table = await netstat();
-  return checkListener(port, { ...options, run: (command, ...rest) => (command === "/usr/sbin/netstat" ? table : run(command, ...rest)) });
+  return checkListener(port, { ...options, sockets: await macSocketsAway(port, { netstat, lsof }) });
 }
 
 /**
@@ -357,9 +442,10 @@ export async function checkListenerAway(port, options = {}) {
  * out of date: an accepted connection stays with the process that accepted it, whoever takes the
  * port next. Linux: the far end is a row of its own in /proc/net/tcp{,6}, whose inode is 0 until a
  * process accepts it. macOS: netstat names the pid (the listener's until it is accepted, and a
- * listener that closes takes its unaccepted connections with it).
+ * listener that closes takes its unaccepted connections with it); lsof has no row for that end until a
+ * process of this user's accepts it, so an unaccepted connection and another user's both read `waiting`.
  */
-export async function connectionPeer(port, localPort, { pids, uid = process.getuid?.() ?? null, procRoot = "/proc", platform = process.platform, netstat = netstatAsync } = {}) {
+export async function connectionPeer(port, localPort, { pids, uid = process.getuid?.() ?? null, procRoot = "/proc", platform = process.platform, netstat = netstatAsync, lsof = lsofAsync } = {}) {
   if (platform === "linux") {
     const rows = socketRows(await socketTables(procRoot), port);
     if (rows === null) return { peer: "unknown", reason: "no /proc/net here" };
@@ -383,16 +469,12 @@ export async function connectionPeer(port, localPort, { pids, uid = process.getu
     return { peer: "other", reason: `another process (${holders.length > 0 ? pidList(holders) : "pid unknown"}) accepted the connection to 127.0.0.1:${port}` };
   }
   if (platform === "darwin") {
-    const table = await netstat();
-    const row = table.status === 0 ? netstatRowShape(table.stdout) : null;
-    if (row === null) return { peer: "unknown", reason: "netstat can't be read here" };
-    const ends = table.stdout
-      .split("\n")
-      .map((line) => row.exec(line.trim())?.groups)
-      .filter((match) => match && netstatTakesLoopback(match.local, port) && netstatTakesLoopback(match.foreign, localPort));
+    const { rows, reason } = await macSocketsAway(port, { netstat, lsof });
+    if (rows === null) return { peer: "unknown", reason };
+    const ends = rows.filter(({ near, far }) => near.port === port && far.port === localPort && nameTakesLoopback(near.address) && nameTakesLoopback(far.address));
     if (ends.length === 0) return { peer: "waiting", reason: "the connection has no other end yet" };
     if (ends.some((end) => end.state !== "ESTABLISHED")) return { peer: "gone", reason: "the other end closed the connection" };
-    const holders = ends.map((end) => Number(end.pid));
+    const holders = ends.map((end) => end.pid);
     return holders.every((pid) => pids.includes(pid)) ? { peer: "ours", reason: null } : { peer: "other", reason: `another process (${pidList(holders)}) holds the connection to 127.0.0.1:${port}` };
   }
   return { peer: "unknown", reason: `no connection check on ${platform}` };

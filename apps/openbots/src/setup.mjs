@@ -34,6 +34,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { NO_DESKTOP, SSH_SESSION } from "./browser.mjs";
+import { goingBack } from "./chatsCopy.mjs";
+import { chatsReport } from "./chatsWords.mjs";
 import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from "./control/config.mjs";
 import { compatLine, envExecutorPort, executorCompat, executorHostProblem, readAppsOff, readExecutorConfig, writeAppsOff } from "./control/executor.mjs";
 import { botsSandboxSupport, botTmpTooLong, findOnPath, NESTED_USERNS_LINE, nestedUsernsRefused, noteSandboxCheck, oldClaudeBwrap, ownerProviderEnvironment, ranOutOfTime } from "./control/sandbox.mjs";
@@ -493,6 +495,12 @@ async function setupSteps(ctx, { out, liveRow }) {
     const server = serverRuntimeStatus(layout);
     if (server.installed) ok("Server", `${server.version}, ${short(server.dir)}`);
     else warn("Server", `${server.version} isn't installed yet (\`openbots setup\` downloads it once)`);
+    // An update asks this of the new version before it switches to it (an older updater too).
+    // Going back is the update's own question, when there is a copy it would put back.
+    const chats = chatsReport(layout, { server: server.version, version });
+    if (chats.refusal !== null && goingBack(layout, server.version).copy === null) return stop(chats.refusal.message, chats.refusal.word);
+    const said = chats.refusal?.message ?? chats.note;
+    if (said !== null) note("Chats", said);
   } else {
     let downloaded = null;
     try {

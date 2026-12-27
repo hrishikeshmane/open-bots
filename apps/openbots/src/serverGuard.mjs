@@ -3,7 +3,7 @@
 // gate), the socket listening on 127.0.0.1:<port> must be this install's server (review of
 // fix/cli-polish). While the server is down or restarting, another program, another user's on a
 // shared host, can take the port and would receive every reconnect's bearer. listener.mjs says who
-// holds it (Linux's /proc, macOS's netstat); where that can't tell, the guard refuses (fails closed).
+// holds it (Linux's /proc, macOS's netstat or lsof); where that can't tell, the guard refuses (fails closed).
 //
 // A look at the port is not enough by itself: the server can die, and another program take the port,
 // between that look and the send. So every request that carries a credential goes out on a connection
@@ -32,7 +32,9 @@ const CHECKED_PLATFORMS = new Set(["linux", "darwin"]);
  * `check()` → `{ ok, exposed, reason }`: ok when every socket taking 127.0.0.1:`port` is held by
  * one of `pids()` (the server process). `exposed`: something else listens there, or it can't be
  * told on Linux or macOS (`told: false`), so a credential handed out before may have reached it; nothing listening
- * at all (the server between restarts) is not ok and not exposed. On a platform with no listener
+ * at all (the server between restarts) is not ok and not exposed. `doubt`: nobody was seen there, and
+ * another user's program could not have been (listener.mjs, `listening` null): nearly always the server
+ * between restarts, so it is not said to be exposed, but a session given out is withdrawn as if it were. On a platform with no listener
  * check at all it passes, as the CLI's own checks do.
  */
 export function createServerGuard({ port, pids, platform = process.platform, check = checkListener, checkAway = check === checkListener ? checkListenerAway : check, peer = connectionPeer, procRoot = undefined }) {
@@ -69,6 +71,7 @@ export function createServerGuard({ port, pids, platform = process.platform, che
         return CHECKED_PLATFORMS.has(platform) ? { ok: false, exposed: true, told: false, reason: `can't tell who holds 127.0.0.1:${port} (${listener.reason})` } : { ok: true, exposed: false, reason: null };
       }
       if (listener.ok) return { ok: true, exposed: false, reason: null };
+      if (listener.listening === null) return { ok: false, exposed: false, doubt: true, reason: listener.reason };
       return { ok: false, exposed: listener.listening === true, reason: listener.reason };
     },
   };

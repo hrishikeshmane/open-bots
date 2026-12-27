@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { checkAssets, expectedAssets, releaseNotes, releaseVersion } from "../release/assets.mjs";
 import { SCAN_TRAILER, tagMessage, tagProblem } from "../release/tag.mjs";
+import { titles } from "../release/title.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
@@ -93,15 +94,49 @@ describe("the release workflow", () => {
     for (const action of uses) assert.match(action, /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/, `${action} isn't pinned to a commit`);
   });
 
-  it("writes to the repo in one job only, and only on a version tag, as a draft", () => {
-    const grants = [...workflow.matchAll(/^\s+contents: write$/gm)];
-    assert.equal(grants.length, 1);
-    const release = workflow.slice(workflow.indexOf("\n  release:\n"));
-    assert.ok(release.includes("contents: write"));
-    assert.match(release, /if: github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/v'\)/);
-    assert.match(release, /gh release create "\$TAG" release-assets\/\* --draft --verify-tag/);
+  const jobText = (id) => new RegExp(`\\n  ${id}:\\n(?:(?: {4}.*)?\\n)+`).exec(workflow)[0];
+
+  it("writes to the repo in two jobs only, and only on a version tag: the draft, and its title", () => {
+    assert.equal([...workflow.matchAll(/^\s+contents: write$/gm)].length, 2);
+    for (const id of ["release", "title"]) {
+      assert.ok(jobText(id).includes("contents: write"), id);
+      assert.match(jobText(id), /^    if: .*github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/v'\)/m, id);
+      assert.match(jobText(id), /^    runs-on: ubuntu-24\.04$/m, id);
+      assert.doesNotMatch(jobText(id), /launchCheck/, "it never runs the built app");
+    }
+    assert.match(jobText("release"), /gh release create "\$TAG" release-assets\/\* --draft --verify-tag/);
     assert.doesNotMatch(workflow, /--draft=false"?\s*$/m, "nothing publishes the draft");
     assert.doesNotMatch(workflow, /npm publish|id-token: write/);
+  });
+
+  it("drafts at once as NOT opened on macOS 27, waiting for no Mac of that kind", () => {
+    const release = jobText("release");
+    assert.match(release, /^    needs: \[package, assemble\]$/m);
+    assert.match(jobText("assemble"), /^    needs: \[package, desktop\]$/m);
+    assert.doesNotMatch(release, /mac-newest|always\(\)/);
+    const said = /title="(OpenBots \$VERSION [^"]+)"/.exec(release)[1];
+    assert.equal(said.replace("$VERSION", "1.2.3"), titles("1.2.3").notOpened, "the words title.mjs takes away again");
+    assert.equal([...release.matchAll(/--title "\$title"/g)].length, 2, "a new draft, and one a later run fills again");
+  });
+
+  it("opens the shipped Mac app on macOS 27, reading only, and a hang there is a failure, not a missing machine", () => {
+    const newest = jobText("mac-newest");
+    assert.match(newest, /^    needs: desktop$/m);
+    assert.match(newest, /name: desktop-mac-arm64\n/, "the very file the release attaches");
+    assert.doesNotMatch(newest, /continue-on-error|permissions:|secrets\.|github\.token|GH_TOKEN/);
+    // GitHub calls a job past its own limit cancelled, as one no machine took: each step's limit must come first.
+    const [job, ...steps] = [...newest.matchAll(/^ +timeout-minutes: (\d+)$/gm)].map((match) => Number(match[1]));
+    assert.equal(steps.length, [...newest.matchAll(/^      - /gm)].length, "every step has a limit");
+    assert.ok(steps.reduce((sum, minutes) => sum + minutes, 0) < job, "and together they are under the job's");
+  });
+
+  it("says in the title how that went once it ended, however it did, and only after the draft is there", () => {
+    const title = jobText("title");
+    assert.match(title, /^    if: always\(\) && .* && needs\.release\.result == 'success'$/m);
+    assert.match(title, /^    needs: \[package, release, mac-newest\]$/m);
+    assert.match(title, /MAC_NEWEST: \$\{\{ needs\.mac-newest\.result \}\}\n/);
+    assert.match(title, /run: node scripts\/release\/title\.mjs --result "\$MAC_NEWEST" --version "\$VERSION" --sums /);
+    assert.doesNotMatch(title, /gh release|name: desktop|name: package\n|continue-on-error/, "one script, and none of the built files");
   });
 
   it("never skips the private-word scan by weakening it: the tag carries the record, and the workflow checks it", () => {

@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { createBotsCli } from "../botsCli.mjs";
+import { removeCopies } from "../chatsCopy.mjs";
 import { installBrowserForCli } from "../computer/browserInstall.mjs";
 import { forgetTerminalAnswer, markTerminalAnswerSent, recordTerminalAnswer } from "../control/closers.mjs";
 import { controlPaths } from "../control/config.mjs";
@@ -56,7 +57,7 @@ export const botsCli = (cli) => {
  * dev and prod alike (fresh-install QA FI-06: `--dev` alone silently acted on the dev stack).
  */
 export async function confirmReset(cli) {
-  cli.say(`reset deletes ${cli.layout.t3Home}: every chat, the server's own settings, the paired browsers and sessions, and the routines (the server runs them).`);
+  cli.say(`reset deletes ${cli.layout.t3Home}: every chat, the server's own settings, the paired browsers and sessions, and the routines (the server runs them). The copies of the chats OpenBots kept for going back a version go too.`);
   cli.say(`it keeps the rest of ${cli.layout.root}: the Bot folders (projects/), Bot state, the Bots' Claude and Codex config dirs and logins, connectors, Executor, push settings and logs. The Bots stay as folders without their chats; pair the web app again afterwards.`);
   const typed = cli.values.confirm ?? (process.stdin.isTTY ? await ask(`type ${cli.layout.t3Home} to delete it: `) : null);
   if (typed === null) cli.die(`nothing deleted: pass --confirm ${cli.layout.t3Home} (no terminal to ask on)`, "NOT_CONFIRMED");
@@ -112,6 +113,7 @@ export async function runDelegations(cli, command) {
         // What still runs has the chats' database open.
         if (!stopped.gone) dieNotStopped(cli, stopped, "nothing was deleted", { done: phone === null ? "" : `Already done: its phone URL is off${phone.back ? " until `openbots start`" : ""}` });
         fs.rmSync(cli.layout.t3Home, { recursive: true, force: true });
+        removeCopies(cli.layout);
         clearCachedSession(cli.scriptTokenFile);
         cli.say(`deleted ${cli.layout.t3Home}. Start it again with \`openbots start\`: it signs your browser in again.`);
       });
