@@ -179,6 +179,8 @@ describe("the API's door", { skip }, () => {
       const response = await freshFetch(`http://127.0.0.1:${port}${route}`, { method, headers: { "content-type": "application/json", ...headers }, ...(method === "GET" ? {} : { body: "{}" }), createConnection: launcherConnection({ controlDir: machine.paths.controlDir, port }) });
       return { status: response.status, json: await response.json().catch(() => null) };
     };
+    // A harmless one first: were the key not asked for, trying the rest would really do what they do.
+    assert.equal((await ask("GET", "/v1/health")).status, 401);
     const routes = server.routeKeys();
     assert.ok(routes.length > 100, `${routes.length} routes`);
     const open = [];
