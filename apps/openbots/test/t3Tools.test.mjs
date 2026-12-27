@@ -87,13 +87,16 @@ describe("T3's own MCP tools for Bots (RC-07: denied by default)", () => {
     const rules = managedRules(testPaths());
     for (const rule of [...T3_DENIED_TOOLS, ...T3_GUARDED_TOOLS]) assert.ok(rules.deny.includes(rule), rule);
     for (const rule of T3_ASK_TOOLS) assert.ok(rules.ask.includes(rule) && !rules.deny.includes(rule), rule);
-    for (const rule of T3_ALLOWED_TOOLS) assert.ok(!rules.deny.includes(rule) && !rules.ask.includes(rule), rule);
+    // No hook to refuse them a linked machine: the allowed ones are denied too.
+    for (const rule of T3_ALLOWED_TOOLS) assert.ok(rules.deny.includes(rule) && !rules.ask.includes(rule), rule);
     assert.ok(!rules.allow.some((rule) => rule.startsWith(PREFIX)));
     assert.equal(rules.t3GuardHook, null);
     assert.deepEqual(rules.t3Guard, { ready: false, problem: "not installed" });
     // A hook whose check has not passed: written, its tools still denied.
     const unchecked = managedRules(testPaths(), { t3Guard: { hook: HOOK, ready: false, problem: "not checked yet" } });
     for (const rule of T3_GUARDED_TOOLS) assert.ok(unchecked.deny.includes(rule), rule);
+    // The hook is there and fails closed, so the allowed read runs through it.
+    for (const rule of T3_ALLOWED_TOOLS) assert.ok(!unchecked.deny.includes(rule) && !unchecked.ask.includes(rule), rule);
     assert.deepEqual(unchecked.t3Guard, { ready: false, problem: "not checked yet" });
     // "Ready" without a hook is not ready.
     assert.equal(managedRules(testPaths(), { t3Guard: { hook: null, ready: true } }).t3Guard.ready, false);

@@ -169,6 +169,10 @@ describe("T3 guard: the decision", () => {
     { tool: "delegate_task", input: {}, level: "ask", expect: "ask", why: "Ask every time asks for a helper" },
     { tool: "t3_thread_read", input: {}, level: "everything", expect: "deny", why: "a T3 tool no group opens" },
     { tool: "t3_environment_read", input: {}, expect: "none", why: "the allowed read runs as today" },
+    { tool: "t3_environment_read", input: { environmentId: "env-linked" }, expect: "deny", why: "never a linked machine" },
+    { tool: "t3_environment_read", input: { environmentId: "env-linked" }, level: "everything", expect: "deny", why: "at no level" },
+    { tool: "t3_environment_read", input: { environmentId: null }, expect: "deny", why: "the key alone is enough" },
+    { tool: "t3_environment_read", input: { options: [{ environmentId: "env-linked" }] }, expect: "deny", why: "at any depth" },
   ];
   for (const row of TABLE) {
     it(`${row.tool} ${JSON.stringify(row.input)} origin=${row.origin ?? (row.channel ? "channel" : "owner")} level=${row.level ?? "important"}${row.subagent ? " subagent" : ""} → ${row.expect} (${row.why})`, async () => {
@@ -341,6 +345,7 @@ describe("T3 guard: who is calling (fail closed)", () => {
     assert.equal((await offline.handle(hookInput(machine, "schedule_task"))).decision, "deny");
     // The allowed read needs no context: it runs as it does today.
     assert.equal((await offline.handle(hookInput(machine, "t3_environment_read"))).decision, "none");
+    assert.equal((await offline.handle(hookInput(machine, "t3_environment_read", { environmentId: "env-linked" }))).decision, "deny");
     const failing = guardFor(machine, { shell: fakeShell(machine, { projectionFails: true }) });
     assert.equal((await failing.handle(hookInput(machine, "schedule_task"))).decision, "deny");
     assert.equal((await guardFor(machine, { levelFails: true }).handle(hookInput(machine, "schedule_task"))).decision, "deny");
