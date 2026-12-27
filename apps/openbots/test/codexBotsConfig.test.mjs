@@ -121,15 +121,18 @@ describe("ensureCodexBotsConfig", () => {
       "log_user_prompt = false",
     ]) assert.ok(lines(text).includes(line), line);
     for (const feature of [...CODEX_FEATURES_OFF, "exec_permission_approvals"]) assert.ok(lines(text).includes(`${feature} = false`), feature);
-    // disabled_tools: every T3 tool claude-bots classifies but the environment read, guarded ones included (Codex has no hooks).
+    // disabled_tools: every T3 tool claude-bots classifies, guarded ones included (Codex has no hooks).
     const bare = (rules) => rules.map((rule) => rule.replace("mcp__t3-code__", ""));
-    assert.deepEqual([...T3_CODEX_DISABLED_TOOLS].sort(), [...new Set(bare([...T3_DENIED_TOOLS, ...T3_GUARDED_TOOLS, ...T3_ASK_TOOLS, ...T3_ALLOWED_TOOLS]))].filter((tool) => tool !== "t3_environment_read").sort());
+    assert.deepEqual([...T3_CODEX_DISABLED_TOOLS].sort(), [...new Set(bare([...T3_DENIED_TOOLS, ...T3_GUARDED_TOOLS, ...T3_ASK_TOOLS, ...T3_ALLOWED_TOOLS]))].sort());
     for (const tool of bare(T3_GUARDED_TOOLS)) assert.ok(T3_CODEX_DISABLED_TOOLS.includes(tool), tool);
     assert.ok(text.includes(`disabled_tools = [${T3_CODEX_DISABLED_TOOLS.map((t) => JSON.stringify(t)).join(", ")}]`));
-    // Deny-by-default, on Codex's own list: only the environment read is offered, and it runs without a card.
-    assert.deepEqual(T3_CODEX_APPROVED_TOOLS, ["t3_environment_read"]);
-    assert.deepEqual(T3_CODEX_ENABLED_TOOLS, ["t3_environment_read"]);
-    assert.ok(text.includes(`enabled_tools = [${T3_CODEX_ENABLED_TOOLS.map((t) => JSON.stringify(t)).join(", ")}]`));
+    // Deny-by-default, on Codex's own list: nothing is offered. The environment read can name a linked
+    // machine, and no Codex setting refuses one argument.
+    assert.deepEqual(T3_CODEX_APPROVED_TOOLS, []);
+    assert.deepEqual(T3_CODEX_ENABLED_TOOLS, []);
+    assert.ok(lines(text).includes("enabled_tools = []"));
+    assert.ok(T3_CODEX_DISABLED_TOOLS.includes("t3_environment_read"));
+    assert.ok(!text.includes('approval_mode = "approve"'), "no tool runs without asking");
     assert.ok(T3_CODEX_ENABLED_TOOLS.every((tool) => !T3_CODEX_DISABLED_TOOLS.includes(tool)));
     for (const tool of T3_CODEX_APPROVED_TOOLS) {
       assert.ok(text.includes(`[mcp_servers.t3-code.tools.${tool}]\napproval_mode = "approve"`), tool);

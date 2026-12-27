@@ -130,10 +130,9 @@ describe("T3's own MCP tools for Bots (RC-07: denied by default)", () => {
     assert.ok(!(settings.permissions.allow ?? []).some((rule) => rule.startsWith(PREFIX)));
   });
 
-  it("leaves Codex Bots exactly as before: only the environment read is offered, every guarded tool is off", () => {
-    assert.deepEqual(T3_CODEX_APPROVED_TOOLS, ["t3_environment_read"]);
-    assert.deepEqual(T3_CODEX_ENABLED_TOOLS, ["t3_environment_read"]);
-    for (const name of [...bare(T3_GUARDED_TOOLS), ...bare(T3_DENIED_TOOLS)]) assert.ok(T3_CODEX_DISABLED_TOOLS.includes(name), name);
-    assert.ok(!T3_CODEX_DISABLED_TOOLS.includes("t3_environment_read"));
+  it("offers Codex Bots no T3 tool: the guarded ones are off, and so is the environment read (it can name a linked machine)", () => {
+    assert.deepEqual(T3_CODEX_APPROVED_TOOLS, []);
+    assert.deepEqual(T3_CODEX_ENABLED_TOOLS, []);
+    for (const name of [...bare(T3_GUARDED_TOOLS), ...bare(T3_DENIED_TOOLS), ...bare(T3_ALLOWED_TOOLS)]) assert.ok(T3_CODEX_DISABLED_TOOLS.includes(name), name);
   });
 });

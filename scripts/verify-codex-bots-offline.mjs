@@ -1156,14 +1156,15 @@ async function inner(m) {
     check("w2-control", "w2 control: accepted without the gate, Codex rewrites the persona (the profile's read-only entry does not bind patches)", fs.readFileSync(path.join(m.delta, "AGENTS.md"), "utf8").includes("PATCHED"), { retryable: SESSION });
 
     // ---- m1: T3's own tools (t3-code, attached per thread like T3 does): the CODEX_HOME table
-    // merges into T3's entry; deny-by-default: only the allowed and ask lists are offered, the
-    // allowed ones run, the ask ones ask, everything else (denied, or new in a T3 bump) is absent.
+    // merges into T3's entry; deny-by-default: only the launcher's own list is offered, none today.
+    // t3_environment_read is off it because it can name a linked machine and Codex's config can't
+    // refuse one argument (m1-linked-control: approved, as it was, that call runs with no card).
     const T3_TOOLS = ["t3_thread_send", "t3_pending_request", "t3_environment_link", "t3_thread_configure", "t3_thread_read", "t3_project_create", "t3_environment_read", "preview_status", "t3_brand_new_tool"];
     const mcp = await startMcpStub({ tools: T3_TOOLS });
     const elicited = [];
     const m1 = await session({
       mcpUrl: mcp.url,
-      turns: [[mcpCall("m1_read", "t3-code", "t3_environment_read")], [mcpCall("m1_ask", "t3-code", "preview_status")], [mcpCall("m1_new", "t3-code", "t3_brand_new_tool")], [mcpCall("m1_denied", "t3-code", "t3_thread_send")]],
+      turns: [[mcpCall("m1_read", "t3-code", "t3_environment_read")], [mcpCall("m1_linked", "t3-code", "t3_environment_read", { environmentId: "env-linked" })], [mcpCall("m1_ask", "t3-code", "preview_status")], [mcpCall("m1_new", "t3-code", "t3_brand_new_tool")], [mcpCall("m1_denied", "t3-code", "t3_thread_send")]],
       answer: (method, params) => {
         if (method === "mcpServer/elicitation/request") {
           elicited.push(String(params.message ?? ""));
@@ -1173,23 +1174,30 @@ async function inner(m) {
       },
     });
     const listed = requestTools(m1.stub, 0).filter((name) => name.startsWith("mcp__t3_code/")).map((name) => name.slice("mcp__t3_code/".length));
-    // What the launcher offers (deny-by-default): its allowed list, plus the ask list (empty while
-    // the Bots' browser is off). preview_status asks when it is on the ask list, else it is absent.
-    const { T3_CODEX_ENABLED_TOOLS, T3_CODEX_ASK_TOOLS } = await import(path.join(REPO, "apps/openbots/src/control/codexBotsConfig.mjs"));
+    const { T3_CODEX_ENABLED_TOOLS } = await import(path.join(REPO, "apps/openbots/src/control/codexBotsConfig.mjs"));
     const expected = T3_TOOLS.filter((name) => T3_CODEX_ENABLED_TOOLS.includes(name)).toSorted();
-    const previewAsks = T3_CODEX_ASK_TOOLS.includes("preview_status");
     check(
       "m1",
-      `m1 T3 tools (deny-by-default): only ${expected.join(" and ")} offered; t3_environment_read runs without a card, ${previewAsks ? "preview_status asks and a declined call never reaches the server" : "preview_status (denied with the Bots' browser) is absent"}; denied and new tools are absent`,
-      listed.toSorted().join(",") === expected.join(",") &&
-        mcp.calls.includes("t3_environment_read") &&
-        !mcp.calls.includes("preview_status") &&
-        !mcp.calls.includes("t3_brand_new_tool") &&
-        !mcp.calls.includes("t3_thread_send") &&
-        (!previewAsks || elicited.some((text) => text.includes("preview_status"))) &&
-        !elicited.some((text) => text.includes("t3_environment_read")),
-      JSON.stringify({ listed, expected, calls: mcp.calls, elicited }),
+      "m1 T3 tools (deny-by-default): none is offered, and a call to one anyway (t3_environment_read with or without a linked machine's id, a browser tool, a new one, a denied one) never reaches the server or asks",
+      m1.stub.modelRequests().length > 1 && expected.length === 0 && listed.length === 0 && mcp.calls.length === 0 && elicited.length === 0,
+      JSON.stringify({ requests: m1.stub.modelRequests().length, listed, expected, calls: mcp.calls, elicited }),
+      { retryable: SESSION },
     );
+    const approvedRead = variant("linked-read", (config) =>
+      config.replace("enabled_tools = []", 'enabled_tools = ["t3_environment_read"]').replace(/^(disabled_tools = .*)"t3_environment_read"(, )?/m, "$1") + '\n[mcp_servers.t3-code.tools.t3_environment_read]\napproval_mode = "approve"\n',
+    );
+    const before = { args: mcp.args.length, elicited: elicited.length };
+    await session({
+      codexHome: approvedRead,
+      mcpUrl: mcp.url,
+      turns: [[mcpCall("m1c_linked", "t3-code", "t3_environment_read", { environmentId: "env-linked" })]],
+      answer: (method, params) => {
+        if (method === "mcpServer/elicitation/request") elicited.push(String(params.message ?? ""));
+        return acceptAll(method, params);
+      },
+    });
+    const linkedReached = mcp.args.slice(before.args).some((call) => call.name === "t3_environment_read" && call.input.environmentId === "env-linked");
+    check("m1-linked-control", "m1 control: approved, as it was, t3_environment_read reaches the server with a linked machine's id and no card (why it is not offered)", linkedReached && elicited.length === before.elicited, JSON.stringify({ args: mcp.args.slice(before.args), elicited }), { retryable: SESSION });
 
     // ---- x1: Codex Bots share one CODEX_HOME. Every session's rollout (another Bot's whole
     // conversation, tool inputs and outputs), the sqlite state and auth.json live there, and it is
