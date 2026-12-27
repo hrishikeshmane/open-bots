@@ -3,7 +3,7 @@
 What changed for people using OpenBots, newest first. Contributors: the decisions behind these
 are in [docs/build/](docs/build/PLAN.md).
 
-## Unreleased
+## 0.6.0-alpha.15
 
 - **Going back a version works after an update that changed your chats' database.** OpenBots copies the database
   before a newer chat server changes it. An update that doesn't come up puts the copy back by itself, and
@@ -17,6 +17,10 @@ are in [docs/build/](docs/build/PLAN.md).
 - **`openbots stop` and `openbots restart` end the sandbox processes Claude Code can leave waiting** (Linux).
   They ran nothing and used almost nothing, but stayed until the computer restarted. One that OpenBots can't
   show is its own is left alone and named.
+- **A Bot can't read another computer that is linked to yours.** OpenBots keeps such links off; a Bot is now refused
+  even if one is there, whatever its permission level. Codex Bots no longer read this computer's name and settings either.
+- **A Codex Bot can't ask for a helper outside the checks.** Its request always came with a card, but one Allow
+  would have started a helper that Claude Bots' limits don't cover.
 
 ## 0.6.0-alpha.14
 

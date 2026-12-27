@@ -1,6 +1,6 @@
 {
   "name": "@open-bots/desktop",
-  "version": "0.6.0-alpha.14",
+  "version": "0.6.0-alpha.15",
   "private": true,
   "type": "module",
   "description": "OpenBots for macOS and Linux: an Electron window on the OpenBots launcher, signed in on open.",

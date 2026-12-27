@@ -309,7 +309,7 @@ It asks nothing, takes about half a minute plus the download, and ends with Open
 browser, signed in, on your first Bot. This is all of it on a healthy computer:
 
 ```
-OpenBots 0.6.0-alpha.14
+OpenBots 0.6.0-alpha.15
   ✓ Installed       the openbots command is in ~/.local/bin
   ✓ Server          downloaded (172 MB)
   ✓ Claude Code     2.1.335 found, signed in

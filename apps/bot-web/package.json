@@ -1,6 +1,6 @@
 {
   "name": "@open-bots/bot-web",
-  "version": "0.6.0-alpha.14",
+  "version": "0.6.0-alpha.15",
   "private": true,
   "type": "module",
   "license": "MIT",
