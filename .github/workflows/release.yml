@@ -212,6 +212,44 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  # The shipped Mac app again, on the newest macOS GitHub has: `xcode-27` is macOS 27, and there is no
+  # `macos-27` label. macOS 27 gives programs no netstat table, so 0.6.0-alpha.14 opened on macOS 15 and
+  # never on 27 (#603). GitHub gives up on a job that no machine takes in about 15 minutes, and then calls
+  # it cancelled: `release` goes on without it, and says so in the draft's title. A failure stops the release.
+  mac-newest:
+    name: Open the app on macOS 27
+    needs: desktop
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-mac-arm64
+          path: ${{ runner.temp }}/desktop
+      - name: Open the app from the DMG
+        run: |
+          sw_vers
+          mount="$RUNNER_TEMP/dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$RUNNER_TEMP"/desktop/*.dmg
+          trap 'hdiutil detach "$mount" -force >/dev/null || true' EXIT
+          node apps/desktop/scripts/launchCheck.mjs --executable "$mount/OpenBots.app/Contents/MacOS/OpenBots" --artifacts-dir "$RUNNER_TEMP/launch-check/dmg" --starts 10
+      - name: Keep the launch check's output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launch-check-mac-newest
+          path: ${{ runner.temp }}/launch-check
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Dry runs only (never a tag push, so the tag's path is unchanged): the package's stages the job
   # above leaves out, run nowhere else. `suite` runs the launcher's tests against the packed
   # launcher; `lifecycle`, `setup`, `run` and `uninstall` the installed command; `cron` the cron
@@ -298,8 +336,9 @@ jobs:
   # A version tag only. The one job that may write: it attaches what `assemble` checked to a draft.
   release:
     name: Draft release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [package, assemble]
+    # `always()`: without it a `mac-newest` that got no machine would skip this job, with no draft and no reason said.
+    if: always() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.assemble.result == 'success' && contains(fromJSON('["success", "cancelled"]'), needs.mac-newest.result)
+    needs: [package, assemble, mac-newest]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -334,7 +373,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.package.outputs.version }}
+          MAC_NEWEST: ${{ needs.mac-newest.result }}
         run: |
+          title="OpenBots $VERSION"
+          if [ "$MAC_NEWEST" != success ]; then
+            title="$title (NOT opened on macOS 27)"
+            echo "::warning::No machine took the macOS 27 job, so nobody has opened this app there. Re-run that job (this one follows and mends the title), or open the app on a Mac with macOS 27 before you publish."
+          fi
           notes="$(find checksums -name notes.md)"
           # A version with a hyphen (0.6.0-alpha.13) is a prerelease; `releases/latest` skips it.
           prerelease=()
@@ -346,7 +391,8 @@ jobs:
               exit 1
             fi
             gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --title "$title"
           else
-            gh release create "$TAG" release-assets/* --draft --verify-tag "${prerelease[@]}" --title "OpenBots $VERSION" --notes-file "$notes"
+            gh release create "$TAG" release-assets/* --draft --verify-tag "${prerelease[@]}" --title "$title" --notes-file "$notes"
           fi
           echo "Draft release $TAG has $(ls release-assets | wc -l) files. Publish it with: gh release edit $TAG --draft=false" >> "$GITHUB_STEP_SUMMARY"
