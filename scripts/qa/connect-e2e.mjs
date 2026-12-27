@@ -124,7 +124,16 @@ function connect(command, args) {
   };
   return run;
 }
-const openedLinks = () => (fs.existsSync(openedFile) ? fs.readFileSync(openedFile, "utf8").trim().split("\n").filter(Boolean) : []);
+/** Whole lines only: the last piece is empty, or a link still being written. */
+const openedLinks = () => (fs.existsSync(openedFile) ? fs.readFileSync(openedFile, "utf8").split("\n").slice(0, -1) : []);
+/** The links opened so far, once there are `count`: connect goes on when the opener has started, and that one writes the link a moment later. */
+async function linksOpened(count) {
+  for (const deadline = Date.now() + 20_000; openedLinks().length < count; ) {
+    if (Date.now() > deadline) throw new Error(`the browser opener got ${openedLinks().length} links, not ${count}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return openedLinks();
+}
 const sshCalls = () => fs.readFileSync(path.join(scratch, "calls.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
 const tunnels = () => (fs.existsSync(path.join(scratch, "tunnels.jsonl")) ? fs.readFileSync(path.join(scratch, "tunnels.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []);
 const secretsOf = (link) => {
@@ -155,8 +164,8 @@ try {
   const run = connect([launcher, "connect"], ["me@box"]);
   await run.until(/connected\. Ctrl-C disconnects/);
   check("connect reports the remote's real ports", run.out.includes(`web app :${ports.web}, server :${ports.server}, launcher API :${ports.control}`), run.out);
-  const [link] = openedLinks();
-  check("the browser got one loopback pairing link on the remote's web port", openedLinks().length === 1 && link.startsWith(`http://127.0.0.1:${ports.web}/pair?host=`) && link.includes("#token="), link?.split("#")[0]);
+  const [link] = await linksOpened(1);
+  check("the browser got one loopback pairing link on the remote's web port", openedLinks().length === 1 && link.startsWith(`http://127.0.0.1:${ports.web}/pair?host=`) && link.includes("#token="), link.split("#")[0]);
   chrome = await launchChrome();
   const page = await chrome.newPage();
   await page.goto(link);
@@ -207,8 +216,8 @@ try {
     fs.copyFileSync(values["connect-file"], file);
     const single = connect([file], ["me@box", "--remote-home", "~/state"]);
     await single.until(/connected\. Ctrl-C disconnects/);
-    const second = openedLinks()[1];
-    check("the one file finds the install by --remote-home and opens a link", typeof second === "string" && single.out.includes(path.join(remoteHome, "state")), single.out);
+    const [, second] = await linksOpened(2);
+    check("the one file finds the install by --remote-home and opens a link", openedLinks().length === 2 && single.out.includes(path.join(remoteHome, "state")), single.out);
     const fresh = await chrome.newPage();
     await fresh.goto(second);
     await fresh.waitFor("[data-testid=connection-status][data-state=connected]", { timeout: 60_000 });
