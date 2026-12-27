@@ -251,7 +251,7 @@ describe("the process is killed", { concurrency: 4 }, () => {
   }
 });
 
-describe("no Bot reads the copies (they hold every chat and sign-in)", () => {
+describe("no Bot reads or changes the copies (they hold every chat and sign-in)", () => {
   it("their folders are inside one that a Claude Bot's and a Codex Bot's rules both refuse", async () => {
     const { layout } = await onB();
     const { copy, staging, replaced, aside } = chatsPaths(layout);
@@ -268,6 +268,7 @@ describe("no Bot reads the copies (they hold every chat and sign-in)", () => {
     for (const dir of [copy, staging, replaced, aside]) {
       const above = path.dirname(dir);
       assert.ok(claude.sandbox.filesystem.denyRead.includes(above), `a Claude Bot's command: ${dir}`);
+      assert.ok(claude.sandbox.filesystem.denyWrite.includes(above), `… nor changes what a restore brings back: ${dir}`);
       assert.ok(claude.permissions.deny.includes(`Read(/${above}/**)`), `a Claude Bot's Read: ${dir}`);
       assert.ok(codex.split("\n").includes(`${JSON.stringify(above)} = "deny"`), `a Codex Bot's command: ${dir}`);
     }

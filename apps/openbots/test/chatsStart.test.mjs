@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import * as path from "node:path";
 import { text } from "node:stream/consumers";
 import { describe, it } from "node:test";
@@ -272,6 +273,29 @@ describe("`openbots update` and the chats", () => {
     fs.rmSync(chatsPaths(layout).copy, { recursive: true });
     await assert.rejects(update("0.7.0", A), (error) => error.word === "CHATS_TOO_NEW" && /there is no copy of them from before: 0\.8\.0 stays current/.test(error.message));
     assert.deepEqual([log, currentVersion(layout)], [[], "0.8.0"]);
+  });
+
+  it("too little room: refused before anything is installed", async () => {
+    const { layout, log, update } = installed("0.7.0");
+    const real = fs.default.statfsSync;
+    fs.default.statfsSync = (dir, options) => ({ ...real(dir, options), bavail: 1, bsize: 4096 });
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(update("0.8.0", B), (error) => error.word === "DISK_FULL" && /0\.7\.0 stays current/.test(error.message));
+    } finally {
+      fs.default.statfsSync = real;
+      syncBuiltinESMExports();
+    }
+    assert.deepEqual([log, currentVersion(layout)], [[], "0.7.0"]);
+  });
+
+  it("the version there couldn't be stopped: nothing is ordered any more", async () => {
+    const { layout, update } = installed("0.8.0");
+    changedByB(layout);
+    noteRan(layout, "0.1.19", "0.8.0");
+    let ordered = null;
+    await assert.rejects(update("0.7.0", A, { mayRestore: async () => true, restart: () => ((ordered = readOrder(layout)?.server), 4242) }), (error) => error.word === "SERVER_NOT_STOPPED");
+    assert.deepEqual([ordered, readOrder(layout), currentVersion(layout)], ["0.1.18", null, "0.8.0"]);
   });
 
   it("`--yes` doesn't accept losing messages: a script is told the flag that does", async () => {
