@@ -10,13 +10,15 @@ export type TryAgain = { readonly kind: "routine"; readonly routineId: string } 
 export function tryAgainOf(
   chat: {
     readonly runs: ReadonlyArray<{ readonly id: string; readonly userMessageId?: string; readonly scheduledTaskId?: string | null }>;
-    readonly items: ReadonlyArray<{ readonly kind: string; readonly runId?: string | null; readonly messageId?: string; readonly scheduledTaskId?: string | null }>;
+    readonly items: ReadonlyArray<{ readonly kind: string; readonly runId?: string | null; readonly messageId?: string; readonly scheduledTaskId?: string | null; readonly source?: string }>;
   },
   runId: string | null,
 ): TryAgain {
   if (runId === null) return { kind: "message" };
-  // A turn the server started by itself has a notification where others have a message: what is tried again is the turn it followed.
-  const byItself = new Set(chat.items.flatMap((item) => (item.kind === "notification" && item.runId ? [item.runId] : [])));
+  // A turn the server started by itself for background work has that notification and no message: what is tried again is
+  // the turn it followed. An ordinary turn can hold a notification too (a stop hook's, source "system").
+  const byItself = new Set(chat.items.flatMap((item) => (item.kind === "notification" && item.source !== "system" && item.runId ? [item.runId] : [])));
+  for (const item of chat.items) if (item.kind === "user" && item.runId) byItself.delete(item.runId);
   const at = chat.runs.findIndex((candidate) => candidate.id === runId);
   const run = chat.runs.slice(0, at + 1).findLast((candidate) => !byItself.has(candidate.id));
   const routineId = run?.scheduledTaskId ?? chat.items.find((item) => item.kind === "user" && (item.runId === runId || (run !== undefined && item.messageId === run.userMessageId)))?.scheduledTaskId ?? null;
