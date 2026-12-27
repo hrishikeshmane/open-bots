@@ -3,7 +3,7 @@
 What changed for people using OpenBots, newest first. Contributors: the decisions behind these
 are in [docs/build/](docs/build/PLAN.md).
 
-## 0.6.0-alpha.15
+## Unreleased
 
 - **Going back a version works after an update that changed your chats' database.** OpenBots copies the database
   before a newer chat server changes it. An update that doesn't come up puts the copy back by itself, and
@@ -11,6 +11,9 @@ are in [docs/build/](docs/build/PLAN.md).
   kept beside it ([how](docs/guide/install.md#going-back-a-version)). Chats take about twice the disk after
   such an update.
 - **An update no longer gives up while a large database is still being changed.**
+
+## 0.6.0-alpha.15
+
 - **Fixed: on macOS 27 the desktop app never started and said another program had taken port 4783.** macOS
   gave the app an empty list of open ports. OpenBots now asks a second tool (`lsof`) when that happens. If it
   still can't check who holds its port, it says so (`PORT_UNCHECKED`) and doesn't blame another program.
