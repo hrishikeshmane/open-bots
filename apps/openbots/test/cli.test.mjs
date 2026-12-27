@@ -478,14 +478,14 @@ describe("pair, status and token never hand a secret to a listener that isn't th
       assert.doesNotMatch(result.stdout, /pairing code|open: /);
       return result.stderr;
     };
-    const unseen = (port, whose) => new RegExp(`no program of this account listens on 127\\.0\\.0\\.1:${port}, and another account's can't be seen here: not this install's ${whose}`);
+    const unseen = (port, then) => new RegExp(`no program of this account listens on 127\\.0\\.0\\.1:${port}, and another account's can't be seen here${then}`);
     try {
       seen();
-      assert.match(await pair(), unseen(machine.ports.t3, "server"));
+      assert.match(await pair(), unseen(machine.ports.t3, ": not this install's server"));
       seen(machine.ports.t3);
-      assert.match(await pair(), unseen(machine.ports.control, "launcher API"));
+      assert.match(await pair(), unseen(machine.ports.control, ": not this install's launcher API"));
       seen(machine.ports.t3, machine.ports.control);
-      assert.match(await pair(), unseen(web, "web app"));
+      assert.match(await pair(), unseen(web, ", and a link could hand it [^\\n]*\\n[^\\n]*\\(PORT_UNCHECKED\\)"));
       assert.ok(!JSON.stringify(machine.requests()).includes(TOKEN));
     } finally {
       machine.done();

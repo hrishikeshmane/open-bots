@@ -185,7 +185,7 @@ describe("start says it couldn't check, and never blames another program for it"
     plantStandInServer(state);
     const started = await cli(["start", "--no-web", "--port", String(server), "--web-port", String(web), "--control-port", String(control)], env);
     assert.equal(started.status, 1, started.stdout + started.stderr);
-    assert.match(started.stderr, new RegExp(`error: OpenBots couldn't check who holds its port ${server}, so it didn't go on: can't tell who holds 127\\.0\\.0\\.1:${server} \\(netstat can't be read here \\(exit 0, 0 bytes\\), nor lsof \\(exit 2, 0 bytes\\)\\); everything this start began is stopped\\n\\[openbots\\] Run \`openbots start\` again\\. .*\\(PORT_UNCHECKED\\)\\n$`));
+    assert.match(started.stderr, new RegExp(`error: OpenBots couldn't check who holds its port ${server}, so it didn't go on: can't tell who holds 127\\.0\\.0\\.1:${server} \\(netstat can't be read here \\(exit 0, 0 bytes\\), nor lsof \\(exit 2, 0 bytes\\)\\); everything this start began is stopped\\n\\[openbots\\] Run \`openbots restart\`, then try again\\. .*\\(PORT_UNCHECKED\\)\\n$`));
     assert.doesNotMatch(started.stderr, /another program|taken|PORT_BUSY/);
     assert.deepEqual(processesNaming(path.join(state, "run", "supervisor.json")), [], "nothing left running");
     assert.equal(fs.existsSync(path.join(state, "run", "ports.json")), false);
