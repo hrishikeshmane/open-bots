@@ -7,10 +7,11 @@
 // sockets with the pid that holds each, and `ps` says whose that pid is. Where that can't be read
 // `supported` is false.
 //
-// Some Macs (seen on macOS 27.3, issue #603) give a program signed ad hoc, as the desktop app is, no
-// netstat table at all: exit 0, not one byte. Only then is `lsof` asked (macSockets). Without root it
-// shows this user's processes alone, so it can say "one of ours holds this", never "nobody does": with
-// nothing seen `listening` is null, not false, and no caller may read that as a free port.
+// macOS 27 gives programs no netstat table at all: exit 0, not one byte (issue #603: on 27.3 those
+// signed ad hoc, as the desktop app is; on GitHub's 27.0.1 every one tried). Only then is `lsof` asked
+// (macSockets). Without root it shows this user's processes alone, so it can say "one of ours holds
+// this", never "nobody does": with nothing seen `listening` is null, not false, and no caller may read
+// that as a free port.
 import { execFile, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";

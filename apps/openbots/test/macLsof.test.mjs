@@ -163,14 +163,16 @@ describe("start says it couldn't check, and never blames another program for it"
     const child = spawnStandIn(path.join(runDir, "supervisor.json"), "setTimeout(() => {}, 30000);");
     const install = { t3Port: port, t3Url: `http://127.0.0.1:${port}`, statePath: path.join(runDir, "state.json"), serverLog: path.join(runDir, "server.log"), layout: { runDir }, ports: { t3: { port } } };
     try {
-      return await waitForStart(install, child.pid, { keys: ["t3"], serverLogFrom: 0, ours: { check: () => verdict }, timeoutMs });
+      return await waitForStart(install, child.pid, { keys: ["t3"], serverLogFrom: 0, ours: { check: () => (Array.isArray(verdict) ? (verdict.length > 1 ? verdict.shift() : verdict[0]) : verdict) }, timeoutMs });
     } finally {
       child.kill();
       server.close();
     }
   };
-  it("can't tell: unchecked at once; nobody seen: unchecked in the end; another program: its port is taken", { skip: process.platform === "win32" }, async () => {
+  it("can't tell, look after look: unchecked, and once is not enough; nobody seen: unchecked in the end; another program: its port is taken", { skip: process.platform === "win32" }, async () => {
     assert.deepEqual(await start({ ok: false, exposed: true, told: false, reason: "why" }, 60_000), { unchecked: "why" });
+    const untold = { ok: false, exposed: true, told: false, reason: "why" };
+    assert.ok((await start([untold, untold, untold, { ok: true, exposed: false, reason: null }], 60_000)).env, "a busy computer's lsof ran out of time");
     assert.deepEqual(await start({ ok: false, exposed: false, doubt: true, reason: "unseen" }), { unchecked: "unseen" });
     assert.equal((await start({ ok: false, exposed: true, reason: "theirs" }, 60_000)).problem.ports[0].code, "EADDRINUSE");
     assert.ok((await start({ ok: true, exposed: false, reason: null }, 60_000)).env);

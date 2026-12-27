@@ -9,6 +9,7 @@ import { describe, it } from "node:test";
 
 import { t3Connector } from "../src/limits/t3.mjs";
 import { createServerGuard, guardedSession, QUIET_WATCH_FAILURES, ServerNotOurs, watchFailureMatters } from "../src/serverGuard.mjs";
+import { netstatIsSilent } from "./macTables.mjs";
 
 const linux = fs.existsSync("/proc/net/tcp");
 
@@ -60,7 +61,7 @@ describe("the server guard: no credential to a port this install's server doesn'
       // The server between restarts: nobody holds it, nothing was sent anywhere.
       const port = own.port;
       await own.close();
-      assert.deepEqual({ ...createServerGuard({ port, pids: () => [] }).check(), reason: null }, { ok: false, exposed: false, reason: null });
+      assert.deepEqual({ ...createServerGuard({ port, pids: () => [] }).check(), reason: null }, { ok: false, exposed: false, ...(netstatIsSilent() ? { doubt: true } : {}), reason: null });
     } finally {
       other.stop();
     }

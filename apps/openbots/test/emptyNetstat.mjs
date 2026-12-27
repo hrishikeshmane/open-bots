@@ -1,5 +1,5 @@
 // Loaded with `node --import ./test/emptyNetstat.mjs …`: netstat exits 0 and prints nothing, as macOS
-// 27.3 has it for a program signed ad hoc (issue #603). Everything else runs for real, lsof too, so a
+// 27 has it (issue #603). Everything else runs for real, lsof too, so a
 // Mac of any version shows what OpenBots makes of it. `emptyNetstat.mjs?lsof=fails`: lsof fails as well;
 // `?lsof=<file>`: it prints that file, or finds nothing (exit 1) when the file is empty.
 // On another computer only the looks at a port (src/listener.mjs, src/serverGuard.mjs) are a Mac's.

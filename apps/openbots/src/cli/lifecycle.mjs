@@ -48,6 +48,8 @@ export async function waitForHealth(cli, pid, timeoutMs = 120_000) {
 }
 
 export const START_TIMEOUT_MS = 120_000;
+/** Looks in a row that can't tell who holds the server's port before a start gives up: one can fail on a busy computer. */
+const UNTOLD_LOOKS = 4;
 
 /**
  * After `start` spawned the supervisor: the server healthy and the supervisor's own listeners
@@ -63,6 +65,7 @@ export async function waitForStart(cli, pid, { keys, serverLogFrom, ours = creat
   const deadline = Date.now() + timeoutMs;
   const taken = { ports: [{ key: "t3", label: "server", port: cli.t3Port, code: "EADDRINUSE" }], other: [] };
   let unseen = null;
+  let untold = 0;
   while (Date.now() < deadline) {
     const state = readState(cli);
     const problem = startupProblem({ serverLog: readFrom(cli.serverLog, serverLogFrom), state, ports: cli.ports, keys });
@@ -72,11 +75,12 @@ export async function waitForStart(cli, pid, { keys, serverLogFrom, ours = creat
     unseen = null;
     if (env) {
       const verdict = ours.check();
-      if (verdict.told === false) return { unchecked: verdict.reason };
-      if (!verdict.ok && verdict.exposed) return { problem: taken };
+      untold = verdict.told === false ? untold + 1 : 0;
+      if (untold >= UNTOLD_LOOKS) return { unchecked: verdict.reason };
+      if (untold === 0 && !verdict.ok && verdict.exposed) return { problem: taken };
       // It answered, and no program of this account was seen there: the server ending just then, or
       // another account's program, which our server's own listen error names on a later look.
-      if (verdict.doubt) unseen = verdict.reason;
+      if (verdict.doubt || untold > 0) unseen = verdict.reason;
       if (verdict.ok && listenersSettled(state, keys)) return { env };
     }
     await sleep(500);

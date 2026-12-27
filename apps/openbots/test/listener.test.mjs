@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 
 import { checkListener, checkListenerAway, connectionPeer, loopbackListeners, macListeners, processesHolding, processGroup, processInfo, socketHolders } from "../src/listener.mjs";
+import { netstatIsSilent } from "./macTables.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 /** An address as /proc/net/tcp{,6} prints it: 32-bit words in host byte order. */
@@ -234,6 +235,6 @@ describe("who listens on a loopback port (/proc; security review of FI-03)", () 
     } finally {
       server.close();
     }
-    assert.equal(checkListener(port, { pids: [process.pid] }).listening, false, "closed");
+    assert.equal(checkListener(port, { pids: [process.pid] }).listening, netstatIsSilent() ? null : false, "closed");
   });
 });

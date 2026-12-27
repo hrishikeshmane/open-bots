@@ -2,7 +2,7 @@
 // (serverGuard.mjs checkedConnection). Every test here has real processes hold the port: "the
 // server" and "another program" are children of their own, each logging what it was sent.
 import assert from "node:assert/strict";
-import { fork, spawn, spawnSync } from "node:child_process";
+import { fork, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
@@ -15,6 +15,7 @@ import { loadScriptClient } from "../src/limits/kit.mjs";
 import { guardedWatch, t3Connector } from "../src/limits/t3.mjs";
 import { startGate } from "../src/remote/gate.mjs";
 import { checkedConnection, createServerGuard, guardedSession, ServerNotOurs } from "../src/serverGuard.mjs";
+import { netstatIsSilent } from "./macTables.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 const skip = process.platform !== "linux" && process.platform !== "darwin";
@@ -169,7 +170,7 @@ describe("a credential goes out only on a connection to this install's server", 
       const started = Date.now();
       const sent = freshFetch(`http://127.0.0.1:${server.port}/x`, { headers: { authorization: "Bearer x" }, createConnection: checkedConnection(guardFor(server), { acceptWaitMs: 300 }) });
       // A Mac that gives this program no netstat table reads lsof (listener.mjs macSockets), which says it as Linux does.
-      const lsof = process.platform === "darwin" && spawnSync("/usr/sbin/netstat", ["-anv", "-p", "tcp"], { encoding: "utf8" }).stdout === "";
+      const lsof = netstatIsSilent();
       if (process.platform === "linux" || lsof) {
         // Linux says nobody has the connection until it is accepted: it is waited for, then sent nothing.
         await assert.rejects(sent, (error) => notOurs(error) && error.verdict.exposed === false);
