@@ -58,6 +58,7 @@ import { readControlToken } from "./control/token.mjs";
 import { SERVER_ENV } from "./runtime.mjs";
 import { pinSettingsTick } from "./t3Settings.mjs";
 import { restartIntended } from "./restartIntent.mjs";
+import { newServerMark, SERVER_MARK_ENV } from "./stuckHelpers.mjs";
 import { checkedConnection, createServerGuard, guardedSession } from "./serverGuard.mjs";
 
 // T3, Executor and everything they start create owner-only files (fresh-install QA FI-15).
@@ -74,6 +75,8 @@ let child = null;
 /** When this process and the server it runs began: beside their pids in state.json, they say which processes those are (ownProcess.mjs). */
 const supervisorStarted = startOf(process.pid);
 let t3Started = null;
+/** What everything under this supervisor's server carries, so a stop knows its own (stuckHelpers.mjs); made at the first launch. */
+let serverMark = null;
 let stopping = false;
 let backoffMs = MIN_BACKOFF_MS;
 let restarts = 0;
@@ -149,9 +152,10 @@ function launch() {
   fs.writeSync(log, `\n=== ${new Date().toISOString()} starting ${config.command} ${config.args.join(" ")}\n`);
   const startedAt = Date.now();
   t3StartedAtIso = new Date(startedAt).toISOString();
+  serverMark ??= newServerMark(config.runDir);
   child = spawn(config.command, config.args, {
     cwd: config.t3Home,
-    env: serverEnv(config.extraEnv ?? {}),
+    env: serverEnv({ ...config.extraEnv, [SERVER_MARK_ENV]: serverMark }),
     stdio: ["ignore", log, log],
   });
   t3Started = child.pid === undefined ? null : startOf(child.pid);

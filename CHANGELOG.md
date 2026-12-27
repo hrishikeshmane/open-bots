@@ -3,6 +3,12 @@
 What changed for people using OpenBots, newest first. Contributors: the decisions behind these
 are in [docs/build/](docs/build/PLAN.md).
 
+## Unreleased
+
+- **`openbots stop` and `openbots restart` end the sandbox processes Claude Code can leave waiting** (Linux).
+  They ran nothing and used almost nothing, but stayed until the computer restarted. One that OpenBots can't
+  show is its own is left alone and named.
+
 ## 0.6.0-alpha.14
 
 - **Fixed: a Codex installed inside `~/.codex` left your Codex sign-in and chats readable to a Codex Bot's

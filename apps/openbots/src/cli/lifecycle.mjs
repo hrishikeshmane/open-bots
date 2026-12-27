@@ -27,6 +27,7 @@ import { createServerGuard } from "../serverGuard.mjs";
 import { markStopped, stopMarked } from "../service.mjs";
 import { leftWords } from "../processGroup.mjs";
 import { createServiceCli } from "../serviceCli.mjs";
+import { endStuckHelpers } from "../stuckHelpers.mjs";
 import { stepLine, wordOf } from "../statusWords.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../t3Settings.mjs";
 import { versionThatRuns } from "../update.mjs";
@@ -470,6 +471,18 @@ export function dieNotStopped(cli, stopped, so, { who = "OpenBots", done = "" } 
 }
 
 /**
+ * Once the supervisor and its server are gone: ends the sandbox helpers of theirs that wait for good
+ * (stuckHelpers.mjs), and says which it left alone. They hold no port and no file of the install, so
+ * one that stays never stops a start, an update or an uninstall.
+ */
+async function endHelpers(cli) {
+  const { left, unproven } = await endStuckHelpers(cli.layout.runDir, { ownBwrap: path.join(cli.layout.toolsDir, "bin", "bwrap") });
+  const kill = (pids) => `\`kill -9 ${pids.join(" ")}\` ends ${pids.length === 1 ? "it" : "them"}`;
+  if (left.length > 0) cli.say(`${left.length === 1 ? "a leftover sandbox process" : "leftover sandbox processes"} could not be ended (pid ${left.join(", ")}): ${kill(left)}`);
+  if (unproven.length > 0) cli.say(`left alone: ${unproven.length === 1 ? "a sandbox process that waits" : "sandbox processes that wait"} for nothing (pid ${unproven.join(", ")}), because nothing shows this OpenBots started ${unproven.length === 1 ? "it" : "them"}. ${kill(unproven)}`);
+}
+
+/**
  * Stops this install's supervisor, its server and what they started. Resolves `{ gone, pids,
  * group }`: whether all of it is gone, else the pids that still run (null when this computer can't
  * tell: they are group `group`). It doesn't say what is left: its caller does, once. A caller that
@@ -505,6 +518,7 @@ export async function stopUnlocked(cli, { quietIfStopped = false, managerEnded =
     else if (gone && !quietIfStopped) cli.say("not running");
     // The record of a server that still runs stays, so the next command finds it.
     if (!runs()) clearRunFiles(cli);
+    if (gone) await endHelpers(cli);
     return { gone, pids, group };
   }
   // The supervisor leads its own process group; signal the whole group.
@@ -553,6 +567,7 @@ export async function stopUnlocked(cli, { quietIfStopped = false, managerEnded =
   const gone = pids !== null && pids.length === 0;
   // The record of a server that still runs stays, as above.
   if (!runs) clearRunFiles(cli);
+  if (gone) await endHelpers(cli);
   if (gone) cli.say("OpenBots stopped");
   cli.saidStopped = pid;
   return { gone, pids, group: pid };

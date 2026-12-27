@@ -77,6 +77,9 @@ own child: never set it yourself.
 The launcher:
 
 - `OPEN_BOTS_DEV=1`: the same as `--dev` (`bin/openbots.mjs`). The desktop app's dev build sets it.
+- `OPEN_BOTS_SERVER_MARK` (internal): a random value each supervisor gives the server it starts, so that everything
+  under that server carries it. `openbots stop` and `restart` end a sandbox helper that waits for good only when it
+  carries the value recorded in `<state>/run/server-marks.json` (`stuckHelpers.mjs`). One set in your shell is dropped.
 - `OPEN_BOTS_DEDICATED_HOME=0`: T3 and every Bot session run with the user's own `$HOME` instead of `<state>/home` (paths.mjs `dedicatedHomeEnabled`; [Rules](rules.md)).
 - `OPEN_BOTS_BIN_DIR`: where `openbots setup` puts the `openbots` command (default `~/.local/bin`, install.mjs `defaultBinDir`). `install.sh` reads it and `OPEN_BOTS_HOME` too, and refuses either outside `$HOME`.
 - `OPEN_BOTS_RELEASE_TEST_BASE_URL`: tests only. A copy of the GitHub release site on this computer, exactly `http://127.0.0.1:<port>` (anything else is refused: `install.sh` exits 1, `openbots update` says `BAD_SETTING`), with GitHub's URL shapes: `<base>/releases/latest`, `<base>/api/releases?per_page=30`, `<base>/releases/download/v<version>/<asset>`, and `<base>/node/<tarball>` for install.sh's pinned Node (still checked against the sha256 it pins). Unset, both use https to GitHub (update.mjs `releaseSource`; `scripts/qa/release-server.mjs` serves one).
