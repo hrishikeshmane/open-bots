@@ -3,6 +3,20 @@
 What changed for people using OpenBots, newest first. Contributors: the decisions behind these
 are in [docs/build/](docs/build/PLAN.md).
 
+## 0.6.0-alpha.14
+
+- **Fixed: a Codex installed inside `~/.codex` left your Codex sign-in and chats readable to a Codex Bot's
+  command.** Codex's own `install.sh` puts it there. Only a command you allowed could read them. Everything
+  beside that Codex is now kept from Bots, as it already was for a Codex installed another way.
+- **Codex Bots use your own Codex sign-in.** OpenBots links to it and never opens or copies it. A sign-in
+  you made for your Bots is still used first. A Codex inside `~/.codex`, or one that keeps its sign-in in
+  the system keyring, still needs one for the Bots ([how](docs/guide/codex-bots.md#the-sign-in)).
+- **Never signed in is not called signed out.** Setup and `openbots status` say the Bots aren't signed in to
+  Claude. Before, they said the sign-in had ended.
+- **A group chat member's card is sent to your phone** even when its chat is slow to start.
+- **`openbots status` names the version that really runs.** After an update you hadn't restarted into, it
+  named the new one. It now says so, and that `openbots restart` switches to it.
+
 ## 0.6.0-alpha.13
 
 The first release ([README](README.md#install) has how to install it). It's an alpha: an early test
