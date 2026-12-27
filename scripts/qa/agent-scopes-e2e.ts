@@ -4,7 +4,7 @@
 // (no sign-in, no model call) and the fake agent, each in the middle of a command, on a private
 // throwaway stack. It runs on a throwaway GitHub runner only (.github/workflows/always-on.yml).
 //
-//   node scripts/qa/agent-scopes-e2e.ts [--rounds stop,restart,server,crash-stop,crash-start] [--t3-port 4931 --control-port 4932]
+//   node scripts/qa/agent-scopes-e2e.ts [--rounds stop,open-crash-stop] [--t3-port 4931 --control-port 4932]
 //
 // Each round starts one chat per agent and waits until its command runs, then:
 //   stop          `openbots stop`
@@ -12,6 +12,8 @@
 //   server        the server alone is killed (SIGKILL); its supervisor starts the next one
 //   crash-stop    supervisor and server are killed; then `openbots stop`
 //   crash-start   the same; then `openbots start`
+//   open-…        the same five where the person made the sandbox optional and its tools are missing, so
+//                 Claude's commands run in none (Codex Bots don't run then)
 // and follows every process of the server's until it is gone. `--without-systemd` tries the script itself on a
 // computer without a user systemd: no scopes there, so nothing is said about them.
 import "../lib/privateHome.mjs";
@@ -31,14 +33,14 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 import { execCall, findNativeCodex, startResponsesStub } from "../lib/codexOffline.mjs";
 import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
-import { ownFolder, ownProcess, signalEach } from "../lib/ownProcesses.mjs";
+import { ownFolder, ownProcess, reapOwnProcesses, signalEach } from "../lib/ownProcesses.mjs";
 import { seedSandboxTools } from "../lib/privateStack.mjs";
 import { stubEnvironment } from "./fixtures/claude-stub-cli.mjs";
 import { startClaudeStubModel } from "./fixtures/claude-stub-model.mjs";
 import { removeState } from "./removeState.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const ROUNDS = ["stop", "restart", "server", "crash-stop", "crash-start"] as const;
+const ROUNDS = ["stop", "restart", "server", "crash-stop", "crash-start", "open-stop", "open-restart", "open-server", "open-crash-stop", "open-crash-start"] as const;
 const { values } = parseArgs({
   options: {
     rounds: { type: "string", default: ROUNDS.join(",") },
@@ -154,7 +156,7 @@ function agents(marks: ReadonlySet<string>): Array<Proc> {
     const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
     if (stat === "" || fields[0] === "Z" || fields[0] === "X") continue;
     const cgroup = read(pid, "cgroup");
-    const unit = /\/(app-t3code-agents[^/\n]*\.slice\/[^/\n]+)/.exec(cgroup)?.[1] ?? "";
+    const unit = /\/app-t3code-agents[^/\n]*\.slice\/([^\n]+)/.exec(cgroup)?.[1]?.replace(/^.*\.slice\//, "") ?? "";
     const mark = /(?:^|\0)OPEN_BOTS_SERVER_MARK=([^\0]*)/.exec(read(pid, "environ"))?.[1];
     const marked = mark !== undefined && marks.has(mark);
     const args = read(pid, "cmdline");
@@ -244,7 +246,9 @@ try {
     if (!saved.ok) throw new Error(`${slug}: ${saved.error}`);
     return { slug, projectId, model };
   };
+  // Two Bots: the sandboxes of two chats of one Bot can trip over each other's mount points as both start.
   const claudeBot = await makeBot("claude-one", { instanceId: "claude-bots", model: "claude-haiku-4-5" });
+  const looseBot = await makeBot("claude-two", { instanceId: "claude-bots", model: "claude-haiku-4-5" });
   const codexBot = await makeBot("codex-one", { instanceId: "codex-bots", model: "gpt-5.5" });
   const fakeBot = await makeBot("fake-one", { instanceId: "fake", model: "default" });
   await control.ensureBotsProvider();
@@ -252,6 +256,21 @@ try {
     const result = await control.codexApprovalCheck(input);
     if (!result.ok) throw new Error(result.error);
     return result.value;
+  };
+
+  /** Set once the sandbox is optional and missing: Claude's commands then run in none. */
+  let bare = false;
+  const withoutSandbox = async () => {
+    const token = fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim();
+    const saved = await fetch(`http://127.0.0.1:${values["control-port"]}/v1/bots-provider/options`, { method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ sandbox: "optional" }) });
+    if (saved.status !== 200) throw new Error(`the sandbox could not be made optional: ${saved.status}`);
+    for (const name of ["bwrap", "socat"]) fs.rmSync(path.join(scratch, "tools", "bin", name), { force: true });
+    openbots("restart", ...UP);
+    noteMarks();
+    access = null;
+    // The launcher's first look at the instance (5 s after its start) may rewrite it, which ends a turn under way.
+    await sleep(8_000);
+    bare = true;
   };
 
   /** Starts one chat per agent, each in the middle of a command it was allowed; gives what then runs. */
@@ -265,9 +284,9 @@ try {
     // `loose`: put out of the shell's reach by the command itself. (Claude's own background commands are off for Bots.)
     const calls = { front: { command: stays(`CMD-claude-front-${tag}`), description: "Stay", timeout: 600_000 }, loose: { command: `setsid ${stays(`CMD-claude-loose-${tag}`)} >/dev/null 2>&1 & sleep 1; ${stays(`CMD-claude-beside-${tag}`)}`, description: "Stay", timeout: 600_000 } };
     for (const [name, input] of Object.entries(calls)) claudeModel.next({ kind: "calls", tag: `please-${name}-${tag}`, rounds: [[{ name: "Bash", input }]] });
-    const chats = [await open(claudeBot, `please-front-${tag}`), await open(claudeBot, `please-loose-${tag}`), await open(codexBot, `Run CMD-codex-${tag}`), await open(fakeBot, '/script {"steps":[{"say":"working"},{"wait":1500000}]}')];
+    const chats = [await open(claudeBot, `please-front-${tag}`), await open(looseBot, `please-loose-${tag}`), ...(bare ? [] : [await open(codexBot, `Run CMD-codex-${tag}`)]), await open(fakeBot, '/script {"steps":[{"say":"working"},{"wait":1500000}]}')];
     const answered = new Set<string>();
-    const wanted = ["claude-front", "claude-loose", "claude-beside", "codex"].map((name) => `CMD-${name}-${tag}`);
+    const wanted = ["claude-front", "claude-loose", "claude-beside", ...(bare ? [] : ["codex"])].map((name) => `CMD-${name}-${tag}`);
     let seen: Array<Proc> = [];
     let last: Array<unknown> = [];
     try {
@@ -295,12 +314,15 @@ try {
     return seen;
   };
 
-  for (const round of values.rounds!.split(",")) {
-    say(`\n== ${round}`);
-    const before = await busy(round);
+  for (const name of values.rounds!.split(",")) {
+    say(`\n== ${name}`);
+    const round = name.replace(/^open-/, "");
+    if (round !== name && !bare) await withoutSandbox();
+    const before = await busy(name);
     noteMarks();
     print("running", before);
-    if (!scopesOff) check(`${round}: every agent runs in a scope of the server's, with a holder beside it`, before.filter((each) => each.kind === "agent").every((each) => each.unit !== "") && before.some((each) => each.kind === "holder"));
+    if (bare) check(`${name}: (witness) no command runs in a sandbox`, !before.some((each) => /^(\S*\/)?bwrap /.test(each.what)));
+    if (!scopesOff) check(`${name}: every agent runs in a scope of the server's, with a holder beside it`, before.filter((each) => each.kind === "agent").every((each) => each.unit !== "") && before.some((each) => each.kind === "holder"));
     const from = Date.now();
     let left: Array<Proc> = [];
     if (round === "stop" || round === "restart") {
@@ -309,25 +331,25 @@ try {
       left = await follow(`after ${round}`, before, 15_000);
     } else if (round === "server") {
       const pid = state()?.t3Pid;
-      check(`${round}: the server is killed`, killed(pid), pid);
+      check(`${name}: the server is killed`, killed(pid), pid);
       const early = await follow("the first second", before, 1_000);
       await until("the next server", async () => state()?.t3Pid !== pid && (await fetch(`${t3Url}/.well-known/t3/environment`).then((response) => response.ok, () => false)), 60_000);
       say(`      the next server answers ${((Date.now() - from) / 1000).toFixed(1)} s after the kill`);
       left = await follow("once the next server is up", early, 20_000);
     } else {
       const now = state();
-      check(`${round}: the supervisor and the server are killed`, killed(now?.supervisorPid) && (killed(now?.t3Pid) || ownProcess(scratch, now!.t3Pid!) === null), now);
+      check(`${name}: the supervisor and the server are killed`, killed(now?.supervisorPid) && (killed(now?.t3Pid) || ownProcess(scratch, now!.t3Pid!) === null), now);
       const early = await follow("with nothing of OpenBots running", before, 20_000);
-      check(`${round}: no agent and no command outlives a killed server by 20 s`, early.every((each) => each.kind === "holder"), count(early));
+      check(`${name}: no agent and no command outlives a killed server by 20 s`, early.every((each) => each.kind === "holder"), count(early));
       const args = round === "crash-stop" ? ["stop"] : ["start", ...UP];
       say(openbots(...args).trim().split("\n").map((line) => `      ${line}`).join("\n"));
       left = await follow(`after openbots ${args[0]}`, early, 10_000);
     }
-    check(`${round}: no agent and no command is left`, left.every((each) => each.kind === "holder"), count(left));
-    check(`${round}: nothing is left`, left.length === 0, count(left));
+    check(`${name}: no agent and no command is left`, left.every((each) => each.kind === "holder"), count(left));
+    check(`${name}: nothing is left`, left.length === 0, count(left));
     if (state()?.t3Pid === undefined || round === "stop" || round === "crash-stop") {
       openbots("start", ...UP);
-      if (left.length > 0) check(`${round}: the next start clears what was left`, (await follow("after the next start", left, 15_000)).length === 0);
+      if (left.length > 0) check(`${name}: the next start clears what was left`, (await follow("after the next start", left, 15_000)).length === 0);
     }
     noteMarks();
     access = null;
@@ -343,6 +365,8 @@ try {
   } catch {
     // not running
   }
+  // A round that failed left commands of this run: they end with it.
+  reapOwnProcesses(scratch, { signal: "SIGKILL", sandboxes: true });
   await claudeModel.close();
   await codexModel.close();
   if (values.keep) say(`kept ${scratch}`);

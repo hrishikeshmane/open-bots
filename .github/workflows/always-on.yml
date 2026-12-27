@@ -102,13 +102,14 @@ jobs:
   # group: real Claude Code and Codex (stub models, no sign-in) and the fake agent, each in the middle
   # of a command, through a stop, a restart and killed servers. Nothing may be left.
   scopes:
-    name: What a stop leaves, real systemd (${{ matrix.os }})
+    name: What a stop leaves, real systemd (${{ matrix.os }}, sandbox ${{ matrix.sandbox }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-26.04]
+        sandbox: ["on", "off"]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -133,7 +134,9 @@ jobs:
           echo "$RUNNER_TEMP/providers/claude/bin" >> "$GITHUB_PATH"
           echo "OPEN_BOTS_CODEX_NATIVE=$RUNNER_TEMP/providers/codex/bin/codex" >> "$GITHUB_ENV"
       - name: Stops, a restart and killed servers, with agents at work
-        run: node scripts/qa/agent-scopes-e2e.ts
+        env:
+          ROUNDS: ${{ matrix.sandbox == 'on' && 'stop,restart,server,crash-stop,crash-start' || 'open-stop,open-restart,open-server,open-crash-stop,open-crash-start' }}
+        run: node scripts/qa/agent-scopes-e2e.ts --rounds "$ROUNDS"
 
   desktop:
     name: Desktop Linux under xvfb
