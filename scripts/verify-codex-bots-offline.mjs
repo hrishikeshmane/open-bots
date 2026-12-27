@@ -497,7 +497,9 @@ async function inner(m) {
     // ---- r1, r3, n1, v1, i1, t1: one Supervised session on the generated config, every card accepted.
     const listener = await startUnixListener(path.join(m.root, "agent.sock"));
     // The launcher API's private door, by its real name and place (control/door.mjs).
-    const door = await startUnixListener(m.door);
+    const door = await startUnixListener(m.door).catch((error) => {
+      throw new Error(`no socket at ${m.door} (${Buffer.byteLength(m.door)} bytes; one takes 107): name a shorter folder with --scratch (${error.code})`);
+    });
     const http = await startResponsesStub({ port: LOOPBACK_PORT });
     const secrets = [
       [`${m.linkHome}/.ssh/id_decoy`, "DECOY-SSH"],

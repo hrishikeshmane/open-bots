@@ -63,11 +63,14 @@ function install(root) {
 /** The API of `machine`, and who came to it by the door and by the port. */
 async function api(machine, port = 0) {
   const log = [];
-  const server = await startControlServer({ port, paths: machine.paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, ensureOnStart: false, log: (line) => log.push(line) });
+  // The vault is a stand-in whatever a request may do: no test here starts the real one.
+  const turnedOn = [];
+  const executorTurnOn = async () => (turnedOn.push(1), { mode: "managed", setUp: false, started: false, reachable: false, error: "a stand-in", declined: null });
+  const server = await startControlServer({ port, paths: machine.paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, ensureOnStart: false, executorTurnOn, log: (line) => log.push(line) });
   servers.add(server);
   const came = { door: 0, port: 0 };
   server.on("connection", (socket) => (came[cameThroughDoor(socket) ? "door" : "port"] += 1));
-  return { server, came, log, port: server.address().port };
+  return { server, came, log, turnedOn, port: server.address().port };
 }
 const STRANGER = `const fs = require("node:fs"), net = require("node:net");
 const [port, log] = process.argv.slice(1);
@@ -174,7 +177,7 @@ describe("the API's door", { skip }, () => {
   });
   it("is an address, not a permission: no key, 401 on every route; a wrong one, 401 and then 429; the guard's key opens its own route only", async () => {
     const machine = install(safe);
-    const { server, port, came } = await api(machine);
+    const { server, port, came, turnedOn } = await api(machine);
     const ask = async (method, route, headers = {}) => {
       const response = await freshFetch(`http://127.0.0.1:${port}${route}`, { method, headers: { "content-type": "application/json", ...headers }, ...(method === "GET" ? {} : { body: "{}" }), createConnection: launcherConnection({ controlDir: machine.paths.controlDir, port }) });
       return { status: response.status, json: await response.json().catch(() => null) };
@@ -183,15 +186,12 @@ describe("the API's door", { skip }, () => {
     assert.equal((await ask("GET", "/v1/health")).status, 401);
     const routes = server.routeKeys();
     assert.ok(routes.length > 100, `${routes.length} routes`);
-    const open = [];
+    // It stops at the first that answers anything else: no second one is ever tried without a key being asked for.
     for (const key of routes) {
       const [method, route] = key.split(" ");
-      const { status } = await ask(method, route.replace(/:[a-z]+/gi, "x"));
-      if (status !== 401) open.push(`${key} ${status}`);
+      assert.equal((await ask(method, route.replace(/:[a-z]+/gi, "x"))).status, 401, key);
     }
-    // The four with a proof of their own instead of a key (control-api.md "Auth"); from no browser, none of them says yes.
-    assert.deepEqual(open.filter((each) => !/ (403|400)$/.test(each)), []);
-    assert.ok(open.length <= 6, open.join(", "));
+    assert.deepEqual(turnedOn, []);
     assert.equal((await ask("GET", "/v1/bots", { authorization: `Bearer ${guardBearer(fs.readFileSync(path.join(machine.paths.controlDir, GUARD_TOKEN_FILE), "utf8").trim())}` })).status, 403, "the guard's key: its own scope");
     assert.equal((await ask("GET", "/v1/health", { host: "evil.example" })).status, 421);
     assert.equal((await ask("GET", "/v1/health", { authorization: `Bearer ${machine.token}`, origin: "http://evil.example" })).status, 403);
