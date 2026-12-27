@@ -296,6 +296,7 @@ export function requestTools(stub, index = 0) {
 /** A streamable-HTTP MCP server standing in for T3's `t3-code` endpoint. */
 export async function startMcpStub({ tools, port = 0 }) {
   const calls = [];
+  const args = [];
   const server = createServer((req, res) => {
     let body = "";
     req.on("data", (chunk) => (body += chunk));
@@ -309,7 +310,10 @@ export async function startMcpStub({ tools, port = 0 }) {
         res.end();
         return;
       }
-      if (msg.method === "tools/call") calls.push(msg.params?.name);
+      if (msg.method === "tools/call") {
+        calls.push(msg.params?.name);
+        args.push({ name: msg.params?.name, input: msg.params?.arguments ?? {} });
+      }
       if (msg.id === undefined) {
         res.writeHead(202);
         res.end();
@@ -324,7 +328,7 @@ export async function startMcpStub({ tools, port = 0 }) {
     });
   });
   await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
-  return { url: `http://127.0.0.1:${server.address().port}/mcp`, calls, close: () => new Promise((resolve) => server.close(resolve)) };
+  return { url: `http://127.0.0.1:${server.address().port}/mcp`, calls, args, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
 /**

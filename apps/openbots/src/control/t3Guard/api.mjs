@@ -21,7 +21,7 @@ import { readEndpoints } from "../endpoints.mjs";
 import { ensureRoot, readManaged, writeManaged } from "../fsguard.mjs";
 import { loadPermissionsKit, recordLevelUse } from "../permissions.mjs";
 import { createGuardContext } from "./context.mjs";
-import { decide, GROUPS, groupOf } from "./index.mjs";
+import { decide, GROUPS, groupOf, namesEnvironment } from "./index.mjs";
 
 export const GUARD_TOKEN_FILE = "t3-guard-token";
 export const GUARD_SCOPE = "t3-guard";
@@ -328,7 +328,8 @@ export function parseHookInput(body) {
 
 /**
  * The route's logic: `handle(body)` → `{ decision: "deny" | "ask" | "none", reason?, action? }`.
- * `allowed`: the bare T3 tools that run with no guard verdict (botsSettings' T3_ALLOWED_TOOLS);
+ * `allowed`: the bare T3 tools that run with no guard verdict (botsSettings' T3_ALLOWED_TOOLS), but
+ * never on another machine: a call that names an `environmentId` is denied there as everywhere;
  * every other tool must belong to a group (`groups`), or it is denied. A level's "run" of anything
  * but a read is recorded (permissions.mjs recordLevelUse), keyed by the call's tool_use_id. A call
  * of a group's CAPPED_TOOLS is checked one at a time per Bot and, unless denied, reserved
@@ -341,7 +342,7 @@ export function createT3Guard({ paths, shell, allowed, groups = GROUPS, context 
     if (!parsed.ok) return deny(parsed.reason);
     const { call } = parsed;
     if (call.probe !== null) return deny(`probe ${call.probe}`);
-    if (open.has(call.tool)) return { decision: "none" };
+    if (open.has(call.tool)) return namesEnvironment(call.input) ? deny(`${call.tool}: a Bot can't reach another machine`) : { decision: "none" };
     if (groupOf(call.tool, groups) === null) return deny(`${call.tool} is not open to Bots`);
     let resolved;
     try {

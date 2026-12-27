@@ -101,9 +101,11 @@ While the guard is ready (its PreToolUse hook entry written and its probe answer
 them, and the hook asks `POST /v1/t3-guard` about every `mcp__t3-code__*` call the settings don't
 deny: the launcher denies
 a call that would leave the Bot (another project, another Bot's task, a host path, an
-`environmentId`) and answers the rest by the Bot's permission level. Otherwise they are denied with
-the rest. `request_secret` stays denied (`secrets.mjs` opens nothing): every secret lives in
-Executor. Codex Bots keep `t3_environment_read` alone (`T3_CODEX_ENABLED_TOOLS`). **Bots get none
+`environmentId`, on `t3_environment_read` too) and answers the rest by the Bot's permission level.
+Otherwise they are denied with the rest. `request_secret` stays denied (`secrets.mjs` opens nothing): every secret lives in
+Executor. Codex Bots are offered none of T3's tools (`T3_CODEX_ENABLED_TOOLS` is empty): Codex has no
+hook, and its config can approve, ask about or withhold a tool but not refuse one argument, so
+`t3_environment_read` could be pointed at a linked machine. **Bots get none
 of T3's browser tools:** every `preview_*`/`t3_preview_*` tool is denied (`T3_BROWSER_TOOLS`) and the launcher sets
 T3's `enableAgentBrowserAccess: false`, because an agent tab opens in the user's persistent T3
 browser profile (their sign-ins) and reaches every loopback port (FOUNDATION.md §11e;

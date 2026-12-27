@@ -75,14 +75,16 @@ const bare = (rule) => (rule.startsWith(T3_PREFIX) ? rule.slice(T3_PREFIX.length
 /**
  * Codex Bots keep their own T3 lists, never derived from claude-bots' allow and ask lists: Codex
  * has no hooks, so nothing the T3 guard opens for Claude Bots (t3Guard/index.mjs) reaches a Codex
- * Bot. The one T3 tool that runs without a card: the environment read (links are off).
+ * Bot. None runs without a card. The environment read did, but with an `environmentId` it reads a
+ * linked machine, and Codex's config can approve, ask about or withhold a tool, never refuse one
+ * argument of it (docs/dev/provider-instances.md): so a Codex Bot isn't offered it.
  */
-export const T3_CODEX_APPROVED_TOOLS = Object.freeze(["t3_environment_read"]);
+export const T3_CODEX_APPROVED_TOOLS = Object.freeze([]);
 /** T3 tools that ask on a Codex Bot (the default `prompt`): none. */
 export const T3_CODEX_ASK_TOOLS = Object.freeze([]);
 /**
  * The only T3 tools a Codex Bot is offered (`enabled_tools`): the approved ones and the ones that
- * ask. Anything else T3 defines, a tool a T3 bump adds included, is not offered at all (stricter
+ * ask, none today (an empty list offers nothing: verify:codex-bots-offline m1). Anything else T3 defines, a tool a T3 bump adds included, is not offered at all (stricter
  * than claude-bots, where `test/t3Tools.test.mjs` has to classify every new tool first).
  */
 export const T3_CODEX_ENABLED_TOOLS = Object.freeze([...T3_CODEX_APPROVED_TOOLS, ...T3_CODEX_ASK_TOOLS]);

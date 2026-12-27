@@ -200,8 +200,8 @@ export const T3_DENIED_TOOLS = [
   // Linked environments (the user's other machines): list them, link one through a card, forget one.
   // A Bot must never reach or link another machine; the list shows the user's machines. The allowed
   // t3_environment_read also takes an `environmentId` and reads a LINKED machine (its label,
-  // version, platform, writing instructions): the launcher keeps linkedEnvironmentsEnabled off
-  // (t3Settings.mjs PINNED_OFF_SETTINGS), so this server has no links for it to follow.
+  // version, platform, writing instructions): the guard denies that call (t3Guard/api.mjs), whether
+  // or not this server has links.
   "t3_environment_links",
   "t3_environment_link",
   "t3_environment_unlink",
@@ -329,8 +329,9 @@ export const T3_ASK_TOOLS = [].map(t3);
 
 /**
  * The only T3 tool that runs with no card (T3 pre-approves its own tools and no rule names it):
- * `t3_environment_read`, this server's identity and preferences, read-only (with an
- * `environmentId` it reads a linked machine, and the launcher keeps links off: PINNED_OFF_SETTINGS); it is also the probe
+ * `t3_environment_read`, this server's identity and preferences, read-only. With an
+ * `environmentId` it would read a linked machine: the guard denies that call, and with no hook to
+ * ask the guard the tool is denied (botsRules.mjs). It is also the probe
  * `verify:bots-permissions` (c) puts on ask for its one real turn. `request_secret` is denied
  * (t3Guard/secrets.mjs).
  */

@@ -87,13 +87,16 @@ describe("T3's own MCP tools for Bots (RC-07: denied by default)", () => {
     const rules = managedRules(testPaths());
     for (const rule of [...T3_DENIED_TOOLS, ...T3_GUARDED_TOOLS]) assert.ok(rules.deny.includes(rule), rule);
     for (const rule of T3_ASK_TOOLS) assert.ok(rules.ask.includes(rule) && !rules.deny.includes(rule), rule);
-    for (const rule of T3_ALLOWED_TOOLS) assert.ok(!rules.deny.includes(rule) && !rules.ask.includes(rule), rule);
+    // No hook to refuse them a linked machine: the allowed ones are denied too.
+    for (const rule of T3_ALLOWED_TOOLS) assert.ok(rules.deny.includes(rule) && !rules.ask.includes(rule), rule);
     assert.ok(!rules.allow.some((rule) => rule.startsWith(PREFIX)));
     assert.equal(rules.t3GuardHook, null);
     assert.deepEqual(rules.t3Guard, { ready: false, problem: "not installed" });
     // A hook whose check has not passed: written, its tools still denied.
     const unchecked = managedRules(testPaths(), { t3Guard: { hook: HOOK, ready: false, problem: "not checked yet" } });
     for (const rule of T3_GUARDED_TOOLS) assert.ok(unchecked.deny.includes(rule), rule);
+    // The hook is there and fails closed, so the allowed read runs through it.
+    for (const rule of T3_ALLOWED_TOOLS) assert.ok(!unchecked.deny.includes(rule) && !unchecked.ask.includes(rule), rule);
     assert.deepEqual(unchecked.t3Guard, { ready: false, problem: "not checked yet" });
     // "Ready" without a hook is not ready.
     assert.equal(managedRules(testPaths(), { t3Guard: { hook: null, ready: true } }).t3Guard.ready, false);
@@ -127,10 +130,9 @@ describe("T3's own MCP tools for Bots (RC-07: denied by default)", () => {
     assert.ok(!(settings.permissions.allow ?? []).some((rule) => rule.startsWith(PREFIX)));
   });
 
-  it("leaves Codex Bots exactly as before: only the environment read is offered, every guarded tool is off", () => {
-    assert.deepEqual(T3_CODEX_APPROVED_TOOLS, ["t3_environment_read"]);
-    assert.deepEqual(T3_CODEX_ENABLED_TOOLS, ["t3_environment_read"]);
-    for (const name of [...bare(T3_GUARDED_TOOLS), ...bare(T3_DENIED_TOOLS)]) assert.ok(T3_CODEX_DISABLED_TOOLS.includes(name), name);
-    assert.ok(!T3_CODEX_DISABLED_TOOLS.includes("t3_environment_read"));
+  it("offers Codex Bots no T3 tool: the guarded ones are off, and so is the environment read (it can name a linked machine)", () => {
+    assert.deepEqual(T3_CODEX_APPROVED_TOOLS, []);
+    assert.deepEqual(T3_CODEX_ENABLED_TOOLS, []);
+    for (const name of [...bare(T3_GUARDED_TOOLS), ...bare(T3_DENIED_TOOLS), ...bare(T3_ALLOWED_TOOLS)]) assert.ok(T3_CODEX_DISABLED_TOOLS.includes(name), name);
   });
 });

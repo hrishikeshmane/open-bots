@@ -29,6 +29,7 @@ import {
   SKILL_TOOL_DENY,
   SHELL_TOOLS,
   T3_ASK_TOOLS,
+  T3_ALLOWED_TOOLS,
   T3_DENIED_TOOLS,
   T3_GUARDED_TOOLS,
   WEBFETCH_LOCAL_HOSTS,
@@ -290,6 +291,8 @@ export function managedRules(
     ...T3_DENIED_TOOLS,
     // Fail closed: a guarded tool runs only while the hook entry is written and its probe answered.
     ...(guardReady ? [] : T3_GUARDED_TOOLS),
+    // With no hook at all nothing would refuse one of these a linked machine (its `environmentId`).
+    ...(t3Guard.hook === null ? T3_ALLOWED_TOOLS : []),
     SKILL_TOOL_DENY,
     ...SELF_DRIVING_TOOLS,
     ...CWD_MOVING_TOOLS,
