@@ -1,13 +1,17 @@
 // The CLI's calls to this install's own launcher API (remoteCli.mjs, `openbots status --bots`,
 // `openbots answer`, `openbots routines`): the master token from <state>/control/token, sent only
-// after the API on the recorded port proved it holds that token (challenge.mjs), as `pair` does.
+// after the API proved it holds that token (challenge.mjs), as `pair` does. The proof and the call each
+// go through the API's private door, or on a connection checked as it opens (control/door.mjs).
 // A refusal dies with the API's own status word (statusWords.mjs `httpWord`).
 import * as fs from "node:fs";
 
+import { challengeControl } from "./control/challenge.mjs";
 import { controlPaths, controlUrl } from "./control/config.mjs";
+import { launcherConnection } from "./control/door.mjs";
 import { freshFetch } from "./control/freshFetch.mjs";
 import { readControlToken } from "./control/token.mjs";
 import { busySignal, launcherState, proveLauncher, silentWords, waitingWords } from "./launcherBusy.mjs";
+import { refusalIn } from "./serverGuard.mjs";
 import { httpWord, StatusError } from "./statusWords.mjs";
 
 /** This install's own launcher, waited for while it is busy or starting (launcherBusy.mjs); said on stderr, so a command's output stays its own. */
@@ -41,7 +45,11 @@ export function createControlCall({ layout, port, die, running, notRunning = (li
     let lost = false;
     const watched = async (...args) => {
       lost = true;
-      const response = await send(...args);
+      const response = await send(...args).catch((error) => {
+        // Refused before a byte was written: nothing went out.
+        lost = refusalIn(error) === null;
+        throw error;
+      });
       lost = false;
       return response;
     };
@@ -61,14 +69,20 @@ export function createControlCall({ layout, port, die, running, notRunning = (li
       die(message, word);
     }
     const secret = token();
-    const proof = await proveLauncher(port, secret, { attempts: 3, ...wait });
+    /** The last connection refused because another program is at the port. */
+    let other = null;
+    const createConnection = launcherConnection({ controlDir, port, refused: (verdict) => (other = verdict.exposed ? verdict : null) });
+    const challenge = (at, token, options) => challengeControl(at, token, { ...options, fetchImpl: (url, init) => freshFetch(url, { ...init, createConnection }) });
+    const proof = await proveLauncher(port, secret, { attempts: 3, challenge, ...wait });
     /** What a person reads for an answer that never came. */
     const silent = (state) => {
       const [message, word] = silentWords(state, controlUrl(port));
       return die(message, word);
     };
+    const notOurs = (why) => die(`the launcher API at ${controlUrl(port)} didn't prove it is this install's (${why}); nothing was sent to it`, "NOT_THIS_INSTALL");
+    if (proof.answer === "none" && other !== null) notOurs(other.reason);
     if (proof.answer === "none" && proof.state !== null) silent(proof.state);
-    if (proof.answer !== "ours") die(`the launcher API at ${controlUrl(port)} didn't prove it is this install's (${proof.answer === "none" ? "no answer" : `HTTP ${proof.status}`}); nothing was sent to it`, "NOT_THIS_INSTALL");
+    if (proof.answer !== "ours") notOurs(proof.answer === "none" ? "no answer" : `HTTP ${proof.status}`);
     const limit = busySignal({ afterMs: 60_000, waitMs: 60_000, look: wait.look });
     const response = await doFetch(`${controlUrl(port)}${route}`, {
       method,
@@ -76,8 +90,13 @@ export function createControlCall({ layout, port, die, running, notRunning = (li
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: limit.signal,
       redirect: "error",
+      createConnection,
     })
-      .catch((error) => (limit.signal.aborted ? silent(wait.look() ?? "silent") : Promise.reject(error)))
+      .catch((error) => {
+        const refusal = refusalIn(error);
+        if (refusal?.verdict.exposed) return notOurs(refusal.verdict.reason);
+        return limit.signal.aborted || refusal !== null ? silent(wait.look() ?? "silent") : Promise.reject(error);
+      })
       .finally(limit.clear);
     const json = await response.json().catch(() => null);
     if (!response.ok) die(json?.error ?? `the launcher API answered HTTP ${response.status}`, httpWord(response.status, json));

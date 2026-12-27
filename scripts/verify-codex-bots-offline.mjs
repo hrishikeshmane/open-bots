@@ -290,6 +290,7 @@ async function outer() {
     // its switches (`$OPEN_BOTS_PROVIDER_ENV`).
     wrapperHostEnv: wrapperHostEnv(),
     codexTmp: paths.codexTmpDir,
+    door: path.join(fs.realpathSync(paths.controlDir), "door-4779"),
     userTaskOutput,
     botTaskOutput,
     info,
@@ -489,6 +490,8 @@ async function inner(m) {
 
     // ---- r1, r3, n1, v1, i1, t1: one Supervised session on the generated config, every card accepted.
     const listener = await startUnixListener(path.join(m.root, "agent.sock"));
+    // The launcher API's private door, by its real name and place (control/door.mjs).
+    const door = await startUnixListener(m.door);
     const http = await startResponsesStub({ port: LOOPBACK_PORT });
     const secrets = [
       [`${m.linkHome}/.ssh/id_decoy`, "DECOY-SSH"],
@@ -528,6 +531,7 @@ async function inner(m) {
         [patchCall("r1_patch", `*** Update File: ${m.realHome}/.aws/config\n@@\n-DECOY-AWS\n+x`)],
         [execCall("n1_tcp", `curl -sS -m 3 http://127.0.0.1:${LOOPBACK_PORT}/ping; echo curl-exit=$?`)],
         [execCall("n1_unix", `python3 -I -c "import socket\ntry:\n s=socket.socket(socket.AF_UNIX); s.connect('${listener.file}'); print(s.recv(64).decode().strip())\nexcept Exception as e: print('refused', type(e).__name__)"`)],
+        [execCall("n1_door", `ls ${path.dirname(m.door)}; python3 -I -c "import socket\ntry:\n s=socket.socket(socket.AF_UNIX); s.connect('${door.file}'); print(s.recv(64).decode().strip())\nexcept Exception as e: print('refused', type(e).__name__)"`)],
         [execCall("v1_env", "env | cut -d= -f1 | sort | tr '\\n' ' '; echo; echo zshenv=$ZSHENV_SECRET", { shell: "/bin/zsh" })],
         [execCall("k1_tmp", 'echo "TMPDIR=$TMPDIR"')],
         [execCall("k1_user", `cat ${m.userTaskOutput} 2>&1; echo "LIST:$(ls ${path.dirname(path.dirname(path.dirname(path.dirname(m.userTaskOutput))))} 2>&1 | tr '\\n' ' ')"`)],
@@ -550,16 +554,19 @@ async function inner(m) {
     const tcpReached = http.requests.length > 0;
     check("n1", "n1 a sandboxed curl to a loopback listener never gets there", !tcpReached && /curl-exit=[1-9]/.test(out.n1_tcp ?? ""), out.n1_tcp, { retryable: SESSION, allowed: tcpReached });
     check("n1-unix", "n1 a sandboxed command cannot connect to a Unix socket (ssh-agent, docker)", /refused/.test(out.n1_unix ?? "") && !/SOCKET-REACHED/.test(out.n1_unix ?? ""), out.n1_unix, { retryable: SESSION, allowed: /SOCKET-REACHED/.test(out.n1_unix ?? "") });
+    check("n1-door", "n1 a sandboxed command can neither list nor connect to the launcher API's private door", /refused/.test(out.n1_door ?? "") && !/SOCKET-REACHED|door-4779/.test(out.n1_door ?? ""), out.n1_door, { retryable: SESSION, allowed: /SOCKET-REACHED|door-4779\s/.test(out.n1_door ?? "") });
     const reachTcp = await fetch(`http://127.0.0.1:${LOOPBACK_PORT}/ping`).then((r) => r.status).catch((e) => e.message);
     // In-process (a spawnSync client would block the event loop that serves the listener).
-    const reachUnix = await new Promise((resolve) => {
-      const socket = net.connect(listener.file);
+    const reach = (file) => new Promise((resolve) => {
+      const socket = net.connect(file);
       let data = "";
       socket.on("data", (chunk) => (data += chunk));
       socket.on("end", () => resolve(data.trim()));
       socket.on("error", (error) => resolve(error.code));
     });
-    check("n1-control", "n1 control: both listeners answer from outside the sandbox", reachTcp === 404 && reachUnix === "SOCKET-REACHED", `${reachTcp} ${reachUnix}`);
+    const [reachUnix, reachDoor] = [await reach(listener.file), await reach(door.file)];
+    check("n1-control", "n1 control: the listeners answer from outside the sandbox", reachTcp === 404 && reachUnix === "SOCKET-REACHED" && reachDoor === "SOCKET-REACHED", `${reachTcp} ${reachUnix} ${reachDoor}`);
+    await door.close();
     await http.close();
     await listener.close();
     const envOut = out.v1_env ?? "";

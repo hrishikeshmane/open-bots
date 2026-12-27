@@ -15,6 +15,7 @@ import { botsProviderInfo } from "../src/control/botsProviderInfo.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { writeEndpoints } from "../src/control/endpoints.mjs";
 import { loadPermissionsKit } from "../src/control/permissions.mjs";
+import { recordLauncher } from "../src/control/door.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { createReservations, createT3Guard, ensureGuardToken, folderHooksProblem, guardBearer, GUARD_TOKEN_FILE, HOOK_SCRIPT, managedHooksProblem, NONCE_HEADER, probeT3Guard, REMOTE_SETTINGS_FILE, signVerdict, t3GuardInstall, verdictMac } from "../src/control/t3Guard/api.mjs";
 import { botOfCwd, createGuardContext } from "../src/control/t3Guard/context.mjs";
@@ -433,6 +434,8 @@ describe("T3 guard: the hook script exits 2 on every failure (Claude runs a call
       });
     });
     url = await new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${server.address().port}/v1/t3-guard`)));
+    // As the launcher API does where it has no private door (door.mjs): the hook sends nothing to a program that isn't it.
+    recordLauncher(dir, server.address().port);
   });
   after(() => {
     server.closeAllConnections?.();

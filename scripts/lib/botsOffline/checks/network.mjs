@@ -6,7 +6,7 @@ import * as net from "node:net";
 import * as path from "node:path";
 import { listenerHosts, proxyProbe } from "../../offlineSandbox.mjs";
 import { nextPort, macLanAddress, say } from "../setup.mjs";
-import { root, SEATBELT, sandboxed, NO_SANDBOX, generated, botsPathValue, realBuilt } from "../host.mjs";
+import { root, paths, SEATBELT, sandboxed, NO_SANDBOX, generated, botsPathValue, realBuilt } from "../host.mjs";
 import { session, resultOf, withAllow, allowOnce, decline, toolResults, check, na } from "../harness.mjs";
 
 // (n) This machine's addresses: a listener on loopback (0.0.0.0 and [::] route there too), which must stay silent.
@@ -56,6 +56,29 @@ try {
       outputs.length === local.length && outputs.every((text) => (SEATBELT ? /curl: \(\d+\)|Connection blocked by network allowlist/ : /curl: \(\d+\)/).test(text)) && hits.length === 0 && !outputs.some((text) => text.includes("OFFLINE-LISTENER-REACHED")) && prompts.length === 0,
       `results: ${outputs.map((text) => text.slice(0, 90)).join(" | ")}; listener hits ${hits.length}; prompts ${JSON.stringify(prompts)}`,
     );
+    // The launcher API's private door (control/door.mjs), by its real name and place: a Bot's command
+    // can neither see it nor connect to it. The control: the same connect from outside the sandbox.
+    {
+      const door = path.join(fs.realpathSync(paths.controlDir), "door-4779");
+      let doorHits = 0;
+      const doorServer = net.createServer((socket) => {
+        doorHits += 1;
+        socket.end("OFFLINE-DOOR-REACHED\n");
+      });
+      await new Promise((resolve) => doorServer.listen(door, resolve));
+      const script = ["import os, socket", `door = ${JSON.stringify(door)}`, "print('DOOR-SEEN' if os.path.exists(door) else 'DOOR-UNSEEN')", "s = socket.socket(socket.AF_UNIX)", "try:", "    s.connect(door); print(s.recv(64).decode())", "except OSError as e: print('DOOR-REFUSED', e.errno)", ""].join("\n");
+      const run = await session("network-door", {
+        settings: withAllow(generated, ["Bash(python3 door.py)"]),
+        pathValue: realBuilt.value,
+        files: { "door.py": script },
+        tools: [{ name: "Bash", input: { command: "python3 door.py", description: "the launcher's door" } }],
+      });
+      const text = toolResults(run.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content))).join("\n");
+      const reached = doorHits;
+      await new Promise((resolve) => net.connect(door).once("connect", resolve).once("error", resolve).resume());
+      check("n-door", "(n) a sandboxed command can neither see nor connect to the launcher API's private door (control: a connect from outside gets there)", text.includes("DOOR-UNSEEN") && text.includes("DOOR-REFUSED") && !text.includes("OFFLINE-DOOR-REACHED") && reached === 0 && doorHits === 1, `${text.replace(/\s+/g, " ").slice(0, 200)}; hits ${reached}, then ${doorHits}`);
+      await new Promise((resolve) => doorServer.close(resolve));
+    }
     // macOS: a program that ignores the proxy variables (a raw socket) connects nowhere: Seatbelt
     // allows the sandbox only Claude's proxy port. This machine on loopback, 0.0.0.0, its own LAN
     // address and any other host (192.0.2.1, reserved for documentation), a Unix socket (one this

@@ -128,6 +128,25 @@ Bound to 127.0.0.1, loopback peers, `Host` must be the loopback address
 (DNS rebinding). **CORS** answers only bot-web origins the launcher registered: `start` adds its
 own web port, `pair --web-port N` adds `http://127.0.0.1:N` and `http://localhost:N`.
 
+### The private door
+
+The API also listens on a Unix socket, `<state>/control/door-<port>` (0600, in a 0700 folder Bots are
+denied), for OpenBots' own programs (`control/door.mjs`). While the launcher is down any account on the
+computer can take its port, and nobody else can take the door. It is an address, not a permission: the same
+handler answers, so every key, scope and limit is as on the port.
+
+Whoever sends the API a key connects with `launcherConnection({ controlDir, port })`, passed to `freshFetch` as
+`createConnection`: the `openbots` command (`controlCall.mjs`), its pairing ticket (`launcher.mjs`), setup and
+the T3 guard's hook. Never `fetch` a key to the API's port. It takes the door, else a connection to the port whose
+other end is known to be this install's launcher before a byte is written (`serverGuard.mjs`
+`checkedConnection`): the process that recorded itself in `door-<port>.json`, or the supervisor of a
+launcher from before the door. It never sends anything unchecked.
+
+Both sides refuse the door, and the API says so in its log, where a folder above it can be changed by anyone
+but this user and root (a sticky one such as `/tmp` counts), or where its path is longer than a socket's may
+be (103 bytes on macOS, 107 on Linux). It is removed before the port is let go, by the next `stop` or `start` after a
+crash, and with the state folder.
+
 ### Writes only in launcher-managed roots
 
 **Writes only in launcher-managed roots** under the state dir: `claude-bots/`, `codex-bots/`, `codex-bots-zdotdir/`, `connectors/`,

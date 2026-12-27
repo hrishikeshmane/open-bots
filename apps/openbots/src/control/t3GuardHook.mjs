@@ -8,10 +8,17 @@
 //   deny  exit 2 with the reason on stderr: the call never runs (Claude shows the model the reason).
 // Every other path exits 2 too: a throw, a malformed stdin, a missing token, a non-200 or malformed
 // answer, an answer without the route's MAC, a redirect, the launcher down or slow. Claude treats
-// any other exit as non-blocking (the call would run), so nothing here may end any other way. Node
-// built-ins only: nothing a Bot can reach is loaded.
+// any other exit as non-blocking (the call would run), so nothing here may end any other way. It loads
+// the launcher's own files beside it and Node's built-ins: nothing a Bot can reach.
+//
+// The call goes through the launcher's private door, or on a connection checked as it opens (door.mjs):
+// another program at the launcher's port gets nothing.
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
+import * as path from "node:path";
+
+import { launcherConnection } from "./door.mjs";
+import { freshFetch } from "./freshFetch.mjs";
 
 const MAX_INPUT_BYTES = 8 * 1024 * 1024;
 /** Claude's own timeout for the hook is 600 s (t3Guard/api.mjs HOOK_TIMEOUT_S); the launcher answers in milliseconds. */
@@ -47,12 +54,12 @@ async function main() {
   const token = fs.readFileSync(tokenFile, "utf8").trim();
   if (token.length < 32) return block("the guard has no token");
   const nonce = crypto.randomBytes(24).toString("base64url");
-  const response = await fetch(url, {
+  const response = await freshFetch(url, {
     method: "POST",
     headers: { authorization: `Bearer ${derive(token, "openbots t3-guard bearer")}`, "content-type": "application/json", "x-openbots-guard-nonce": nonce },
     body: raw,
-    redirect: "error",
     signal: AbortSignal.timeout(deadline),
+    createConnection: launcherConnection({ controlDir: path.dirname(tokenFile), port: Number(new URL(url).port) }),
   });
   if (response.status !== 200) return block(`the guard answered ${response.status}`);
   const answer = await response.json();

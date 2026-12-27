@@ -37,7 +37,9 @@ import { NO_DESKTOP, SSH_SESSION } from "./browser.mjs";
 import { goingBack } from "./chatsCopy.mjs";
 import { chatsReport } from "./chatsWords.mjs";
 import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from "./control/config.mjs";
+import { launcherConnection } from "./control/door.mjs";
 import { compatLine, envExecutorPort, executorCompat, executorHostProblem, readAppsOff, readExecutorConfig, writeAppsOff } from "./control/executor.mjs";
+import { freshFetch } from "./control/freshFetch.mjs";
 import { botsSandboxSupport, botTmpTooLong, findOnPath, NESTED_USERNS_LINE, nestedUsernsRefused, noteSandboxCheck, oldClaudeBwrap, ownerProviderEnvironment, ranOutOfTime } from "./control/sandbox.mjs";
 import { readControlToken } from "./control/token.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, linkRuntime, newerVersion, onPath, pruneVersions, readInstall, runtimeNode, switchCurrent, writeInstall, writeShim } from "./install.mjs";
@@ -783,14 +785,15 @@ const controlPost = (ctx, paths, route) => controlCall(ctx, paths, "POST", route
 /** A GET from it, the same way. */
 const controlGet = (ctx, paths, route) => controlCall(ctx, paths, "GET", route);
 
-async function controlCall(ctx, paths, method, route) {
+export async function controlCall(ctx, paths, method, route) {
   const token = readControlToken(paths.controlDir);
   if (!token) throw new Error("the launcher API has no token yet");
-  const response = await fetch(`${controlUrl(ctx.ports.control)}${route}`, {
+  const response = await freshFetch(`${controlUrl(ctx.ports.control)}${route}`, {
     method,
     headers: { authorization: `Bearer ${token}`, ...(method === "POST" ? { "content-type": "application/json" } : {}) },
     ...(method === "POST" ? { body: "{}" } : {}),
     signal: AbortSignal.timeout(60_000),
+    createConnection: launcherConnection({ controlDir: paths.controlDir, port: ctx.ports.control }),
   });
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new Error(`${route} answered ${response.status}${body?.error ? `: ${body.error}` : ""}`);
