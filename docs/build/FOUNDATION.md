@@ -2638,6 +2638,14 @@ against T3 main daily (`t3-bump --main`, pin untouched) and tries the newest nig
   at `start`; superseded version directories are not deleted automatically.
 - **Secrets in logs**: T3 prints an admin startup token and pairing URL to
   `~/opne-bots-dev/logs/server.log` (`t3.log` before 0.2.0; the next start renames it). Treat logs as secret.
+- **A Codex Bot can, very rarely, show a picture that is kept from it** (server v0.1.18; the owner keeps
+  `view_image` on, so Codex Bots can look at pictures). A chat the server continues by itself loses the Bot's
+  read denies. OpenBots keeps that setting off and writes it back off at once, and refuses every command and
+  file change in such a chat, but `view_image` asks nobody. It takes both: the person turned the server's
+  "continue" setting on themselves, and Codex crashed within about 0.1 s of that. Pictures only, no text
+  files. It closes when the server keeps the permission profile in a chat it continues:
+  read how it resumes one after each server bump (`verify:codex-bots-offline` `p3-restart` checks Codex's
+  half only).
 - **AL2 compat** depends on the bookworm glibc copy and PyPI patchelf; other hosts skip it.
 - **Claude internals in the MCP policy** (§11a): `allowedMcpServers`/`deniedMcpServers` in user
   settings, the `.mcp.json` ancestor walk, the settings schema and the transcript attachment
