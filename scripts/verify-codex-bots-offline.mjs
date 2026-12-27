@@ -42,6 +42,7 @@ import {
   patchCall,
   requestText,
   startMcpStub,
+  T3_DIRECT_TOOLS,
   startResponsesStub,
   startUnixListener,
   T3_THREAD_CONFIG,
@@ -1159,12 +1160,12 @@ async function inner(m) {
     // merges into T3's entry; deny-by-default: only the launcher's own list is offered, none today.
     // t3_environment_read is off it because it can name a linked machine and Codex's config can't
     // refuse one argument (m1-linked-control: approved, as it was, that call runs with no card).
-    const T3_TOOLS = ["t3_thread_send", "t3_pending_request", "t3_environment_link", "t3_thread_configure", "t3_thread_read", "t3_project_create", "t3_environment_read", "preview_status", "t3_brand_new_tool"];
+    const T3_TOOLS = ["t3_thread_send", "t3_pending_request", "t3_environment_link", "t3_thread_configure", "t3_thread_read", "t3_project_create", "t3_environment_read", "preview_status", "t3_brand_new_tool", ...T3_DIRECT_TOOLS];
     const mcp = await startMcpStub({ tools: T3_TOOLS });
     const elicited = [];
     const m1 = await session({
       mcpUrl: mcp.url,
-      turns: [[mcpCall("m1_read", "t3-code", "t3_environment_read")], [mcpCall("m1_linked", "t3-code", "t3_environment_read", { environmentId: "env-linked" })], [mcpCall("m1_ask", "t3-code", "preview_status")], [mcpCall("m1_new", "t3-code", "t3_brand_new_tool")], [mcpCall("m1_denied", "t3-code", "t3_thread_send")]],
+      turns: [[mcpCall("m1_read", "t3-code", "t3_environment_read")], [mcpCall("m1_linked", "t3-code", "t3_environment_read", { environmentId: "env-linked" })], [mcpCall("m1_ask", "t3-code", "preview_status")], [mcpCall("m1_new", "t3-code", "t3_brand_new_tool")], [mcpCall("m1_denied", "t3-code", "t3_thread_send")], [mcpCall("m1_direct", "t3-code-direct", "delegate_task", { task: "x" })], [mcpCall("m1_wait", "t3-code-direct", "t3_thread_wait", { threadId: "t" })]],
       answer: (method, params) => {
         if (method === "mcpServer/elicitation/request") {
           elicited.push(String(params.message ?? ""));
@@ -1173,7 +1174,7 @@ async function inner(m) {
         return acceptAll(method, params);
       },
     });
-    const listed = requestTools(m1.stub, 0).filter((name) => name.startsWith("mcp__t3_code/")).map((name) => name.slice("mcp__t3_code/".length));
+    const listed = requestTools(m1.stub, 0).filter((name) => /^mcp__t3_code(?:_direct)?\//.test(name)).map((name) => name.slice(name.indexOf("/") + 1));
     const { T3_CODEX_ENABLED_TOOLS } = await import(path.join(REPO, "apps/openbots/src/control/codexBotsConfig.mjs"));
     const expected = T3_TOOLS.filter((name) => T3_CODEX_ENABLED_TOOLS.includes(name)).toSorted();
     check(
@@ -1352,8 +1353,8 @@ async function inner(m) {
     const noPolicy = variant("m1-control", (cfg) => cfg.replace(/\n\[mcp_servers\.t3-code\][\s\S]*?(?=\n\[mcp_servers\.agent-mcp\])/, "\n"));
     const mcp2 = await startMcpStub({ tools: T3_TOOLS });
     const m1c = await session({ codexHome: noPolicy, mcpUrl: mcp2.url, turns: [[mcpCall("m1c_send", "t3-code", "t3_thread_send")]] });
-    const listed2 = requestTools(m1c.stub, 0).filter((name) => name.startsWith("mcp__t3_code/"));
-    check("m1-control", "m1 control: without the CODEX_HOME table every T3 tool is offered, t3_thread_send included", listed2.length === T3_TOOLS.length, JSON.stringify({ listed2, calls: mcp2.calls }), { retryable: SESSION });
+    const listed2 = requestTools(m1c.stub, 0).filter((name) => /^mcp__t3_code(?:_direct)?\//.test(name));
+    check("m1-control", "m1 control: without the CODEX_HOME table every T3 tool is offered, t3_thread_send and the second server's delegate_task included", listed2.length === T3_TOOLS.length, JSON.stringify({ listed2, calls: mcp2.calls }), { retryable: SESSION });
     await mcp.close();
     await mcp2.close();
   } catch (error) {
