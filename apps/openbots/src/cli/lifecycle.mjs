@@ -344,7 +344,7 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
 }
 
 /** How often `openbots run` looks whether the chats let it start by now. */
-const REFUSED_RECHECK_MS = 15_000;
+const REFUSED_RECHECK_MS = 5_000;
 
 /**
  * `openbots run`: OpenBots in the foreground, for a service manager (install-v04 §3.8 item 2). The

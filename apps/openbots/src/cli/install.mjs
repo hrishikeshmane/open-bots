@@ -50,6 +50,17 @@ export async function stillRunsAfter(cli, restart) {
   return [...before, ...group].find((seen) => isRecorded(lookAt(seen.pid), seen.start))?.pid ?? null;
 }
 
+/**
+ * Whether going back may lose what came since (`words` says what): asked at a terminal, "no" by
+ * default. `--yes` is no answer to it, so an old script can't lose chats; `--restore-chats` is.
+ */
+export async function mayRestore(cli, words, { interactive, ask = askYes }) {
+  if (cli.values["restore-chats"]) return true;
+  if (!interactive || cli.values.yes) throw new StatusError("NOT_CONFIRMED", `${words} Nothing was changed. To go back all the same, run it again with \`--restore-chats\``);
+  cli.say(words);
+  return ask("  Go back, and lose what came since? [y/N] ", false);
+}
+
 export async function runInstall(cli, command) {
   switch (command) {
     case "setup": {
@@ -211,12 +222,7 @@ export async function runInstall(cli, command) {
             installVersion(cli.layout, { sourceDir: release.dir, version: release.version, log: cli.say });
           },
           check: (version) => spawnSync(process.execPath, [launcherOf(version), "setup", "--check"], { encoding: "utf8", env: { ...process.env, OPEN_BOTS_HOME: cli.layout.root } }).status === 0,
-          mayRestore: async (words) => {
-            if (cli.values["restore-chats"]) return true;
-            if (!interactive || cli.values.yes) throw new StatusError("NOT_CONFIRMED", `${words} Nothing was changed. To go back all the same, run it again with \`--restore-chats\``);
-            cli.say(words);
-            return askYes("  Go back, and lose what came since? [y/N] ", false);
-          },
+          mayRestore: (words) => mayRestore(cli, words, { interactive }),
           confirm: async () => {
             if (cli.values.yes) return true;
             if (!interactive) {
