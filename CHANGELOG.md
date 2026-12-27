@@ -3,7 +3,7 @@
 What changed for people using OpenBots, newest first. Contributors: the decisions behind these
 are in [docs/build/](docs/build/PLAN.md).
 
-## Unreleased
+## 0.6.0-alpha.17
 
 - **Fixed: a start on a full disk blamed the server.** `openbots start` waited 2 minutes and said the server "did
   not become healthy". It now says within seconds that the disk is full, and which one. Your chats are kept, and
@@ -12,6 +12,8 @@ are in [docs/build/](docs/build/PLAN.md).
   with systemd): a `sleep` it starts beside each agent. It did nothing, but stayed until the next start.
 
 ## 0.6.0-alpha.16
+
+Built but never published: 0.6.0-alpha.17 is the first release with these changes.
 
 - **Going back a version works after an update that changed your chats' database.** OpenBots copies the database
   before a newer chat server changes it. An update that doesn't come up puts the copy back by itself, and
