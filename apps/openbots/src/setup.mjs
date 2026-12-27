@@ -34,6 +34,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { NO_DESKTOP, SSH_SESSION } from "./browser.mjs";
+import { roomFor } from "./chatsCopy.mjs";
+import { refusalWords, skippedCopyWords } from "./chatsWords.mjs";
 import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from "./control/config.mjs";
 import { compatLine, envExecutorPort, executorCompat, executorHostProblem, readAppsOff, readExecutorConfig, writeAppsOff } from "./control/executor.mjs";
 import { botsSandboxSupport, botTmpTooLong, findOnPath, NESTED_USERNS_LINE, nestedUsernsRefused, noteSandboxCheck, oldClaudeBwrap, ownerProviderEnvironment, ranOutOfTime } from "./control/sandbox.mjs";
@@ -493,6 +495,10 @@ async function setupSteps(ctx, { out, liveRow }) {
     const server = serverRuntimeStatus(layout);
     if (server.installed) ok("Server", `${server.version}, ${short(server.dir)}`);
     else warn("Server", `${server.version} isn't installed yet (\`openbots setup\` downloads it once)`);
+    // An update asks this of the new version before it switches to it (an older updater too).
+    const room = roomFor(layout, server.version);
+    if (room?.ok === false) return stop(refusalWords(layout, version).noRoom(room), "DISK_FULL");
+    if (room?.copy === false) note("Chats", skippedCopyWords(layout, room));
   } else {
     let downloaded = null;
     try {

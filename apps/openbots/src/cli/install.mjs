@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { setAsideWords } from "../chatsWords.mjs";
 import { findOnPath } from "../control/sandbox.mjs";
 import { stopManagedExecutor } from "../executorCli.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion } from "../install.mjs";
@@ -16,12 +17,12 @@ import { offlineArchive } from "../serverFetch.mjs";
 import { markStopped, serviceProblemText, serviceWords } from "../service.mjs";
 import { installSelf, nodeRefusal, runningFromInstall, runSetup } from "../setup.mjs";
 import { installAndHandOver } from "../setupInterrupt.mjs";
-import { wordOf } from "../statusWords.mjs";
+import { StatusError, wordOf } from "../statusWords.mjs";
 import { runUninstall, uninstallPlan } from "../uninstall.mjs";
 import { fetchRelease, nothingToUpdateWords, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionLauncher, versionSpec } from "../update.mjs";
 import { wslInfo, wslRefusal } from "../wsl.mjs";
 import { askYes, chooseFirstStartPorts, locked, managedService, ownEnvironmentId, readPid, refuseConflictingPorts, remoteCli, runningNow, serviceRecord, sleep, supervisorAlive, t3Cli, t3Connection } from "./context.mjs";
-import { dieNotStopped, orphanedT3, serviceCli, startUnlocked, stopThrough, VAULT } from "./lifecycle.mjs";
+import { dieNotStopped, orphanedT3, refuseChats, serviceCli, startUnlocked, stopThrough, VAULT, waitingFor } from "./lifecycle.mjs";
 import { setupPairing, verifyPairTargets } from "./pairing.mjs";
 
 /** The installed version that runs, a server left by a supervisor that died included (its files are never pruned from under it), or null. */
@@ -118,6 +119,7 @@ export async function runInstall(cli, command) {
           return busy.length > 0 ? busyPortsMessage(busy) : null;
         },
         startServer: async () => {
+          refuseChats(cli, { unlessRunning: true });
           cli.hushed = calm;
           try {
             if (managedService(cli)) return void (await serviceCli(cli).through("start"));
@@ -175,6 +177,7 @@ export async function runInstall(cli, command) {
       if (cli.layout.dev || !PACKAGED) cli.die("update is for an installed release; a checkout updates with `git pull && npm run setup && npm run build`, then `openbots restart`", "WRONG_INSTALL");
       const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
       const launcherOf = (version) => versionLauncher(cli.layout, version);
+      for (const line of setAsideWords(cli.layout)) cli.say(line);
       try {
         // No argument: the newest release; a version (not a path that exists): that release. Both
         // come from GitHub with the tarball's sha256 from the release's SHA256SUMS.
@@ -208,6 +211,12 @@ export async function runInstall(cli, command) {
             installVersion(cli.layout, { sourceDir: release.dir, version: release.version, log: cli.say });
           },
           check: (version) => spawnSync(process.execPath, [launcherOf(version), "setup", "--check"], { encoding: "utf8", env: { ...process.env, OPEN_BOTS_HOME: cli.layout.root } }).status === 0,
+          mayRestore: async (words) => {
+            if (cli.values["restore-chats"]) return true;
+            if (!interactive || cli.values.yes) throw new StatusError("NOT_CONFIRMED", `${words} Nothing was changed. To go back all the same, run it again with \`--restore-chats\``);
+            cli.say(words);
+            return askYes("  Go back, and lose what came since? [y/N] ", false);
+          },
           confirm: async () => {
             if (cli.values.yes) return true;
             if (!interactive) {
@@ -228,8 +237,8 @@ export async function runInstall(cli, command) {
             };
             process.on("SIGINT", onInterrupt);
             try {
-              const deadline = Date.now() + timeoutMs;
-              while (Date.now() < deadline && !interrupted) {
+              const goOn = waitingFor(cli, timeoutMs);
+              while ((await goOn()) && !interrupted) {
                 if ((await runningNow(cli)) && supervisorVersion(cli.layout, readPid(cli)) === version) return true;
                 await sleep(2_000);
               }

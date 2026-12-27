@@ -11,6 +11,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
+import { chatsPaths } from "./chatsCopy.mjs";
 import { appPaths, readInstall, removeShim, removeTree, shimOwner, shQuote, writeInstall } from "./install.mjs";
 import { canonicalPath, hasStateMarker, liveInstallDirs, ownShortBotTmp } from "./paths.mjs";
 
@@ -150,6 +151,8 @@ export async function runUninstall({ layout, plan: given, say, confirm, stop, re
   for (const dir of plan.purge) say(`  ${short(dir)}${dir === layout.root ? ": your Bots and the files they made, chats, the Bots' sign-ins, logs and settings" : dir === layout.botTmpDir ? ": the Bots' temp files" : ""}`);
   for (const { dir, why } of plan.kept ?? []) say(`It keeps ${dir}: ${why}.`);
   if (plan.purge.length === 0 && (plan.kept ?? []).length === 0) say(`Your Bots and the files they made, chats, the Bots' sign-ins and settings under ${short(layout.root)} are kept. \`openbots uninstall --purge\` removes them too.`);
+  const copies = treeBytes(chatsPaths(layout).copy) + treeBytes(chatsPaths(layout).aside);
+  if (plan.purge.length === 0 && copies > 0) say(`Kept with them: the copies of your chats from before an update or a go-back (${sizeWords(copies)}).`);
   if (!(await confirm())) {
     say("Left as it is.");
     return false;
