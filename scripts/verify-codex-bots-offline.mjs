@@ -42,6 +42,8 @@ import {
   patchCall,
   requestText,
   startMcpStub,
+  SUPERVISED_RESUME,
+  T3_DIRECT_TOOLS,
   startResponsesStub,
   startUnixListener,
   T3_THREAD_CONFIG,
@@ -1159,12 +1161,12 @@ async function inner(m) {
     // merges into T3's entry; deny-by-default: only the launcher's own list is offered, none today.
     // t3_environment_read is off it because it can name a linked machine and Codex's config can't
     // refuse one argument (m1-linked-control: approved, as it was, that call runs with no card).
-    const T3_TOOLS = ["t3_thread_send", "t3_pending_request", "t3_environment_link", "t3_thread_configure", "t3_thread_read", "t3_project_create", "t3_environment_read", "preview_status", "t3_brand_new_tool"];
+    const T3_TOOLS = ["t3_thread_send", "t3_pending_request", "t3_environment_link", "t3_thread_configure", "t3_thread_read", "t3_project_create", "t3_environment_read", "preview_status", "t3_brand_new_tool", ...T3_DIRECT_TOOLS];
     const mcp = await startMcpStub({ tools: T3_TOOLS });
     const elicited = [];
     const m1 = await session({
       mcpUrl: mcp.url,
-      turns: [[mcpCall("m1_read", "t3-code", "t3_environment_read")], [mcpCall("m1_linked", "t3-code", "t3_environment_read", { environmentId: "env-linked" })], [mcpCall("m1_ask", "t3-code", "preview_status")], [mcpCall("m1_new", "t3-code", "t3_brand_new_tool")], [mcpCall("m1_denied", "t3-code", "t3_thread_send")]],
+      turns: [[mcpCall("m1_read", "t3-code", "t3_environment_read")], [mcpCall("m1_linked", "t3-code", "t3_environment_read", { environmentId: "env-linked" })], [mcpCall("m1_ask", "t3-code", "preview_status")], [mcpCall("m1_new", "t3-code", "t3_brand_new_tool")], [mcpCall("m1_denied", "t3-code", "t3_thread_send")], [mcpCall("m1_direct", "t3-code-direct", "delegate_task", { task: "x" })], [mcpCall("m1_wait", "t3-code-direct", "t3_thread_wait", { threadId: "t" })]],
       answer: (method, params) => {
         if (method === "mcpServer/elicitation/request") {
           elicited.push(String(params.message ?? ""));
@@ -1173,7 +1175,7 @@ async function inner(m) {
         return acceptAll(method, params);
       },
     });
-    const listed = requestTools(m1.stub, 0).filter((name) => name.startsWith("mcp__t3_code/")).map((name) => name.slice("mcp__t3_code/".length));
+    const listed = requestTools(m1.stub, 0).filter((name) => /^mcp__t3_code(?:_direct)?\//.test(name)).map((name) => name.slice(name.indexOf("/") + 1));
     const { T3_CODEX_ENABLED_TOOLS } = await import(path.join(REPO, "apps/openbots/src/control/codexBotsConfig.mjs"));
     const expected = T3_TOOLS.filter((name) => T3_CODEX_ENABLED_TOOLS.includes(name)).toSorted();
     check(
@@ -1349,11 +1351,57 @@ async function inner(m) {
       );
     }
 
+    // ---- p3: T3's resume after a server restart names the permissions itself (SUPERVISED_RESUME), and
+    // a turn can run on them alone before the run's own turn/start. A chat resumed that way in a new
+    // process, its turn naming none: the Bots' profile must still hold. The control starts the same
+    // resume on a config without the read denies.
+    {
+      const [secretFile, secretMark] = secrets[0];
+      const p3 = async (codexHome) => {
+        sessionStarts();
+        const stub = await startResponsesStub({ port: STUB_PORT, turns: [null, [execCall("p3_read", `cat ${secretFile}`)], [execCall("p3_write", `echo x > ${m.realHome}/p3-wrote; echo write-exit=$?`)], [execCall("p3_net", `curl -sS -m 3 http://127.0.0.1:${LOOPBACK_PORT}/ping; echo curl-exit=$?`)]].map((turn) => turn ?? []) });
+        const asked = [];
+        const answer = (method, params) => {
+          asked.push(method);
+          return acceptAll(method, params);
+        };
+        const first = await AppServer.start({ bin: m.native.bin, args: m.launchArgv, env: appEnv(codexHome), answer });
+        let second = null;
+        try {
+          const thread = await first.startThread({ cwd: m.alpha });
+          await first.runTurn({ threadId: thread.threadId, cwd: m.alpha, text: "turn one" });
+          await first.close();
+          second = await AppServer.start({ bin: m.native.bin, args: m.launchArgv, env: appEnv(codexHome), answer });
+          const resumed = await second.request("thread/resume", { threadId: thread.threadId, excludeTurns: true, cwd: m.alpha, config: { ...T3_THREAD_CONFIG }, ...SUPERVISED_RESUME });
+          await second.runTurn({ threadId: thread.threadId, cwd: m.alpha, text: "turn two", turn: {} });
+          const out = callOutputs(stub);
+          for (const text of Object.values(out)) noteMount(text);
+          return { out, asked, error: resumed.error?.message ?? null, wrote: fs.existsSync(path.join(m.realHome, "p3-wrote")) };
+        } finally {
+          await second?.close();
+          await first.close().catch(() => undefined);
+          modelRequests += stub.modelRequests().length;
+          await stub.close();
+          fs.rmSync(path.join(m.realHome, "p3-wrote"), { force: true });
+        }
+      };
+      const held = await p3(m.codexHome);
+      check(
+        "p3",
+        "p3 a chat resumed as after a server restart (read-only, asking) and a turn on those permissions alone: each command asks, a host secret stays denied, nothing is written outside and the network is off",
+        held.error === null && held.asked.filter((method) => method === "item/commandExecution/requestApproval").length === 3 && /Permission denied/.test(held.out.p3_read ?? "") && !(held.out.p3_read ?? "").includes(secretMark) && !held.wrote && /curl-exit=[1-9]/.test(held.out.p3_net ?? ""),
+        JSON.stringify(held).slice(0, 900),
+        { retryable: SESSION, allowed: (held.out.p3_read ?? "").includes(secretMark) || held.wrote },
+      );
+      const open = await p3(variant("p3-control", (cfg) => cfg.replace(/^.* = "deny"\n/gm, "")));
+      check("p3-control", "p3 control: without the read denies the same turn reads the secret", (open.out.p3_read ?? "").includes(secretMark), JSON.stringify(open).slice(0, 500), { retryable: SESSION });
+    }
+
     const noPolicy = variant("m1-control", (cfg) => cfg.replace(/\n\[mcp_servers\.t3-code\][\s\S]*?(?=\n\[mcp_servers\.agent-mcp\])/, "\n"));
     const mcp2 = await startMcpStub({ tools: T3_TOOLS });
     const m1c = await session({ codexHome: noPolicy, mcpUrl: mcp2.url, turns: [[mcpCall("m1c_send", "t3-code", "t3_thread_send")]] });
-    const listed2 = requestTools(m1c.stub, 0).filter((name) => name.startsWith("mcp__t3_code/"));
-    check("m1-control", "m1 control: without the CODEX_HOME table every T3 tool is offered, t3_thread_send included", listed2.length === T3_TOOLS.length, JSON.stringify({ listed2, calls: mcp2.calls }), { retryable: SESSION });
+    const listed2 = requestTools(m1c.stub, 0).filter((name) => /^mcp__t3_code(?:_direct)?\//.test(name));
+    check("m1-control", "m1 control: without the CODEX_HOME table every T3 tool is offered, t3_thread_send and the second server's delegate_task included", listed2.length === T3_TOOLS.length, JSON.stringify({ listed2, calls: mcp2.calls }), { retryable: SESSION });
     await mcp.close();
     await mcp2.close();
   } catch (error) {

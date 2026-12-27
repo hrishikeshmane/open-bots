@@ -27,6 +27,7 @@ import {
   renderFolderConfig,
   scanCodexFolders,
   T3_CODEX_APPROVED_TOOLS,
+  T3_CODEX_DIRECT_SERVER,
   T3_CODEX_DISABLED_TOOLS,
   T3_CODEX_ENABLED_TOOLS,
 } from "../src/control/codexBotsConfig.mjs";
@@ -138,6 +139,10 @@ describe("ensureCodexBotsConfig", () => {
       assert.ok(text.includes(`[mcp_servers.t3-code.tools.${tool}]\napproval_mode = "approve"`), tool);
       assert.ok(!T3_CODEX_DISABLED_TOOLS.includes(tool), tool);
     }
+    // T3's second registration of the same server for Codex is off, whatever tools the thread's config lists for it.
+    const direct = text.slice(text.indexOf(`[mcp_servers.${T3_CODEX_DIRECT_SERVER}]`)).split("\n\n")[0];
+    assert.match(direct, /^enabled = false$/m);
+    for (const tool of ["delegate_task", "t3_thread_wait"]) assert.ok(direct.includes(`"${tool}"`), tool);
     // Trust: each Bot folder (resolved), nothing else.
     const trusted = lines(text).filter((line) => line.startsWith("[projects."));
     const projects = fs.realpathSync(m.layout.projectsDir);

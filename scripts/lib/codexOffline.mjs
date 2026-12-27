@@ -333,21 +333,49 @@ export async function startMcpStub({ tools, port = 0 }) {
 
 /**
  * The Supervised turn T3 sends (vendor/t3code/apps/server/src/orchestration-v2/Adapters/
- * CodexAdapterV2.ts codexRuntimeModeTurnDefaults, "approval-required").
+ * CodexAdapter.ts codexRuntimeModeTurnDefaults, "approval-required").
  */
 export const SUPERVISED_TURN = Object.freeze({ approvalPolicy: "untrusted", approvalsReviewer: "user", sandboxPolicy: { type: "readOnly" } });
 
 /**
  * The config overrides the pinned T3 sends with every thread/start and thread/resume
- * (CodexAdapterV2.ts `CODEX_THREAD_CONFIG`, and its `t3-code` entry's tool timeout), so the
+ * (CodexAdapter.ts `CODEX_THREAD_CONFIG`, and its `t3-code` entry's tool timeout), so the
  * suite's sessions see what a Bot's session sees under `--strict-config`. Update on a T3 bump.
  */
-export const T3_THREAD_CONFIG = Object.freeze({ "tools.update_plan.enabled": true, mcp_optional_startup_grace_ms: 10_000 });
+export const T3_THREAD_CONFIG = Object.freeze({
+  "tools.update_plan.enabled": true,
+  mcp_optional_startup_grace_ms: 10_000,
+  "features.concurrent_reasoning_summaries": true,
+  // CODEX_MCP_TOOL_REFRESH_CONFIG, from Codex 0.164 on.
+  "features.mcp_tool_list_changed": true,
+  suppress_unstable_features_warning: true,
+});
+/**
+ * What the pinned T3 also sends on the resume that continues a chat after a server restart
+ * (CodexAdapter.ts `codexLoadPermissions`, Supervised): Codex may go on with a goal's turn at once,
+ * before the run's own turn/start names its permissions.
+ */
+export const SUPERVISED_RESUME = Object.freeze({ approvalPolicy: "untrusted", approvalsReviewer: "user", sandbox: "read-only" });
 const T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
+/** The two tools T3 registers a second time for Codex (provider-core mcpSession.ts `CODEX_DIRECT_ONLY_T3_TOOLS`). */
+export const T3_DIRECT_TOOLS = Object.freeze(["t3_thread_wait", "delegate_task"]);
+
+/**
+ * T3's own tools as it attaches them to a Codex thread (codexThreadRuntimeParams): `t3-code`, and
+ * `t3-code-direct`, the same server again for the two tools Codex must call directly. One key each,
+ * so they merge into the CODEX_HOME tables of the same names.
+ */
+export function t3McpServers(url) {
+  const server = { url, tool_timeout_sec: T3_MCP_TOOL_TIMEOUT_SEC, http_headers: { Authorization: "Bearer stub-not-a-secret" } };
+  return {
+    "mcp_servers.t3-code": { ...server, disabled_tools: [...T3_DIRECT_TOOLS] },
+    "mcp_servers.t3-code-direct": { ...server, http_headers: { ...server.http_headers, "t3-direct-tools": "1" }, enabled_tools: [...T3_DIRECT_TOOLS], omit_tools_from: ["code_mode", "deferred"] },
+  };
+}
 
 /**
  * `codex app-server` over stdio, driven like T3: initialize (clientInfo "T3 Code",
- * experimentalApi), thread/start with T3's per-thread config (CodexAdapterV2.ts
+ * experimentalApi), thread/start with T3's per-thread config (CodexAdapter.ts
  * codexThreadRuntimeParams), Supervised turn/start. Server requests (approvals) go to
  * `answer(method, params)`; everything is kept in `log`.
  */
@@ -429,7 +457,7 @@ export class AppServer {
 
   async startThread({ cwd, model = "stub-model", mcpUrl = null }) {
     const config = { ...T3_THREAD_CONFIG };
-    if (mcpUrl) config.mcp_servers = { "t3-code": { url: mcpUrl, tool_timeout_sec: T3_MCP_TOOL_TIMEOUT_SEC, http_headers: { Authorization: "Bearer stub-not-a-secret" } } };
+    if (mcpUrl) Object.assign(config, t3McpServers(mcpUrl));
     const started = await this.request("thread/start", { cwd, model, config });
     return started.error ? { error: started.error } : { threadId: started.result.thread.id, result: started.result };
   }

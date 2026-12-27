@@ -105,7 +105,8 @@ a call that would leave the Bot (another project, another Bot's task, a host pat
 Otherwise they are denied with the rest. `request_secret` stays denied (`secrets.mjs` opens nothing): every secret lives in
 Executor. Codex Bots are offered none of T3's tools (`T3_CODEX_ENABLED_TOOLS` is empty): Codex has no
 hook, and its config can approve, ask about or withhold a tool but not refuse one argument, so
-`t3_environment_read` could be pointed at a linked machine.
+`t3_environment_read` could be pointed at a linked machine. T3 attaches its server to
+Codex a second time as `t3-code-direct`, for `delegate_task` and `t3_thread_wait`: that one is off too.
 
 **Links to other machines can't be switched off** (from server v0.1.16; before it the launcher kept
 `linkedEnvironmentsEnabled` false). A machine links itself with an ordinary pairing code; the link
