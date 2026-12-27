@@ -25,6 +25,7 @@ import * as path from "node:path";
 import { canonicalPath, isShebangScript, wrappedNativeBinary } from "../paths.mjs";
 import { botFolderPaths, botFolderTempDirs, projectsTempDir } from "./bots.mjs";
 import { PERSONA_FILES, PROTECTED_DIRS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "./botsPolicy.mjs";
+import { codexLogin, codexSignInPresent, shareCodexSignIn } from "./codexSignIn.mjs";
 import { joinEntries, renderToml, splitToml, tomlString } from "./codexToml.mjs";
 import { codexNativeNamed, codexNativeNote, codexNativeOverride, codexNativeResolution, codexRunEnvironment, codexVerifyCommand, codexVerifyStatus, codexVersionLine, codexVersionLineAsync, environmentDigest, installedCodexVersion, installedCodexVersionAsync, recordedCodexTooOld } from "./codexVerify.mjs";
 import { executorDenyPaths } from "./executor.mjs";
@@ -1242,6 +1243,9 @@ function* tailSteps(paths, { env, trial, freshTrial, now, state, problems, built
   const rendered = renderCodexBotsConfig(managed, existing);
   problems.push(...rendered.problems);
   writeManaged(paths.codexBotsDir, [CODEX_CONFIG_FILE], rendered.text, { mode: 0o600 });
+  // Then the person's own sign-in, once the config that keeps it from every command is there.
+  const signIn = shareCodexSignIn(paths, { denied: denies.entries, linked: typeof state.signIn === "string" ? state.signIn : null });
+  if (signIn.problem !== null) problems.push(signIn.problem);
   yield;
 
   // `trial: false` (the periodic ensure) keeps the last trial's answer, unless it was a failure:
@@ -1257,7 +1261,7 @@ function* tailSteps(paths, { env, trial, freshTrial, now, state, problems, built
   const runTrial = refused === null && (trial || freshTrial || (isRecord(state.sandbox) && state.sandbox.available === false) || (tried !== undefined && tried !== environmentDigest(environment)));
   if (runTrial) triedWith.set(path.resolve(paths.controlDir), environmentDigest(environment));
   const trialInput = { codex, environment, configHash: sha256(rendered.text), fresh: freshTrial };
-  return { env, now, state, problems, codex, codexVersion, denies, botFolders, plants, hostSkills, managed, rendered, runTrial, trialInput, refusedProblem };
+  return { env, now, state, problems, codex, codexVersion, denies, botFolders, plants, hostSkills, managed, rendered, signIn, runTrial, trialInput, refusedProblem };
 }
 
 /** The environment (its digest) each install's last sandbox trial ran with, per control dir. */
@@ -1274,7 +1278,7 @@ const WRAPPER_STUCK = "the `codex` found is a wrapper that can't start with Open
  * or it passed; `stuck`: the wrapper doesn't start at all with that environment, its `--version`
  * included, so the sandbox is not what failed).
  */
-function ensureFinish(paths, { env, now, state, problems, codex, codexVersion, denies, botFolders, plants, hostSkills, managed, rendered, runTrial, refusedProblem }, trialProblem, stuck = false) {
+function ensureFinish(paths, { env, now, state, problems, codex, codexVersion, denies, botFolders, plants, hostSkills, managed, rendered, signIn, runTrial, refusedProblem }, trialProblem, stuck = false) {
   const sandboxProblem = refusedProblem ?? trialProblem;
   let finalText = rendered.text;
   if (runTrial && codex?.wrapper) {
@@ -1294,6 +1298,9 @@ function ensureFinish(paths, { env, now, state, problems, codex, codexVersion, d
         kept: rendered.kept,
         dropped: rendered.dropped,
         denies: denies.entries,
+        // Where the link to the person's own sign-in points (codexSignIn.mjs), or null.
+        signIn: signIn.linked,
+        signInUnshareable: signIn.problem !== null,
         hostSkills,
         botFolders,
         plants,
@@ -1353,14 +1360,7 @@ export function codexBotsInfo(paths, { env = process.env } = {}) {
   const state = readState(paths.controlDir);
   const config = present ? readText(paths.codexBotsDir, [CODEX_CONFIG_FILE], undefined, { makeRoot: false }) : null;
   const list = (value) => (Array.isArray(value) ? value : []);
-  const exists = (name) => {
-    try {
-      fs.lstatSync(path.join(paths.codexBotsDir, name));
-      return true;
-    } catch {
-      return false;
-    }
-  };
+  const login = codexLogin(paths);
   return {
     instanceId: CODEX_BOTS_INSTANCE_ID,
     codexHome: paths.codexBotsDir,
@@ -1368,8 +1368,12 @@ export function codexBotsInfo(paths, { env = process.env } = {}) {
     configPresent: config !== null,
     /** Changed since the last ensure (Codex writes trust entries; a wrapper may rewrite keys). */
     configChanged: config !== null && typeof state.configHash === "string" && sha256(config) !== state.configHash,
-    authFilePresent: present && exists("auth.json"),
-    loginCommand: `CODEX_HOME=${paths.codexBotsDir} codex login`,
+    authFilePresent: present && codexSignInPresent(paths),
+    /** The Bots run on the person's own Codex sign-in (codexSignIn.mjs); `loginCommand` is theirs then. */
+    sharedSignIn: present && login.shared,
+    /** The person's own is there and can't be shared (the last ensure's `problems` say why). */
+    signInUnshareable: state.signInUnshareable === true,
+    loginCommand: login.command,
     launchArgs: CODEX_LAUNCH_ARGS,
     providerEnvironment: codexProviderEnvironment(paths, { env }),
     /**

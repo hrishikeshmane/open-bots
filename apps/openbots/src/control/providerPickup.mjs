@@ -18,6 +18,7 @@
 //   5. the same for Codex, all before 2: codex-bots ensured when the bwrap Codex would run becomes
 //      one OpenBots refuses or stops being one (codexBotsConfig.mjs, "the stop"). The stop changes the
 //      instance's PATH, so 2 then ends the Codex that is running, or lets one start again.
+//   6. codex-bots ensured when the person signs in to their own Codex, or out of it.
 // Shutting the shell and putting the stop in don't wait for the server's settings: while they can't
 // be read, the PATH built now is enough to refuse on.
 // T3 is only written through its own RPC (`sync`, a short session the supervisor mints and revokes).
@@ -31,6 +32,7 @@ import { mintWithT3CliAsync, revokeWithT3CliAsync } from "../limits/t3.mjs";
 import { checkedConnection } from "../serverGuard.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
 import { codexProviderEnvironment, codexRefusedNow, codexStopDir, codexStopped } from "./codexBotsConfig.mjs";
+import { codexSignInMark } from "./codexSignIn.mjs";
 import { botsLauncherPlan, botsPath, cliInstallDirs, cliSearchPath, findOnPath, refusedClaudeBwrap, refusedOnServerPath, sandboxToolsBin } from "./sandbox.mjs";
 import { BOTS_SETTINGS_ID_ENV, botsSettingsId, botsSettingsState, botsSettingsTouched, endBotSessions } from "./botsGate.mjs";
 import { readOptions, readState } from "./botsSettingsState.mjs";
@@ -267,6 +269,9 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     const installDirs = fixedDirs ?? cliInstallDirs();
     const signatures = Object.fromEntries(PICKUP_CLIS.map(({ command }) => [command, cliSignature(command, { pathValue: env.PATH, home, installDirs })]));
     const changed = Object.fromEntries(PICKUP_CLIS.map(({ command }) => [command, last === null || signatures[command] !== last[command]]));
+    // The person signed in to their own Codex, or out: the Bots' link to it follows (codexSignIn.mjs), and the server sees that by itself.
+    signatures.signIn = codexSignInMark(paths);
+    const signInChanged = last !== null && signatures.signIn !== last.signIn;
     const found = { claude: signatures.claude !== null, codex: signatures.codex !== null };
     // Unreadable (T3 mid-write, or not started yet): look again next time rather than take it for empty.
     const settings = readT3Settings(paths.t3SettingsFile);
@@ -308,7 +313,7 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
       await ensureCodex();
     }
     if (found.claude && !ensured && (changed.claude || !instances["claude-bots"] || shut)) await ensureBots();
-    if (found.codex && !codexLost && (changed.codex || !instances["codex-bots"] || halt || release)) await ensureCodex();
+    if (found.codex && !codexLost && (changed.codex || signInChanged || !instances["codex-bots"] || halt || release)) await ensureCodex();
     const { plan, managed, upserts } = await planFrom(settings, { found, installDirs });
     // An update that only adds waits while the instance's replies run (it would end them); each look
     // plans it again from what is wanted then, so the newest is written, once, when they are quiet.

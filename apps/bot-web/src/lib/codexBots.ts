@@ -29,7 +29,8 @@ let inflight: Promise<void> | null = null;
  * starts now (Re-check, after the offline suite stamped the binary), not one already in flight
  * that may have left before (fresh-install NEW-2). `retrySandbox` (Re-check): when the last
  * answer says Codex's sandbox trial failed, the launcher runs it again first (QA round 3 RC3-04:
- * bwrap fails now and then, and that one failure blocked every Codex Bot).
+ * bwrap fails now and then, and that one failure blocked every Codex Bot); when the Bots have no
+ * sign-in, it looks for the person's own now, not on its next look.
  */
 export function refreshCodexBots(options: { readonly fresh?: boolean; readonly retrySandbox?: boolean } = {}): Promise<void> {
   if (inflight !== null) return options.fresh ? inflight.then(() => refreshCodexBots({ ...options, fresh: false })) : inflight;
@@ -39,9 +40,11 @@ export function refreshCodexBots(options: { readonly fresh?: boolean; readonly r
     return Promise.resolve();
   }
   const retry = options.retrySandbox === true && probe.state === "ok" && probe.info.configPresent && probe.info.sandbox.available === false;
+  const signIn = options.retrySandbox === true && probe.state === "ok" && probe.info.configPresent && !probe.info.authFilePresent;
   if (probe.state !== "ok") publish({ state: "checking" });
   inflight = (async () => {
     if (retry) await control.ensureCodexBots({ retrySandbox: true });
+    else if (signIn) await control.ensureCodexBots();
     const result = await control.codexBots();
     publish(result.ok ? { state: "ok", info: result.value } : { state: "error", error: result.error });
   })().finally(() => {
@@ -77,7 +80,7 @@ export type CodexActionResult = { readonly ok: true } | { readonly ok: false; re
 
 /**
  * Set up: the launcher creates CODEX_HOME and writes its config.toml (and tries the sandbox),
- * then T3 gets the hardened instance, then T3 probes its login. ~/.codex is never touched. A dev
+ * then T3 gets the hardened instance, then T3 probes its login. Nothing in ~/.codex is changed. A dev
  * launcher without `--with-codex` (`devWithCodex: false`) keeps real Codex off: the instance is
  * registered off and not probed. The launcher is `environmentId`'s own (as setUpBots), never the
  * active one's: another install's values must not reach this T3. An update the launcher holds until

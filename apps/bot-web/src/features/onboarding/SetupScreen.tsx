@@ -87,6 +87,9 @@ export function SetupScreen() {
   const need = botsClaudeNeed(status);
   // Codex on this computer and no Claude Code: the card says Codex works too, one tap away (CodexInstead).
   const codexLogin = need === "install" && codexProbe.state === "ok" && codexProbe.info.codex !== null && codexProbe.info.loginCommand !== "" ? codexProbe.info.loginCommand : null;
+  // Its sign-in is there already (the person's own Codex sign-in, or the Bots'): no step for it.
+  const codexLoginCheck = report.checks.find((each) => each.id === "codex-bots-login");
+  const codexSignedIn = codexLoginCheck?.status === "ok" || (codexProbe.state === "ok" && codexProbe.info.sharedSignIn && codexLoginCheck?.status !== "error");
   // Everything has answered once: only then may the screen decide it isn't needed.
   const answered =
     health.state === "connected"
@@ -170,7 +173,7 @@ export function SetupScreen() {
     <main className="grid flex-1 place-items-center overflow-y-auto px-5 py-10 max-md:px-4" data-step={screen.kind} data-testid="setup-wizard">
       <div className="grid w-full max-w-[28rem] justify-items-center gap-8 enter-rise-lg">
         {body}
-        {screen.kind === "claude" && codexLogin !== null ? <CodexInstead loginCommand={codexLogin} /> : null}
+        {screen.kind === "claude" && codexLogin !== null ? <CodexInstead loginCommand={codexSignedIn ? null : codexLogin} /> : null}
         {showLinks ? (
         <nav aria-label="Setup" className="flex items-center gap-1 text-13 text-muted-foreground max-md:text-14">
           <button className="min-h-9 rounded-md px-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring touch:min-h-11" data-testid="wizard-skip" onClick={() => finish(toBot ?? "/")} type="button">
@@ -189,9 +192,10 @@ export function SetupScreen() {
 
 /**
  * Codex is here and Claude Code isn't (onboarding-2: the card offered only Connect Claude, and the
- * Codex path lived in the README alone). One quiet line; its steps one tap away.
+ * Codex path lived in the README alone). One quiet line; its steps one tap away. `loginCommand` null:
+ * Codex is signed in already.
  */
-function CodexInstead(props: { readonly loginCommand: string }) {
+function CodexInstead(props: { readonly loginCommand: string | null }) {
   const [open, setOpen] = useState(false);
   return (
     <section className="grid w-full max-w-[24rem] justify-items-center gap-3 text-center" data-testid="setup-codex">
@@ -206,9 +210,15 @@ function CodexInstead(props: { readonly loginCommand: string }) {
       </button>
       {open ? (
         <div className="grid w-full gap-2 text-13 text-muted-foreground max-md:text-14" data-testid="setup-codex-steps">
-          <p className="text-pretty">Sign Codex in for your Bots once, in a terminal on this computer:</p>
-          <CommandLine className="w-full text-start" command={props.loginCommand} />
-          <p className="text-pretty">Then press Not now, and make a Bot with New Bot › Start blank › Bots (Codex).</p>
+          {props.loginCommand === null ? (
+            <p className="text-pretty">Codex is signed in, and your Bots can use that. Press Not now, and make a Bot with New Bot › Start blank › Bots (Codex).</p>
+          ) : (
+            <>
+              <p className="text-pretty">Sign Codex in for your Bots once, in a terminal on this computer:</p>
+              <CommandLine className="w-full text-start" command={props.loginCommand} />
+              <p className="text-pretty">Then press Not now, and make a Bot with New Bot › Start blank › Bots (Codex).</p>
+            </>
+          )}
         </div>
       ) : null}
     </section>

@@ -379,6 +379,7 @@ describe("serviceEnv.mjs", () => {
     const saved = { PATH: "/old", AWS_PROFILE: "work", ANTHROPIC_API_KEY: "sk-saved", AWS_REGION: "us-east-1" };
     const shell = { AWS_REGION: "us-east-1", CLAUDE_CODE_USE_BEDROCK: "1", ANTHROPIC_API_KEY: "sk-new" };
     assert.deepEqual(serviceEnvChanges(saved, shell), { provider: ["CLAUDE_CODE_USE_BEDROCK"], secrets: ["ANTHROPIC_API_KEY"] });
+    assert.deepEqual(serviceEnvChanges({}, { CODEX_HOME: "/own/codex", CLAUDE_CONFIG_DIR: "/own/claude" }).provider.sort(), ["CLAUDE_CONFIG_DIR", "CODEX_HOME"], "where the person's own sign-ins are, which the Bots share");
     assert.deepEqual(mergeServiceEnv(saved, {}), { AWS_PROFILE: "work", ANTHROPIC_API_KEY: "sk-saved", AWS_REGION: "us-east-1" }, "a shell without AWS_PROFILE or the key drops neither");
     assert.deepEqual(mergeServiceEnv(saved, { set: { CLAUDE_CODE_USE_BEDROCK: "1" }, forget: ["ANTHROPIC_API_KEY"] }), { AWS_PROFILE: "work", AWS_REGION: "us-east-1", CLAUDE_CODE_USE_BEDROCK: "1" });
   });

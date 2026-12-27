@@ -15,7 +15,7 @@ import { SetupScreen } from "./SetupScreen";
 
 const status = { current: { instanceId: "claude-bots", configured: true, enabled: true, authenticated: false, authStatus: "unauthenticated", installed: true, status: "ready", message: null, homePath: null } as Record<string, unknown> };
 const launcher = { current: normalizeClaudeSetup({ installed: true }) };
-const codex = { current: null as null | { state: "ok"; info: { codex: { path: string } | null; loginCommand: string } } };
+const codex = { current: null as null | { state: "ok"; info: { codex: { path: string } | null; loginCommand: string; sharedSignIn?: boolean } } };
 const calls: Array<string> = [];
 const READY = normalizeBotsProviderInfo({ instanceId: "claude-bots", loginCommand: "claude", settingsPresent: true, sandbox: { available: true, missing: [], required: true, reported: true } });
 let info = READY;
@@ -155,6 +155,18 @@ describe("the one setup screen", () => {
     await act(async () => screen.querySelector<HTMLButtonElement>("[data-testid=setup-codex-toggle]")!.click());
     expect(screen.querySelector("[data-testid=setup-codex-steps]")?.textContent).toContain("CODEX_HOME=~/.openbots/codex-bots codex login");
     expect(screen.querySelector("[data-testid=setup-codex-steps]")?.textContent).toContain("Start blank");
+  });
+
+  it("Codex here and signed in already: no sign-in step, only how to make the Bot", async () => {
+    status.current = { ...status.current, installed: false };
+    launcher.current = normalizeClaudeSetup({ installed: false });
+    codex.current = { state: "ok", info: { codex: { path: "/usr/bin/codex" }, loginCommand: "codex login", sharedSignIn: true } };
+    const screen = await openSetup();
+    await act(async () => screen.querySelector<HTMLButtonElement>("[data-testid=setup-codex-toggle]")!.click());
+    const steps = screen.querySelector("[data-testid=setup-codex-steps]")?.textContent;
+    expect(steps).toContain("Codex is signed in, and your Bots can use that.");
+    expect(steps).toContain("Start blank");
+    expect(steps).not.toContain("codex login");
   });
 
   it("no Codex: no Codex line", async () => {

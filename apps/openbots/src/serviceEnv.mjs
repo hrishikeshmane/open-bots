@@ -33,6 +33,8 @@ export const PROVIDER_VARIABLES = Object.freeze([
   "CLOUD_ML_REGION",
   // Where the owner's own Claude Code keeps its login, when not the default: the Bots sign in with it (sandbox.mjs ownerLoginStore).
   "CLAUDE_CONFIG_DIR",
+  // The same for their Codex: the Codex Bots use the sign-in in it (codexSignIn.mjs), and no Bot may read it.
+  "CODEX_HOME",
 ]);
 export const SECRET_VARIABLES = Object.freeze(["ANTHROPIC_API_KEY", "AWS_BEARER_TOKEN_BEDROCK"]);
 

@@ -21,9 +21,13 @@ export interface CodexBotsInfo {
   readonly configPresent: boolean;
   /** Changed since the launcher's last write (Codex adds trust entries, a wrapper may rewrite keys). */
   readonly configChanged: boolean;
-  /** An auth.json exists in CODEX_HOME (never read). Whether it is logged in is T3's call. */
+  /** An auth.json exists in CODEX_HOME (never read), the Bots' own or the person's. Whether it is logged in is T3's call. */
   readonly authFilePresent: boolean;
-  /** `CODEX_HOME=<dir> codex login`. */
+  /** It is the person's own Codex sign-in, shared (the launcher's codexSignIn.mjs). False from an older launcher. */
+  readonly sharedSignIn: boolean;
+  /** The person's own sign-in is there and can't be shared: OpenBots can't keep the Bots' commands out of its folder. */
+  readonly signInUnshareable: boolean;
+  /** `CODEX_HOME=<dir> codex login`; the person's own `codex login` while their sign-in is shared. */
   readonly loginCommand: string;
   /** The instance's managed `launchArgs`. */
   readonly launchArgs: string;
@@ -129,6 +133,8 @@ export function normalizeCodexBotsInfo(raw: unknown): CodexBotsInfo {
     configPresent: value.configPresent === true,
     configChanged: value.configChanged === true,
     authFilePresent: value.authFilePresent === true,
+    sharedSignIn: value.sharedSignIn === true,
+    signInUnshareable: value.signInUnshareable === true,
     loginCommand: str(value.loginCommand),
     launchArgs: str(value.launchArgs),
     providerEnvironment: (Array.isArray(value.providerEnvironment) ? value.providerEnvironment : [])
