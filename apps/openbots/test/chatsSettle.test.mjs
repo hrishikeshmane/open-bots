@@ -145,6 +145,15 @@ describe("what was open in the chats", () => {
     assert.deepEqual(rows(m.copy, `SELECT deleted_at AS at, json_extract(payload_json, '$.deletedAt') AS said, runtime_mode AS mode FROM ${P}threads ORDER BY thread_id`), [{ at: T, said: T, mode: "approval-required" }, { at: null, said: null, mode: "approval-required" }]);
   });
 
+  it("a Bot deleted since stays deleted, the others are there", async () => {
+    const m = machine();
+    const bot = "INSERT INTO projection_projects (project_id, title, workspace_root, scripts_json, created_at, updated_at) VALUES (?, 'A Bot', '/', '[]', '', '')";
+    m.both((file) => ["gone", "here"].forEach((id) => run(file, bot, id)));
+    run(m.newer, "UPDATE projection_projects SET deleted_at = ? WHERE project_id = 'gone'", T);
+    await m.settle();
+    assert.deepEqual(rows(m.copy, "SELECT project_id AS id, deleted_at AS at FROM projection_projects WHERE project_id IN ('gone', 'here') ORDER BY id"), [{ id: "gone", at: T }, { id: "here", at: null }]);
+  });
+
   it("new events are numbered after the newer database's, so an open tab reads its chats again", async () => {
     const m = machine();
     const event = (file, sequence) => run(file, "INSERT INTO orchestration_events (sequence, event_id, aggregate_kind, stream_id, stream_version, event_type, occurred_at, actor_kind, payload_json, metadata_json) VALUES (?, ?, 'thread', 'chat-1', ?, 'x', '', 'user', '{}', '{}')", sequence, `${sequence}`, sequence);

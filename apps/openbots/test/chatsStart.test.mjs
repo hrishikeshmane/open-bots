@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { text } from "node:stream/consumers";
 import { describe, it } from "node:test";
 
 import { chatsPaths, noteRan, orderRestore, readCopy, readOrder, setAside } from "../src/chatsCopy.mjs";
@@ -105,6 +106,11 @@ async function machine() {
   return {
     layout, file, begin, openbots,
     freeBytes: (bytes) => (bytes === null ? fs.rmSync(room, { force: true }) : fs.writeFileSync(room, `${bytes}`)),
+    listsLocally: (which) => {
+      const pairing = path.join(path.dirname(bins.get(which)), "..", "src", "cli", "pairing.mjs");
+      const child = spawn(process.execPath, ["--input-type=module", "-e", `const { sessionListedLocally } = await import(${JSON.stringify(pairing)}); process.stdout.write(String(sessionListedLocally({ layout: ${JSON.stringify(layout)}, say() {} }, "none")));`], { env, stdio: ["ignore", "pipe", "inherit"] });
+      return text(child.stdout);
+    },
     served: () => fs.readFileSync(notes, "utf8").trim().split("\n"),
     async start(which) {
       const result = await openbots(which, "start", "--no-web", "--quiet");
@@ -123,6 +129,8 @@ describe("starting a newer OpenBots, and going back", { concurrency: 4 }, () => 
       // Another command of the newer one, before its first start: its server's own CLI would change the database.
       const early = await m.openbots(B, "sessions");
       assert.match(early.stderr, /hasn't started since the update yet/);
+      // The same where a listener can't be told apart (a Mac), so the server's CLI is asked for a sign-in.
+      assert.equal(await m.listsLocally(B), "true");
       assert.deepEqual([m.served(), readCopy(m.layout)], [[""], null]);
       assert.match(await m.start(B), /changes your chats' database: copying it first, so you can go back/);
       assert.deepEqual([readCopy(m.layout).head, messages(readCopy(m.layout).file)], [A.head, ["first"]]);

@@ -109,10 +109,10 @@ function closeOpen(database, now) {
     WHERE origin = 'app_owned' AND COALESCE(json_extract(payload_json, '$.completionDelivery.state'), 'pending') IN ('pending', 'claimed')`);
   database.exec(`UPDATE ${table("runs")} SET payload_json = json_set(payload_json, '$.delegatedCompletion.disposition', 'disposed', '$.delegatedCompletion.delivery', NULL) WHERE json_type(payload_json, '$.delegatedCompletion') = 'object'`);
   // A chat that hit the plan's limit would say "Continue where you left off." once it resets: it did.
-  const limited = database.prepare(`SELECT item.thread_id AS thread, item.run_id AS run, json_extract(item.payload_json, '$.failure.resetAt') AS resets FROM ${table("turn_items")} item JOIN ${table("runs")} run ON run.run_id = item.run_id
+  const limited = database.prepare(`SELECT item.thread_id AS chat, item.run_id AS run, json_extract(item.payload_json, '$.failure.resetAt') AS resets FROM ${table("turn_items")} item JOIN ${table("runs")} run ON run.run_id = item.run_id
     WHERE item.type = 'error' AND json_extract(item.payload_json, '$.failure.class') = 'usage_limit' AND json_extract(item.payload_json, '$.failure.resetAt') IS NOT NULL ORDER BY run.completed_at, run.ordinal, item.updated_at`);
   const notAgain = database.prepare(`UPDATE ${table("threads")} SET payload_json = json_set(payload_json, '$.limitRecovery', json(?)) WHERE thread_id = ?`);
-  for (const { thread, run, resets } of limited.all()) notAgain.run(JSON.stringify({ runId: run, resetAt: resets, autoResume: false }), thread);
+  for (const { chat, run, resets } of limited.all()) notAgain.run(JSON.stringify({ runId: run, resetAt: resets, autoResume: false }), chat);
   // What the server had still to do for its chats, it did.
   database.prepare("UPDATE orchestration_v2_effect_outbox SET status = 'cancelled', lease_owner = NULL, completed_at = @now, updated_at = @now, last_error = @why WHERE status IN ('pending', 'running')").run({ now, why: NOT_SENT });
   database.exec("DELETE FROM pending_settle_scripts");

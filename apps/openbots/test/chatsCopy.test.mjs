@@ -9,6 +9,9 @@ import { describe, it } from "node:test";
 
 import { beforeStart, ChatsRefusal, chatsPaths, dropOrder, goingBack, noteRan, orderRestore, readCopy, readOrder, removeCopies, roomFor, setAside, startRefusal, untoldRestores } from "../src/chatsCopy.mjs";
 import { startWait, STALL_MS } from "../src/chatsWords.mjs";
+import { ensureBotsSettings } from "../src/control/botsSettings.mjs";
+import { ensureCodexBotsConfig } from "../src/control/codexBotsConfig.mjs";
+import { controlPaths } from "../src/control/config.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { openDatabase } from "../src/sqlite.mjs";
 import { addMessage, databaseFile, makeDatabase, messages, migrate, rows, sound } from "./chatsDatabase.mjs";
@@ -219,6 +222,14 @@ describe("the process is killed", { concurrency: 4 }, () => {
     assert.deepEqual([readCopy(layout).head, messages(readCopy(layout).file)], [185, ["first"]]);
   });
 
+  it("copying: killed as the new copy takes the old one's place, there is one again after any start", async () => {
+    const { layout } = await onB();
+    await killedAt(layout, "0.1.20", "swapping");
+    assert.equal(readCopy(layout), null, "(witness)");
+    await start(layout, B); // the version before, which copies nothing
+    assert.deepEqual([readCopy(layout).head, messages(readCopy(layout).file)], [186, ["first", "since"]]);
+  });
+
   for (const at of ["ordered", "aside", "aside-wal", "between", "placed"]) {
     it(`restoring (${at}): the next start ends it, and no message is in both or in neither`, async () => {
       const { layout, file } = await onB();
@@ -238,6 +249,29 @@ describe("the process is killed", { concurrency: 4 }, () => {
       assert.equal(readOrder(layout), null);
     });
   }
+});
+
+describe("no Bot reads the copies (they hold every chat and sign-in)", () => {
+  it("their folders are inside one that a Claude Bot's and a Codex Bot's rules both refuse", async () => {
+    const { layout } = await onB();
+    const { copy, staging, replaced, aside } = chatsPaths(layout);
+    assert.ok(fs.existsSync(copy), "(witness)");
+    orderRestore(layout, A);
+    await start(layout, A);
+    assert.ok(fs.existsSync(aside), "(witness)");
+    const paths = controlPaths(layout, { home: scratchDir("openbots-chats-home-"), env: {} });
+    const env = { PATH: "/usr/bin:/bin" };
+    ensureBotsSettings(paths, { env });
+    ensureCodexBotsConfig(paths, { env, trial: false });
+    const claude = JSON.parse(fs.readFileSync(path.join(paths.claudeBotsDir, "settings.json"), "utf8"));
+    const codex = fs.readFileSync(path.join(paths.codexBotsDir, "config.toml"), "utf8");
+    for (const dir of [copy, staging, replaced, aside]) {
+      const above = path.dirname(dir);
+      assert.ok(claude.sandbox.filesystem.denyRead.includes(above), `a Claude Bot's command: ${dir}`);
+      assert.ok(claude.permissions.deny.includes(`Read(/${above}/**)`), `a Claude Bot's Read: ${dir}`);
+      assert.ok(codex.split("\n").includes(`${JSON.stringify(above)} = "deny"`), `a Codex Bot's command: ${dir}`);
+    }
+  });
 });
 
 describe("how long a start waits", () => {
