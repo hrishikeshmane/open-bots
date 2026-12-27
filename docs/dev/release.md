@@ -25,7 +25,7 @@ published to npm.
 
 One version everywhere: `apps/openbots`, `apps/bot-web` and `apps/desktop` share it
 (`node scripts/release/assets.mjs --version` fails when they differ). A version with a hyphen
-(`0.6.0-alpha.15`) is a prerelease.
+(`0.6.0-alpha.16`) is a prerelease.
 
 ## Cutting a release
 

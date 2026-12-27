@@ -118,7 +118,7 @@ tries.
 **The installer says "there is no OpenBots release yet".**
 GitHub's list of releases came back empty, and the installer changed nothing. Look at
 [the releases page](https://github.com/hrishikeshmane/open-bots/releases): when a release is there,
-name it, for example `curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh -s -- --version 0.6.0-alpha.15`.
+name it, for example `curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh -s -- --version 0.6.0-alpha.16`.
 
 **Setup says "Setup stopped. Run the same command again to carry on."** (or the installer says "Install stopped. …")
 Setup or the one-line installer was stopped (Ctrl-C) before it finished. Run the same command again: it carries on, and a
