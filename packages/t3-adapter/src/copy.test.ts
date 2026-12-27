@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { toChatItem } from "./chatView.ts";
 import { describeError } from "./commands.ts";
-import { serverCopy, serverNote, serverSentence, withoutSenderNote, withoutSenderNoteSnippet } from "./copy.ts";
+import { providerWords, serverCopy, serverNote, serverSentence, withoutSenderNote, withoutSenderNoteSnippet } from "./copy.ts";
 
 // Built at runtime so this file holds no such string itself (the copy guard reads strings).
 const NAME = ["T", "3"].join("");
@@ -17,6 +17,14 @@ const BOTS_WORDS = [
   "Wrote thread notes.md",
   "grep -rn thread src/",
 ];
+
+describe("providerWords (a failed turn)", () => {
+  it("drops the server's note of whom it quotes (v0.1.18), and nothing else", () => {
+    expect(providerWords("Claude Code: API Error: 529 Overloaded")).toBe("API Error: 529 Overloaded");
+    for (const text of ["API Error: 529 Overloaded", "Claude could not authenticate. Sign in again.", "Claude Code: ", "The tool said Claude Code: no"]) expect(providerWords(text)).toBe(text);
+    expect(providerWords(null)).toBeNull();
+  });
+});
 
 describe("serverSentence (rows that may carry the Bot's words)", () => {
   it("maps the restart rows T3 writes, with no final period like the other chips", () => {

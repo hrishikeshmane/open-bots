@@ -10,6 +10,7 @@ import type { OrchestrationV2ShellStreamItem, OrchestrationV2ThreadFamily, Orche
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { providerWords } from "./copy.ts";
 import type { T3Runtime } from "./runtime.ts";
 import { modelRefOf } from "./modelSelection.ts";
 import { helperParentOf } from "./threadView.ts";
@@ -78,7 +79,7 @@ export function toAttentionInput(thread: OrchestrationV2ThreadShell): AttentionI
       thread.pendingRuntimeRequest && !shellRequestEndedWithRun(thread, requestRunOf(thread))
         ? { id: thread.pendingRuntimeRequest.id, kind: thread.pendingRuntimeRequest.kind, createdAt: isoOrNull(thread.pendingRuntimeRequest.createdAt) }
         : null,
-    lastError: thread.lastError ?? null,
+    lastError: providerWords(thread.lastError ?? null),
     lastErrorClass: thread.lastErrorClass ?? null,
     lastErrorCode: thread.lastErrorCode ?? null,
     latestRunCompletedAt: isoOrNull(thread.latestRunCompletedAt),

@@ -33,7 +33,7 @@ import { kindSaysNeverRan, resultSaysNeverRan, toolOutputText } from "./callOutc
 import { createCodexTurnFailureOverlay } from "./codexTurnFailure.ts";
 import { createGateStopOverlay } from "./gateStop.ts";
 import { contextWindowView, latestProviderTurnTokenUsage } from "./contextWindow.ts";
-import { serverCopy, serverNote, serverSentence, withoutSenderNote } from "./copy.ts";
+import { providerWords, serverCopy, serverNote, serverSentence, withoutSenderNote } from "./copy.ts";
 import { presentResumeCompaction } from "./resumeCompaction.ts";
 import { scheduledTaskIdOfMessageId } from "./scheduledRuns.ts";
 import { shareStructure } from "./structural.ts";
@@ -327,7 +327,7 @@ export function toChatItem(row: Row): ChatItem {
         ...common,
         kind: "error",
         failureClass: item.failure.class,
-        message: serverSentence(item.failure.message),
+        message: providerWords(item.failure.message),
         code: item.failure.code,
         retryable: item.failure.retryable,
         resetAt: item.failure.resetAt ?? null,
@@ -670,7 +670,7 @@ export function createChatViewMapper() {
         runStatus: activityRun?.status ?? null,
         activeRunId: queue.activeRun?.id ?? null,
         interruptibleRunId: threadRuntimeHasInterruptibleRun(runtime) ? (runtime?.activeRunId ?? null) : null,
-        lastError: runtime?.lastError ?? null,
+        lastError: providerWords(runtime?.lastError ?? null),
         providerReportedAt: working && activityRun ? providerReportedAt(projection, activityRun.runId) : null,
       },
       items: shownItems,

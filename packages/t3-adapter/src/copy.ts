@@ -72,6 +72,17 @@ export function serverSentence(text: string | null): string | null {
   return text === null ? null : (sentence(text) ?? text);
 }
 
+/**
+ * A failure as the provider worded it. From v0.1.18 the server names whom it quotes ("Claude Code:
+ * API Error: 529 …"); the card names the provider itself, and what a failure means is read from how
+ * the provider's own words begin (bot-kit providerErrors.ts, routines/outcome.ts).
+ */
+export function providerWords(message: string): string;
+export function providerWords(message: string | null): string | null;
+export function providerWords(message: string | null): string | null {
+  return message === null ? null : serverSentence(message.replace(/^Claude Code: (?=\S)/, ""));
+}
+
 /** A restart row's detail: T3's fixed first line in OpenBots' words, the rest (the Bot's work) as it is. */
 export function serverNote(detail: string | null): string | null {
   if (detail === null) return null;
