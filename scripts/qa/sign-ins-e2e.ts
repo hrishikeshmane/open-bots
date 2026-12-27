@@ -119,7 +119,7 @@ try {
   const person = await browser(pairCode());
   // On the launcher's own list, as a paired phone is: 3 s after each start it signs out any that isn't.
   const devices = createDevices({ controlDir: path.join(state, "control") });
-  const { device: paired } = devices.claim({ code: devices.mintCode().code, label: "Phone", native: true });
+  const { device: paired } = devices.claim({ code: devices.mintCode().code, label: "Phone", origin: null, native: true });
   const phone = await browser(json(cli("auth", "pairing", "create", "--json", "--ttl", "2m", "--label", `openbots-device:${paired.id}`, ...DEVICE_SERVER_SCOPES.flatMap((scope: string) => ["--scope", scope]))).credential);
   check("kept: a browser and a phone are signed in", (await signedIn(person)) && (await signedIn(phone)));
 
