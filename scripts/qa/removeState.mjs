@@ -163,6 +163,20 @@ export function removeState(dir, { maxRetries = 5, retryDelay = 200, rm = fs.rmS
 export const TOOL_CACHES = Object.freeze(["node-compile-cache"]);
 
 /**
+ * The folder every server on a computer shares for its update locks and "at work" leases
+ * (providerMaintenanceCommandCoordinator.ts, from v0.1.18 made on every start). The server takes its own
+ * locks out and leaves the folder: empty it is nobody's scratch, with a lock still in it it is.
+ */
+export const SERVER_LOCKS = "t3code-provider-updates";
+const isEmptyDir = (dir) => {
+  try {
+    return fs.readdirSync(dir).length === 0;
+  } catch {
+    return false;
+  }
+};
+
+/**
  * The processes that still name `dir` after up to `ms`: what was only on its way out when the script
  * exited (a preview server, a browser's helper) gets that long to go. `holders` is for tests.
  */
@@ -184,7 +198,7 @@ export async function holdersStaying(dir, { ms = 10_000, every = 250, holders = 
  * `staying`: what holdersStaying found. `{ count, names, holders, said }`, or null when there is none.
  */
 export function scratchLeftOf(scriptTmp, logText, staying) {
-  const left = leftUnder(scriptTmp, 8, { skipTop: TOOL_CACHES });
+  const left = leftUnder(scriptTmp, 8, { skipTop: isEmptyDir(path.join(scriptTmp, SERVER_LOCKS)) ? [...TOOL_CACHES, SERVER_LOCKS] : TOOL_CACHES });
   const said = String(logText).split("\n").filter((line) => line.startsWith(LEFT_PREFIX)).map((line) => line.slice(0, 400));
   if (left.count === 0 && said.length === 0 && staying.length === 0) return null;
   return { count: left.count, names: left.names, holders: staying.map((holder) => `pid ${holder.pid} [${holder.how}] ${holder.command}`), said };

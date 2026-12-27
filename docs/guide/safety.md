@@ -374,6 +374,9 @@ What the chat server still sends, with no switch for it:
   ChatGPT plan's rate limits; with a Claude subscription sign-in, the server asks Anthropic for the
   account's usage credits. Both use your own sign-in, refreshed first when it is due; nothing
   else goes out from a check (Bots' Codex runs with its analytics and OpenTelemetry export off).
+- **This computer's own name**: when an app connects, the server looks up this computer's name to
+  learn its addresses. If the name isn't in the computer's hosts file, the question goes to your
+  network's DNS server. Only the name is sent.
 - **Usage prices**: when you open Usage, one plain download of LiteLLM's public model price list
   from GitHub (raw.githubusercontent.com, else api.github.com), at most once a day. Nothing else
   asks for it (New Bot, Edit and a Bot's panel don't); when it can't be fetched, OpenBots shows the
