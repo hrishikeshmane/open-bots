@@ -53,29 +53,35 @@ export const START_TIMEOUT_MS = 120_000;
  * After `start` spawned the supervisor: the server healthy and the supervisor's own listeners
  * (`keys`: the web app's, the launcher API's) bound, or why not: `{ env }`, or `{ problem }` (a
  * port taken meanwhile, or a listener that failed; ports.mjs startupProblem), `{ died: true }`,
- * `{ timedOut: true }`. `serverLogFrom`: the server log's size when this start began. An answer on
+ * `{ timedOut: true }`, or `{ unchecked: reason }`: the server answers, but who holds its port can't be
+ * told, so this start doesn't go on (never called a taken port: nobody was seen taking it). `serverLogFrom`: the server log's size when this start began. An answer on
  * the server's port counts only from a socket this supervisor's process group holds
  * (serverGuard.mjs; failing closed on Linux): a program that took the port and answers the
  * server's /.well-known path is a taken port, not a started server.
  */
-export async function waitForStart(cli, pid, { keys, serverLogFrom }) {
-  const deadline = Date.now() + START_TIMEOUT_MS;
+export async function waitForStart(cli, pid, { keys, serverLogFrom, ours = createServerGuard({ port: cli.t3Port, pids: () => processGroup(pid) }), timeoutMs = START_TIMEOUT_MS }) {
+  const deadline = Date.now() + timeoutMs;
   const taken = { ports: [{ key: "t3", label: "server", port: cli.t3Port, code: "EADDRINUSE" }], other: [] };
-  const ours = createServerGuard({ port: cli.t3Port, pids: () => processGroup(pid) });
+  let unseen = null;
   while (Date.now() < deadline) {
     const state = readState(cli);
     const problem = startupProblem({ serverLog: readFrom(cli.serverLog, serverLogFrom), state, ports: cli.ports, keys });
     if (problem.ports.length > 0 || problem.other.length > 0) return { problem };
     if (!supervisorAlive(cli, pid)) return { died: true };
     const env = await descriptor(cli);
+    unseen = null;
     if (env) {
       const verdict = ours.check();
+      if (verdict.told === false) return { unchecked: verdict.reason };
       if (!verdict.ok && verdict.exposed) return { problem: taken };
+      // It answered, and no program of this account was seen there: the server ending just then, or
+      // another account's program, which our server's own listen error names on a later look.
+      if (verdict.doubt) unseen = verdict.reason;
       if (verdict.ok && listenersSettled(state, keys)) return { env };
     }
     await sleep(500);
   }
-  return { timedOut: true };
+  return unseen === null ? { timedOut: true } : { unchecked: unseen };
 }
 
 /** Puts back the ports this install had before a start that failed (none: no ports.json). */
@@ -317,6 +323,7 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
     if (problem?.other.length > 0) {
       cli.die(`the ${problem.other[0].label} did not start (${problem.other[0].message}); ${all}. See ${cli.supervisorLog}`, "SERVER_UNHEALTHY");
     }
+    if (started.unchecked) cli.die(`OpenBots couldn't check who holds its port ${cli.t3Port}, so it didn't go on: ${started.unchecked}; ${all}`, "PORT_UNCHECKED");
     const why = started.timedOut ? `did not become healthy in ${START_TIMEOUT_MS / 60_000} minutes` : "stopped while starting";
     cli.die(`the server ${why}; ${all}. See ${cli.serverLog} and ${cli.supervisorLog}`, "SERVER_UNHEALTHY");
   }

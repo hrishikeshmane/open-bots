@@ -87,7 +87,8 @@ export async function verifyPairTargets(cli) {
   }
   const served = readSupervisorConfig(cli);
   const web = checkListener(cli.webPort, { pids: supervisorPid !== null && served?.webRoot && served.webPort === cli.webPort ? [supervisorPid] : null });
-  if (web.supported && web.listening && !web.ok) {
+  // `listening` null: nobody was seen there, and another account's program could not have been. No link then.
+  if (web.supported && web.listening !== false && !web.ok) {
     const vite = await devViteHolds(cli, web);
     if (!vite.ok) cli.die(`${web.reason}${vite.why ? ` (${vite.why})` : ""}: not this install's web app, and the link would hand it the pairing code and the launcher token.`, "NOT_THIS_INSTALL");
   }

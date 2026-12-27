@@ -5,6 +5,9 @@ are in [docs/build/](docs/build/PLAN.md).
 
 ## Unreleased
 
+- **Fixed: on macOS 27.3 the desktop app never started and said another program had taken port 4783.** macOS
+  gave the app an empty list of open ports. OpenBots now asks a second tool (`lsof`) when that happens. If it
+  still can't check who holds its port, it says so (`PORT_UNCHECKED`) and doesn't blame another program.
 - **`openbots stop` and `openbots restart` end the sandbox processes Claude Code can leave waiting** (Linux).
   They ran nothing and used almost nothing, but stayed until the computer restarted. One that OpenBots can't
   show is its own is left alone and named.

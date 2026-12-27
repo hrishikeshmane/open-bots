@@ -81,6 +81,19 @@ describe("the server guard: no credential to a port this install's server doesn'
     }
   });
 
+  it("nobody seen where another account's program could not be: refused, and a session given out is withdrawn", async () => {
+    const check = () => ({ supported: true, listening: null, ok: false, reason: "no program of this account listens on 127.0.0.1:4773, and another account's can't be seen here", holders: [] });
+    const guard = createServerGuard({ port: 4773, pids: () => [1], platform: "darwin", check });
+    assert.deepEqual(guard.check(), { ok: false, exposed: false, doubt: true, reason: check().reason });
+    const inner = recordingSession();
+    let down = false;
+    const session = guardedSession(inner, { check: () => (down ? guard.check() : { ok: true, exposed: false, reason: null }) });
+    await session.token();
+    down = true;
+    await assert.rejects(session.token(), ServerNotOurs);
+    assert.deepEqual(inner.calls, ["token", "invalidate"]);
+  });
+
   it("the launcher's session: no token while the port is someone else's, the issued one revoked; a new one once the server is back", async () => {
     let verdict = { ok: false, exposed: false, reason: "nothing listens on 127.0.0.1:4773" };
     const inner = recordingSession();
