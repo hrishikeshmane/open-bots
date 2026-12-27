@@ -118,9 +118,10 @@ export function revokeWithT3CliAsync(t3) {
  * permission check, at a first start and about once a day. Callers waiting at once share one mint.
  * A mint still under way when the session is withdrawn (`invalidate`, `close`) is revoked when it
  * comes back and given to nobody. `revokeNow` (synchronous) is what `close()` uses, so the launcher
- * revokes before it exits; without it `close()` starts `revoke` and does not wait.
+ * revokes before it exits; without it `close()` starts `revoke` and does not wait. `tellDisk: false`:
+ * another session of the launcher's says that the disk is full, and that it has room again.
  */
-export function cachedSession({ mint, revoke = null, revokeNow = null, file = null, now = () => Date.now(), log = () => {}, room = () => null, random = Math.random }) {
+export function cachedSession({ mint, revoke = null, revokeNow = null, file = null, now = () => Date.now(), log = () => {}, room = () => null, random = Math.random, tellDisk = true }) {
   let session = null;
   /** After a mint failed on a full disk: `{ error, tries, until, bytes }` (bytes free then, or null). */
   let hold = null;
@@ -136,7 +137,7 @@ export function cachedSession({ mint, revoke = null, revokeNow = null, file = nu
     const bytes = room();
     const tries = (hold?.tries ?? 0) + 1;
     const wait = Math.min(DISK_HOLD_MAX_MS, DISK_HOLD_FIRST_MS * 2 ** (tries - 1));
-    if (hold === null) log(`the disk holding the server's data is full${bytes === null ? "" : ` (${roomWords(bytes)} left)`}: the launcher's server session is tried again now and then, and at once when there is room. Free some space on that disk.`);
+    if (hold === null && tellDisk) log(`the disk holding the server's data is full${bytes === null ? "" : ` (${roomWords(bytes)} left)`}: the launcher's server session is tried again now and then, and at once when there is room. Free some space on that disk.`);
     hold = { error, tries, until: now() + wait * (0.5 + random() * 0.5), bytes };
   };
   /** A new session, or the held full-disk error while the disk has no room (no run of the server's CLI per call). */
@@ -155,7 +156,7 @@ export function cachedSession({ mint, revoke = null, revokeNow = null, file = nu
     }
     if (hold !== null) {
       const bytes = room();
-      log(`the disk holding the server's data has room again${bytes === null ? "" : ` (${roomWords(bytes)} free)`}: the launcher's server session is back`);
+      if (tellDisk) log(`the disk holding the server's data has room again${bytes === null ? "" : ` (${roomWords(bytes)} free)`}: the launcher's server session is back`);
       hold = null;
     }
     return fresh;

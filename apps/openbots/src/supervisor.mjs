@@ -327,10 +327,10 @@ if (config.control) {
   revoker = createSessionRevoker({ revoke: revokeWithT3CliAsync(t3Cli), file: path.join(config.runDir, "sessions-to-revoke.json"), server: serverNow, log: note });
   // The launcher's own session, behind the guard: limits, session restarts, saved rules, chat deletes and the
   // chat sweep all get their bearer from it.
-  const ownSession = (file, issue) => guardedSession(launcherSession(t3Cli, { file: path.join(config.runDir, file), issue, log: note, room: () => freeBytes(config.t3Home), revoker, mayRevokeNow: () => ["none", "ours"].includes(serverNow()) }), serverGuard, { log: note });
+  const ownSession = (file, options) => guardedSession(launcherSession(t3Cli, { file: path.join(config.runDir, file), ...options, log: note, room: () => freeBytes(config.t3Home), revoker, mayRevokeNow: () => ["none", "ours"].includes(serverNow()) }), serverGuard, { log: note });
   limitsSession = ownSession("launcher-t3-session.json");
   // Its own, which alone may end sign-ins: the workers' can't.
-  signInSession = ownSession("sign-ins-session.json", SIGN_IN_WATCH_SESSION);
+  signInSession = ownSession("sign-ins-session.json", { issue: SIGN_IN_WATCH_SESSION, tellDisk: false });
   signInWatch = createSignInWatch({ t3Url: config.t3Url, session: signInSession, log: note });
 }
 writeWhole(config.pidFile, `${process.pid}\n`);

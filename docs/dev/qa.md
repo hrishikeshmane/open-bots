@@ -112,6 +112,7 @@ fail](#checks-that-sometimes-fail).
 | `sheet-close-e2e.ts` | `--only sheet-close` | A phone sheet keeps its words while closing | the suite | 67 s (load 3-4, suite) |
 | `shell-truth-e2e.ts` | `--only shell-truth` | The shell says what is true | CI (every PR) and the suite | 67 s (load 3-4, suite) |
 | `sidebar-rail-e2e.ts` | `--only sidebar-rail` | The sidebar and rail | the suite | 2 min (load 4-3, suite) |
+| `sign-ins-e2e.ts` | `--only sign-ins` | Another machine's link and an outside agent are signed out as they sign in, with every code they made and what those signed in; a code `openbots pair` makes gives neither full access; a working Bot, a browser, a phone and the launcher's own sessions stay; what signed in while no launcher ran is ended before the next start answers | the suite | 45 s (load 13-18, alone) |
 | `side-chats-e2e.ts` | `--only side-chats` | Side chats | the suite | 2 min (load 4-4, suite) |
 | `sign-in-state-e2e.ts` | `--only sign-in-state` | A browser knows whether it is signed in | the suite | 5 min (load 4-4, suite) |
 | `start-guard-e2e.ts` | `--only start-guard` | Another program on the server's port, mid-start and while running, gets no credential; the session from before a crash is refused from the restarted server's first answer on; the server killed while the launcher works, and an ordinary restart, add no line to the log; six starts at once make one supervisor | the suite | 3 min (load 6-12), 30 checks |

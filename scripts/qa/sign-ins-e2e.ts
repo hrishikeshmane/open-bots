@@ -60,7 +60,7 @@ const cli = (...args: Array<string>) => execFileSync(config().command, [...args,
 interface Listed { readonly sessionId: string; readonly subject: string; readonly client?: { readonly label?: string } }
 const sessions = () => json(cli("auth", "session", "list", "--json")) as Array<Listed>;
 const codes = () => json(cli("auth", "pairing", "list", "--json")) as Array<{ readonly label?: string }>;
-/** A code as the server hands them out itself: the app's own Add device, or an older OpenBots. */
+/** A code with everything the server gives one: from its own page, or a browser an older OpenBots paired. */
 const fullCode = () => json(cli("auth", "pairing", "create", "--json", "--ttl", "10m", "--label", "bot-web")).credential as string;
 const pairCode = () => /#token=([A-Z0-9]{12})/.exec(openbots("pair"))![1]!;
 
