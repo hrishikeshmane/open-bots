@@ -512,7 +512,7 @@ describe("update.mjs: switch, restart, roll back", () => {
     assert.equal(result.outcome, "rolled-back");
     assert.equal(currentVersion(layout), "1.0.0");
     assert.deepEqual(log.filter((line) => line.startsWith("restart")), ["restart 1.1.0", "restart 1.0.0"]);
-    assert.match(log.join("\n"), /didn't come up within 2 minutes: going back to 1\.0\.0/);
+    assert.match(log.join("\n"), /didn't come up in time: going back to 1\.0\.0/);
     assert.equal(log.at(-1), "OpenBots 1.0.0 is running again (1.1.1 didn't come up)".replace("1.1.1", "1.1.0"));
     assert.deepEqual([readInstall(layout).version, readInstall(layout).previous], ["1.0.0", "1.1.0"]);
   });

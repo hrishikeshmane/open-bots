@@ -14,7 +14,7 @@
 // sha256 in its t3-pin.json and installed as a runtime (runtime.mjs installServerRuntime; keyed by
 // server version, so the running one is untouched), the release is installed beside the current one
 // (install.mjs: `--version`), its own `setup --check` runs, and only then `current` switches,
-// OpenBots restarts on it, and if it isn't up within 2 minutes `current` goes back and the previous
+// OpenBots restarts on it, and if it isn't up in time (chatsWords.mjs startWait) `current` goes back and the previous
 // version starts again on its own runtime: a rollback downloads nothing (docs/hld/t3-runtime-fetch.md).
 // Two versions are kept, and the runtimes they pin.
 import { spawnSync } from "node:child_process";
