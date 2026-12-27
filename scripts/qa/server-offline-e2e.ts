@@ -137,6 +137,8 @@ say(`resolver socket dirs masked: ${masked.length === 0 ? "none found" : masked.
   const hosts = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "offline-hosts-")), "hosts");
   fs.writeFileSync(hosts, `127.0.0.1 localhost ${os.hostname()}\n::1 localhost ${os.hostname()}\n`);
   const result = spawnSync("mount", ["--bind", hosts, "/etc/hosts"], { encoding: "utf8" });
+  // The mount keeps the file itself; its folder needn't stay.
+  fs.rmSync(path.dirname(hosts), { recursive: true, force: true });
   if (result.status !== 0) throw new Error(`could not give the namespace its own /etc/hosts: ${result.stderr.trim()}`);
 }
 
