@@ -22,8 +22,9 @@
 //            this stack: it writes nothing, the reply finishes, and the pickup writes it after;
 //   button   a fourth; Claude Code moves out of node's folder into ~/.local/bin (npm's copy, then its
 //            own installer's), so the Bots' PATH gains a folder at its end and the pickup holds that;
-//            the Bots' settings file is gone too, so Settings offers Set up, and a person presses it:
-//            the settings are back, nothing is written to the instance, the reply finishes, and the
+//            one deny is out of the Bots' settings file too (what OpenBots leaves to Set up: a file that
+//            is gone it writes again by itself), so Settings offers Set up, and a person presses it:
+//            the deny is back, nothing is written to the instance, the reply finishes, and the
 //            pickup writes the PATH after.
 //
 //   node scripts/qa/pickup-hold-e2e.ts [--t3-port 4895 --control-port 4896 --web-port 4897] [--claude <native binary>] [--keep]
@@ -110,6 +111,8 @@ const textOf = (content: unknown): string =>
 let requests = 0;
 /** The held replies already started (one per SCRIPT-slow<n>). */
 const slowStarted = new Set<string>();
+/** Lets the fourth held reply go: it ends when the script says, not after a time. */
+let endFourth = () => {};
 const modelsAsked: Array<string> = [];
 const stub = http.createServer((req, res) => {
   const chunks: Array<Buffer> = [];
@@ -138,7 +141,7 @@ const stub = http.createServer((req, res) => {
     const slow = /SCRIPT-slow\d+/.exec(prompt)?.[0];
     if (slow !== undefined && !slowStarted.has(slow)) {
       slowStarted.add(slow);
-      setTimeout(() => {
+      const reply = () => {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
         const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
         const usage = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
@@ -149,7 +152,9 @@ const stub = http.createServer((req, res) => {
         send("message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } });
         send("message_stop", { type: "message_stop" });
         res.end();
-      }, slow === "SCRIPT-slow4" ? 80_000 : 45_000);
+      };
+      if (slow === "SCRIPT-slow4") endFourth = reply;
+      else setTimeout(reply, 45_000);
       return;
     }
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
@@ -421,20 +426,42 @@ try {
   const holdingNow = () => launcherLines().slice(beforeButton).find((line) => /holding the update of claude-bots/.test(line));
   for (let waited = 0; waited < 45_000 && holdingNow() === undefined; waited += 250) await sleep(250);
   say(`      button: Claude Code moved ${iso(movedAt)}; the launcher said ${JSON.stringify(holdingNow() ?? null)}`);
-  fs.rmSync(settingsFile);
+  type Rules = { permissions: { deny: Array<string> } };
+  const denies = () => (JSON.parse(fs.readFileSync(settingsFile, "utf8")) as Rules).permissions.deny;
+  const [lost] = denies();
+  const takeOut = () =>
+    editSettings((settings) => {
+      const { permissions } = settings as Rules;
+      permissions.deny = permissions.deny.filter((rule) => rule !== lost);
+    });
+  takeOut();
   await page.goto(`http://127.0.0.1:${values["web-port"]}/settings#claude`);
-  await page.waitFor("[data-testid=readiness-setup-bots]:not([disabled])", { timeout: 30_000 });
+  // A look that read the settings right before the edit writes them again: the deny is taken out once more then.
+  for (let again = 0; ; again += 1) {
+    const offered = await page.waitFor("[data-testid=readiness-setup-bots]:not([disabled])", { timeout: 10_000 }).then(() => true, () => false);
+    if (offered) break;
+    if (again === 2 || !denies().includes(lost!)) throw new Error(`Settings doesn't offer Set up; the deny is ${denies().includes(lost!) ? "back by itself" : "still out"}`);
+    say(`      button: a look put the deny back (${iso(fs.statSync(settingsFile).mtimeMs)}): taken out again`);
+    takeOut();
+  }
+  const stillLost = !denies().includes(lost!);
   const pressedAt = Date.now();
   await page.click("[data-testid=readiness-setup-bots]");
   // Done: the row no longer offers it.
   await page.waitFor(new Function("return !document.querySelector('[data-testid=readiness-setup-bots]');") as () => boolean, { timeout: 30_000 });
   const doneAt = Date.now();
+  const restored = denies().includes(lost!);
+  // Long enough for a few looks (every 2 s now: Set up gave the settings a new id), and well inside the
+  // minute that id waits for a reply at most (providerPickup.mjs PICKUP_ID_HOLD_MAX_MS).
+  await sleep(10_000);
+  endFourth();
   const fourth = await settled(bot.homeThreadId, 4, 120_000);
   const fourthRun = fourth.runs.at(-1);
   const fourthStart = Date.parse(fourthRun?.startedAt ?? "");
   const fourthEnd = Date.parse(fourthRun?.completedAt ?? "");
   say(`      button: pressed ${iso(pressedAt)}, done ${iso(doneAt)}; the reply ran ${iso(fourthStart)} to ${iso(fourthEnd)} (${fourthRun?.status}); writes since: ${JSON.stringify(writes.filter((write) => write.at >= fourthStart).map((write) => iso(write.at)))}`);
-  check("button: the launcher was holding the PATH, and Set up was pressed and done inside the reply", holdingNow() !== undefined && pressedAt > fourthStart && doneAt < fourthEnd && fs.existsSync(settingsFile), { said: launcherLines().slice(beforeButton) });
+  check("button: the launcher was holding the PATH, and Set up was pressed and done inside the reply", holdingNow() !== undefined && pressedAt > fourthStart && doneAt < fourthEnd, { said: launcherLines().slice(beforeButton) });
+  check("button: the deny was out until Set up was pressed, and Set up put it back", stillLost && restored, { lost, stillLost, restored });
   check("button: it wrote nothing to the instance while the reply ran, and the reply finished", writesIn(fourthStart, fourthEnd).length === 0 && fourthRun?.status === "completed", { writes: writesIn(fourthStart, fourthEnd).map((write) => iso(write.at)), run: fourthRun });
   for (let waited = 0; waited < 60_000 && !writes.some((write) => write.at > fourthEnd); waited += 500) await sleep(500);
   check("button: the launcher wrote the PATH once the reply was done", writes.some((write) => write.at > fourthEnd) && instanceValue("PATH") === `${pathWas}${path.delimiter}${installed}`, { said: launcherLines().slice(beforeButton), was: pathWas?.split(path.delimiter).length, now: instanceValue("PATH")?.split(path.delimiter).length });
