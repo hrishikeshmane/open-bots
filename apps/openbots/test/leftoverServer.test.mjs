@@ -247,7 +247,8 @@ describe("a server whose supervisor died", { concurrency: 3 }, () => {
       const { supervisorStarted: _supervisor, t3Started: _server, ...older } = read(it.stateFile);
       fs.writeFileSync(it.stateFile, JSON.stringify(older));
       const stopped = await it.cli("stop");
-      assert.match(stopped.stdout, /^\[openbots\] OpenBots stopped$/m, stopped.stdout + stopped.stderr);
+      assert.equal(stopped.status, 0, JSON.stringify(stopped));
+      assert.match(stopped.stdout, /^\[openbots\] OpenBots stopped$/m, JSON.stringify(stopped));
       assert.ok(ended(server));
       assert.equal(lookAt(older.supervisorPid), null);
     } finally {
