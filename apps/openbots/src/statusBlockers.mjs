@@ -46,10 +46,15 @@ import { readT3Settings } from "./t3Settings.mjs";
 export const SIGN_IN_BLOCKER = "the Bots aren't signed in to Claude yet: `openbots open`, and its first screen signs you in (it installs Claude Code first if it's missing)";
 
 /**
- * What `status` says when the Bots were signed in and the server's own probe, newer than the login
- * file, says they no longer are, or a turn since the last sign-in ended with Claude refusing it
- * (signInRefusal.mjs; the probe still says signed in then): the login file is still there, so "not
- * signed in yet" would be wrong, and saying nothing hid it.
+ * What `status` says when there is a login file and the server's own probe, newer than it, says not
+ * signed in. The file is never read, and it can be there without a Claude sign-in ever (Claude Code
+ * keeps its MCP servers' sign-ins in it too): so neither "yet" nor "has ended".
+ */
+export const NOT_SIGNED_IN_BLOCKER = "the Bots aren't signed in to Claude: `openbots open`, and its first screen signs you in";
+
+/**
+ * What `status` says when a turn since the last sign-in ended with Claude refusing it
+ * (signInRefusal.mjs; the probe still says signed in then).
  */
 export const SIGN_IN_ENDED_BLOCKER = "the Bots' Claude sign-in has ended (Claude no longer accepts it): `openbots open`, and its first screen signs you in again";
 
@@ -143,7 +148,7 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
     else if (!inherited && serverAuth !== "authenticated" && !settingsSignIn(paths.claudeBotsDir)) {
       if (!fs.existsSync(loginFile)) blockers.push({ id: "sign-in", text: SIGN_IN_BLOCKER });
       // A login file the server's probe refused after it was written: a sign-in since then is newer than the probe.
-      else if (serverAuth === "unauthenticated" && probedAfter(layout, loginFile)) blockers.push({ id: "sign-in", text: SIGN_IN_ENDED_BLOCKER });
+      else if (serverAuth === "unauthenticated" && probedAfter(layout, loginFile)) blockers.push({ id: "sign-in", text: NOT_SIGNED_IN_BLOCKER });
     }
   }
   // A turn Claude ended because it refused the sign-in (signInRefusal.mjs), newer than the login and
