@@ -425,7 +425,7 @@ describe("bots settings MCP policy", () => {
     );
     ensureControlToken(machinePaths.controlDir);
     const errors = [];
-    const server = await startControlServer({ port: 0, paths: machinePaths, launcherVersion: "0", t3Version: "test", dev: true, onError: (error) => errors.push(error) });
+    const server = await startControlServer({ port: 0, paths: machinePaths, launcherVersion: "0", t3Version: "test", dev: true, log: () => {}, onError: (error) => errors.push(error) });
     try {
       const settings = JSON.parse(fs.readFileSync(path.join(machinePaths.claudeBotsDir, "settings.json"), "utf8"));
       assert.deepEqual(settings.allowedMcpServers, [{ serverName: "t3-code" }, { serverName: "connectors" }]);

@@ -5,6 +5,7 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
 import { ensureBotsSettings, MANAGED_ENV, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_BROWSER_TOOLS, T3_GUARDED_TOOLS } from "../../../../apps/openbots/src/control/botsSettings.mjs";
+import { recordLauncher } from "../../../../apps/openbots/src/control/door.mjs";
 import { writeEndpoints } from "../../../../apps/openbots/src/control/endpoints.mjs";
 import { createT3Guard, ensureGuardToken, guardBearer, HOOK_TIMEOUT_S, isGuardHookEntry, NONCE_HEADER, signVerdict, t3GuardInstall } from "../../../../apps/openbots/src/control/t3Guard/api.mjs";
 import { createGuardContext } from "../../../../apps/openbots/src/control/t3Guard/context.mjs";
@@ -194,6 +195,8 @@ if (!sandboxed) {
   });
   const guardOrigin = await new Promise((resolve) => guardServer.listen(nextPort(), "127.0.0.1", () => resolve(`http://127.0.0.1:${guardServer.address().port}`)));
   writeEndpoints(paths, { t3: "http://127.0.0.1:4773", control: guardOrigin });
+  // As the launcher API does: the hook sends its key to no other program (control/door.mjs).
+  recordLauncher(paths.controlDir, guardServer.address().port);
   const install = t3GuardInstall(paths);
   if (install.hook === null) fail(`the T3 guard's hook can't be installed here: ${install.problem}`, 1);
   /** Settings with the guard's hook entry as the launcher writes it (pointing at the route here), or none, and `open` T3 tools off the deny list. */

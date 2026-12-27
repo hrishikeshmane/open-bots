@@ -8,6 +8,7 @@ import * as path from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 
 import { controlPaths } from "../src/control/config.mjs";
+import { recordLauncher } from "../src/control/door.mjs";
 import { writeOwnerProviderNames } from "../src/control/sandboxProviderEnv.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
 import { importKit } from "../src/kit.mjs";
@@ -69,6 +70,8 @@ describe("setup again while a Bot replies", () => {
     ensureControlToken(paths.controlDir);
     launcher = http.createServer((request, response) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ configDir: paths.claudeBotsDir, providerEnvironment: [PATH], ...(waits === null ? {} : { instanceWaits: waits }) })));
     await new Promise((resolve) => launcher.listen(0, "127.0.0.1", resolve));
+    // As the launcher API does: setup sends its key to no other program (door.mjs).
+    recordLauncher(paths.controlDir, launcher.address().port);
   });
   after(async () => {
     if (before_ === undefined) delete process.env.OPEN_BOTS_CLAUDE_SETTINGS;
