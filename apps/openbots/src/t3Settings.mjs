@@ -184,10 +184,10 @@ export function readT3Settings(file) {
  * (`dev.fakeAgent`: the fake agent's `{ commandPath, commandArgs }`): the fake instance on, an
  * existing `claude-bots` on only with `withClaude`, an existing `codex-bots` only with `withCodex`,
  * and new threads on the fake agent. `keepAwake` (keepAwake.mjs `keepAwakeWorks`: a boolean)
- * sets `keepAwakeWhileAgentsWork`; `null` leaves it. Other
+ * sets `keepAwakeWhileAgentsWork`; `null` leaves it. `launchArgs` (`{ claude, codex }`): the two Bots instances' own. Other
  * instances and keys stay as they are. Returns a new object.
  */
-export function launcherT3Settings(settings, { dev = null, models = null, builtInHomes = null, botsEnvironment = null, ownerProviderNames = null, codexEnvironment = null, keepAwake = null, env = process.env } = {}) {
+export function launcherT3Settings(settings, { dev = null, models = null, builtInHomes = null, botsEnvironment = null, ownerProviderNames = null, codexEnvironment = null, launchArgs = null, keepAwake = null, env = process.env } = {}) {
   const next = isRecord(settings) ? { ...settings } : {};
   const instances = isRecord(next.providerInstances) ? { ...next.providerInstances } : {};
   // Never on the user's own ~/.codex or ~/.claude, whatever the file or T3's UI said; `--with-claude` does not change it.
@@ -211,6 +211,11 @@ export function launcherT3Settings(settings, { dev = null, models = null, builtI
   // and the host's extra environment).
   if (Array.isArray(codexEnvironment) && isRecord(instances["codex-bots"])) {
     instances["codex-bots"] = { ...instances["codex-bots"], environment: withManagedEnvironment(instances["codex-bots"].environment, codexEnvironment, CODEX_ENVIRONMENT_NAMES, env) };
+  }
+  // Both Bots instances' launch args, exactly: the Claude Bots' gate (botsGate.mjs) and the Codex Bots' pins.
+  // An install from before gets them at its next start, before any session of it runs.
+  for (const [id, args] of [["claude-bots", launchArgs?.claude], ["codex-bots", launchArgs?.codex]]) {
+    if (typeof args === "string" && isRecord(instances[id])) instances[id] = { ...instances[id], config: { ...(isRecord(instances[id].config) ? instances[id].config : {}), launchArgs: args } };
   }
   if (dev !== null) {
     instances.fake = {

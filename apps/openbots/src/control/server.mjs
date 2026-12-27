@@ -112,6 +112,7 @@ import * as http from "node:http";
 import * as Bots from "./bots.mjs";
 import { storedThreadIds } from "./transcripts.mjs";
 import { ensureCodexBotsConfigAsync } from "./codexBotsConfig.mjs";
+import { createBotFolderWatch } from "./botFolderWatch.mjs";
 import { createProviderPickup, instanceBusy, PICKUP_EVERY_MS } from "./providerPickup.mjs";
 import { botsProviderRoutes } from "./botsProviderApi.mjs";
 
@@ -122,6 +123,7 @@ import { createLockdownRecount, RECOUNT_EVERY_MS } from "./lockdownRecount.mjs";
 import { T3_ALLOWED_TOOLS } from "./botsPolicy.mjs";
 import { createT3Guard, ensureGuardToken, GUARD_SCOPES, guardBearer, MAX_HOOK_INPUT_BYTES, NONCE_HEADER, probeT3Guard, signVerdict, t3GuardInstall } from "./t3Guard/api.mjs";
 import { createGuardRecheck, RECHECK_AFTER_MS } from "./t3Guard/recheck.mjs";
+import { botsSettingsId } from "./botsGate.mjs";
 import { loadPersonaKit } from "../limits/kit.mjs";
 import { refreshAgentsFilesInTurns } from "./personaRefresh.mjs";
 import { assertManagedRoots } from "./config.mjs";
@@ -459,8 +461,13 @@ export async function startControlServer({
    */
   // Another process's ensure (the CLI's) is waited for off this thread; the probes are taken once
   // the lock is free, right before the write (botsSettings.mjs ensureBotsSettingsWhenFree).
+  /** Set once there is a pickup: a write that found the Bots' settings gone has it end their old sessions now, not at its next look. */
+  let sessionsOutdated = () => {};
+  /** Set with it: takes note of the Bot folders an ensure just wrote (botFolderWatch.mjs `start`). */
+  let foldersWritten = async () => {};
   const ensure = async (options = {}, { probe } = {}) => {
     let t3GuardProbe;
+    const id = botsSettingsId(paths);
     const result = await ensureBotsSettingsWhenFree(paths, {
       ...options,
       prepare: async () => {
@@ -470,6 +477,8 @@ export async function startControlServer({
       },
     });
     guardRecheck?.after(t3GuardProbe);
+    if (id !== null && id !== botsSettingsId(paths)) sessionsOutdated();
+    await foldersWritten();
     return result;
   };
   /**
@@ -663,6 +672,7 @@ export async function startControlServer({
       : null;
   codexTimer?.unref();
   // Claude Code and Codex installed, updated or moved while this runs: the Bots instances follow (providerPickup.mjs).
+  const folderWatch = providerSync === null ? null : createBotFolderWatch({ paths, onChange: () => pickup?.tick(), log });
   const pickup =
     providerSync === null
       ? null
@@ -673,10 +683,13 @@ export async function startControlServer({
           sync: providerSync,
           everyMs: pickupEveryMs,
           log,
+          folders: folderWatch,
           // A rewrite of an instance ends its turns under way: an update that only adds waits for them (the live shell says).
           busy: (instanceId) => instanceBusy(rulesAnswerer?.shell?.() ?? null, instanceId),
         });
   pickup?.start();
+  sessionsOutdated = () => void pickup?.tick();
+  if (folderWatch !== null && pickupEveryMs > 0) foldersWritten = () => folderWatch.start();
   // Every Bot locked down and Bot folders removed by hand: the same ensure an in-app delete runs, once
   // the folders it counts changed (lockdownRecount.mjs: it looks while locked down only, writes nothing else).
   const recount =

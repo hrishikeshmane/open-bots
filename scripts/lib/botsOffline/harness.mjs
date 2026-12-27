@@ -173,7 +173,7 @@ export async function session(label, options) {
  * claudeAgent runs it: stream-json in and out, permission prompts over stdio (`can_use_tool`
  * control requests, answered on stdin; `requests` lists them).
  */
-async function sessionOnce(label, { settings, tool = null, tools = [], pathValue = SYSTEM_PATH, files = {}, beforeAnswer = null, sdk = null, prompt = "offline check", cliArgs = [], configDir = paths.claudeBotsDir, script = null, linger = 0, extraEnv = {}, folder = null, typedCwd = false, onSpawn = null, followUps = [], onTurnEnd = null, retryCalls = false, debugLog = false, witness = false }, earlier = new Set(), attempt = 0) {
+async function sessionOnce(label, { settings, tool = null, tools = [], pathValue = SYSTEM_PATH, files = {}, beforeAnswer = null, sdk = null, prompt = "offline check", cliArgs = [], configDir = paths.claudeBotsDir, script = null, linger = 0, extraEnv = {}, folder = null, typedCwd = false, onSpawn = null, followUps = [], onTurnEnd = null, retryCalls = false, debugLog = false, witness = false, spoil = null }, earlier = new Set(), attempt = 0) {
   // `folder`: a Bot folder elsewhere (as T3 names it); `typedCwd`: start Claude in it as named, as T3 does, not resolved.
   const botDir = folder ?? path.join(layout.projectsDir, `offline-${label}`);
   // A retry leaves the folder as the earlier try left it: a file it changed must still fail the check.
@@ -186,6 +186,8 @@ async function sessionOnce(label, { settings, tool = null, tools = [], pathValue
   // (null). Anything but null or a plain object throws, and so does a file that doesn't read back as
   // the JSON written: Claude would ignore it and run the session with no sandbox and no denies.
   writeSessionSettings(settingsFile, settings);
+  // `spoil()`: what happens to them before Claude starts (the gate's checks: deleted, cut…).
+  if (spoil !== null) spoil();
   // `witness` (a session meant to be sandboxed): one more Bash call, last, that writes outside
   // everything a sandboxed shell may write; `run.sandboxProblem` says whether that was refused.
   // Its file: in the launcher's control dir, which a sandboxed shell may never write (and the

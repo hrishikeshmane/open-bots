@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { captureCommand, captureShellEnvironment, environmentPatch, extractEnvironment, loginShellCandidates, mergePaths, readShellCache, shellCacheKey, writeShellCache } from "../src/shellEnv.mjs";
+import { captureCommand, captureShellEnvironment, environmentPatch, extractEnvironment, loginShellCandidates, mergePaths, readShellCache, runProbe, shellCacheKey, writeShellCache } from "../src/shellEnv.mjs";
 
 test("a real shell prints what the capture command asks for, between markers", () => {
   const output = execFileSync("/bin/sh", ["-c", captureCommand(["PATH", "AWS_REGION", "UNSET_ONE"])], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", AWS_REGION: "us-west-2" } });
@@ -97,6 +97,26 @@ test("the last capture comes back for the same shell and home, and only its know
     assert.equal(readShellCache(file, shellCacheKey({ SHELL: "/bin/bash" }, "darwin")), null, "another shell: capture again");
     assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a probe past its time is killed with its group; one that has exited is not, whatever still holds its output", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-probe-"));
+  const kill = process.kill;
+  const sent = [];
+  process.kill = (pid, signal) => (signal === 0 ? kill.call(process, pid, 0) : (sent.push([pid, signal]), kill.call(process, pid, signal)));
+  try {
+    const file = path.join(dir, "pid");
+    const probe = (script) => runProbe("/bin/sh", ["-c", script], { env: { PATH: "/usr/bin:/bin" }, timeoutMs: 500 });
+    assert.equal(await probe(`echo $$ > '${file}'; sleep 60; echo late`), "");
+    const pid = Number(fs.readFileSync(file, "utf8"));
+    assert.deepEqual(sent.splice(0), [[-pid, "SIGKILL"]]);
+    // What its profile leaves behind ends by itself, a moment after the time is up.
+    assert.equal(await probe("sleep 2 & echo out"), "");
+    assert.deepEqual(sent, []);
+  } finally {
+    process.kill = kill;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

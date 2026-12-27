@@ -11,6 +11,7 @@ import { PACKAGED } from "../src/kit.mjs";
 import { scratchDir } from "./scratch.mjs";
 import { until as waitUntil } from "./until.mjs";
 import { freePort } from "./freePorts.mjs";
+import { spawnStandIn } from "./standInSupervisor.mjs";
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "openbots.mjs");
 const CHALLENGE_MODULE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "control", "challenge.mjs");
@@ -317,7 +318,7 @@ describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", ()
 const STAND_IN = `
 import * as fs from "node:fs";
 import * as http from "node:http";
-const [, , , log, specJson] = process.argv;
+const { STAND_IN_LOG: log, STAND_IN_SPEC: specJson } = process.env;
 const spec = JSON.parse(specJson);
 const { challengeProof } = await import(spec.challengeModule);
 const record = (server, request) => fs.appendFileSync(log, JSON.stringify({ server, method: request.method, url: request.url, headers: request.headers }) + "\\n");
@@ -381,11 +382,11 @@ describe("pair, status and token never hand a secret to a listener that isn't th
     for (const dir of [runDir, path.join(state, "control"), userdata]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(state, "control", "token"), `${TOKEN}\n`, { mode: 0o600 });
     fs.writeFileSync(path.join(userdata, "environment-id"), "env-ours");
-    const script = path.join(path.dirname(state), "stand-in.mjs");
+    const script = path.join(path.dirname(state), "supervisor.mjs");
     fs.writeFileSync(script, STAND_IN);
     const log = path.join(path.dirname(state), "requests.jsonl");
     fs.writeFileSync(log, "");
-    const standIn = spawn(process.execPath, [script, path.join(runDir, "supervisor.json"), log, JSON.stringify({ serve, control, token: TOKEN, challengeModule: CHALLENGE_MODULE, environmentId: "env-ours" })], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+    const standIn = spawn(process.execPath, [script, path.join(runDir, "supervisor.json")], { detached: true, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, STAND_IN_LOG: log, STAND_IN_SPEC: JSON.stringify({ serve, control, token: TOKEN, challengeModule: CHALLENGE_MODULE, environmentId: "env-ours" }) } });
     const ports = await new Promise((resolve) => standIn.stdout.once("data", (chunk) => resolve(JSON.parse(String(chunk)))));
     fs.writeFileSync(path.join(runDir, "supervisor.pid"), `${standIn.pid}\n`);
     const requests = () => fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
@@ -772,7 +773,7 @@ describe("openbots uses the ports its last start recorded (fresh-install QA FI-0
     const asked = cli(["status", "--web-port", "5292"], env);
     assert.match(asked.stdout, /not running \(`openbots start` opens it at http:\/\/127\.0\.0\.1:5291; asked for web app :5292 \(--web-port\);/);
     // A supervisor of this state is alive (a stand-in whose command line names run/supervisor.json, as the real one's does).
-    const standIn = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)", path.join(runDir, "supervisor.json")], { stdio: "ignore" });
+    const standIn = spawnStandIn(path.join(runDir, "supervisor.json"), "setTimeout(() => {}, 60000)", { stdio: "ignore" });
     try {
       fs.writeFileSync(path.join(runDir, "supervisor.pid"), `${standIn.pid}\n`);
       for (const args of [["status", "--port", "4773"], ["pair", "--web-port", "5174"], ["start", "--control-port", "4779"], ["token", "--port", "4773"]]) {
@@ -822,7 +823,7 @@ describe("openbots uses the ports its last start recorded (fresh-install QA FI-0
     });
     fs.writeFileSync(path.join(runDir, "ports.json"), JSON.stringify({ t3: server.port, web: 5291, control: 4892 }));
     const env = { OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "" };
-    standIn = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)", path.join(runDir, "supervisor.json")], { stdio: "ignore" });
+    standIn = spawnStandIn(path.join(runDir, "supervisor.json"), "setTimeout(() => {}, 60000)", { stdio: "ignore" });
     try {
       fs.writeFileSync(path.join(runDir, "supervisor.pid"), `${standIn.pid}\n`);
       for (const args of [["start", "--dev", "--port", "4893"], ["start", "--dev", "--web-port", "5292"], ["start", "--dev", "--no-web", "--control-port", "4894"]]) {
@@ -914,7 +915,7 @@ describe("openbots start with a port another program holds (fix/cli-polish)", ()
     const recorded = { t3: held.port, web: await freePort(), control: await freePort() };
     fs.writeFileSync(path.join(runDir, "ports.json"), JSON.stringify(recorded));
     // A running supervisor of this state (a stand-in whose command line names run/supervisor.json).
-    const standIn = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)", path.join(runDir, "supervisor.json")], { stdio: "ignore" });
+    const standIn = spawnStandIn(path.join(runDir, "supervisor.json"), "setTimeout(() => {}, 60000)", { stdio: "ignore" });
     fs.writeFileSync(path.join(runDir, "supervisor.pid"), `${standIn.pid}\n`);
     try {
       const result = await cliAsync(["restart", "--no-web"], { ...clear, OPEN_BOTS_HOME: state });
@@ -940,7 +941,7 @@ describe("openbots start with a port another program holds (fix/cli-polish)", ()
       const variable = await holdPort();
       const recorded = { t3: held.port, web: await freePort(), control: await freePort() };
       fs.writeFileSync(path.join(runDir, "ports.json"), JSON.stringify(recorded));
-      const standIn = running ? spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)", path.join(runDir, "supervisor.json")], { stdio: "ignore" }) : null;
+      const standIn = running ? spawnStandIn(path.join(runDir, "supervisor.json"), "setTimeout(() => {}, 60000)", { stdio: "ignore" }) : null;
       if (standIn) fs.writeFileSync(path.join(runDir, "supervisor.pid"), `${standIn.pid}\n`);
       try {
         const result = await cliAsync(["restart", "--no-web"], { ...clear, OPEN_BOTS_HOME: state, OPEN_BOTS_SERVER_PORT: String(variable.port) });
@@ -1131,7 +1132,7 @@ describe("openbots stop and uninstall with a service manager running OpenBots", 
     fs.mkdirSync(layout.runDir, { recursive: true });
     fs.mkdirSync(bin);
     // Its command line names this install's supervisor.json, as the real one's does; a group of its own, as the real one leads.
-    const supervisor = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", path.join(layout.runDir, "supervisor.json")], { stdio: "ignore", detached: true });
+    const supervisor = spawnStandIn(path.join(layout.runDir, "supervisor.json"), "setInterval(() => {}, 1000)", { stdio: "ignore", detached: true });
     try {
       fs.writeFileSync(path.join(layout.runDir, "supervisor.pid"), `${supervisor.pid}\n`);
       writeInstall(layout, { service: { kind: "systemd-user", name: "openbots", file: path.join(base, "openbots.service") } });
@@ -1182,7 +1183,7 @@ describe("openbots stop waits for what the supervisor started as it stopped", ()
     const ready = path.join(base, "supervisor.ready");
     const writer = `setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(done)}, String(process.pid)), 1500)`;
     const stand = `process.on("SIGTERM", () => { require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(writer)}], { stdio: "ignore" }).unref(); process.exit(0); }); setInterval(() => {}, 1000); require("node:fs").writeFileSync(${JSON.stringify(ready)}, "");`;
-    const supervisor = spawn(process.execPath, ["-e", stand, path.join(layout.runDir, "supervisor.json")], { stdio: "ignore", detached: true });
+    const supervisor = spawnStandIn(path.join(layout.runDir, "supervisor.json"), stand, { stdio: "ignore", detached: true });
     fs.writeFileSync(path.join(layout.runDir, "supervisor.pid"), `${supervisor.pid}\n`);
     try {
       // Its handler is in place before the stop signals it.
@@ -1210,8 +1211,8 @@ describe("openbots stop with the connected-apps vault running", () => {
     const vaultRun = path.join(state, "executor", "run");
     fs.mkdirSync(layout.runDir, { recursive: true });
     fs.mkdirSync(vaultRun, { recursive: true });
-    const supervisor = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", path.join(layout.runDir, "supervisor.json")], { stdio: "ignore", detached: true });
-    const vault = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", path.join(vaultRun, "sidecar.json")], { stdio: "ignore", detached: true });
+    const supervisor = spawnStandIn(path.join(layout.runDir, "supervisor.json"), "setInterval(() => {}, 1000)", { stdio: "ignore", detached: true });
+    const vault = spawnStandIn(path.join(vaultRun, "sidecar.json"), "setInterval(() => {}, 1000)", { stdio: "ignore", detached: true });
     fs.writeFileSync(path.join(layout.runDir, "supervisor.pid"), `${supervisor.pid}\n`);
     fs.writeFileSync(path.join(vaultRun, "sidecar.pid"), `${vault.pid}\n`);
     const gone = new Promise((resolve) => vault.on("exit", resolve));

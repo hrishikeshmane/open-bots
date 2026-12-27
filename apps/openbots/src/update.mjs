@@ -192,13 +192,38 @@ const getJson = async (download, url, what) => {
     throw new Error(`couldn't reach ${new URL(url).host} for ${what} (${error?.proxied ? error.message : (error?.cause?.code ?? error?.message ?? error)}): check the connection, then run \`openbots update\` again`);
   }
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`${new URL(url).host} answered HTTP ${response.status} for ${what}${response.status === 403 || response.status === 429 ? " (GitHub limits how often one address may ask: wait a while, or name the version: `openbots update <version>`)" : ""}`);
+  const refused = response.status === 403 || response.status === 429;
+  if (!response.ok) throw Object.assign(new Error(`${new URL(url).host} answered HTTP ${response.status} for ${what}${refused ? " (GitHub limits how often one address may ask: wait a while, or name the version: `openbots update <version>`)" : ""}`), { refused });
   try {
     return JSON.parse(await response.text());
   } catch {
     throw new Error(`${what} from ${new URL(url).host} isn't JSON`);
   }
 };
+
+/**
+ * The versions the repository's releases feed names (`<web>/releases.atom`: Atom, no API quota), in
+ * newestRelease's shape: entries that link this repository's own release page, tagged with a release
+ * version. Names only. It also lists a tag whose release isn't published yet; that one's download
+ * then answers 404, which is said.
+ */
+export function feedReleases(text, web) {
+  const page = `${web}/releases/tag/v`;
+  return [...String(text).matchAll(/^\s*<link rel="alternate" type="text\/html" href="([^"]*)"\/>\s*$/gm)]
+    .map((match) => match[1])
+    .filter((href) => href.startsWith(page) && isReleaseVersion(href.slice(page.length)))
+    .map((href) => ({ tag_name: `v${href.slice(page.length)}`, draft: false, prerelease: href.slice(page.length).includes("-") }));
+}
+
+/** The feed's releases, or [] when it doesn't answer (the caller then says why the list didn't). */
+async function readFeed(download, web) {
+  try {
+    const response = await download(`${web}/releases.atom`, { headers: { Accept: "application/atom+xml" }, redirect: "follow", signal: AbortSignal.timeout(60_000) });
+    return response.ok ? feedReleases(await response.text(), web) : [];
+  } catch {
+    return [];
+  }
+}
 
 /** The sha256 a SHA256SUMS text lists for `name` (`<64 hex>  <name>`, or ` *<name>`), else null. */
 export function listedSum(text, name) {
@@ -212,7 +237,8 @@ export function listedSum(text, name) {
 /**
  * The release `openbots update [spec]` installs, from `releaseSource(env)`: `spec` a version (that
  * release), or nothing (the newest one `pickRelease` allows; GitHub's newest stable, by its
- * `releases/latest`, when the list doesn't answer and `installed` is stable). Its tarball's sha256
+ * `releases/latest`, when the list doesn't answer and `installed` is stable; the feed's, when the
+ * list refuses this address and `installed` is a prerelease). Its tarball's sha256
  * comes from the release's SHA256SUMS, so the tarball is checked before anything of it runs
  * (a missing line is refused: HASH_MISMATCH).
  * `{ version: null, newest }` (nothing newer; `newest`: the newest release there is, or null for
@@ -226,11 +252,17 @@ export async function resolveRelease({ spec = null, installed, env = process.env
     try {
       newest = newestRelease(await getJson(download, `${source.api}/releases?per_page=30`, "the release list"), installed);
     } catch (error) {
-      if (String(installed).includes("-")) throw error;
-      // A stable install: GitHub's own page for its newest stable release, which no API quota limits.
-      const latest = await getJson(download, `${source.web}/releases/latest`, "the newest release");
-      const tag = typeof latest?.tag_name === "string" ? latest.tag_name.replace(/^v/, "") : null;
-      newest = tag !== null && isReleaseVersion(tag) && !tag.includes("-") ? tag : null;
+      if (String(installed).includes("-")) {
+        // A prerelease install: when the API won't answer this address again yet, the feed names the
+        // versions. The release it leads to is checked like any other.
+        newest = error?.refused === true ? newestRelease(await readFeed(download, source.web), installed) : null;
+        if (newest === null) throw error;
+      } else {
+        // A stable install: GitHub's own page for its newest stable release, which no API quota limits.
+        const latest = await getJson(download, `${source.web}/releases/latest`, "the newest release");
+        const tag = typeof latest?.tag_name === "string" ? latest.tag_name.replace(/^v/, "") : null;
+        newest = tag !== null && isReleaseVersion(tag) && !tag.includes("-") ? tag : null;
+      }
     }
     if (newest === null || !newerVersion(newest, installed)) return { version: null, newest };
     version = newest;
@@ -290,6 +322,7 @@ function prune(layout, keep, runningVersion) {
  * The update itself, its steps injected (tests drive it): `fetch()`, `install(release)` (the
  * server's runtime and the release; it may be async),
  * `check(version)` (the new version's `setup --check`), `restart(version)`, `healthy(version, ms)`,
+ * (`restart` answers the pid of what ran before when it could not be stopped, else null: then `from` stays current and nothing is pruned.)
  * `confirm()`, `runningVersion()` (the installed version the running supervisor is, else null). Returns `{ outcome: "current" | "refused" | "switched" | "updated" | "rolled-back", from, to }` (`refused`: the same version with other files).
  */
 export async function runUpdate({ layout, say, fetch, install, check, restart, healthy, confirm, running, runningVersion = () => null }) {
@@ -326,7 +359,12 @@ export async function runUpdate({ layout, say, fetch, install, check, restart, h
     prune(layout, [to, from], runningVersion);
     return { outcome: "switched", from, to };
   }
-  restart(to);
+  const stuck = await restart(to);
+  if (stuck !== null) {
+    switchCurrent(layout, from);
+    writeInstall(layout, { version: from, previous: to });
+    throw Object.assign(new Error(`OpenBots ${from} (pid ${stuck}) did not stop: it still runs, so it was not updated. ${from} stays current; ${to} is installed beside it`), { word: "SERVER_NOT_STOPPED" });
+  }
   if (await healthy(to, UPDATE_HEALTHY_MS)) {
     prune(layout, [to, from], runningVersion);
     say(`OpenBots ${from} -> ${to}: ${to} is up (${from} is kept for a rollback)`);
@@ -335,7 +373,8 @@ export async function runUpdate({ layout, say, fetch, install, check, restart, h
   say(`OpenBots ${to} didn't come up within ${UPDATE_HEALTHY_MS / 60_000} minutes: going back to ${from}`);
   switchCurrent(layout, from);
   writeInstall(layout, { version: from, previous: to, rolledBackAt: new Date().toISOString() });
-  restart(from);
+  const stays = await restart(from);
+  if (stays !== null) throw Object.assign(new Error(`OpenBots ${to} (pid ${stays}) did not stop: it still runs, so ${from} was not started again. ${from} is the current version`), { word: "SERVER_NOT_STOPPED" });
   const back = await healthy(from, UPDATE_HEALTHY_MS);
   say(back ? `OpenBots ${from} is running again (${to} didn't come up)` : `OpenBots ${from} didn't come back either (nor did ${to}): see \`openbots logs --service\``);
   return { outcome: "rolled-back", from, to };

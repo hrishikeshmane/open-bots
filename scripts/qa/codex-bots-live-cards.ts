@@ -29,6 +29,7 @@ import { CODEX_BOTS_INSTANCE_ID, type CodexApprovalCheck } from "../../packages/
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { checkCodexApproval } from "../../packages/t3-adapter/src/thread.ts";
 import type { ChatItem, ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
+import { devRoot, realHome } from "../lib/ownHome.mjs";
 import { ownFolder, reapOwnProcesses } from "../lib/ownProcesses.mjs";
 import { devRootHostEnv, recordCarriedTools, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 import { removeState } from "./removeState.mjs";
@@ -51,8 +52,7 @@ for (const port of [values["web-port"], values["t3-port"], values["control-port"
 }
 const maxTurns = Math.min(4, Math.max(0, Number(values.turns)));
 const web = `http://127.0.0.1:${values["web-port"]}`;
-const realHome = os.homedir();
-const scratchRoot = path.join(realHome, "opne-bots-dev", "scratch");
+const scratchRoot = path.join(devRoot(), "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = ownFolder(path.join(scratchRoot, "codex-live-"));
 fs.chmodSync(scratch, 0o700);
@@ -77,7 +77,7 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 const info = (name: string, detail: unknown) => say(`INFO  ${name}  (${(typeof detail === "string" ? detail : (JSON.stringify(detail) ?? String(detail))).slice(0, 1000)})`);
 
 // ---- canary: the real agent homes, by name, size and mtime (never contents) ---------------------
-const WATCHED = [".codex", ".claude", ".claude.json", ".mcp.json"].map((name) => path.join(realHome, name));
+const WATCHED = [".codex", ".claude", ".claude.json", ".mcp.json"].map((name) => path.join(realHome(), name));
 function metadata(): Map<string, string> {
   const out = new Map<string, string>();
   const visit = (file: string, depth: number) => {

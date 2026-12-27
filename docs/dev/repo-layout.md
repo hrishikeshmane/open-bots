@@ -80,7 +80,7 @@ scripts/               the root commands: setup, overlay, dev, ws (one package's
                        runs, scan-private, smoke-fake, pack, install-cli, t3-bump, executor-bump, sync-ui, the verify-*
                        suites, make-icons, template-history
   lib/                 what those share (common.mjs, sourceImports and importCycles for check-layers, privateStack,
-                       ownProcesses.mjs the one place a script signals a process from, processTree.mjs a process's descendants, wsArgs.mjs how ws.mjs passes a test file on and finds each named package…;
+                       ownProcesses.mjs the one place a script signals a process from, onInterrupt.mjs what a script stops when it is interrupted, processTree.mjs a process's descendants, wsArgs.mjs how ws.mjs passes a test file on and finds each named package…;
                        botsOffline/: verify-bots-offline's setup, scratch host, harness and checks/<group>)
   qa/                  browser QA (browser.mjs, cdp.mjs), every *-e2e script and e2e-all.mjs, stubs/, fixtures/
   release/             tag.mjs and assets.mjs ([release.md](release.md))

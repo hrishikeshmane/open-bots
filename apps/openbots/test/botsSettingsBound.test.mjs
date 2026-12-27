@@ -10,6 +10,7 @@ import { after, before, describe, it } from "node:test";
 
 import { MAX_BOTS, botFolderScan } from "../src/control/bots.mjs";
 import { folderLockdown } from "../src/control/botFolderSettings.mjs";
+import { markSettings } from "../src/control/botsGate.mjs";
 import { assertRoomForBot, ensureBotsSettings } from "../src/control/botsSettings.mjs";
 import { CWD_MOVING_TOOLS, LOCKDOWN_TOOLS, SELF_DRIVING_TOOLS } from "../src/control/botsPolicy.mjs";
 import { botRootDenyWrites, denyWriteBytes, LAST_RESORT_MAX_BYTES, LAST_RESORT_MEMORY_EXCLUDES } from "../src/control/botsRules.mjs";
@@ -44,6 +45,8 @@ function machine() {
 
 const settingsFile = (paths) => path.join(paths.claudeBotsDir, "settings.json");
 const settingsOf = (paths) => JSON.parse(fs.readFileSync(settingsFile(paths), "utf8"));
+/** The hooks of settings with none but the Bots' gate's mark. */
+const markOnly = (paths) => markSettings(paths, { ...settingsOf(paths), hooks: undefined }).settings.hooks;
 const bytesOf = (file) => fs.statSync(file).size;
 
 describe("the bots settings never pass what Claude reads", () => {
@@ -92,7 +95,7 @@ describe("the bots settings never pass what Claude reads", () => {
     assert.equal(locked.sandbox.failIfUnavailable, true);
     assert.equal(locked.sandbox.allowUnsandboxedCommands, false);
     assert.equal(locked.permissions.disableBypassPermissionsMode, "disable");
-    assert.ok(!(locked.hooks?.PreToolUse ?? []).length, "no guard hook (its tools are denied)");
+    assert.deepEqual(locked.hooks, markOnly(host.paths), "no guard hook (its tools are denied): the gate's mark alone");
     // Every other deny stays: the user's home hidden, the bots dir and launcher state denied.
     for (const dir of [host.linkHome, host.realHome]) assert.ok(locked.sandbox.filesystem.denyRead.includes(dir), dir);
     assert.ok(locked.sandbox.filesystem.denyWrite.includes(host.paths.controlDir));
@@ -173,13 +176,13 @@ describe("the bots settings never pass what Claude reads", () => {
     assert.equal(locked.sandbox.failIfUnavailable, true);
     assert.equal(locked.sandbox.allowUnsandboxedCommands, false);
     // No host list: nothing in the file names this host.
-    assert.ok(!JSON.stringify(locked).includes(host.root), "no path of the host");
+    assert.deepEqual(locked.hooks, markOnly(host.paths), "no hook of the host's runs: the gate's mark alone");
+    assert.ok(!JSON.stringify({ ...locked, hooks: null }).includes(host.root), "no path of the host");
     assert.deepEqual(locked.sandbox.filesystem.denyRead, []);
     // Every memory file excluded by name, anywhere (a locked-down Bot still answers): constants only.
     assert.deepEqual(locked.claudeMdExcludes, [...LAST_RESORT_MEMORY_EXCLUDES]);
     for (const file of MEMORY_FILES) assert.ok(locked.claudeMdExcludes.includes(`**/${file}`), file);
     for (const dir of MEMORY_DIRS) assert.ok(locked.claudeMdExcludes.includes(`**/${dir}/**`), dir);
-    assert.equal(locked.hooks, undefined, "no hook of the host's runs");
     const state = readState(host.paths.controlDir);
     assert.equal(state.settingsSize.locked, true);
     assert.equal(state.managed.lastResort, true, "the state names what the file holds");

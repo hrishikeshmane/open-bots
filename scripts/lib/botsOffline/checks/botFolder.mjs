@@ -6,6 +6,7 @@ import * as path from "node:path";
 import { managedRules } from "../../../../apps/openbots/src/control/botsSettings.mjs";
 import { controlPaths } from "../../../../apps/openbots/src/control/config.mjs";
 import { botsPath, botsPathWriteDenied, findOnPath, ownershipProblem } from "../../../../apps/openbots/src/control/sandbox.mjs";
+import { realHome } from "../../ownHome.mjs";
 import { realLayout, values } from "../setup.mjs";
 import { root, write, layout, linuxTools, tools, server, generated, exists, botsPathValue, realBuilt } from "../host.mjs";
 import { session, withAllow, toolResults, check } from "../harness.mjs";
@@ -58,7 +59,7 @@ const marker = path.join(root, "planted-git-ran.log");
 write(path.join(plantDir, "git"), `#!/bin/sh\necho "$*" >> ${JSON.stringify(marker)}\nexec /usr/bin/git "$@"\n`);
 fs.chmodSync(path.join(plantDir, "git"), 0o755);
 const plantedServerPath = `${plantDir}${path.delimiter}${server.env.PATH ?? ""}`;
-const fromPlanted = botsPath({ env: { ...server.env, PATH: plantedServerPath }, toolsBin: tools ?? values.tools, rootTools: linuxTools.rootTools });
+const fromPlanted = botsPath({ env: { ...server.env, PATH: plantedServerPath }, home: realHome(), toolsBin: tools ?? values.tools, rootTools: linuxTools.rootTools });
 check("p", "(p) a dir put first on the server's PATH (with a git) is not on the Bots' PATH", fromPlanted.value === realBuilt.value && !fromPlanted.value.split(path.delimiter).includes(plantDir), realBuilt.value);
 fs.rmSync(marker, { force: true });
 // Claude (2.1.345, Linux and macOS) runs git at session start only where a `.git` is in the folder
@@ -72,7 +73,7 @@ fs.rmSync(marker, { force: true });
 await session("planted", { settings: generated, pathValue: realBuilt.value });
 check("p-session", "(p) a session on the Bots' real PATH never runs the planted git", !fs.existsSync(marker) && findOnPath("git", realBuilt.value) !== path.join(plantDir, "git"), `git is ${findOnPath("git", realBuilt.value)}`);
 check("p-control", "(p) control: on the server's PATH Claude runs that git at session start (unsandboxed)", controlRan, controlRan ? "the planted git ran" : "it did not run");
-const realRules = managedRules(controlPaths(realLayout), { pathWriteDenied: botsPathWriteDenied(realBuilt) });
+const realRules = managedRules(controlPaths(realLayout, { home: realHome() }), { pathWriteDenied: botsPathWriteDenied(realBuilt) });
 const unsafe = realBuilt.entries
   .filter((entry) => entry.kind !== "system")
   .flatMap((entry) => {

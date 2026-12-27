@@ -188,7 +188,7 @@ that same binary is installed (bot-kit readiness: the **Codex Bots setup** check
 
 **The Codex Bots instance** (docs/hld/codex-bots.md, FOUNDATION.md §11i): T3 instance `codex-bots`
 (driver `codex`, `homePath` = `<state>/codex-bots`, so `CODEX_HOME` is never `~/.codex`; no
-`shadowHomePath`, no `binaryPath`, launch args `CODEX_LAUNCH_ARGS`: `--strict-config`, prompt logging
+`shadowHomePath`, no `binaryPath`, launch args `CODEX_LAUNCH_ARGS`: our permission profile by name (without it in `config.toml` no session starts), `--strict-config`, prompt logging
 off, every OTel exporter `"none"` and `approvals_reviewer="user"`, pinned above config.toml; the managed env
 `PATH`, the `$OPEN_BOTS_PROVIDER_ENV` variables, and `TMPDIR=<state>/codex-bots-tmp`, so
 Codex's own and an approved command's temp files never go to `/tmp`; the profile also denies the

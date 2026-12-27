@@ -176,7 +176,8 @@ fetch() {
 }
 
 # fetch_text URL ACCEPT: a small answer (a release list) on stdout, kept in memory, never in a
-# file; returns 0, 44 on a 404, else 1. wget can't tell a 404 from other errors: 1 for all.
+# file; returns 0, 44 on a 404, 43 when refused for asking too often (403, 429), else 1. wget can't
+# tell them apart: 1 for all.
 fetch_text() {
   if command -v curl >/dev/null 2>&1; then
     nl='
@@ -194,6 +195,7 @@ fetch_text() {
     case "$status" in
       2??) printf '%s\n' "${out%"$nl"*}"; return 0 ;;
       404) return 44 ;;
+      403 | 429) return 43 ;;
       *) printf 'openbots install: %s answered HTTP %s\n' "$1" "$status" >&2; return 1 ;;
     esac
   else
@@ -257,6 +259,17 @@ first_release() {
 # A strict release version (it names a folder).
 valid_version() {
   printf '%s' "$1" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+}
+
+# The newest version named by the repository's releases feed on stdin (Atom, newest first, no API
+# quota): the first entry whose link is this repository's own release page and whose tag is a
+# release version. Only a name: the feed also lists a tag whose release isn't published yet (its
+# download then answers 404, and that is said), and what is downloaded is checked as always.
+feed_release() {
+  sed -n 's/^[[:space:]]*<link rel="alternate" type="text\/html" href="\([^"]*\)"\/>[[:space:]]*$/\1/p' | while IFS= read -r href; do
+    case "$href" in "$web/releases/tag/v"*) tag="${href#"$web/releases/tag/v"}" ;; *) continue ;; esac
+    if valid_version "$tag"; then printf '%s' "$tag"; break; fi
+  done
 }
 
 # Runs "$@" with the terminal as its input when one exists and --yes wasn't passed (under
@@ -420,6 +433,7 @@ main() {
     case "$fetch_status" in
       0) version="$(printf '%s\n' "$answer" | latest_tag)" ;;
       44) ;;
+      43) fail "$web refused to answer (it limits how often one address may ask): wait a while, or pass --version X" ;;
       *) fail "couldn't reach $web: check your connection, then run this again" ;;
     esac
     if [ -n "$version" ]; then
@@ -427,8 +441,16 @@ main() {
     else
       fetch_status=0
       answer="$(fetch_text "$api/releases?per_page=30" application/json)" || fetch_status=$?
-      [ "$fetch_status" -eq 0 ] || fail "GitHub's release list didn't answer (it limits how often one address may ask): wait a while, or pass --version X (the versions are on $web/releases)"
-      version="$(printf '%s\n' "$answer" | first_release)"
+      if [ "$fetch_status" -eq 0 ]; then
+        version="$(printf '%s\n' "$answer" | first_release)"
+      else
+        # The API answers one address 60 times an hour, and an office shares one: the feed names the
+        # newest version without it. (wget can't say why it got no answer: then the feed is asked too.)
+        if [ "$fetch_status" -ne 43 ] && command -v curl >/dev/null 2>&1; then fail "couldn't reach GitHub's release list: check your connection, then run this again"; fi
+        answer="$(fetch_text "$web/releases.atom" application/atom+xml)" || answer=
+        version="$(printf '%s\n' "$answer" | feed_release)"
+        [ -n "$version" ] || fail "GitHub's release list didn't answer (it limits how often one address may ask): wait a while, or pass --version X (the versions are on $web/releases)"
+      fi
       [ -n "$version" ] || fail "there is no OpenBots release yet: see $web/releases"
       why="the newest prerelease: there is no stable release yet"
     fi

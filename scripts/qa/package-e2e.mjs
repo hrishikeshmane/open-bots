@@ -60,7 +60,7 @@ import { newerVersion as newerVersionOf } from "../../apps/openbots/src/install.
 import { SERVER_ENV } from "../../apps/openbots/src/runtime.mjs";
 import { repoRoot } from "../lib/common.mjs";
 import { removeState } from "./removeState.mjs";
-import { ownFolder, ownProcess, signalEach, treeOf } from "../lib/ownProcesses.mjs";
+import { ownFolder, ownProcess, signalEach, stillRuns, treeOf } from "../lib/ownProcesses.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -193,7 +193,9 @@ if (only.has("suite")) {
   // runs install.sh; install.test.mjs checks the guide setup links to is in docs/guide).
   for (const dir of ["packages", "vendor", "scripts", "docs", "install.sh", path.join("apps", "bot-web"), path.join("apps", "desktop")]) fs.symlinkSync(path.join(repoRoot, dir), path.join(layout, dir));
   fs.cpSync(path.join(repoRoot, "apps", "openbots", "test"), path.join(pkg, "test"), { recursive: true });
-  fs.symlinkSync(path.join(repoRoot, "apps", "openbots", "node_modules"), path.join(pkg, "node_modules"));
+  // Only where the checkout has one (the launcher has no dependencies): a link to nothing can't be made a folder by a test.
+  const modules = path.join(repoRoot, "apps", "openbots", "node_modules");
+  if (fs.existsSync(modules)) fs.symlinkSync(modules, path.join(pkg, "node_modules"));
   const tests = fs.readdirSync(path.join(pkg, "test")).filter((name) => name.endsWith(".test.mjs")).map((name) => path.join("test", name));
   const suite = spawnSync(process.execPath, ["--import", "./test/standInPath.mjs", "--test", "--test-timeout=180000", ...tests], { cwd: pkg, encoding: "utf8", env: { ...process.env, OPEN_BOTS_GENTLE: "1" } });
   const summary = (suite.stdout.match(/^ℹ (tests|pass|fail) \d+$/gm) ?? []).join(", ");
@@ -544,6 +546,18 @@ if (only.has("update") && openbots) {
     check("the running supervisor is the new version's", argv.includes(`${path.sep}versions${path.sep}${to}${path.sep}`));
     const same = openbotsFrom(launcherNow())(["update", next, "--sha256", sha256(next), "--yes"]);
     check("updating to the current version changes nothing", same.status === 0 && /already the current version/.test(same.stdout));
+    // A crash leaves the server running: an update (here back to the version before) and its start stop it.
+    if (process.platform === "linux") {
+      const recorded = () => JSON.parse(fs.readFileSync(path.join(home, "run", "state.json"), "utf8"));
+      const [server, supervisor] = [ownProcess(scratch, recorded().t3Pid), ownProcess(scratch, supervisorPid())];
+      const killed = signalEach([supervisor].filter((seen) => seen !== null), "SIGKILL").length === 1;
+      await sleep(1_000);
+      check("a killed supervisor leaves its server running", killed && server !== null && stillRuns(server));
+      const back = openbotsFrom(launcherNow())(["update", tarball, "--sha256", sha256(tarball), "--yes"], { timeout: 600_000 });
+      const started = openbotsFrom(launcherNow())(["start", "--quiet"]);
+      check("an update over it (back to the version before) switches", back.status === 0, `${back.stdout}${back.stderr}`.trim().split("\n").slice(-3).join(" | "));
+      check("… and the start after stops that server and comes up", started.status === 0 && server !== null && !stillRuns(server) && recorded().t3Pid !== server.pid, `${started.stdout}${started.stderr}`.trim().split("\n").slice(-3).join(" | "));
+    }
   }
 }
 
@@ -680,6 +694,15 @@ if (only.has("installer") && openbots && serverArchive !== null) {
       const asked = requests().slice(before);
       check("install.sh --dry-run prints the plan and writes nothing", dry.status === 0 && dry.stdout.includes(`OpenBots ${from} for `) && dry.stdout.includes(`${base}/releases/download/v${from}/openbots-${from}.tgz`) && /nothing is written/.test(dry.stdout) && filesUnder(ihome).length === 0, dry.stdout.trim().split("\n")[0]);
       check("… having asked only for the newest release (none stable: the list, the draft skipped)", asked.join(" | ") === "GET /releases/latest | GET /api/releases?per_page=30" && dry.stdout.includes("the newest prerelease"), asked.join(" | "));
+      // … and from the releases feed when the API refuses this address (GitHub's does after 60 questions in an hour).
+      const feed = (versions) => fs.writeFileSync(path.join(site, "releases.atom"), `<feed>\n${versions.map((version) => `    <link rel="alternate" type="text/html" href="${base}/releases/tag/v${version}"/>\n`).join("")}</feed>\n`);
+      const refusing = path.join(site, "refused.json");
+      feed([from]);
+      fs.writeFileSync(refusing, '{"/api/":403}');
+      const beforeRefused = requests().length;
+      const byFeed = logRun("dry-run-api-refused", installer(["--dry-run"]));
+      fs.rmSync(refusing);
+      check("… or for the releases feed when the list refuses this address", byFeed.status === 0 && byFeed.stdout === dry.stdout && requests().slice(beforeRefused).at(-1) === "GET /releases.atom" && filesUnder(ihome).length === 0, `${byFeed.stdout.trim().split("\n")[0]} ${byFeed.stderr.trim()}`);
       // 3. A tarball that doesn't match SHA256SUMS: refused before anything is unpacked or run.
       const tampered = Buffer.from(good);
       tampered[Math.floor(tampered.length / 2)] ^= 0xff;
@@ -749,7 +772,11 @@ if (only.has("installer") && openbots && serverArchive !== null) {
         const badSum = logRun("update-bad-sum", icli(["update", "--yes"]));
         check("openbots update refuses a tarball that fails the release's SHA256SUMS (HASH_MISMATCH), and nothing changes", badSum.status !== 0 && /HASH_MISMATCH/.test(badSum.stderr) && /not the one the release's SHA256SUMS lists; nothing was installed/.test(badSum.stderr) && currentOf(istate) === from && !fs.existsSync(path.join(istate, "app", "versions", to)), badSum.stderr.trim().split("\n")[0]);
         publish(to, nextBytes);
+        // The way up is found through the feed, the list refusing this address: the release is checked the same.
+        feed([to, from]);
+        fs.writeFileSync(refusing, '{"/api/":403}');
         const upd = logRun("update-up", icli(["update", "--yes"]));
+        fs.rmSync(refusing);
         const lines = linesOf(upd.stdout);
         check(`openbots update moves ${from} -> ${to} and says both`, upd.status === 0 && lines.includes(`updating OpenBots ${from} -> ${to}`) && lines.at(-1) === `OpenBots ${from} -> ${to}: ${to} is up (${from} is kept for a rollback)` && currentOf(istate) === to && supervisorOf(istate).includes(`${path.sep}versions${path.sep}${to}${path.sep}`), upd.status === 0 ? lines.at(-1) : `${upd.stdout}${upd.stderr}`.slice(-600));
         const back = logRun("update-back", icli(["update", from, "--yes"]));
@@ -804,7 +831,10 @@ if (only.has("installer") && openbots && serverArchive !== null) {
 
 // Whatever is still running from this scratch home goes (by the pid it recorded).
 const leftover = supervisorPid();
-if (leftover !== null && alive(leftover) && openbots) openbots(["stop"]);
+if (leftover !== null && alive(leftover) && openbots) {
+  const stopped = openbots(["stop"]);
+  if (stopped.status !== 0) check("what still runs is stopped at the end", false, stopped.stderr.trim().split("\n")[0]);
+}
 say(`${results.filter((result) => result.ok).length}/${results.length} checks passed`);
 if (failed || values.keep) say(`scratch kept: ${scratch}`);
 else {

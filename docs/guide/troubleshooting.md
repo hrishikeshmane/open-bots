@@ -32,6 +32,7 @@ private-word scan, so only people building OpenBots from source meet them. The w
 | `SERVER_NOT_RUNNING` | OpenBots isn't running here (it was stopped, or this install never started), so the command had nothing to talk to. | Start OpenBots: `openbots start` (`openbots status` says what is up). |
 | `NOTHING_TO_RESTART` | You ran `openbots restart` on an install that has never started. | Start it first: `openbots start`. |
 | `SERVER_UNHEALTHY` | OpenBots' server didn't start, or it is up but doesn't answer as it should; a start that fails this way stops everything it began. | Read `openbots logs`, then `openbots restart`. |
+| `SERVER_NOT_STOPPED` | A process of OpenBots still runs and could not be ended (the system is holding it, on a disk that doesn't answer for example), so the command did not go on: `start` and `restart` started no second one, `update` kept the version you had, `uninstall` and `reset` deleted nothing, `stop` ended the rest. The message names it. | Stop the process the message names (`kill -9 <pid>`; if it stays, restart the computer), then run the command again. |
 | `SERVER_COMMAND_FAILED` | A command OpenBots gave its own server (for example while pairing a browser) failed. | Run the command again with `--verbose`, and read `openbots logs`. |
 | `DISK_FULL` | The disk that holds OpenBots' state folder is full, so the server couldn't save anything. | Free up some space on the disk the message names, then run the command again (`openbots status` says how much is left). |
 | `SETTINGS_SET_ASIDE` | The server's settings file was cut off (a full disk, or the computer stopped, while it was written) or isn't JSON, so OpenBots moved it aside and started on its defaults. | OpenBots kept the cut file beside it (`<name>.cut-<time>`, named in the message; `openbots status` and Settings › Advanced › Diagnostics name it until it's gone) and started on its defaults: set your Bots up again in the app, copy back anything else you need from that file, then delete it. |
@@ -112,9 +113,9 @@ server's port, status says so (and names it when it can): stop that program, or 
 tries.
 
 **The installer says "there is no OpenBots release yet".**
-OpenBots has no published release so far, so there is nothing to download yet, and the installer
-changed nothing. Until the first release, run OpenBots from a clone
-([From a checkout](install.md#from-a-checkout)).
+GitHub's list of releases came back empty, and the installer changed nothing. Look at
+[the releases page](https://github.com/hrishikeshmane/open-bots/releases): when a release is there,
+name it, for example `curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh -s -- --version 0.6.0-alpha.13`.
 
 **Setup says "Setup stopped. Run the same command again to carry on."** (or the installer says "Install stopped. …")
 Setup or the one-line installer was stopped (Ctrl-C) before it finished. Run the same command again: it carries on, and a
@@ -168,6 +169,10 @@ when the disk filled can show Working until there is room: press Stop, and it st
 room again; the next message goes through. The Bots' settings are only ever replaced whole,
 so a full disk leaves the last good ones in place.
 
+**A page doesn't connect on a very busy computer.**
+If OpenBots takes more than 5 seconds to answer every time, the page can't connect until it is faster.
+Close what keeps the computer busy, then reload the page; `openbots status` says whether OpenBots runs. If it keeps happening, tell us, with `openbots logs`.
+
 **Setup says Bots' commands "can't run safely from a folder this deep".**
 OpenBots' state folder's path is too long for the sandbox's sockets (`openbots setup --verbose` says
 by how much, for the `bot-tmp` folder inside it; a link in it counts as the real path). Pick a state
@@ -183,10 +188,10 @@ until a check has passed.
 **Setup says Bots' commands "can't run safely here yet", the app's first screen (or Settings › Computer › Sandbox and tools › Sandbox) flags the sandbox, or a Bot's reply fails with "The sandbox isn't ready" (`TOOLS_MISSING` under Details).** Your Bots run no
 commands until it is fixed; with `bwrap` or `socat` missing altogether they don't start either.
 On Linux, `bwrap` or `socat` is missing or doesn't work, and OpenBots' own copies couldn't stand in
-(they are Linux x64 only). Setup's line names the command for your distro when it knows your package
-manager (`openbots setup --verbose` adds the reason). Install them
-(`sudo apt install bubblewrap socat` or `sudo dnf install bubblewrap socat`), or without root follow
-[the sandbox without root](sandbox-without-root.md). `openbots tools status` shows what's wrong.
+(they are Linux x64 only). On Linux x64, run `openbots tools install` (`openbots setup --verbose` adds
+the reason). Elsewhere, install your distro's `bubblewrap` and `socat` if its `bubblewrap` is 0.12.0 or
+newer: OpenBots refuses an older one, so on Debian 12 and Ubuntu 20.04 to 26.04 that package doesn't
+help. Otherwise build them ([the sandbox without root](sandbox-without-root.md)). `openbots tools status` shows what's wrong.
 Then `openbots restart`; Set up notices on its own. On a Mac there is nothing to install: start
 OpenBots from a plain Terminal or its service, not from inside another sandbox
 ([On a Mac](install.md#on-a-mac)). On Ubuntu 23.10 or later, setup's line names one `sudo sh …` step
@@ -301,6 +306,9 @@ The page loads, but the port it checks the server through doesn't answer. OpenBo
 before the last update can be in its way: close or reload them, and the page goes on by itself. Through your own SSH
 tunnel, forward all three ports with the same numbers (`openbots connect` does): the page names the
 one that is missing. On the computer itself, run `openbots stop`, then `openbots start`.
+OpenBots has 5 seconds to answer there. If your computer is slow for a while, the page connects by itself
+once it is quicker. If OpenBots takes longer every time, the page can't connect: close what keeps the
+computer busy, or restart OpenBots.
 
 **The app says "OpenBots doesn't recognize this browser".**
 Either OpenBots no longer knows this browser (one you haven't used for 60 days is forgotten), or
@@ -336,8 +344,9 @@ installed it), then **Re-check** on the **Codex** row in **Settings › Models a
 `openbots setup`). Claude Bots are not affected.
 
 **Codex cards only offer Allow once.**
-Run `npm run verify:codex-bots-offline` in the checkout (no model call). Run it again after every
-Codex update.
+That is the default, and everything works with it. To get **Allow this session** too, run
+`npm run verify:codex-bots-offline` in a clone of the repository, as [Codex Bots](codex-bots.md#set-it-up)
+says (no model call), and again after every Codex update.
 
 **Bots can't use their tools, and the app says "Too many Bots to keep apart".**
 OpenBots keeps every Bot apart from the others by name, and that list has a size limit. Past it,
@@ -394,6 +403,19 @@ new terminal. Setup and the installer print that line for your shell.
 `openbots status` and `openbots logs` are the place to start. If the installed app misbehaves,
 `openbots start --no-service-worker` serves it without its offline copy.
 
+## A Bot's safety settings were written again
+
+Each Bot's folder has a `.claude/settings.json` that keeps the Bot out of your other Bots' files.
+OpenBots looks after it: if it is deleted, damaged or changed so that it no longer protects, OpenBots
+writes it again, usually within seconds. Your own entries in it stay.
+
+- **"…'s safety settings were not valid JSON, so OpenBots wrote them again."** The old file is kept beside
+  it, for example as `settings.json.broken`. Copy anything you still want back into `settings.json`, then
+  delete the old one. The message goes away after a day.
+- **"Something keeps changing the folder…"** A program on this computer, such as a backup or sync tool,
+  moves or changes a Bot's `.claude` folder again and again. Have it leave that folder out. Until then a
+  chat that is already open may miss the protection; close OpenBots and start it again to be sure.
+
 ## Ubuntu: AppArmor blocks the sandbox
 
 **Setup says Bots' commands "can't run safely here yet: this computer's AppArmor blocks their
@@ -403,7 +425,12 @@ is 1). That stops OpenBots' own bubblewrap and Ubuntu's alike, so installing Ubu
 doesn't help (and the one in Ubuntu 24.04 lacks the fix for
 [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx)).
 
-Run the one command setup prints, once. It looks like this (the path is your install's):
+**What works on such an Ubuntu today.** Your Bots chat, edit files in their folder and read from your
+apps. They run no commands, and a Bot's own browser doesn't start. The step below changes one thing: with
+it, a connected app may also send, change and delete. Commands still fail after it
+([Every command a Bot runs fails](#every-command-a-bot-runs-fails)), so skip it if you don't need that.
+
+To do it, run the one command setup prints, once. It looks like this (the path is your install's):
 
 ```sh
 sudo sh ~/.openbots/app/current/src/control/apparmor/apparmor-setup.sh
@@ -465,6 +492,33 @@ tools yet, so those two are the ways there.
 On Ubuntu with its user-namespace restriction on (the default), setup prints the step in
 [Ubuntu: AppArmor blocks the sandbox](#ubuntu-apparmor-blocks-the-sandbox) instead, which puts the
 same copies in the same folder (but see the next section: on that road every command still fails today).
+
+## A Bot says its safety settings are missing or changed
+
+What a Bot may do on your computer is written in `~/.openbots/claude-bots/settings.json`. If that file is
+gone, or a rule OpenBots wrote is missing from it, your Claude Bots start nothing: not from a chat, a
+routine, a group chat or a channel. The message stays in the chat, with **Try again**.
+
+- **The file or its folder was deleted.** OpenBots writes it again by itself, usually within a minute.
+  Then press **Try again**. The same goes for a file or folder you moved away and put back: a chat that
+  was open meanwhile takes the rules up again by itself.
+- **A rule that makes a Bot ask first was taken out, or an app allowed by hand.** OpenBots puts its own
+  rules back by itself, usually within a minute, and keeps what else you added. Then press **Try again**.
+- **Another of OpenBots' rules was changed.** OpenBots leaves the file as it is. Choose **Set up** in Settings › Models and
+  usage › Claude: it puts OpenBots' rules back and keeps what you added.
+
+A routine that came due meanwhile says it failed, and runs at its next time.
+
+After a change of your own to that file, the next step a Bot takes can wait about six seconds: OpenBots
+lets every open chat read it first. If the chat says the settings **keep changing**, another program writes
+the file again every few seconds; find that one and stop it.
+
+If the chat says the Node.js that OpenBots runs on was removed, an update of Node.js took it away. OpenBots looks
+for another one by itself. If the Bots still don't start after a minute, run `openbots restart`; if that
+fails, [install OpenBots again](install.md): your Bots and chats stay.
+
+If the chat says OpenBots can't write in its own folder, the disk is probably full. Make room, then press
+**Try again**.
 
 ## Codex Bots are stopped
 

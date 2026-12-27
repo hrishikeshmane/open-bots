@@ -2,6 +2,7 @@ import type { BotsProviderStatus } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { CheckStatus, ReadinessCheck } from "./reportTypes.ts";
+import { CODEX_CANT_START } from "./codex.ts";
 import { builtinProviderChecks, claudeLoginLabel, codexLoginLabel, isProviderCheck, providerRows, providersLine } from "./providers.ts";
 
 const check = (id: string, status: CheckStatus, over: Partial<ReadinessCheck> = {}): ReadinessCheck => ({
@@ -53,6 +54,8 @@ describe("providerRows", () => {
     expect(codex).toMatchObject({ dot: "disabled", headline: "Not set up", action: "ensure-codex-bots", needsYou: false });
     expect(rows([check("codex-bots-instance", "ok"), check("codex-bots-login", "unknown", { action: "refresh-codex-bots" }), check("codex-sandbox", "ok")]).codex).toMatchObject({ headline: "Set up", action: "refresh-codex-bots" });
     expect(rows([check("codex-bots-instance", "ok"), check("codex-bots-login", "ok"), check("codex-sandbox", "error", { summary: "no userns" })]).codex).toMatchObject({ dot: "error", headline: "Needs attention", detail: "no userns" });
+    // A wrapper that can't start: the title alone, which a phone's closed row has room for.
+    expect(rows([check("codex-bots-instance", "ok"), check("codex-bots-login", "ok"), check("codex-sandbox", "error", { title: CODEX_CANT_START, summary: "One more setting." })]).codex.detail).toBe("Codex can't start");
   });
   it("says a sign-in Claude refused, though the server still reads it as signed in; the row's own Sign in again is the way", () => {
     const refused = rows([check("bots-instance", "ok"), check("bots-login", "error", { action: "sign-in-again" })], status({ authType: "max", authLabel: "Claude Pro" })).claude;

@@ -92,12 +92,12 @@ describe("roster records", () => {
     const message = "The model `gpt-6.1-sol` does not exist or you do not have access to it.";
     const homeThread = { id: "t1", updatedAt: "2026-10-29T04:06:06.000Z", status: "interrupted", latestRunId: RUN, lastError: null, latestRunCompletedAt: "2026-10-29T04:06:06.000Z", hasPendingApprovals: false, hasPendingUserInput: false } as unknown as ThreadSummary;
     const record = { slug: "honest-codex", project: null, homeThread, spec: null, state: null };
-    const preview = { messageId: "m2", role: "user", text: "Say hello again.", at: null, fromUser: true, streaming: false, codexRunFailure: { runId: RUN, message } };
+    const preview = { messageId: "m2", role: "user", text: "Say hello again.", at: null, fromUser: true, streaming: false, runFailure: { runId: RUN, message } };
     const row = toRosterRow(toRosterInput(record, preview));
     expect([row.status, row.statusLine]).toEqual(["error", "Model not available"]);
     // A person's Stop (no failure), or a failure of an older run, keeps the shell's word.
-    expect(toRosterRow(toRosterInput(record, { ...preview, codexRunFailure: null })).statusLine).toBe("You: Say hello again.");
-    expect(toRosterRow(toRosterInput(record, { ...preview, codexRunFailure: { runId: "run:older", message } })).statusLine).toBe("You: Say hello again.");
+    expect(toRosterRow(toRosterInput(record, { ...preview, runFailure: null })).statusLine).toBe("You: Say hello again.");
+    expect(toRosterRow(toRosterInput(record, { ...preview, runFailure: { runId: "run:older", message } })).statusLine).toBe("You: Say hello again.");
   });
 
   it("previews OpenBot's first run as its last line, never \"No messages yet\" (its rows are ours, not T3's)", () => {

@@ -7,7 +7,8 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { FAKE_EXECUTOR_LOCK, holdFakeExecutor } from "../src/control/executor.mjs";
-import { tryAcquireLock } from "../src/lock.mjs";
+import { lockHolder, tryAcquireLock } from "../src/lock.mjs";
+import { startOf } from "../src/ownProcess.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 const CHILD = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "lock-child.mjs");
@@ -66,6 +67,38 @@ describe("lock", () => {
     const release = tryAcquireLock(file);
     assert.ok(release, "a dead holder must not block");
     release();
+  });
+
+  it("tells a lock left behind from a held one by when its holder began, though the number is in use again", async () => {
+    const file = path.join(tmpDir(), "start.lock");
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    try {
+      tryAcquireLock(file)();
+      const release = tryAcquireLock(file);
+      const [, token, at, boot, own] = fs.readFileSync(file, "utf8").trim().split(" ");
+      assert.equal(own, startOf(process.pid), "a lock says when its holder began");
+      release();
+      const [time, ...rest] = startOf(child.pid).split("@");
+      const another = [time.includes("T") ? "2001-01-01T00:00:00.000Z" : "1", ...rest].join("@");
+      const left = (pid, start) => {
+        fs.writeFileSync(file, `${[pid, token, at, boot, start].filter(Boolean).join(" ")}\n`);
+        age(file, 60_000);
+      };
+      for (const pid of [child.pid, process.pid]) {
+        left(pid, startOf(pid));
+        assert.equal(tryAcquireLock(file), null, "its holder is alive and is the holder");
+        assert.equal(lockHolder(file)?.pid, pid);
+        left(pid, null);
+        assert.equal(tryAcquireLock(file), null, "an older version's lock says no start: held");
+        left(pid, another);
+        assert.equal(lockHolder(file), null);
+        const taken = tryAcquireLock(file);
+        assert.ok(taken, "the number is another process's now");
+        taken();
+      }
+    } finally {
+      child.kill();
+    }
   });
 
   it("lets exactly one of 6 racing processes win", async () => {

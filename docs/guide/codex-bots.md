@@ -31,8 +31,8 @@ app refuse any other provider.
    the one the launcher runs) and `openbots status` and Settings say so: "Codex: using 0.166.0
    (the configured 0.165.0 is gone)". The new version offers Allow once only until the offline
    checks below pass on it. OpenBots never edits `host.env`: update the path when you can.
-3. In the checkout, run the offline checks once (about a minute, no model call), naming your
-   OpenBots folder so the result is recorded there (the checks write into an install only when you
+3. Optional, and it needs a clone of OpenBots' repository ([From a checkout](install.md#from-a-checkout)):
+   in the clone, run the offline checks once (about a minute, no model call), naming your OpenBots folder so the result is recorded there (the checks write into an install only when you
    name it; **Settings › Models and usage**, the Codex row, shows this command with your folder):
 
    ```sh

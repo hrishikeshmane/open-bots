@@ -117,6 +117,7 @@ function cliFor(layout, manager, { running = true, platform = "linux", values = 
       stopDetached: async () => {
         events.push("stopDetached");
         up = false;
+        return { gone: true, pids: [] };
       },
     },
   });

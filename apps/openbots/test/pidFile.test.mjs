@@ -10,7 +10,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { ourLivePid, readPidFile, writeWhole } from "../src/pidFile.mjs";
+import { ourLivePid, ourProcess, readPidFile, writeWhole } from "../src/pidFile.mjs";
 import { SERVER_ENV } from "../src/runtime.mjs";
 import { scratchDir } from "./scratch.mjs";
 
@@ -33,6 +33,13 @@ function startSupervisor(root) {
   return { child, configPath, pidFile, stateFile: path.join(runDir, "state.json") };
 }
 
+const gone = (pid) => {
+  try {
+    return process.kill(pid, 0) && false;
+  } catch {
+    return true;
+  }
+};
 async function stop(pid) {
   try {
     process.kill(-pid, "SIGTERM");
@@ -40,7 +47,7 @@ async function stop(pid) {
     return;
   }
   const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline && ourLivePid(pid, "supervisor.json") !== null) await sleep(100);
+  while (Date.now() < deadline && !gone(pid)) await sleep(100);
 }
 
 describe("our supervisor while it starts (pidFile.mjs)", () => {
@@ -86,31 +93,28 @@ describe("our supervisor while it starts (pidFile.mjs)", () => {
 });
 
 describe("our process without /proc (macOS)", () => {
-  const noProc = () => scratchDir("openbots-noproc-");
-  const ps = (stdout, status = 0) => {
+  const marker = "/state/run/sidecar.json";
+  const procRoot = scratchDir("openbots-noproc-");
+  const ps = (args, result = {}) => {
     const calls = [];
-    const run = (file, args) => {
-      calls.push([file, ...args]);
-      return { status, stdout };
+    const run = (file, given) => {
+      calls.push([file, ...given]);
+      return { status: 0, stdout: `${process.pid} 1 ${process.pid} S Thu Dec 24 10:00:00 2026 ${args}\n`, ...result };
     };
     return { run, calls };
   };
 
-  it("reads a live pid's argv from ps: another program's pid is not ours, ours is", () => {
-    const procRoot = noProc();
-    const other = ps("/usr/bin/sleep 30\n");
-    assert.equal(ourLivePid(process.pid, "/state/run/sidecar.json", { platform: "darwin", run: other.run, procRoot }), null, "a pid reused by another program after a restart");
-    assert.deepEqual(other.calls[0], ["/bin/ps", "-ww", "-o", "args=", "-p", String(process.pid)]);
-    const ours = ps("/opt/node/bin/node /app/src/sidecar.mjs /state/run/sidecar.json\n");
-    assert.equal(ourLivePid(process.pid, "/state/run/sidecar.json", { platform: "darwin", run: ours.run, procRoot }), process.pid);
+  it("reads a live pid's command line from ps: another program's pid is not ours, ours is", () => {
+    for (const args of ["/usr/bin/sleep 30", `/usr/bin/tail -f ${marker}`, `/usr/bin/vim /app/src/sidecar.mjs ${marker} notes`, `/opt/node /app/src/other.mjs ${marker}`]) assert.equal(ourLivePid(process.pid, marker, { ...ps(args), procRoot }), null, args);
+    const ours = ps(`/opt/node/bin/node /app/src/sidecar.mjs ${marker}`);
+    assert.equal(ourLivePid(process.pid, marker, { ...ours, procRoot }), process.pid);
+    assert.equal(ours.calls[0][0], "/bin/ps");
+    assert.deepEqual(ours.calls[0].slice(-2 - 12, -12), ["-p", String(process.pid)]);
   });
 
-  it("trusts a live pid only when ps can't run at all, and never asks ps on Linux", () => {
-    const procRoot = noProc();
-    const broken = (file, args) => ({ error: new Error("ENOENT"), status: null, stdout: "" });
-    assert.equal(ourLivePid(process.pid, "/m", { platform: "darwin", run: broken, procRoot }), process.pid);
-    const linux = ps("anything");
-    assert.equal(ourLivePid(process.pid, "/m", { platform: "linux", run: linux.run, procRoot }), process.pid);
-    assert.equal(linux.calls.length, 0);
+  it("reports a live pid where ps can't run at all, and never hands it out to be signalled", () => {
+    const broken = { run: () => ({ error: new Error("ENOENT"), status: null, stdout: "" }), procRoot };
+    assert.equal(ourLivePid(process.pid, marker, broken), process.pid);
+    assert.equal(ourProcess(process.pid, marker, broken), null);
   });
 });

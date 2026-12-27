@@ -7,11 +7,6 @@ older hosts, other ports, other state dirs, paired browsers, and a full removal.
 
 ## Two ways to install
 
-**Not released yet.** OpenBots has no published release so far. The desktop app downloads, the
-one-line installer and `openbots update` start working with the first release. Until then the
-installer stops with "there is no OpenBots release yet" and changes nothing. To use OpenBots
-today, run it from a clone: [From a checkout](#from-a-checkout).
-
 | | Desktop app | In a terminal |
 | --- | --- | --- |
 | **For** | Your own Mac or Linux desktop | A server, a computer without a desktop, or if you prefer a command |
@@ -128,8 +123,10 @@ version's copy once nothing runs from it.
 
 Bots' commands run inside a sandbox that needs `bwrap` and `socat` on Linux
 ([What you need](#what-you-need)). The app says so on its first screen when they're missing and
-gives the one command that installs OpenBots' own copies, with no `sudo`. On Ubuntu 23.10 and
-later that command is one `sudo` step instead, because AppArmor blocks the sandbox
+gives the one command that installs OpenBots' own copies, with no `sudo`. **On Ubuntu 23.10 and
+later Bots run no commands**, because AppArmor blocks the sandbox. They still chat, edit files and use
+apps. The first screen gives one `sudo` step there: with it, connected apps may send, change and
+delete, but commands still don't run
 ([Ubuntu: AppArmor blocks the sandbox](troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox)).
 
 ## The one-line installer
@@ -218,7 +215,7 @@ that happens: `apt install libatomic1` on Debian and Ubuntu, `dnf install libato
 | **Claude** | A Claude plan that includes Claude Code (for example Pro or Max), an Anthropic API key, or Amazon Bedrock. Already use [Claude Code](https://code.claude.com/)? OpenBots finds it on your `PATH` and in the usual install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun and Volta) and uses its sign-in. Don't have it? The first screen installs it for you and signs you in (**Connect Claude**, [below](#set-up-only-if-something-needs-you)). Installed later by hand, it is picked up within a minute, with no restart. |
 | **Codex** (optional) | For Codex Bots: the Codex CLI, 0.166.0 or newer (an older one is named as too old, never as ready), and a ChatGPT plan that includes Codex. Once `codex` is found the same way, **Bots (Codex)** sets itself up and shows in the provider picker. Codex Bots still sign in once on their own ([Codex Bots](codex-bots.md)). |
 | **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Claude Bots use your Claude Code sign-in and nothing else of `~/.claude`: none of your settings, hooks, `CLAUDE.md`, agents, skills, plugins or MCP servers. Your `~/.codex` is never used. |
-| **The sandbox** (Linux) | Nothing to install on Linux x64: OpenBots brings its own `bwrap` and `socat`, pinned by sha256 in the release and tried on your computer before they are used. Your distro's own are used instead when they work (bubblewrap 0.12 or newer: older ones have [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx)). When Claude Code would run an older one of your distro's ahead of OpenBots' own, setup prints one `sudo` step that puts OpenBots' copy first ([the sandbox tool has a known flaw](troubleshooting.md#the-sandbox-tool-claude-code-runs-has-a-known-flaw)). Another architecture: `sudo apt install bubblewrap socat` or `sudo dnf install bubblewrap socat`, or see [the sandbox without root](sandbox-without-root.md). Ubuntu 23.10 and later: one `sudo` step, which setup prints ([Ubuntu: AppArmor blocks the sandbox](troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox)). |
+| **The sandbox** (Linux) | Nothing to install on Linux x64: OpenBots brings its own `bwrap` and `socat`, pinned by sha256 in the release and tried on your computer before they are used. Your distro's own are used instead when they work (bubblewrap 0.12 or newer: older ones have [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx)). When Claude Code would run an older one of your distro's ahead of OpenBots' own, setup prints one `sudo` step that puts OpenBots' copy first ([the sandbox tool has a known flaw](troubleshooting.md#the-sandbox-tool-claude-code-runs-has-a-known-flaw)). On arm64 there are no copies of OpenBots' own yet: your distro's `bubblewrap` (0.12.0 or newer) and `socat`, or [build them once](sandbox-without-root.md#2-or-build-them-by-hand). **Ubuntu 23.10 and later: Bots run no commands there**, also after the `sudo` step setup prints ([why](troubleshooting.md#every-command-a-bot-runs-fails)). |
 | **Disk** | About 500 MB for an install (two versions kept for a rollback, plus the server's runtime copy). A checkout with its installs is about 1.8 GB. |
 | **A proxy** (optional) | Set `HTTPS_PROXY` (`http://host:port`, with a sign-in `http://user:password@host:port`) and OpenBots' own downloads use it by themselves: the server, Debian's glibc and patchelf on an older Linux, the sandbox tools from a URL, Executor, the browser for Bots, Claude Code and `openbots update`. A host in `NO_PROXY` is reached directly (`example.com` covers the names under it, `*` covers every host). Each download is checked by size and SHA-256 (Claude Code's by its signature) after it arrives, so a proxy that answers with a page of its own fails the check, and the message says a proxy may be in the way. A proxy's password is never printed. OpenBots' calls to itself on this computer (127.0.0.1, `localhost`) never go through a proxy: it adds them to `NO_PROXY` for itself and the programs it starts, also when the proxy or `NO_PROXY` is set in `config/host.env`. What a proxy sees: [What leaves your computer](safety.md#what-leaves-your-computer). |
 | **A short home path** | The sandbox's sockets live in `~/.openbots/bot-tmp`, and that path must be 72 bytes or less: a home folder of up to about 50 characters (`/home/you` is fine). Setup and the app's first screen say so when it's too long; then pick a shorter state folder with `OPEN_BOTS_HOME` ([Another state dir](#another-state-dir)) and run `openbots setup` again. |
@@ -270,7 +267,8 @@ it has started; before that, at a terminal, it is `setup`, so a setup stopped ha
 - **From a release file, by hand.** OpenBots isn't on the npm registry. The installer is the
   short way; the long way is the same steps yourself. Download `openbots-<version>.tgz` and
   `SHA256SUMS` from [the releases page](https://github.com/hrishikeshmane/open-bots/releases),
-  check the file with `sha256sum -c SHA256SUMS --ignore-missing`, then
+  check the file with `grep ' openbots-<version>.tgz$' SHA256SUMS | sha256sum -c -` (on a Mac
+  `… | shasum -a 256 -c -`), then
   `npx --no-update-notifier --yes --package=./openbots-<version>.tgz openbots` from its folder in
   a terminal (the `./` matters: npm 11 runs a bare tarball path as a file; `--no-update-notifier`
   keeps npm's own "new version of npm" notice from coming after OpenBots' last line, for this one
@@ -302,7 +300,7 @@ it has started; before that, at a terminal, it is `setup`, so a setup stopped ha
 | two crontab lines ending in `# openbots state=<id>` | The always-on service on Linux without a user service manager (Amazon Linux 2, for example). |
 | `~/.openbots/config/crontab.backup-<time>` | Your crontab as it was before each change (owner-only, the newest five). |
 | `~/.openbots/.openbots-state` | Marks the dir as OpenBots' own: `uninstall --purge` deletes only a marked state dir. |
-| `~/.openbots/claude-bots/` | The Bots' own Claude config dir: their settings, rules and chat history (their sign-in is your Claude Code's). |
+| `~/.openbots/claude-bots/` | The Bots' own Claude config dir: their settings, rules and chat history (their sign-in is your Claude Code's). Don't delete it to remove your Bots: they stop, and OpenBots writes the settings again. See [Remove OpenBots completely](#remove-openbots-completely). |
 
 ## What `openbots setup` does
 
@@ -338,9 +336,10 @@ What it does, in order:
    must relay). When your computer's own don't pass, OpenBots uses the pinned copies inside the
    package (Linux x64), tried here before they are used: no question, no `sudo`, no download
    (`--tools-from` takes another copy; [the sandbox without root](sandbox-without-root.md)). Setup
-   never runs `sudo`. If the sandbox still can't work, one line says the one command that fixes it:
-   on Ubuntu 23.10 and later, whose AppArmor blocks every sandbox tool it has no profile for, that
-   is a `sudo sh …` step you run once ([Ubuntu: AppArmor blocks the sandbox](troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox)).
+   never runs `sudo`. If the sandbox still can't work, one line says the one command to run.
+   On Ubuntu 23.10 and later, whose AppArmor blocks every sandbox tool it has no profile for, it names
+   a `sudo sh …` step, which brings back your apps' sends, changes and deletes but not your Bots'
+   commands ([Ubuntu: AppArmor blocks the sandbox](troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox)).
    A Bot's own browser waits until a Bot needs one: the Computer tab installs it then, and setup
    fetches it only when a Bot already has its computer on ([A Bot's own browser](computer.md)).
 4. **Claude Code and Codex.** It looks for both and says in one line what it found, and whether
@@ -709,8 +708,7 @@ you want to keep into **Instructions** and save there first.
 
 ## From a checkout
 
-Until the first release, this is the way to run OpenBots, and contributors run it this way too. It
-needs git, Node 26.14.0 (the version the chat server's own workspace builds with; `.nvmrc` names
+For the newest code, and how contributors run it. It needs git, Node 26.14.0 (the version the chat server's own workspace builds with; `.nvmrc` names
 it) and its `corepack`, which Node 26 doesn't bring. With mise: `mise install node@26.14.0`, then
 run the steps below under `mise exec node@26.14.0 --`.
 
@@ -873,7 +871,8 @@ Some installs need more than that. Each of these is read from the shell that run
 
 - `OPEN_BOTS_HOME_POINTERS` (`NAME=path,…`, each path relative to your `HOME` or absolute): more
   pointers like `AWS_CONFIG_FILE` for Bot sessions under the server's own `HOME`. One is set only
-  when its target exists and your shell doesn't set `NAME` already.
+  when its target exists and your shell doesn't set `NAME` already. A `codex` that needs one:
+  [below](#a-codex-that-looks-for-its-files-in-your-home).
 - `OPEN_BOTS_PROVIDER_ENV` (`NAME=value,…`): extra env for both Bots instances (Claude and Codex),
   for example the switches of a company's own `claude` or `codex` launcher.
 - `OPEN_BOTS_SECRET_DIRS` (`:`-separated, relative to your `HOME` or absolute): more folders that
@@ -888,6 +887,29 @@ Some installs need more than that. Each of these is read from the shell that run
   uses the newest version beside it (versions compared as numbers), else the one the wrapper
   runs, and `openbots status` prints `Codex: using 0.166.0 (the configured 0.165.0 is gone)`, or,
   with none found, the setting to fix. OpenBots never rewrites it.
+
+### A codex that looks for its files in your home
+
+If the `codex` on your `PATH` is a wrapper (a script or a small program that starts the real Codex),
+it may look for its own files through `$HOME`. Codex Bots run it with OpenBots' own `HOME`, where
+those files aren't, so it can't start. **Settings › Models and usage**, the **Codex** row, then says
+"Codex can't start". Open it for the wrapper's own words. No Codex Bot runs until it does; Claude
+Bots are not affected.
+
+1. Find the variable your wrapper takes its folder from. Its help or its script says it: a line like
+   `${CORP_TOOL_HOME:-$HOME/.corp-tool}` means `CORP_TOOL_HOME`, and the folder is `.corp-tool`.
+2. Add it to `config/host.env` ([Settings for this machine](#settings-for-this-machine)), the folder
+   relative to your home or absolute:
+
+   ```sh
+   OPEN_BOTS_HOME_POINTERS=CORP_TOOL_HOME=.corp-tool
+   ```
+
+3. `openbots restart`, then **Re-check** on the **Codex** row.
+
+A wrapper with no such variable, that only ever looks in `$HOME`, can't be pointed: put the real
+`codex` ahead of it on the `PATH` that `openbots start` runs with, or turn OpenBots' own `HOME` off
+(above).
 
 ### Settings for this machine
 
@@ -943,13 +965,18 @@ It keeps the rest of `~/.openbots`: the Bot folders (`projects/`), Bot state, th
 Codex config dirs, the Codex Bots' login, connectors, Executor, push settings and logs. Its last
 line says how to start again: `openbots start`, which signs your browser in again. It refuses server data outside the state dir (an `OPEN_BOTS_SERVER_HOME` pointed
 elsewhere is yours to delete by hand).
+If OpenBots can't be stopped, it deletes nothing and names the process that still runs (`SERVER_NOT_STOPPED`).
 
 ## Remove OpenBots completely
 
 1. Optional: disconnect your apps under **Connect apps**. If you used Executor, also revoke
    OpenBots' access at each service you connected. Executor's tokens live in
    `~/.openbots/executor/`, and deleting them doesn't revoke them.
-2. `openbots uninstall` lists what it removes and asks (`--yes` for scripts): it stops
+2. If you ran the `sudo` step for the sandbox, undo it now, while its script is still there: the same
+   command with `--remove` at the end
+   ([Ubuntu: AppArmor blocks the sandbox](troubleshooting.md#ubuntu-apparmor-blocks-the-sandbox)).
+   Uninstall doesn't undo it.
+3. `openbots uninstall` lists what it removes and asks (`--yes` for scripts): it stops
    OpenBots (and a managed Executor), removes the service, the `openbots` command setup wrote,
    every installed version and the Node the installer brought. Your Bots and the files they made
    (`projects/`), chats, the Bots' sign-ins, settings and logs stay in `~/.openbots`,
@@ -958,7 +985,14 @@ elsewhere is yours to delete by hand).
    (`.openbots-state`) and exactly `~/.cache/openbots` (or `$XDG_CACHE_HOME/openbots`). A cache
    moved with `OPEN_BOTS_CACHE_DIR` is yours to delete; it never deletes `/`, your home, the other
    dot-dirs in it (`~/.claude`, `~/.codex`, `~/.cache`, …) or the temp dir. Lingering stays on.
-3. What's left, if you want it gone:
+   If OpenBots can't be stopped, it removes nothing and names the process that still runs
+   (`SERVER_NOT_STOPPED`).
+4. The desktop app, if you installed it. Do step 3 first: the app's install has the `openbots` command
+   too. Then quit the app and remove it: `sudo apt remove openbots` for the `.deb`, else delete the
+   AppImage or `OpenBots.app`. The app keeps its own window settings in `~/.config/OpenBots` (on a Mac
+   `~/Library/Application Support/OpenBots`), and an AppImage also `~/.local/share/openbots` and
+   `~/.local/share/applications/openbots.desktop`.
+5. What's left, if you want it gone:
 
 ```sh
 rm -rf ~/openbots-tools                # the no-root sandbox tools' build dir, if you made one

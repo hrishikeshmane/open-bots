@@ -11,6 +11,8 @@ export const START_KITS = Object.freeze([
   "t3-adapter/delivery",
   "t3-adapter/botsInstance",
   "t3-adapter/codexBots",
+  // Used at once by a caller that can't wait (kit.mjs requireKit): here, no other load is under way beside it.
+  "t3-adapter/providerEnv",
   "bot-kit/bots/refresh",
   "bot-kit/bots/directory",
   "bot-kit/limits",

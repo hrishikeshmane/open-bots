@@ -7,6 +7,7 @@
  *   askServer(url)          resolves when the server at `url` may be sent something; rejects otherwise
  *   whilePairing(key, run)  `run` pairs with a key not saved yet and saves it: its own requests are asked about with it
  *   useServerPort(url)      the last answer about that server's port, for what the screens say
+ *   useSlowAnswer(url)      whether an answer about it takes long: the connection waits for it meanwhile
  *   askAgain(url)           asks again while the connection is down; true when it can work now
  *   needsKey(server, key)   pairing with that server would need a launcher key this browser hasn't got
  *   lacksKey(server)        a server on this computer this browser has no key to ask about
@@ -37,9 +38,9 @@ export class ServerNotProved extends Error {
     this.name = "ServerNotProved";
     this.answer = answer;
   }
-  /** Nobody answered (the adapter's askFirst.ts): the launcher is busy, stopped, or out of reach. */
+  /** Nobody answered (the adapter's askFirst.ts): the launcher is busy, slow, stopped, or out of reach. */
   get unanswered(): boolean {
-    return this.answer === "silent" || this.answer === "busy";
+    return this.answer === "silent" || this.answer === "late" || this.answer === "busy";
   }
 }
 
@@ -68,10 +69,14 @@ const hostOf = (url: string) => new URL(onIpv4(url)).host;
 function answered(url: string, answer: PortAnswer): void {
   const host = hostOf(url);
   if (answer === "still") answer = "yes";
+  // To a person both are a launcher that doesn't answer.
+  if (answer === "late") answer = "silent";
+  // Somebody answered, and it is no yes: that says more than how long it took.
+  if (answer !== "yes" && answer !== "silent" && answer !== "busy") slow.delete(host);
   // Asked too often says nothing new: the last answer stands on the screen.
   if (answer === "busy" || answers.get(host) === answer) return;
   answers.set(host, answer);
-  for (const listener of listeners) listener();
+  changed();
 }
 
 export function onEnded(listener: (environmentId: string) => void): () => void {
@@ -80,7 +85,7 @@ export function onEnded(listener: (environmentId: string) => void): () => void {
 }
 
 /** What counts when several servers were saved at one address: the answer that says most. */
-const RANK: ReadonlyArray<PortAnswer> = ["ended", "taken", "no", "unproved", "busy", "silent", "no-key"];
+const RANK: ReadonlyArray<PortAnswer> = ["ended", "taken", "no", "unproved", "busy", "late", "silent", "no-key"];
 
 /** A yes: which key's launcher said it, and what to ask it about later. */
 interface Yes {
@@ -116,12 +121,14 @@ const keyOf = (environmentId: string): LauncherControl | null => {
 const not = (answer: PortAnswer): Heard => ({ answer, yes: null });
 let reloading = false;
 
-async function ask(url: string, before: Yes | null = null, forPairing = false): Promise<Heard> {
+async function ask(url: string, before: Yes | null = null, forPairing = false, asking: Asking = (question) => question): Promise<Heard> {
   const { port } = new URL(url);
   const serverPort = Number(port || 80);
   const one = async (key: Key): Promise<Heard> => {
     const since = before?.token === key.token ? (before.since ?? undefined) : undefined;
-    const reply = await askServerPort({ launcherUrl: onIpv4(key.url), token: key.token, origin: window.location.origin, serverPort, since });
+    const question = askServerPort({ launcherUrl: onIpv4(key.url), token: key.token, origin: window.location.origin, serverPort, since });
+    // A pairing's own is about its key: no screen shows it.
+    const reply = await asking(forPairing && pairing !== null ? question : timed(url, question));
     return { answer: reply.answer, yes: isYes(reply.answer) ? { token: key.token, since: reply.since } : null };
   };
   if (forPairing && pairing !== null) return one(pairing.key);
@@ -171,14 +178,40 @@ async function ask(url: string, before: Yes | null = null, forPairing = false): 
   return not(mixed ? "unproved" : best);
 }
 
+/** A question out for this long shows: as long as T3 gives the server for its own first answer. */
+const SLOW_MS = 3_000;
+type Asking = <A>(question: Promise<A>) => Promise<A>;
+/** The ports the launcher was slow about: by its last answer, or by the one still to come. */
+const slow = new Set<string>();
+const changed = () => {
+  for (const listener of listeners) listener();
+};
+/** `asked`, noting whether its answer takes long. A quick one ends that. */
+async function timed<A>(url: string, asked: Promise<A>): Promise<A> {
+  const host = hostOf(url);
+  let took = false;
+  const timer = setTimeout(() => {
+    took = true;
+    if (slow.has(host)) return;
+    slow.add(host);
+    changed();
+  }, SLOW_MS);
+  try {
+    return await asked;
+  } finally {
+    clearTimeout(timer);
+    if (!took && slow.delete(host)) changed();
+  }
+}
+
 const isYes = (answer: PortAnswer) => answer === "yes" || answer === "still";
 const ELSEWHERE: Asked = { still: true, answer: null };
 
-export async function askServer(url: string, since?: Asked, forPairing = false): Promise<Asked> {
+export async function askServer(url: string, since?: Asked, forPairing = false, asking?: Asking): Promise<Asked> {
   if (!onThisComputer(url)) return ELSEWHERE;
   // A pairing's answer is about its own key, not this browser's.
   const aside = forPairing && pairing !== null;
-  const { answer, yes } = await ask(url, (since?.answer ?? null) as Yes | null, forPairing);
+  const { answer, yes } = await ask(url, (since?.answer ?? null) as Yes | null, forPairing, asking);
   if (!aside) answered(url, answer);
   if (yes === null) throw new ServerNotProved(answer);
   return { still: answer === "still", answer: yes };
@@ -211,13 +244,21 @@ export function lacksKey(server: { readonly environmentId: string; readonly http
   return server.httpBaseUrl !== null && onThisComputer(server.httpBaseUrl) && readLauncherControl(server.environmentId) === null && pairing === null;
 }
 
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
 export function useServerPort(url: string | null | undefined): PortAnswer | null {
   return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    subscribe,
     () => (url && URL.canParse(url) ? (answers.get(hostOf(url)) ?? null) : null),
     () => null,
+  );
+}
+export function useSlowAnswer(url: string | null | undefined): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => Boolean(url && URL.canParse(url) && slow.has(hostOf(url))),
+    () => false,
   );
 }

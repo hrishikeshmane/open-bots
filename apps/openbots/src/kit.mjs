@@ -4,6 +4,7 @@
 // everything it imports. One list, so the package bundles exactly what the launcher loads
 // (test/kit.test.mjs checks no loader names a source path of its own).
 import * as fs from "node:fs";
+import { createRequire } from "node:module";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -60,6 +61,8 @@ export const KIT_ENTRIES = Object.freeze({
   "t3-adapter/botsInstance": "packages/t3-adapter/src/botsInstance.ts",
   // The codex-bots instance's hardened entry (control/providerPickup.mjs registers it once Codex is found).
   "t3-adapter/codexBots": "packages/t3-adapter/src/codexBots.ts",
+  // What T3 starts a provider's CLI with (control/codexBotsConfig.mjs codexEnvironment runs the same `codex`).
+  "t3-adapter/providerEnv": "packages/t3-adapter/src/providerEnv.ts",
   // T3's QR encoder through the adapter (remote/qr.mjs: `openbots url`'s terminal QR code).
   "t3-adapter/shared/qrCode": "packages/t3-adapter/src/shared/qrCode.ts",
   // Run as its own process (Executor's connectors adapter), never imported by the launcher.
@@ -102,6 +105,15 @@ export function kitAssetFile(name, { packaged = PACKAGED, kitDir = KIT_DIR, repo
 
 /** `import()` of kit `name`, cached by the module system. */
 export const importKit = (name) => import(pathToFileURL(kitFile(name)).href);
+
+const require = createRequire(import.meta.url);
+/**
+ * Kit `name` at once, for a caller that can't wait: the same module `importKit` gives. Only for a
+ * small one without a top-level await. Call it where the kit is used, never as a file loads: a
+ * checkout's adapter kits need its installed packages, and `openbots stop`, `status` and `--help`
+ * work without them.
+ */
+export const requireKit = (name) => require(kitFile(name));
 
 /** The web app the launcher serves by default: the package's `web/`, or the checkout's built bot-web. */
 export const DEFAULT_WEB_ROOT = PACKAGED ? path.join(APP_DIR, "web") : path.join(REPO_ROOT, "apps", "bot-web", "dist");

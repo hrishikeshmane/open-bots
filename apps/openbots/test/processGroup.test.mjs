@@ -4,6 +4,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
+import { settleAndNote, stillLeft } from "../src/leftBehind.mjs";
+import { hasEnded, lookAt } from "../src/ownProcess.mjs";
 import { groupAlive, groupMembers, leftWords, settleGroup } from "../src/processGroup.mjs";
 import { scratchDir } from "./scratch.mjs";
 
@@ -125,6 +127,19 @@ describe("settleGroup: what is left of a group once its leader exited", () => {
     }
   });
 
+  it("never signals a group whose members our leader did not start: its number was used again", async () => {
+    const { pgid, member } = await leftover("setInterval(() => {}, 1000)");
+    const { sent, kill } = recording();
+    try {
+      assert.deepEqual(await settleGroup(pgid, { settleMs: 100, kill, mine: () => false }), []);
+      assert.deepEqual(await settleGroup(pgid, { settleMs: 100, kill, mine: () => null }), [member], "can't be told: named, not signalled");
+      assert.deepEqual(sent, []);
+      assert.equal(gone(member), false);
+    } finally {
+      await stop(member);
+    }
+  });
+
   it("never signals when the id is reused between two looks, even after its wait ran out", async () => {
     // Our group's last member exits and a stranger takes the id as the wait runs out: the look just
     // before the signal sees a live process with that pid.
@@ -136,7 +151,7 @@ describe("settleGroup: what is left of a group once its leader exited", () => {
       looks += 1;
       if (looks <= 3) throw esrch(); // our leader is gone
     };
-    assert.deepEqual(await settleGroup(5150, { settleMs: 20, termMs: 20, killMs: 20, step: 10, kill, members: () => [5151] }), []);
+    assert.deepEqual(await settleGroup(5150, { settleMs: 20, termMs: 20, killMs: 20, step: 10, kill, mine: () => true, members: () => [5151] }), []);
     assert.deepEqual(sent, []);
   });
 
@@ -146,9 +161,9 @@ describe("settleGroup: what is left of a group once its leader exited", () => {
       if (signal !== 0) return void sent.push(signal);
       if (pid > 0) throw esrch(); // the leader is gone; the group answers
     };
-    assert.deepEqual(await settleGroup(5150, { settleMs: 20, termMs: 20, killMs: 20, step: 10, kill, members: () => [5151, 5152] }), [5151, 5152]);
+    assert.deepEqual(await settleGroup(5150, { settleMs: 20, termMs: 20, killMs: 20, step: 10, kill, mine: () => true, members: () => [5151, 5152] }), [5151, 5152]);
     assert.deepEqual(sent, ["SIGTERM", "SIGKILL"]);
-    assert.equal(await settleGroup(5150, { settleMs: 20, termMs: 20, killMs: 20, step: 10, kill, members: () => null }), null);
+    assert.equal(await settleGroup(5150, { settleMs: 20, termMs: 20, killMs: 20, step: 10, kill, mine: () => true, members: () => null }), null);
   });
 
   it("signals nothing more once what is there is someone else's (EPERM), and names it", async () => {
@@ -158,8 +173,72 @@ describe("settleGroup: what is left of a group once its leader exited", () => {
       if (signal !== 0) sent.push(signal);
       throw Object.assign(new Error("not permitted"), { code: "EPERM" });
     };
-    assert.deepEqual(await settleGroup(5150, { settleMs: 20, step: 10, members: () => [5151], kill }), [5151]);
+    assert.deepEqual(await settleGroup(5150, { settleMs: 20, step: 10, members: () => [5151], kill, mine: () => true }), [5151]);
     assert.deepEqual(sent, ["SIGTERM"]);
+  });
+});
+
+describe("settleGroup: a leader that ended and that nobody collects, as in a container without an init", () => {
+  /**
+   * A leader with one member running, both started by a parent that is then stopped, so that it can't
+   * collect the leader when that ends. `{ pgid, member, end }`.
+   */
+  const uncollected = async () => {
+    const lead = `const child = require("node:child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" }); process.stdout.write(process.pid + " " + child.pid + "\\n"); setInterval(() => {}, 1000);`;
+    const parent = spawn(process.execPath, ["-e", `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(lead)}], { stdio: ["ignore", "inherit", "ignore"], detached: true }); setInterval(() => {}, 1000);`], { stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    parent.stdout.on("data", (chunk) => (out += chunk));
+    assert.ok(await until(() => out.endsWith("\n"), 10_000), "both run");
+    const [pgid, member] = out.trim().split(" ").map(Number);
+    parent.kill("SIGSTOP");
+    process.kill(pgid, "SIGKILL");
+    assert.ok(await until(() => hasEnded(pgid)), "the leader has ended and is not collected");
+    assert.equal(gone(pgid), false, "(witness) its pid still answers");
+    return { pgid, member, end: async () => (await stop(member), parent.kill("SIGKILL")) };
+  };
+
+  it("ends the member that stays, and records nothing as left", async () => {
+    const { pgid, member, end } = await uncollected();
+    try {
+      const run = scratchDir("openbots-group-");
+      assert.deepEqual(await settleAndNote(run, pgid, { settleMs: 200, termMs: 5000 }), []);
+      assert.equal(lookAt(member), null, "all gone is said only once it is");
+      assert.deepEqual(stillLeft(run), []);
+    } finally {
+      await end();
+    }
+  });
+
+  it("names the member when nothing ends it, and keeps it on record", async () => {
+    const { pgid, member, end } = await uncollected();
+    try {
+      const run = scratchDir("openbots-group-");
+      const held = (pid, signal) => (signal === 0 ? process.kill(pid, 0) : true);
+      assert.deepEqual(await settleAndNote(run, pgid, { settleMs: 50, termMs: 50, killMs: 50, step: 10, kill: held }), [member]);
+      assert.deepEqual(stillLeft(run).map(({ pid }) => pid), [member]);
+    } finally {
+      await end();
+    }
+  });
+
+  it("answers at once when nobody else is in the group, and signals nothing", async () => {
+    const { pgid, member, end } = await uncollected();
+    try {
+      process.kill(member, "SIGKILL");
+      assert.ok(await until(() => lookAt(member) === null));
+      const { sent, kill } = recording();
+      const began = Date.now();
+      assert.deepEqual(await settleGroup(pgid, { settleMs: 10_000, kill }), []);
+      assert.ok(Date.now() - began < 5000, "it doesn't wait for a leader that nobody collects");
+      assert.deepEqual(sent, []);
+    } finally {
+      await end();
+    }
+  });
+
+  it("a pid that can't be read is not called ended", () => {
+    assert.equal(hasEnded(process.pid), false);
+    assert.equal(hasEnded(424242, { procRoot: scratchDir("openbots-group-"), run: () => ({ error: new Error("ENOENT") }) }), false);
   });
 });
 

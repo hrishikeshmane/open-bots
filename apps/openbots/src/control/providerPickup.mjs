@@ -23,6 +23,7 @@
 // T3 is only written through its own RPC (`sync`, a short session the supervisor mints and revokes).
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
+import * as path from "node:path";
 
 import { importKit } from "../kit.mjs";
 import { loadScriptClient } from "../limits/kit.mjs";
@@ -31,6 +32,7 @@ import { checkedConnection } from "../serverGuard.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
 import { codexProviderEnvironment, codexRefusedNow, codexStopDir, codexStopped } from "./codexBotsConfig.mjs";
 import { botsLauncherPlan, botsPath, cliInstallDirs, cliSearchPath, findOnPath, refusedClaudeBwrap, refusedOnServerPath, sandboxToolsBin } from "./sandbox.mjs";
+import { BOTS_SETTINGS_ID_ENV, botsSettingsId, botsSettingsState, botsSettingsTouched, endBotSessions } from "./botsGate.mjs";
 import { readOptions, readState } from "./botsSettingsState.mjs";
 import { isProviderEnvName, readOwnerProviderNames, withoutStaleProviderEnvironment, writeOwnerProviderNames } from "./sandboxProviderEnv.mjs";
 
@@ -61,7 +63,7 @@ export function cliSignature(command, { pathValue = process.env.PATH ?? "", home
  * The upserts a look makes (pure), in order: `[{ instanceId, instance, created }]`. `found`: which
  * CLIs are there; `managed`: each instance's launcher-managed environment now; `enabled`: whether a
  * new entry is on (off: a dev launcher without --with-claude/--with-codex). An existing entry is
- * rewritten only when its managed environment differs, and keeps its on/off. T3 keeps a sensitive
+ * rewritten only when its managed environment or its launch args differ, and keeps its on/off. T3 keeps a sensitive
  * value in its own secret store and leaves it empty in settings.json: `sent` (name -> digest of
  * the value this launcher last wrote) says such an entry still holds the value wanted.
  */
@@ -94,7 +96,8 @@ export function pickupUpserts({ instances, found, managed, homes, enabled, kits,
       if (found[plan.cli]) out.push({ instanceId: plan.instanceId, created: true, instance: plan.config(homes[plan.cli], plan.environment([], managed[plan.cli]), enabled[plan.cli]) });
       continue;
     }
-    if (current.length === listed.length && plan.matches(asStored(current, managed[plan.cli], sent), managed[plan.cli])) continue;
+    const argsHeld = (existing.config?.launchArgs ?? "") === plan.config(homes[plan.cli], [], true).config.launchArgs;
+    if (argsHeld && current.length === listed.length && plan.matches(asStored(current, managed[plan.cli], sent), managed[plan.cli])) continue;
     out.push({ instanceId: plan.instanceId, created: false, instance: plan.config(homes[plan.cli], plan.environment(current, managed[plan.cli]), existing.enabled !== false) });
   }
   return out;
@@ -109,6 +112,15 @@ export function pickupUpserts({ instances, found, managed, homes, enabled, kits,
  * under the server's own 30 idle minutes after which a held change would reach nobody sooner anyway.
  */
 export const PICKUP_HOLD_MAX_MS = 10 * 60_000;
+
+/**
+ * How long a new id of the Bots' settings (botsGate.mjs) waits for a reply. The rewrite ends the sessions
+ * from before it, and they need no hurry: the gate already stops each further prompt and tool call of
+ * theirs, for its state has the new id. So a reply that is only being written may finish. Short, since
+ * every other open chat stays stopped meanwhile; looked at again every PICKUP_ID_LOOK_MS.
+ */
+export const PICKUP_ID_HOLD_MAX_MS = 60_000;
+const PICKUP_ID_LOOK_MS = 2_000;
 
 /**
  * Whether `wanted` only adds to `current` (instance environments), in the two ways that change
@@ -165,10 +177,10 @@ function asStored(current, wanted, sent) {
 
 /**
  * The look on a timer. `ensureBots()` / `ensureCodex()`: the control API's ensures (settings and
- * denies first); `sync({ upserts, refresh })`: T3's RPC (createProviderSync). A failed sync is
+ * denies first); `folders`: each Bot folder's own rules (botFolderWatch.mjs); `sync({ upserts, refresh })`: T3's RPC (createProviderSync). A failed sync is
  * tried again on the next look.
  */
-export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null, busy = () => null, now = Date.now, holdMaxMs = PICKUP_HOLD_MAX_MS, platform = process.platform, refusedBwrap = null, refusedCodexBwrap = null }) {
+export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null, busy = () => null, now = Date.now, holdMaxMs = PICKUP_HOLD_MAX_MS, idHoldMaxMs = PICKUP_ID_HOLD_MAX_MS, idLookMs = PICKUP_ID_LOOK_MS, platform = process.platform, refusedBwrap = null, refusedCodexBwrap = null, folders = null }) {
   const home = paths.homes?.[0];
   let last = null;
   /**
@@ -195,12 +207,15 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
   const sent = new Map();
   /** Instance id -> when its update was first held for a reply (epoch ms). */
   const heldSince = new Map();
+  /** When a new id of the Bots' settings was first held for a reply, or null. */
+  let idHeldSince = null;
+  let again = null;
   let running = null;
   let timer = null;
   let first = null;
   /** What the instances should hold now, from `settings` (the server's): `{ plan, managed, upserts }`. */
   const planFrom = async (settings, { found, installDirs }) => {
-    const plan = botsLauncherPlan({ env, toolsBin: sandboxToolsBin(paths), home, serverHome: paths.serverHome, botTmp: paths.botTmpDir, installDirs, platform });
+    const plan = botsLauncherPlan({ env, toolsBin: sandboxToolsBin(paths), home, serverHome: paths.serverHome, botTmp: paths.botTmpDir, installDirs, platform, settingsId: botsSettingsId(paths) });
     const managed = {
       claude: plan.environment,
       codex: codexProviderEnvironment(paths, { env, installDirs }),
@@ -218,9 +233,20 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     });
     return { plan, managed, upserts };
   };
-  /** Whether `upsert` waits for its instance's replies: it only adds, one runs, and it hasn't waited PICKUP_HOLD_MAX_MS yet. */
+  const idOf = (environment) => (Array.isArray(environment) ? environment : []).find((entry) => entry?.name === BOTS_SETTINGS_ID_ENV)?.value ?? null;
+  /** Whether `upsert` brings the server another id of the Bots' settings than the one it has. */
+  const newId = (upsert, instances) => {
+    const [had, wanted] = [idOf(instances[upsert.instanceId]?.environment), idOf(upsert.instance.environment)];
+    return had !== null && wanted !== null && had !== wanted;
+  };
+  /**
+   * Whether `upsert` waits for its instance's replies: it only adds (or brings a new id of the Bots'
+   * settings), one runs, and it hasn't waited PICKUP_HOLD_MAX_MS yet (a new id: PICKUP_ID_HOLD_MAX_MS).
+   */
   const waitsForReplies = (upsert, { instances, plan, managed }) => {
     if (upsert.created) return false;
+    // Launch args that aren't ours (no gate, no pins) are put right at once, whatever it ends.
+    if ((instances[upsert.instanceId]?.config?.launchArgs ?? "") !== upsert.instance.config.launchArgs) return false;
     const listed = instances[upsert.instanceId]?.environment;
     const cli = PICKUP_CLIS.find((entry) => entry.instanceId === upsert.instanceId)?.command;
     const current = Array.isArray(listed) ? asStored(listed, managed[cli] ?? [], sent) : [];
@@ -230,7 +256,10 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     const since = heldSince.get(upsert.instanceId) ?? null;
     // Only claude-bots carries the owner's variables (codex-bots: none may be added while it waits).
     const ownerNames = new Set(cli === "claude" ? (plan.owner ?? []) : []);
-    return onlyAdds(current, upsert.instance.environment ?? [], ownerNames) && busy(upsert.instanceId) === true && (since === null || now() - since < holdMaxMs);
+    const id = newId(upsert, instances);
+    if (id && idHeldSince !== null && now() - idHeldSince >= idHoldMaxMs) return false;
+    const wanted = (upsert.instance.environment ?? []).map((entry) => (id && entry.name === BOTS_SETTINGS_ID_ENV ? { ...entry, value: idOf(current) } : entry));
+    return onlyAdds(current, wanted, ownerNames) && busy(upsert.instanceId) === true && (since === null || now() - since < holdMaxMs);
   };
   const loadKits = async () => kits ?? { bots: await importKit("t3-adapter/botsInstance"), codex: await importKit("t3-adapter/codexBots") };
   const look = async () => {
@@ -253,13 +282,39 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
       return null;
     }
     const instances = settings.providerInstances ?? {};
-    if (found.claude && (changed.claude || !instances["claude-bots"] || shut)) await ensureBots();
-    if (found.codex && (changed.codex || !instances["codex-bots"] || halt || release)) await ensureCodex();
+    // The Bots are registered and their settings are gone (or their folder was put back by hand, or an edit
+    // took away what makes a Bot ask): written again
+    // now, and the new id below ends the sessions that ran without them (botsGate.mjs). A file that is there
+    // but holds no Bot is a person's to look at: every turn stays stopped, and Set up writes it.
+    const settingsNow = instances["claude-bots"] != null ? botsSettingsState(paths) : null;
+    const lost = settingsNow === "missing" || settingsNow === "moved";
+    if (lost) log(`providers: the Bots' settings were ${settingsNow === "missing" ? "gone" : "moved or changed"}: written again`);
+    // Each Bot folder's own rules (botFolderWatch.mjs), first: the one ensure it asks for writes the Bots' settings
+    // too, so nothing below writes them a second time on this look, and what it ends goes by one new id. When it
+    // fails, the rest goes on.
+    let ensured = false;
+    const ensure = async () => {
+      await ensureBots();
+      ensured = true;
+    };
+    if (settingsNow !== null) await folders?.look({ ensure, endChats: () => endBotSessions(paths) }).catch((error) => log(`Bot folders: ${error?.message ?? error}`));
+    if (lost && !ensured) await ensure();
+    // A person's edit that holds: taken into the settings' version (botsGate.mjs), so that a chat which didn't
+    // see it is known by its marks. A wrapper that lays the file out again at each start changes no version.
+    else if (settingsNow === "ok" && botsSettingsTouched(paths)) await ensure();
+    const codexLost = instances["codex-bots"] != null && !fs.existsSync(path.join(paths.codexBotsDir, "config.toml"));
+    if (codexLost) {
+      log("providers: the Codex Bots' config was gone: written again");
+      await ensureCodex();
+    }
+    if (found.claude && !ensured && (changed.claude || !instances["claude-bots"] || shut)) await ensureBots();
+    if (found.codex && !codexLost && (changed.codex || !instances["codex-bots"] || halt || release)) await ensureCodex();
     const { plan, managed, upserts } = await planFrom(settings, { found, installDirs });
     // An update that only adds waits while the instance's replies run (it would end them); each look
     // plans it again from what is wanted then, so the newest is written, once, when they are quiet.
     const due = [];
     const held = [];
+    let idHeld = false;
     for (const upsert of upserts) {
       const since = heldSince.get(upsert.instanceId) ?? null;
       if (waitsForReplies(upsert, { instances, plan, managed })) {
@@ -268,11 +323,18 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
           log(`providers: holding the update of ${upsert.instanceId} until its replies finish`);
         }
         held.push(upsert.instanceId);
+        idHeld ||= newId(upsert, instances);
         continue;
       }
       if (since !== null) log(`providers: writing the held update of ${upsert.instanceId}${now() - since >= holdMaxMs ? ` (a reply ran past ${Math.round(holdMaxMs / 60_000)} minutes)` : ""}`);
       heldSince.delete(upsert.instanceId);
       due.push(upsert);
+    }
+    idHeldSince = idHeld ? (idHeldSince ?? now()) : null;
+    clearTimeout(again);
+    if (idHeld && timer !== null) {
+      again = setTimeout(() => void pickup.tick(), idLookMs);
+      again.unref?.();
     }
     for (const instanceId of [...heldSince.keys()]) if (!upserts.some((upsert) => upsert.instanceId === instanceId)) heldSince.delete(instanceId);
     // A registration was planned from the read at the top, before this look's awaits (the Bots'
@@ -302,7 +364,7 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     last = signatures;
     return held.length > 0 ? { upserts: due, refresh, held } : { upserts: due, refresh };
   };
-  return {
+  const pickup = {
     /** One look now (one at a time: a look while one runs waits for it). */
     tick() {
       running ??= look()
@@ -341,15 +403,19 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
       if (everyMs <= 0 || timer !== null) return;
       timer = setInterval(() => void this.tick(), everyMs);
       timer.unref?.();
+      void folders?.start();
       first = setTimeout(() => void this.tick(), Math.min(everyMs, 5_000));
       first.unref?.();
     },
     stop() {
       if (timer !== null) clearInterval(timer);
       clearTimeout(first);
+      clearTimeout(again);
       timer = null;
+      folders?.stop();
     },
   };
+  return pickup;
 }
 
 /**

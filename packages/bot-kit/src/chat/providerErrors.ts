@@ -295,6 +295,11 @@ export function failureWords(action: FailureAction, words: FailureWords): { read
   return FAILURE_SAYS[action](words);
 }
 
+/** The adapter's code for a turn the Bots' gate stopped (gateStop.ts GATE_STOP_CODE; a test compares them). */
+export const GATE_STOP_CODE = "bots_settings_missing";
+/** Its card's title; the message is the gate's own words, which say what to do. */
+export const GATE_STOP_TITLE = "Not started: safety settings missing or changed";
+
 /**
  * A reply a server restart cut short (qa-fresh Q-05): not a provider failure, so not in the table
  * above, but the same card, with Try again on the newest run (bot-kit feed `isServerCutNotice`).
