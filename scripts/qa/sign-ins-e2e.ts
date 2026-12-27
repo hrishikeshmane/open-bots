@@ -22,6 +22,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { createDevices } from "../../apps/openbots/src/control/devices.mjs";
 import { DEVICE_SERVER_SCOPES } from "../../apps/openbots/src/remote/deviceSessions.mjs";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { devRoot } from "../lib/ownHome.mjs";
@@ -116,7 +117,10 @@ let alone: ReturnType<typeof spawn> | null = null;
 try {
   start();
   const person = await browser(pairCode());
-  const phone = await browser(json(cli("auth", "pairing", "create", "--json", "--ttl", "2m", "--label", "openbots-device:dev_0123456789abcdef", ...DEVICE_SERVER_SCOPES.flatMap((scope: string) => ["--scope", scope]))).credential);
+  // On the launcher's own list, as a paired phone is: 3 s after each start it signs out any that isn't.
+  const devices = createDevices({ controlDir: path.join(state, "control") });
+  const { device: paired } = devices.claim({ code: devices.mintCode().code, label: "Phone", native: true });
+  const phone = await browser(json(cli("auth", "pairing", "create", "--json", "--ttl", "2m", "--label", `openbots-device:${paired.id}`, ...DEVICE_SERVER_SCOPES.flatMap((scope: string) => ["--scope", scope]))).credential);
   check("kept: a browser and a phone are signed in", (await signedIn(person)) && (await signedIn(phone)));
 
   for (const link of [true, false]) {
@@ -205,7 +209,8 @@ try {
   await asker;
   const left = await noneLeft(made);
   check("down: ended before the next start answered anyone", !letIn && !(await reaches(bearer)) && !(await reaches(agent)) && left.live === 0 && left.works === 0, { letIn, left });
-  check("down: the browser and the phone are still signed in", (await signedIn(person)) && (await signedIn(phone)));
+  await sleep(6_000);
+  check("down: the browser and the phone are still signed in, past the launcher's own look at its phones", (await signedIn(person)) && (await signedIn(phone)));
   check("down: the log says what was ended before the start", /before the start, signed out "night-machine"/.test(supervisorLog().slice(from)));
 } catch (error) {
   failures += 1;
