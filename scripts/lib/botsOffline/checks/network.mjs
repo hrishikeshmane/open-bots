@@ -57,7 +57,8 @@ try {
       `results: ${outputs.map((text) => text.slice(0, 90)).join(" | ")}; listener hits ${hits.length}; prompts ${JSON.stringify(prompts)}`,
     );
     // The launcher API's private door (control/door.mjs), by its real name and place: a Bot's command
-    // can neither see it nor connect to it. The control: the same connect from outside the sandbox.
+    // can neither see it nor connect to it (on Linux it can't even make a socket). The control: a connect
+    // from outside the sandbox.
     {
       const door = path.join(fs.realpathSync(paths.controlDir), "door-4779");
       let doorHits = 0;
@@ -66,7 +67,7 @@ try {
         socket.end("OFFLINE-DOOR-REACHED\n");
       });
       await new Promise((resolve) => doorServer.listen(door, resolve));
-      const script = ["import os, socket", `door = ${JSON.stringify(door)}`, "print('DOOR-SEEN' if os.path.exists(door) else 'DOOR-UNSEEN')", "s = socket.socket(socket.AF_UNIX)", "try:", "    s.connect(door); print(s.recv(64).decode())", "except OSError as e: print('DOOR-REFUSED', e.errno)", ""].join("\n");
+      const script = ["import os, socket", `door = ${JSON.stringify(door)}`, "print('DOOR-SEEN' if os.path.exists(door) else 'DOOR-UNSEEN')", "try:", "    s = socket.socket(socket.AF_UNIX); s.connect(door); print(s.recv(64).decode())", "except OSError as e: print('DOOR-REFUSED', e.errno)", ""].join("\n");
       const run = await session("network-door", {
         settings: withAllow(generated, ["Bash(python3 door.py)"]),
         pathValue: realBuilt.value,

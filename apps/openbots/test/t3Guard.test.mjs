@@ -505,6 +505,16 @@ describe("T3 guard: the hook script exits 2 on every failure (Claude runs a call
     const long = await runHook(command({ deadline: "60000" }), INPUT);
     assert.ok(long.code === 2 && long.ms < 10_000, `${long.ms} ms`);
   });
+  it("exits 2 when a file it loads is gone (half an update), in the very command the launcher installs", async () => {
+    behavior = "none";
+    const alone = path.join(dir, "alone");
+    fs.mkdirSync(alone);
+    const script = path.join(alone, path.basename(HOOK_SCRIPT));
+    fs.copyFileSync(HOOK_SCRIPT, script);
+    const run = await runHook(command({ script }), INPUT);
+    assert.equal(run.code, 2);
+    assert.match(run.stderr, /ERR_MODULE_NOT_FOUND[^]*door\.mjs|door\.mjs[^]*ERR_MODULE_NOT_FOUND/);
+  });
   it("exits 2 when stdin never ends", async () => {
     const child = spawn("/bin/sh", ["-c", command({ deadline: "300" })], { stdio: ["pipe", "pipe", "pipe"] });
     child.stdin.write("{");
