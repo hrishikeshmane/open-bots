@@ -13,6 +13,7 @@ import { prepareControl } from "../control/launcher.mjs";
 import { botsLauncherPlan, sandboxToolsBin } from "../control/sandbox.mjs";
 import { readOwnerProviderNames, writeOwnerProviderNames } from "../control/sandboxProviderEnv.mjs";
 import { cleanEnv } from "../env.mjs";
+import { startDiskProblem } from "../diskSpace.mjs";
 import { stopManagedExecutor } from "../executorCli.mjs";
 import { keepAwakeWorks } from "../keepAwake.mjs";
 import { DEFAULT_WEB_ROOT, PACKAGED } from "../kit.mjs";
@@ -52,6 +53,12 @@ export async function waitForHealth(cli, pid, timeoutMs = 120_000) {
 export const START_TIMEOUT_MS = 120_000;
 /** Looks in a row that can't tell who holds the server's port before a start gives up: one can be ended before it answers. */
 const UNTOLD_LOOKS = 4;
+/** A server that ended this often for want of disk space ends a start a person waits on: it needs room, not time. */
+const FULL_DISK_EXITS = 2;
+
+/** The full disk that keeps this install's server from starting (`{ bytes, text }`), or null: `from`, the server log's size when the start began. */
+const startDisk = (cli, from) => startDiskProblem(cli.layout.t3Home, readFrom(cli.serverLog, from), { shown: homeShort(cli.layout.t3Home) });
+const endedOnFullDisk = (cli, from) => ((readState(cli)?.restarts ?? 0) >= FULL_DISK_EXITS ? startDisk(cli, from) : null);
 
 /** Whether to go on waiting for this install's server: `timeoutMs`, longer while its database is copied or changed (chatsWords.mjs startWait). */
 export const waitingFor = (cli, timeoutMs) =>
@@ -61,13 +68,14 @@ export const waitingFor = (cli, timeoutMs) =>
  * After `start` spawned the supervisor: the server healthy and the supervisor's own listeners
  * (`keys`: the web app's, the launcher API's) bound, or why not: `{ env }`, or `{ problem }` (a
  * port taken meanwhile, or a listener that failed; ports.mjs startupProblem), `{ died: true }`,
- * `{ timedOut: true }`, or `{ unchecked: reason }`: the server answers, but who holds its port can't be
+ * `{ timedOut: true }`, each of the two with `disk` (what is full: diskSpace.mjs) when that was why, `{ diskFull: true, disk }`
+ * (`endOnFullDisk`: said after FULL_DISK_EXITS, not after the whole wait), or `{ unchecked: reason }`: the server answers, but who holds its port can't be
  * told, so this start doesn't go on (never called a taken port: nobody was seen taking it). `serverLogFrom`: the server log's size when this start began. An answer on
  * the server's port counts only from a socket this supervisor's process group holds
  * (serverGuard.mjs; failing closed on Linux): a program that took the port and answers the
  * server's /.well-known path is a taken port, not a started server.
  */
-export async function waitForStart(cli, pid, { keys, serverLogFrom, ours = createServerGuard({ port: cli.t3Port, pids: () => processGroup(pid) }), timeoutMs = START_TIMEOUT_MS }) {
+export async function waitForStart(cli, pid, { keys, serverLogFrom, ours = createServerGuard({ port: cli.t3Port, pids: () => processGroup(pid) }), timeoutMs = START_TIMEOUT_MS, endOnFullDisk = false }) {
   const goOn = waitingFor(cli, timeoutMs);
   const taken = { ports: [{ key: "t3", label: "server", port: cli.t3Port, code: "EADDRINUSE" }], other: [] };
   let unseen = null;
@@ -76,7 +84,9 @@ export async function waitForStart(cli, pid, { keys, serverLogFrom, ours = creat
     const state = readState(cli);
     const problem = startupProblem({ serverLog: readFrom(cli.serverLog, serverLogFrom), state, ports: cli.ports, keys });
     if (problem.ports.length > 0 || problem.other.length > 0) return { problem };
-    if (!supervisorAlive(cli, pid)) return { died: true };
+    if (!supervisorAlive(cli, pid)) return { died: true, disk: startDisk(cli, serverLogFrom) };
+    const full = endOnFullDisk ? endedOnFullDisk(cli, serverLogFrom) : null;
+    if (full !== null) return { diskFull: true, disk: full };
     // Null too while it changes its database (503): such a look asks nobody who holds the port, so it is never one that couldn't tell.
     const env = await descriptor(cli);
     unseen = null;
@@ -92,7 +102,7 @@ export async function waitForStart(cli, pid, { keys, serverLogFrom, ours = creat
     }
     await sleep(500);
   }
-  return unseen === null ? { timedOut: true } : { unchecked: unseen };
+  return unseen === null ? { timedOut: true, disk: startDisk(cli, serverLogFrom) } : { unchecked: unseen };
 }
 
 /** Puts back the ports this install had before a start that failed (none: no ports.json). */
@@ -323,7 +333,9 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
   // `start` sees it immediately.
   writeWhole(cli.pidFile, `${supervisor.pid}\n`);
   if (!foreground) cli.live("starting OpenBots …");
-  const started = await waitForStart(cli, supervisor.pid, { keys: waitKeys, serverLogFrom });
+  // A service's start waits the whole time out on a full disk: the server is tried again and again and comes up once there is
+  // room, where one that ended at once would use up the few starts systemd gives it (service.mjs StartLimitBurst).
+  const started = await waitForStart(cli, supervisor.pid, { keys: waitKeys, serverLogFrom, endOnFullDisk: !foreground });
   cli.clearLive();
   if (!started.env) {
     // Never leave a half-started install behind (a supervisor on the web and launcher ports, a
@@ -338,6 +350,7 @@ export async function startUnlocked(cli, { justStopped = false, foreground = fal
       cli.die(`the ${problem.other[0].label} did not start (${problem.other[0].message}); ${all}. See ${cli.supervisorLog}`, "SERVER_UNHEALTHY");
     }
     if (started.unchecked) cli.die(`OpenBots couldn't check who holds its port ${cli.t3Port}, so it didn't go on: ${started.unchecked}; ${all}`, "PORT_UNCHECKED");
+    if (started.disk) cli.die(`${started.disk.text}, so OpenBots couldn't start; ${all}. Your chats are kept`, "DISK_FULL");
     const why = started.timedOut ? `did not become healthy in ${START_TIMEOUT_MS / 60_000} minutes` : "stopped while starting";
     cli.die(`the server ${why}; ${all}. See ${cli.serverLog} and ${cli.supervisorLog}`, "SERVER_UNHEALTHY");
   }
@@ -657,11 +670,14 @@ export const serviceCli = (cli, { throwing = false } = {}) =>
       running: () => supervisorAlive(cli, readPid(cli)),
       waitRunning: async (timeoutMs) => {
         const goOn = waitingFor(cli, timeoutMs);
+        const from = fileSize(cli.serverLog);
         while (await goOn()) {
-          if (await runningNow(cli)) return true;
+          if (await runningNow(cli)) return { up: true };
+          const disk = endedOnFullDisk(cli, from);
+          if (disk !== null) return { up: false, disk: disk.text };
           await sleep(1_000);
         }
-        return false;
+        return { up: false, disk: startDisk(cli, from)?.text ?? null };
       },
       waitStopped: async (timeoutMs) => {
         const deadline = Date.now() + timeoutMs;

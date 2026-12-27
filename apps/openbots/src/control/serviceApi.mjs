@@ -69,7 +69,7 @@ export function createServiceSwitch({ root, dev = false, run, home = os.homedir(
     say: () => {},
     die: fail,
     // This process is the running OpenBots: it is up, and the switch never stops or starts it.
-    ops: { running: () => true, waitRunning: async () => true, waitStopped: async () => false, startDetached: refuse, stopDetached: refuse },
+    ops: { running: () => true, waitRunning: async () => ({ up: true }), waitStopped: async () => false, startDetached: refuse, stopDetached: refuse },
     ...(run ? { run } : {}),
     home,
     platform,
