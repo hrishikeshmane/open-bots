@@ -28,6 +28,13 @@ FakeBackend over `packages/connectors-mcp/integration/fake-executor.json`, the f
 `<state>/control/executor.json`. The key file and data dir are read- and write-denied to Bots in the
 bots settings (`GET /v1/executor` `protection` checks the written file).
 
+**The managed vault's key goes only to the process the sidecar started** (`src/vaultConnection.mjs`): the
+launcher (`executor.mjs` `call`) and every Bot's adapter (connectors-mcp `cli.ts`) send it on a connection
+whose other end is that process (`run/state.json`: its pid and when it began), checked before a byte is
+written, so a program that took the port while the vault was down gets nothing. An external Executor is
+reached at the address its owner gave, with no such check. After an update, `followAddress` also rewrites
+each Bot whose entry still runs another version's adapter, once the vault answers.
+
 ## Grants
 
 An allowlist per Bot (`slug[@account]:classes`), read always on, write / outbound /
