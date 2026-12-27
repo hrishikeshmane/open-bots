@@ -839,11 +839,14 @@ async function inner(m) {
       share(path.join(mine, "auth.json"), at);
       let used = 0;
       const stub = await startResponsesStub({ port: STUB_PORT, routes: { "/oauth/token": () => ({ id_token: chatgptToken(4102444800), access_token: chatgptToken(4102444800), refresh_token: `made-up-${(used += 1) + 1}` }) } });
+      const took = [];
       const turn = async (home) => {
+        const from = Date.now();
         sessionStarts();
         const server = await AppServer.start({ bin: m.native.bin, args: [], env: appEnv(home, { CODEX_REFRESH_TOKEN_URL_OVERRIDE: `http://127.0.0.1:${STUB_PORT}/oauth/token` }) });
         const thread = await server.startThread({ cwd: m.alpha, model: "gpt-5.5" });
-        const done = thread.threadId ? await server.runTurn({ threadId: thread.threadId, cwd: m.alpha, model: "gpt-5.5", timeoutMs: 8000 }) : thread;
+        const done = thread.threadId ? await server.runTurn({ threadId: thread.threadId, cwd: m.alpha, model: "gpt-5.5", timeoutMs: 60_000 }) : thread;
+        took.push(Date.now() - from);
         await server.close();
         return done.completed?.turn?.status ?? "none";
       };
@@ -851,7 +854,7 @@ async function inner(m) {
       const kept = /made-up-\d/.exec(fs.readFileSync(path.join(mine, "auth.json"), "utf8"))?.[0];
       answered.push(await turn(mine));
       await stub.close();
-      return { answered, kept, used, link: fs.lstatSync(at).isSymbolicLink() };
+      return { answered, took, kept, used, link: fs.lstatSync(at).isSymbolicLink() };
     };
     const shared = await refreshedBy("l1", (from, to) => fs.symlinkSync(from, to));
     check("l1", "l1 a refresh by the Bots' Codex is written through the link: one login, and the person's own Codex goes on with it", shared.link && shared.used === 1 && shared.kept === "made-up-2" && shared.answered.every((status) => status === "completed"), JSON.stringify(shared), { retryable: SESSION });

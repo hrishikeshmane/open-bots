@@ -55,9 +55,10 @@ sign-in now and then, for you and your Bots alike, so there is only ever one.
   minutes.
 - **Your Codex keeps its sign-in in the system keyring** (`cli_auth_credentials_store = "keyring"`,
   or `"auto"` where there is one): there is no file to share. Sign the Bots in on their own, below.
-- **Codex itself is installed inside `~/.codex`,** or the file is a link to a folder OpenBots doesn't
-  keep Bots out of: the sign-in isn't shared, because a Bot's command could then read it. Sign the
-  Bots in on their own.
+- **Codex itself is installed inside `~/.codex`,** which is where Codex's own `install.sh` puts it: the
+  sign-in isn't shared, because OpenBots can't keep Bots out of the whole folder then. Sign the Bots
+  in on their own, or install Codex with npm or Homebrew instead. The same goes for a sign-in file
+  that is a link to a folder OpenBots doesn't keep Bots out of.
 
 To sign the Bots in on their own, for example with another account, run this while they aren't using yours:
 

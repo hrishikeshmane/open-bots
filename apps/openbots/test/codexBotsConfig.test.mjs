@@ -251,6 +251,9 @@ describe("codexReadDenies", () => {
     const { entries, dropped } = codexReadDenies(paths, { keep: [codexDir] });
     assert.ok(!entries.includes(m.realHome) && !entries.includes(path.join(m.realHome, ".wrapper")));
     assert.deepEqual(dropped.map((d) => d.path).sort(), [m.realHome, path.join(m.realHome, ".wrapper")].sort());
+    // A folder that also holds a home is never denied name by name: that would take the home's own files from the Bots.
+    fs.writeFileSync(path.join(m.realHome, "plain-notes.txt"), "");
+    assert.ok(!codexReadDenies(paths, { keep: [codexDir] }).entries.includes(path.join(m.realHome, "plain-notes.txt")));
   });
 });
 

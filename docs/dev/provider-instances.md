@@ -205,7 +205,8 @@ or a hard link on 0.180.0, would split one ChatGPT login in two: its refresh tok
 ensure makes the link, after `config.toml`, only while the profile denies the whole folder the file is
 really in: a deny on the file alone lets a command already running read the file Codex replaces it
 with (r3-swap-control). The deny on `~/.codex` is dropped when the running Codex is installed inside
-it, so nothing is shared then (`signInUnshareable`). A file there (the Bots' own login) or somebody
+it (Codex's own `install.sh` does: `$CODEX_HOME/packages/standalone`), so nothing is shared then
+(`signInUnshareable`), and each other entry of that folder is denied by itself instead. A file there (the Bots' own login) or somebody
 else's link is never replaced. The link goes when the person signs out; the pickup looks every 30 s.
 `codex login` and `codex logout` with the Bots' `CODEX_HOME` revoke the login the link names, so
 `loginCommand` is the person's own while it is shared (`sharedSignIn`). OpenBots only stats the file.

@@ -491,7 +491,13 @@ export function codexReadDenies(paths, { executorPaths = { dirs: [], files: [] }
   const placeholders = [];
   // The guard first, so an entry below one the guard drops is still denied on its own.
   const safe = [];
-  for (const entry of unique(raw.map(canonicalPath))) {
+  // A folder the running Codex is in (its own installer's place is `~/.codex/packages`) can't be denied
+  // whole: its commands start through that binary. What is beside Codex there still is, a sign-in first of all.
+  const kept = keep.map(canonicalPath);
+  const others = unique([...(paths.homes ?? [home]), paths.root, paths.projectsDir].filter(Boolean).map(canonicalPath));
+  const beside = (entry) => (kept.some((dir) => within(dir, entry)) && entry !== path.parse(entry).root && !others.some((dir) => within(dir, entry)) ? namesIn(entry).map((name) => canonicalPath(path.join(entry, name))).filter((child) => !kept.some((dir) => within(dir, child))) : []);
+  const wanted = unique(raw.map(canonicalPath));
+  for (const entry of unique([...wanted, ...wanted.flatMap(beside)])) {
     if (!exists(entry)) {
       missing.push(entry);
       continue;
@@ -506,6 +512,15 @@ export function codexReadDenies(paths, { executorPaths = { dirs: [], files: [] }
   }
   for (const entry of safe) if (!safe.some((other) => other !== entry && within(entry, other))) entries.push(entry);
   return { entries: entries.sort(), dropped, missing: missing.sort(), placeholders: placeholders.sort() };
+}
+
+/** The names in `dir` a TOML file can hold; none when it can't be read. */
+function namesIn(dir) {
+  try {
+    return fs.readdirSync(dir).filter((name) => !/[\u0000-\u001f\u007f]/.test(name));
+  } catch {
+    return [];
+  }
 }
 
 /** Host skills Codex would list for every Bot (`$HOME/.agents/skills/<x>/SKILL.md`), resolved. */

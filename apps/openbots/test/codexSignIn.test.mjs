@@ -142,11 +142,15 @@ describe("the Codex Bots' sign-in", () => {
   it("isn't shared while a command could read the folder it is in (a Codex installed inside it), and the link goes", () => {
     const m = machine();
     ensure(m);
+    fs.mkdirSync(path.join(m.real, ".codex", "sessions"));
     const bin = path.join(m.real, ".codex", "packages", "bin");
     fs.mkdirSync(bin, { recursive: true });
     fs.writeFileSync(path.join(bin, "codex"), "#!/bin/sh\necho codex-cli 0.166.0\n", { mode: 0o755 });
     const info = ensureCodexBotsConfig(m.paths, { env: { PATH: `${bin}:/usr/bin:/bin` }, trial: false });
-    assert.ok(!deniesOf(m).includes(path.join(m.real, ".codex")), "that deny would stop Codex itself");
+    const denies = deniesOf(m);
+    assert.ok(!denies.includes(path.join(m.real, ".codex")), "that deny would stop Codex itself");
+    assert.ok(denies.includes(path.join(m.real, ".codex", "auth.json")) && denies.includes(path.join(m.real, ".codex", "sessions")), "what is beside Codex there is denied");
+    assert.ok(!denies.some((entry) => `${bin}/`.startsWith(`${entry}/`)), "nothing on the way to Codex is");
     assert.deepEqual([at(m.bots), info.sharedSignIn, info.signInUnshareable, info.loginCommand], ["none", false, true, `CODEX_HOME=${m.paths.codexBotsDir} codex login`]);
     assert.ok(info.problems.some((problem) => problem.includes("own Codex sign-in isn't used for Bots")));
   });
