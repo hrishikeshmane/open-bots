@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import * as http from "node:http";
+import * as net from "node:net";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
@@ -38,6 +39,13 @@ function request(port, { method = "GET", url, headers = {}, body } = {}) {
     req.end();
   });
 }
+
+/** For a stand-in API of these tests: it isn't an install's launcher, so nothing can check that it is one (door.test.mjs does that). */
+const createConnection = (options, callback) => {
+  const socket = net.connect({ host: "127.0.0.1", port: options.port });
+  socket.once("connect", () => callback(null, socket));
+  return undefined;
+};
 
 const json = { "content-type": "application/json" };
 
@@ -145,9 +153,9 @@ describe("a pairing ticket from a launcher that answers late", () => {
     try {
       const said = [];
       const [late, notOurs, tooLate] = await Promise.allSettled([
-        mintControlTicket(port, "token", { wait: { afterMs: 200, look: () => "busy", onWait: (state) => said.push(state) } }),
-        mintControlTicket(port, "token", { wait: { afterMs: 200, look: () => null } }),
-        mintControlTicket(port, "token", { wait: { afterMs: 200, waitMs: 400, look: () => "busy" } }),
+        mintControlTicket(port, "token", { createConnection, wait: { afterMs: 200, look: () => "busy", onWait: (state) => said.push(state) } }),
+        mintControlTicket(port, "token", { createConnection, wait: { afterMs: 200, look: () => null } }),
+        mintControlTicket(port, "token", { createConnection, wait: { afterMs: 200, waitMs: 400, look: () => "busy" } }),
       ]);
       assert.equal(late.value, "obt_late");
       assert.deepEqual(said, ["busy"]);
@@ -173,7 +181,7 @@ describe("the ticket request survives a launcher API that stalls past its keep-a
       api.kill("SIGSTOP");
       const resume = new Promise((resolve) => setTimeout(() => resolve(api.kill("SIGCONT")), 7_000));
       await new Promise((resolve) => setTimeout(resolve, 1_500));
-      const ticket = mintControlTicket(port, "token");
+      const ticket = mintControlTicket(port, "token", { createConnection });
       await resume;
       assert.equal(await ticket, "obt_fresh");
     } finally {

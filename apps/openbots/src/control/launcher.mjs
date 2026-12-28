@@ -7,6 +7,7 @@ import { busySignal, silentWords } from "../launcherBusy.mjs";
 import { APP_DIR } from "../paths.mjs";
 import { StatusError } from "../statusWords.mjs";
 import { assertManagedRoots, controlPaths, controlUrl, webOrigins } from "./config.mjs";
+import { launcherConnection } from "./door.mjs";
 import { writeEndpoints } from "./endpoints.mjs";
 import { freshFetch } from "./freshFetch.mjs";
 import { devPresenceIdle } from "../notify/presence.mjs";
@@ -75,7 +76,7 @@ export async function pairingControlParams(layout, { port, webPort, addOrigins =
   const token = fs.existsSync(paths.controlDir) ? readControlToken(paths.controlDir) : null;
   if (!token) return { query: "", fragment: "", browserId: null };
   if (addOrigins) addAllowedOrigins(paths.controlDir, webOrigins(webPort));
-  const { ticket, browserId } = await mintControlTicketFor(port, token, { fetch: doFetch, wait });
+  const { ticket, browserId } = await mintControlTicketFor(port, token, { fetch: doFetch, wait, createConnection: launcherConnection({ controlDir: paths.controlDir, port }) });
   return { query: `&control=${encodeURIComponent(controlUrl(port))}`, fragment: `&${CONTROL_TICKET_PARAM}=${ticket}`, browserId };
 }
 
@@ -89,9 +90,11 @@ const TICKET_WAIT_MS = 10_000;
 
 /**
  * The ticket and the browser it will sign in (`browserId`: the server pairing beside it is labelled
- * with it; null from a launcher API before per-browser tokens).
+ * with it; null from a launcher API before per-browser tokens). `createConnection` (door.mjs
+ * launcherConnection): the master token goes out on no other connection.
  */
-async function mintControlTicketFor(port, token, { fetch: doFetch = freshFetch, wait = { look: () => null } } = {}) {
+async function mintControlTicketFor(port, token, { fetch: doFetch = freshFetch, wait = { look: () => null }, createConnection } = {}) {
+  if (typeof createConnection !== "function") throw new Error("internal: the launcher's token needs a connection that checks who is at the other end");
   let response;
   // `wait` (launcherBusy.mjs busySignal): this install's own launcher, busy, is waited for past the ten seconds.
   const limit = busySignal({ afterMs: TICKET_WAIT_MS, ...wait });
@@ -102,6 +105,7 @@ async function mintControlTicketFor(port, token, { fetch: doFetch = freshFetch, 
       body: "{}",
       signal: limit.signal,
       redirect: "error",
+      createConnection,
     });
   } catch (error) {
     const state = wait.look();

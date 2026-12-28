@@ -8,6 +8,7 @@ import { CODEX_LAUNCH_ARGS, codexProviderEnvironment, syncCodexStop } from "../c
 import { noteRan } from "../chatsCopy.mjs";
 import { chatsRefusal, prepareChats, startWait, tellRestored } from "../chatsWords.mjs";
 import { controlPaths } from "../control/config.mjs";
+import { removeDoor } from "../control/door.mjs";
 import { vaultLeft } from "../control/executorSidecar.mjs";
 import { prepareControl } from "../control/launcher.mjs";
 import { botsLauncherPlan, sandboxToolsBin } from "../control/sandbox.mjs";
@@ -114,6 +115,9 @@ export function restoreRecordedPorts(cli) {
 export function clearRunFiles(cli) {
   fs.rmSync(cli.pidFile, { force: true });
   fs.rmSync(cli.statePath, { force: true });
+  // A killed launcher leaves its API's private door (control/door.mjs); one that stopped took it away.
+  const port = readJson(path.join(cli.layout.runDir, "supervisor.json"))?.control?.port;
+  if (Number.isInteger(port)) removeDoor(path.join(cli.layout.root, "control"), port);
 }
 
 /**

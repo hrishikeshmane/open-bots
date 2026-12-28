@@ -490,7 +490,7 @@ export class AppServer {
 /** A Unix socket listener that answers one line (the n1 check: can a sandboxed command connect?). */
 export async function startUnixListener(file) {
   const server = net.createServer((socket) => socket.end("SOCKET-REACHED\n"));
-  await new Promise((resolve) => server.listen(file, resolve));
+  await new Promise((resolve, reject) => server.once("error", reject).listen(file, resolve));
   return { file, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
