@@ -445,7 +445,8 @@ try {
     const socket = NodeFS.lstatSync(door, { throwIfNoEntry: false });
     check("the launcher opened its private door, this user's alone", socket?.isSocket() === true && (socket.mode & 0o777) === 0o600, noDoor ?? `${door}, ${socket ? `mode ${(socket.mode & 0o777).toString(8)}` : "not there"}`);
     if (socket?.isSocket()) {
-      const aside = `${door}.aside`;
+      // Shorter than the door's own name: a Mac takes 103 bytes for a socket's path, and the door's may be all of them.
+      const aside = NodePath.join(NodePath.dirname(door), "a");
       NodeFS.renameSync(door, aside);
       try {
         // Its link signs a browser in: never printed.
