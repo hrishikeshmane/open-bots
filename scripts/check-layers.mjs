@@ -121,7 +121,17 @@ export const RULES = [
  * Known breaks, each with the reason it stands and what removes it. A new entry needs both; the
  * check fails when an entry no longer matches anything, so the list only shrinks.
  */
-export const KNOWN_BREAKS = [];
+export const KNOWN_BREAKS = [
+  {
+    rule: "packages-below-apps",
+    file: "packages/connectors-mcp/src/cli.ts",
+    specifier: "../../../apps/openbots/src/vaultConnection.mjs",
+    // A Bot's adapter sends the vault's key only on a connection checked as it opens, with the launcher's own
+    // check (listener.mjs, serverGuard.mjs). The launcher imports only its own files, so the check can't
+    // move down into a package, and a second copy of a security check is worse than this import. Goes
+    // once the vault is reached without a port.
+  },
+];
 
 /** What a specifier reaches: `{ package, subpath, path }` (path is repo-relative, or null for a bare name). */
 export function targetOf(specifier, fromFile) {

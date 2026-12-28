@@ -35,6 +35,7 @@ import { LAUNCHER_DEFAULT_PORTS } from "../notify/egress.mjs";
 import { canonicalPath, REPO_ROOT } from "../paths.mjs";
 import { BROWSER_BLOCKED_PORTS, portBindError, portHolder } from "../ports.mjs";
 import { cleanEnv } from "../env.mjs";
+import { vaultFetch } from "../vaultConnection.mjs";
 import { DEFAULT_T3_PORT, launcherPorts, readEndpoints } from "./endpoints.mjs";
 import { ensureRoot, GuardError, readManaged, removeManaged, resolveManaged, writeManaged } from "./fsguard.mjs";
 import { appDetailView, overviewLinks, overviewStatuses } from "./executorShape.mjs";
@@ -568,15 +569,18 @@ export async function executorRequest(config, method, route, options) {
 
 async function call(config, method, route, { body, timeoutMs = REQUEST_TIMEOUT_MS, stream = false, signal } = {}) {
   const key = readKey(config.keyFile);
+  // The vault we run gets its key only on a connection known to be its own; an external one is its owner's to name.
+  const send = config.mode === "managed" ? vaultFetch(config.keyFile) : fetch;
   let response;
   try {
-    response = await fetch(new URL(route, config.url), {
+    response = await send(new URL(route, config.url), {
       method,
       headers: { authorization: `Bearer ${key}`, accept: stream ? "text/event-stream" : "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       // A stream (the live feed) runs until its caller aborts it.
       signal: stream ? signal : signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
       redirect: "error",
+      ...(config.mode === "managed" ? { stream } : {}),
     });
   } catch (error) {
     throw new ExecutorError(503, `Executor is not reachable at ${config.url} (${error?.cause?.code ?? error?.name ?? "error"})`, "unreachable");

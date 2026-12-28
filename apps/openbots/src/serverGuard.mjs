@@ -16,9 +16,9 @@ import { checkListener, checkListenerAway, connectionPeer } from "./listener.mjs
 
 /** Thrown instead of sending a credential to a port this install's server doesn't hold. */
 export class ServerNotOurs extends Error {
-  constructor(verdict) {
+  constructor(verdict, cause) {
     // No 401-like words: callers that drop a session on "unauthorized" must not mistake this.
-    super(`nothing sent to the server's port: ${verdict.reason}`);
+    super(`nothing sent to the server's port: ${verdict.reason}`, cause === undefined ? undefined : { cause });
     this.name = "ServerNotOurs";
     this.code = "server_not_ours";
     this.verdict = verdict;
@@ -109,13 +109,13 @@ export function checkedConnection(guard, { current = () => true, refused = () =>
       socket?.destroy();
       callback(error);
     };
-    const refuse = (verdict) => {
+    const refuse = (verdict, cause) => {
       if (settled) return;
       refused(verdict);
-      settle(new ServerNotOurs(verdict));
+      settle(new ServerNotOurs(verdict, cause));
     };
     // Nothing was written, whatever this is: a port nobody holds, or one let go of meanwhile.
-    const failed = (error) => refuse({ ok: false, exposed: false, reason: `no connection to 127.0.0.1:${guard.port} (${error?.code ?? error?.message ?? error})` });
+    const failed = (error) => refuse({ ok: false, exposed: false, reason: `no connection to 127.0.0.1:${guard.port} (${error?.code ?? error?.message ?? error})` }, error);
     const look = async (until, wait) => {
       if (settled) return;
       const { peer, reason, doubt = false } = await guard.peer(socket.localPort);
