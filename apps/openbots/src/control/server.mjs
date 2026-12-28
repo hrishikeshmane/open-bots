@@ -128,6 +128,7 @@ import { loadPersonaKit } from "../limits/kit.mjs";
 import { refreshAgentsFilesInTurns } from "./personaRefresh.mjs";
 import { assertManagedRoots } from "./config.mjs";
 import { probeT3, probeWhenUp, readEndpoints } from "./endpoints.mjs";
+import { cameThroughDoor, openDoor } from "./door.mjs";
 import * as Executor from "./executor.mjs";
 import { executorRoutes } from "./executorApi.mjs";
 import { createExecutorLive, EventStream } from "./executorLive.mjs";
@@ -1008,7 +1009,7 @@ export async function startControlServer({
   const server = http.createServer(async (request, response) => {
     let cors = {};
     try {
-      if (!LOOPBACK_PEERS.has(request.socket.remoteAddress ?? "")) return send(response, 403, { error: "loopback only" });
+      if (!cameThroughDoor(request.socket) && !LOOPBACK_PEERS.has(request.socket.remoteAddress ?? "")) return send(response, 403, { error: "loopback only" });
       // Remote access (§7.5): the remote record is read per request, as origins.json is.
       const { record: remote } = activeRemote(paths.controlDir);
       const isRemote = isRemoteRequest(request, remote, "launcher");
@@ -1302,9 +1303,14 @@ export async function startControlServer({
   if (typeof deviceSessions?.reconcile === "function") scheduleSweep(reconcileDevices, 3_000);
   /** Every stream watching /v1/health reads it again now (the supervisor's last word before it stops). */
   server.announceHealth = () => launcherStream.invalidate(["v1", "health"]);
+  /** The private way in beside the port, for OpenBots' own programs (door.mjs). */
+  let door = null;
   const close = server.close.bind(server);
   server.close = (callback) => {
     closing.abort();
+    // Before the port: once that is free, the next launcher makes a door by the same name.
+    door?.close();
+    door = null;
     return close(callback);
   };
   server.on("close", () => {
@@ -1331,6 +1337,8 @@ export async function startControlServer({
   const bound = server.address().port;
   boundPort = bound;
   allowedHosts = new Set([`127.0.0.1:${bound}`, `localhost:${bound}`, `[::1]:${bound}`]);
+  door = await openDoor({ controlDir: paths.controlDir, port: bound, server });
+  if (door.problem !== null) log(`no private door for OpenBots' own programs (${door.problem}): they check who answers on the port instead`);
   // The T3 guard can be checked only now that this API answers: its tools open on a pass (T3's verdict kept as it is).
   if (ensureOnStart && fs.existsSync(paths.claudeBotsDir)) {
     void (async () => {

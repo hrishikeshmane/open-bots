@@ -24,7 +24,8 @@ export function cli(args, env) {
     let stderr = "";
     child.stdout.on("data", (chunk) => (stdout += chunk));
     child.stderr.on("data", (chunk) => (stderr += chunk));
-    child.on("exit", (status) => resolve({ status, stdout, stderr }));
+    // "close": it ended and all it printed was read. What it leaves running writes to log files, not to these pipes.
+    child.on("close", (status) => resolve({ status, stdout, stderr }));
   });
 }
 

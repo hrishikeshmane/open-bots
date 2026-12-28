@@ -15,6 +15,7 @@ import { botsProviderInfo } from "../src/control/botsProviderInfo.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { writeEndpoints } from "../src/control/endpoints.mjs";
 import { loadPermissionsKit } from "../src/control/permissions.mjs";
+import { recordLauncher } from "../src/control/door.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { createReservations, createT3Guard, ensureGuardToken, folderHooksProblem, guardBearer, GUARD_TOKEN_FILE, HOOK_SCRIPT, managedHooksProblem, NONCE_HEADER, probeT3Guard, REMOTE_SETTINGS_FILE, signVerdict, t3GuardInstall, verdictMac } from "../src/control/t3Guard/api.mjs";
 import { botOfCwd, createGuardContext } from "../src/control/t3Guard/context.mjs";
@@ -433,6 +434,8 @@ describe("T3 guard: the hook script exits 2 on every failure (Claude runs a call
       });
     });
     url = await new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${server.address().port}/v1/t3-guard`)));
+    // As the launcher API does where it has no private door (door.mjs): the hook sends nothing to a program that isn't it.
+    recordLauncher(dir, server.address().port);
   });
   after(() => {
     server.closeAllConnections?.();
@@ -501,6 +504,16 @@ describe("T3 guard: the hook script exits 2 on every failure (Claude runs a call
     assert.ok(short.code === 2 && short.ms < 2_500, `${short.ms} ms`);
     const long = await runHook(command({ deadline: "60000" }), INPUT);
     assert.ok(long.code === 2 && long.ms < 10_000, `${long.ms} ms`);
+  });
+  it("exits 2 when a file it loads is gone (half an update), in the very command the launcher installs", async () => {
+    behavior = "none";
+    const alone = path.join(dir, "alone");
+    fs.mkdirSync(alone);
+    const script = path.join(alone, path.basename(HOOK_SCRIPT));
+    fs.copyFileSync(HOOK_SCRIPT, script);
+    const run = await runHook(command({ script }), INPUT);
+    assert.equal(run.code, 2);
+    assert.match(run.stderr, /ERR_MODULE_NOT_FOUND[^]*door\.mjs|door\.mjs[^]*ERR_MODULE_NOT_FOUND/);
   });
   it("exits 2 when stdin never ends", async () => {
     const child = spawn("/bin/sh", ["-c", command({ deadline: "300" })], { stdio: ["pipe", "pipe", "pipe"] });

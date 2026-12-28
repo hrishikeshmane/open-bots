@@ -100,7 +100,7 @@ async function machine() {
     const it = { child, stdout: "", stderr: "" };
     child.stdout.on("data", (chunk) => (it.stdout += chunk));
     child.stderr.on("data", (chunk) => (it.stderr += chunk));
-    it.exited = new Promise((resolve) => child.once("exit", (status) => resolve({ status, stdout: it.stdout, stderr: it.stderr })));
+    it.exited = new Promise((resolve) => child.once("close", (status) => resolve({ status, stdout: it.stdout, stderr: it.stderr })));
     return it;
   };
   const openbots = (which, ...args) => begin(which, ...args).exited;

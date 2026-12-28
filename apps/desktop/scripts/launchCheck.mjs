@@ -22,6 +22,11 @@
 // manager: the same throwaway HOME, and on Linux scripts/qa/fake-systemctl.mjs first on PATH (it runs the
 // unit's ExecStart as systemd would); on macOS the agent's ProgramArguments are run by hand.
 //
+// The launcher's private door (apps/openbots/src/control/door.mjs): the state folder is one only this
+// user can change, so the launcher opens it, and the app, opened again as a new one, asks for its
+// pairing through it: a relay in the door's place writes down what passes. With no door there, the
+// command pairs over the port.
+//
 // Beyond "it opened" (Linux, under xvfb):
 //   --second-instance  a second launch hands over to the first and exits 0: one app, one window
 //   --deep-link        `openbots://settings` given to a second launch opens Settings in the first
@@ -35,6 +40,7 @@
 // the first window navigating to the link a second launch passed.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeTimers from "node:timers/promises";
@@ -42,6 +48,8 @@ import * as NodeUrl from "node:url";
 import * as NodeUtil from "node:util";
 
 import { homeChanges, launchEnv, MAC_DEFAULTS_DOMAIN, MAC_KEYCHAIN_SERVICE, macPreferencesFile, realHomes, snapshotHomes } from "./launchHome.mjs";
+import { doorAt } from "../../openbots/src/control/door.mjs";
+import { ownShortBotTmp, resolveLayout } from "../../openbots/src/paths.mjs";
 import { groupOf, rememberedChild, signalEach, signalGroup } from "../../../scripts/lib/ownProcesses.mjs";
 
 const { values } = NodeUtil.parseArgs({
@@ -71,8 +79,28 @@ for (const port of [serverPort, webPort, controlPort]) {
 }
 const deadline = Date.now() + Number(values["timeout-s"]) * 1000;
 
-// A short path: the sandbox's sockets live under the state dir, and macOS's own temp folder is long.
-const scratch = NodeFS.mkdtempSync(NodePath.join(process.platform === "win32" ? NodeOS.tmpdir() : "/tmp", "openbots-launch-"));
+/**
+ * This run's own folder, `{ dir, noDoor }`: in the first place where the launcher can have its private
+ * door (a runner's temp folder, a Mac's own, the dev root when one is named), else in /tmp, where it
+ * has none and `noDoor` says why. A short name: sockets live under the state dir.
+ */
+function makeScratch() {
+  let noDoor = null;
+  for (const base of [process.env.RUNNER_TEMP, process.platform === "darwin" ? NodeOS.tmpdir() : null, process.env.OPEN_BOTS_DEV_DIR, "/tmp"]) {
+    if (!base || !NodeFS.existsSync(base)) continue;
+    const dir = NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(base, "openbots-launch-")));
+    const controlDir = NodePath.join(dir, "state", "control");
+    NodeFS.mkdirSync(controlDir, { recursive: true, mode: 0o700 });
+    const { problem } = doorAt(controlDir, controlPort);
+    NodeFS.rmSync(NodePath.join(dir, "state"), { recursive: true });
+    if (problem === null) return { dir, noDoor: null };
+    noDoor = problem;
+    if (base === "/tmp") return { dir, noDoor };
+    NodeFS.rmdirSync(dir);
+  }
+  throw new Error(`no folder for this run: ${noDoor}`);
+}
+const { dir: scratch, noDoor } = makeScratch();
 // The app, its launcher and the always-on service share one throwaway HOME (launchHome.mjs): the
 // person's own home is compared before and after, and a check fails if the app wrote in it.
 const env = launchEnv({ base: process.env, scratch, ports: { server: serverPort, web: webPort, control: controlPort }, appImage: executable.endsWith(".AppImage") });
@@ -177,8 +205,8 @@ say(`${executable} ${args.join(" ")} (state ${state})`);
 const child = NodeChildProcess.spawn(executable, args, { env, cwd: scratch, stdio: ["ignore", "pipe", "pipe"], detached: true });
 /** Every process of the app's group seen so far: kept, as the group can't be told once the app itself is gone. */
 const appProcesses = new Map();
-const noteApp = () => {
-  const now = groupOf(child);
+const noteApp = (app = child) => {
+  const now = groupOf(app);
   for (const seen of now) appProcesses.set(`${seen.pid} ${seen.start}`, seen);
   return now;
 };
@@ -193,9 +221,9 @@ const endApp = () => {
  * has its whole command line as ONE string, so this looks in the text, not at each argument) nor
  * the AppImage's own runtime, which only waits for the app. Elsewhere: the process this script started.
  */
-function mainProcesses() {
-  if (process.platform !== "linux") return noteApp().filter((seen) => seen.pid === child.pid);
-  return noteApp().filter(({ pid }) => {
+function mainProcesses(app = child) {
+  if (process.platform !== "linux") return noteApp(app).filter((seen) => seen.pid === app.pid);
+  return noteApp(app).filter(({ pid }) => {
     try {
       const commandLine = NodeFS.readFileSync(`/proc/${pid}/cmdline`, "utf8");
       if (commandLine.includes("--type=") || commandLine.includes("crashpad")) return false;
@@ -209,8 +237,8 @@ function mainProcesses() {
  * Quits the app as a person does: SIGTERM to its main process only, which closes its own helpers.
  * A SIGTERM to the whole group ends the GPU process first, and the main process then aborts.
  */
-function quitApp() {
-  signalEach(mainProcesses(), "SIGTERM");
+function quitApp(app = child) {
+  signalEach(mainProcesses(app), "SIGTERM");
 }
 let exited = null;
 child.on("exit", (code, signal) => (exited = { code, signal }));
@@ -408,6 +436,60 @@ try {
     // not JSON: the check below says what it printed
   }
   check("OpenBots keeps running after the app quits, and its command answers", status.status === 0 && running === true, `${status.stdout}${status.stderr}`.trim().slice(0, 200));
+
+  // The private door, by its real name in this install (door.mjs). In CI there must be a place for it.
+  step = "looking at the launcher's private door";
+  const door = NodePath.join(state, "control", `door-${controlPort}`);
+  if (noDoor !== null && !process.env.CI) say(`no private door in this folder (${noDoor}): its checks are left out`);
+  else {
+    const socket = NodeFS.lstatSync(door, { throwIfNoEntry: false });
+    check("the launcher opened its private door, this user's alone", socket?.isSocket() === true && (socket.mode & 0o777) === 0o600, noDoor ?? `${door}, ${socket ? `mode ${(socket.mode & 0o777).toString(8)}` : "not there"}`);
+    if (socket?.isSocket()) {
+      const aside = `${door}.aside`;
+      NodeFS.renameSync(door, aside);
+      try {
+        // Its link signs a browser in: never printed.
+        const byPort = NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["pair", "--json"], { env, encoding: "utf8", timeout: 60_000 });
+        check("with no door there, the command pairs over the port, once it knows who answers", byPort.status === 0 && /controlTicket=obt_/.test(byPort.stdout), byPort.status === 0 ? "" : byPort.stderr.trim().slice(0, 200));
+
+        step = "opening the app as a new one, with a relay in the door's place";
+        const asked = [];
+        const relay = NodeNet.createServer((from) => {
+          const to = NodeNet.connect(aside);
+          from.on("data", (bytes) => asked.push(...(bytes.toString("latin1").match(/^(?:GET|POST) \/\S*/gm) ?? [])));
+          for (const [one, other] of [[from, to], [to, from]]) one.on("error", () => other.destroy());
+          from.pipe(to).pipe(from);
+        });
+        await new Promise((resolve, reject) => relay.once("error", reject).listen(door, resolve));
+        NodeFS.chmodSync(door, 0o600);
+        let again = null;
+        let said = "";
+        let ended = false;
+        try {
+          again = NodeChildProcess.spawn(executable, args, { env: { ...env, OPEN_BOTS_DESKTOP_USER_DATA: NodePath.join(scratch, "user-data-2") }, cwd: scratch, stdio: ["ignore", "pipe", "pipe"], detached: true });
+          again.on("error", (error) => ((ended = true), (said += error.message)));
+          again.on("exit", () => (ended = true));
+          for (const stream of [again.stdout, again.stderr]) stream.on("data", (chunk) => (said += chunk));
+          const ready = () => /\[desktop\] web app: ready\b/.test(said);
+          for (const by = Date.now() + 120_000; Date.now() < by && !ended && !ready(); ) {
+            noteApp(again);
+            await NodeTimers.setTimeout(250);
+          }
+          const tickets = asked.filter((line) => line === "POST /v1/pairing/tickets").length;
+          check("the app pairs through the door", ready() && tickets === 1, `${ready() ? "connected" : `not connected: ${said.trim().split("\n").at(-1)?.slice(0, 200)}`}; through the door: ${[...new Set(asked)].map((line) => line.split("?")[0]).join(", ") || "nothing"}`);
+        } finally {
+          if (again !== null && !ended) quitApp(again);
+          for (const by = Date.now() + 30_000; Date.now() < by && again !== null && !ended; ) await NodeTimers.setTimeout(250);
+          endApp();
+          // Closing it takes its socket away: the launcher's own goes back after.
+          await new Promise((resolve) => relay.close(resolve));
+        }
+      } finally {
+        NodeFS.rmSync(door, { force: true });
+        NodeFS.renameSync(aside, door);
+      }
+    }
+  }
 
   // The first run decided nothing about always on for the person (setup --service-later): no "no"
   // kept, no service installed, so Settings reads Off with its switch and a later setup turns it on.
@@ -619,6 +701,9 @@ if (failed) {
 say(`${results.filter(Boolean).length}/${results.length} checks passed; output in ${artifacts}`);
 if (failed || values.keep) say(`scratch kept: ${scratch}`);
 else {
+  // A Mac's Bots have their temp folder outside a state folder with a long path (paths.mjs botTmpRoot): this install's own only.
+  const botTmp = ownShortBotTmp(resolveLayout({ dev: false, env, home: env.HOME }));
+  if (botTmp !== null) NodeFS.rmSync(botTmp, { recursive: true, force: true });
   NodeChildProcess.spawnSync("chmod", ["-R", "u+w", scratch]);
   NodeFS.rmSync(scratch, { recursive: true, force: true });
 }
