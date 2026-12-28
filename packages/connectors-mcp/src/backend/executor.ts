@@ -43,7 +43,7 @@ export interface ExecutorBackendOptions {
   readonly allowRemote?: boolean;
   /** Per-request timeout. Calls that wait on upstream services may take a while. */
   readonly timeoutMs?: number;
-  /** Injected for tests. */
+  /** The managed vault's (its connections checked as they open: cli.ts), and tests'. */
   readonly fetch?: typeof globalThis.fetch;
 }
 

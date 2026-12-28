@@ -29,6 +29,8 @@ import { BUNDLE_FILES, manifestWatcher, namingServer, parseRulesGate, renderBund
 import { DEFAULT_SERVER_NAME } from "./naming.ts";
 import { formatAllowlist } from "./scope.ts";
 import { realPath } from "./paths.ts";
+// The launcher's own check of who holds the vault's port, not a second copy of it (check-layers.mjs KNOWN_BREAKS).
+import { isManagedVault, vaultFetch } from "../../../apps/openbots/src/vaultConnection.mjs";
 import type { ConnectorMode } from "./types.ts";
 
 const log = (message: string): void => {
@@ -48,6 +50,7 @@ const makeBackend = (config: ResolvedConfig): ConnectorBackend => {
     keyFile,
     allowRemote: config.allowRemoteExecutor,
     timeoutMs: config.timeoutMs,
+    ...(isManagedVault(keyFile, config.executorUrl) ? { fetch: vaultFetch(keyFile) } : {}),
   });
 };
 

@@ -22,6 +22,7 @@ import { connectorBotIds, readInstalled } from "./control/connectors.mjs";
 import {
   askedExecutorPort,
   checkKeyFile,
+  CONNECTORS_CLI,
   DEFAULT_CATALOG_URL,
   ensureManagedKeys,
   envExecutorPort,
@@ -80,7 +81,8 @@ async function portRefusal(paths, port, { config = null, bindError, settleMs = 0
 
 /**
  * Once Executor answers at `config.url`: when an installed Bot's apps still reach another address
- * (it moved: `openbots executor setup --executor-port`), every installed Bot is rewritten for this
+ * (it moved: `openbots executor setup --executor-port`), or run another version's adapter (an update:
+ * the one before checked nothing about who holds the vault's port), every installed Bot is rewritten for this
  * one (grants.mjs `refreshGrants`, from the catalog of the Executor that answers now). The
  * launcher's ensure never does it: it checks each Bot's .mcp.json against its install record, not
  * executor.json. `{ refreshed, failed }`, or null when no Bot needed it.
@@ -89,8 +91,9 @@ async function followAddress(paths, config, { dev, refresh }) {
   if (config.url === undefined) return null;
   const elsewhere = connectorBotIds(paths.connectorsDir).some((botId) => {
     try {
-      const url = readInstalled(paths.connectorsDir, botId)?.entry.env.CONNECTORS_EXECUTOR_URL;
-      return url !== undefined && url !== config.url;
+      const entry = readInstalled(paths.connectorsDir, botId)?.entry;
+      const url = entry?.env.CONNECTORS_EXECUTOR_URL;
+      return url !== undefined && (url !== config.url || entry.args[0] !== CONNECTORS_CLI);
     } catch {
       return false;
     }
