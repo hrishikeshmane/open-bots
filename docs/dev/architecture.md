@@ -32,7 +32,7 @@ fails again once that entry no longer matches anything, so the list only shrinks
 | Rule | Where | Why |
 | --- | --- | --- |
 | Only `packages/t3-adapter` imports `@t3tools/*` or `vendor/t3code` | everywhere | a T3 bump is fixed in one package |
-| A package never imports an app | `packages/*`, tests too | shared code moves down, never up |
+| A package never imports an app (one known break: connectors-mcp's `cli.ts` uses the launcher's check of who holds the vault's port) | `packages/*`, tests too | shared code moves down, never up |
 | No React, no Node built-ins, no bot-ui; from the adapter only `types`, `ids`, `policy`, `editGrant`, `checks`, `copy` (pure text, no imports) | `packages/bot-kit` (tests may use Node and fixtures) | bot-kit runs in the browser, on the phone and in the launcher; its tsconfig has no DOM lib, so DOM globals fail its typecheck |
 | From the adapter only `types`, `shared/*`, `client-runtime/*`, `voice`; never connectors-mcp or the fake agent | `packages/bot-ui/src` | bot-ui draws what it is given; it never holds the client that talks to the server |
 | No React, no bot-kit, no bot-ui | `packages/t3-adapter/src` (its contract tests may reach bot-kit by path) | the adapter is the bottom layer |

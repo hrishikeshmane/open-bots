@@ -5,6 +5,8 @@
     "module": "nodenext",
     "moduleResolution": "nodenext",
     "types": ["node"],
+    // Checked where the overlay mounts this package (vendor/t3code/packages/): cli.ts reaches the launcher from the repo root.
+    "rootDirs": ["../..", "../../../.."],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
