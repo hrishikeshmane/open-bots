@@ -78,10 +78,10 @@ describe("a draft release's title after the macOS 27 check", () => {
     assert.match(said, /^::error::The macOS 27 check FAILED: do not publish/);
   });
 
-  it("cancelled, or no machine took it (GitHub says cancelled for both): GitHub isn't even asked", async () => {
-    for (const name of [notOpened, failed]) {
+  it("cancelled, or no machine took it (GitHub says cancelled, or abandoned): GitHub isn't even asked", async () => {
+    for (const [name, result] of [[notOpened, "cancelled"], [failed, "cancelled"], [notOpened, "abandoned"], [failed, "abandoned"]]) {
       const releases = [release({ name })];
-      const { code, said, asked } = await run("cancelled", releases);
+      const { code, said, asked } = await run(result, releases);
       assert.equal(code, 0);
       assert.deepEqual(asked, []);
       assert.equal(releases[0].name, name, "a failed check stays failed when its re-run gets no machine");

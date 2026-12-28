@@ -75,7 +75,8 @@ async function ownDraft(api, { tag, commit, sumsDigest }) {
 export async function retitle(api, { result, version, ...run }) {
   const words = titles(version);
   const failed = result === "failure";
-  if (result === "cancelled") return { level: "warning", text: "The macOS 27 check didn't run to its end (cancelled, or no machine took it), so the draft's title stays as it is. Re-run that job, or open the app on a Mac with macOS 27, before you publish.", red: false };
+  // "abandoned": what GitHub calls a job no machine took.
+  if (result === "cancelled" || result === "abandoned") return { level: "warning", text: "The macOS 27 check didn't run to its end (cancelled, or no machine took it), so the draft's title stays as it is. Re-run that job, or open the app on a Mac with macOS 27, before you publish.", red: false };
   if (result !== "success" && !failed) return { level: "error", text: `The macOS 27 check ended as ${JSON.stringify(result)}, which this doesn't know: the title stays as it is.`, red: true };
   const verdict = failed ? "The macOS 27 check FAILED: do not publish this release." : "The app opened on macOS 27.";
   const { draft, why, published = false } = await ownDraft(api, run);
