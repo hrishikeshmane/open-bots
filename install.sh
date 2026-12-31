@@ -261,15 +261,53 @@ valid_version() {
   printf '%s' "$1" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
 }
 
-# The newest version named by the repository's releases feed on stdin (Atom, newest first, no API
-# quota): the first entry whose link is this repository's own release page and whose tag is a
-# release version. Only a name: the feed also lists a tag whose release isn't published yet (its
-# download then answers 404, and that is said), and what is downloaded is checked as always.
-feed_release() {
+# The versions the repository's releases feed on stdin names (Atom, no API quota), highest first:
+# links to this repository's own release pages whose tag is a release version, compared part by part
+# as `openbots update` does (install.mjs newerVersion). Names only: what one leads to is checked as always.
+feed_versions() {
   sed -n 's/^[[:space:]]*<link rel="alternate" type="text\/html" href="\([^"]*\)"\/>[[:space:]]*$/\1/p' | while IFS= read -r href; do
     case "$href" in "$web/releases/tag/v"*) tag="${href#"$web/releases/tag/v"}" ;; *) continue ;; esac
-    if valid_version "$tag"; then printf '%s' "$tag"; break; fi
-  done
+    if [ "${#tag}" -le 64 ] && valid_version "$tag"; then printf '%s\n' "$tag"; fi
+  done | LC_ALL=C awk '
+    function newer(a, b,   x, y, n, m, i) {
+      n = split(a, x, /[.-]/); m = split(b, y, /[.-]/)
+      for (i = 1; i <= n || i <= m; i++) {
+        if (i > n) return y[i] !~ /^[0-9]+$/
+        if (i > m) return x[i] ~ /^[0-9]+$/
+        if (x[i] ~ /^[0-9]+$/ && y[i] ~ /^[0-9]+$/) { if (x[i] + 0 != y[i] + 0) return x[i] + 0 > y[i] + 0 }
+        else if (x[i] "" != y[i] "") return x[i] "" > y[i] ""
+      }
+      return 0
+    }
+    { at = ++count; while (at > 1 && newer($0, all[at - 1])) { all[at] = all[at - 1]; at-- } all[at] = $0 }
+    END { for (i = 1; i <= count; i++) print all[i] }'
+}
+
+# The name of the desktop app's file in release $1, for this computer (run as "$(app_file X)": a
+# subshell, so the version it sets is its own).
+app_file() {
+  version="$1"
+  case "$os-$arch" in
+    darwin-*) printf '%s' "OpenBots-$version-arm64-mac.zip" ;;
+    *-x64) printf '%s' "OpenBots-$version-x86_64.AppImage" ;;
+    *) printf '%s' "OpenBots-$version-arm64.AppImage" ;;
+  esac
+}
+
+# Whether release $1 is there with what this run installs: 0 when its SHA256SUMS lists the file and
+# the file is there, 44 when one of them isn't (the feed also names a bare tag and a release that is
+# still a draft), else 1 (no answer).
+release_there() {
+  if "$app"; then file="$(app_file "$1")"; else file="openbots-$1.tgz"; fi
+  there=0
+  sums="$(fetch_text "$web/releases/download/v$1/SHA256SUMS" '*/*' 2>/dev/null)" || there=$?
+  [ "$there" -eq 0 ] || return "$there"
+  [ -n "$(printf '%s\n' "$sums" | listed_sum - "$file")" ] || return 44
+  if command -v curl >/dev/null 2>&1; then
+    status="$(curl -sIL --proto "$curl_proto" --proto-redir "$curl_proto" -o /dev/null -w '%{http_code}' "$web/releases/download/v$1/$file" 2>/dev/null)" || return 1
+    case "$status" in 2??) return 0 ;; 404) return 44 ;; *) return 1 ;; esac
+  fi
+  wget -q --spider "$web/releases/download/v$1/$file" 2>/dev/null
 }
 
 # Runs "$@" with the terminal as its input when one exists and --yes wasn't passed (under
@@ -439,19 +477,21 @@ main() {
     if [ -n "$version" ]; then
       why="the newest release"
     else
-      fetch_status=0
-      answer="$(fetch_text "$api/releases?per_page=30" application/json)" || fetch_status=$?
-      if [ "$fetch_status" -eq 0 ]; then
+      if answer="$(fetch_text "$api/releases?per_page=30" application/json 2>/dev/null)"; then
         version="$(printf '%s\n' "$answer" | first_release)"
+        [ -n "$version" ] || fail "there is no OpenBots release yet: see $web/releases"
       else
         # The API answers one address 60 times an hour, and an office shares one: the feed names the
-        # newest version without it. (wget can't say why it got no answer: then the feed is asked too.)
-        if [ "$fetch_status" -ne 43 ] && command -v curl >/dev/null 2>&1; then fail "couldn't reach GitHub's release list: check your connection, then run this again"; fi
-        answer="$(fetch_text "$web/releases.atom" application/atom+xml)" || answer=
-        version="$(printf '%s\n' "$answer" | feed_release)"
-        [ -n "$version" ] || fail "GitHub's release list didn't answer (it limits how often one address may ask): wait a while, or pass --version X (the versions are on $web/releases)"
+        # versions without it. The highest one that is really there is taken.
+        for each in $(fetch_text "$web/releases.atom" application/atom+xml 2>/dev/null | feed_versions); do
+          there=0
+          release_there "$each" || there=$?
+          if [ "$there" -eq 0 ]; then version="$each"; break; fi
+          # wget can't tell "not there" from no answer: the next one is tried.
+          if [ "$there" -ne 44 ] && command -v curl >/dev/null 2>&1; then break; fi
+        done
+        [ -n "$version" ] || fail "GitHub didn't say which release is the newest (it limits how often one address may ask): wait a while, or name the version from $web/releases: sh -s -- --version X"
       fi
-      [ -n "$version" ] || fail "there is no OpenBots release yet: see $web/releases"
       why="the newest prerelease: there is no stable release yet"
     fi
     valid_version "$version" || fail "the newest release's tag v$version isn't a version this installer knows: pass --version X"
@@ -666,12 +706,11 @@ main() {
 # The desktop app: the release's build for this computer, checked, then put in place. It carries
 # its own runtime and launcher, so it needs no Node.
 install_app() {
+  asset="$(app_file "$version")"
   if [ "$os" = darwin ]; then
-    asset="OpenBots-$version-arm64-mac.zip"
     target_dir="$HOME/Applications"
     target="$target_dir/OpenBots.app"
   else
-    case "$arch" in x64) asset="OpenBots-$version-x86_64.AppImage" ;; *) asset="OpenBots-$version-arm64.AppImage" ;; esac
     target_dir="$(absolute "${XDG_DATA_HOME:-$HOME/.local/share}")/openbots"
     check_dir "the app's folder (XDG_DATA_HOME)" "$target_dir"
     target="$target_dir/OpenBots.AppImage"

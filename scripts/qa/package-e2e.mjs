@@ -697,12 +697,16 @@ if (only.has("installer") && openbots && serverArchive !== null) {
       // … and from the releases feed when the API refuses this address (GitHub's does after 60 questions in an hour).
       const feed = (versions) => fs.writeFileSync(path.join(site, "releases.atom"), `<feed>\n${versions.map((version) => `    <link rel="alternate" type="text/html" href="${base}/releases/tag/v${version}"/>\n`).join("")}</feed>\n`);
       const refusing = path.join(site, "refused.json");
-      feed([from]);
+      feed(["9.9.9", from]); // GitHub's feed names a draft's tag too: it has no files
       fs.writeFileSync(refusing, '{"/api/":403}');
       const beforeRefused = requests().length;
       const byFeed = logRun("dry-run-api-refused", installer(["--dry-run"]));
+      const askedByFeed = requests().slice(beforeRefused);
+      fs.writeFileSync(refusing, '{"/api/":403,"/releases.atom":403}');
+      const bothRefused = logRun("dry-run-both-refused", installer(["--dry-run"]));
       fs.rmSync(refusing);
-      check("… or for the releases feed when the list refuses this address", byFeed.status === 0 && byFeed.stdout === dry.stdout && requests().slice(beforeRefused).at(-1) === "GET /releases.atom" && filesUnder(ihome).length === 0, `${byFeed.stdout.trim().split("\n")[0]} ${byFeed.stderr.trim()}`);
+      check("… and with both refused it says to name the version, in one line", bothRefused.status === 1 && bothRefused.stderr.trim().split("\n").length === 1 && /or name the version from \S+: sh -s -- --version X$/.test(bothRefused.stderr.trim()) && filesUnder(ihome).length === 0, bothRefused.stderr.trim());
+      check("… or for the releases feed when the list refuses this address", byFeed.status === 0 && byFeed.stdout === dry.stdout && askedByFeed.at(-1) === `HEAD /releases/download/v${from}/openbots-${from}.tgz` && filesUnder(ihome).length === 0, `${byFeed.stdout.trim().split("\n")[0]} ${byFeed.stderr.trim()}`);
       // 3. A tarball that doesn't match SHA256SUMS: refused before anything is unpacked or run.
       const tampered = Buffer.from(good);
       tampered[Math.floor(tampered.length / 2)] ^= 0xff;
@@ -773,7 +777,10 @@ if (only.has("installer") && openbots && serverArchive !== null) {
         check("openbots update refuses a tarball that fails the release's SHA256SUMS (HASH_MISMATCH), and nothing changes", badSum.status !== 0 && /HASH_MISMATCH/.test(badSum.stderr) && /not the one the release's SHA256SUMS lists; nothing was installed/.test(badSum.stderr) && currentOf(istate) === from && !fs.existsSync(path.join(istate, "app", "versions", to)), badSum.stderr.trim().split("\n")[0]);
         publish(to, nextBytes);
         // The way up is found through the feed, the list refusing this address: the release is checked the same.
-        feed([to, from]);
+        fs.writeFileSync(refusing, '{"/api/":403,"/releases.atom":403}');
+        const stuck = logRun("update-both-refused", icli(["update", "--yes"]));
+        check("openbots update with both refused says to name the version, and nothing changes", stuck.status !== 0 && /name the version: `openbots update <version>`/.test(stuck.stderr) && currentOf(istate) === from, stuck.stderr.trim().split("\n")[0]);
+        feed(["9.9.9", from, to]);
         fs.writeFileSync(refusing, '{"/api/":403}');
         const upd = logRun("update-up", icli(["update", "--yes"]));
         fs.rmSync(refusing);
