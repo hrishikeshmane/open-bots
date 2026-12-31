@@ -1,0 +1,376 @@
+# PROBE ONLY, DO NOT MERGE. Evidence for the Windows scoping report, not product.
+#
+# What runs today on a GitHub Windows runner, unchanged: the launcher's tests, the workspace
+# setup, typecheck and package tests, the desktop app's tests, and (with the pin patched on the
+# runner only, never committed) the pinned server's Windows archive under the launcher with the
+# fake agent. Every step keeps going after a failure so one run shows them all; the last step
+# lists each step's outcome. It runs only on pushes to its own branch, reads the repo and
+# nothing else, uses no secrets, and publishes, tags and uploads nothing.
+name: windows-probe
+
+on:
+  push:
+    branches: [takeover/windows-scope]
+
+permissions:
+  contents: read
+
+# One group per commit: a newer probe runs beside an older one, and nothing is cancelled.
+concurrency:
+  group: windows-probe-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  launcher:
+    if: ${{ !contains(github.event.head_commit.message, '[packages-only]') }}
+    name: Launcher tests and file modes (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 80
+    steps:
+      # A Windows clone converts line endings unless told not to; the repo has no .gitattributes.
+      # LF keeps the tests about the code, not about CRLF (the report says what CRLF does).
+      - run: git config --global core.autocrlf false && git config --global core.longpaths true
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - name: Host facts
+        shell: pwsh
+        run: |
+          node -p "JSON.stringify({ platform: process.platform, arch: process.arch, node: process.version, getuid: typeof process.getuid, tmp: require('os').tmpdir(), home: require('os').homedir() })"
+          [System.Environment]::OSVersion.VersionString
+          whoami /groups | Select-String -Pattern "Administrators|High Mandatory" | ForEach-Object { $_.Line.Trim() }
+          Get-Command tar -All -ErrorAction SilentlyContinue | Format-Table -AutoSize Source
+          Get-Command sh, bash, bwrap, sandbox-exec, systemctl, crontab, launchctl, ps, xdg-open -ErrorAction SilentlyContinue | Format-Table -AutoSize Name, Source
+          wsl --status 2>&1 | Select-Object -First 5
+      - name: What 0600 and 0700 mean on NTFS
+        id: modes
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "modes"
+          node -e "const fs=require('fs'),p=require('path');const d=process.argv[1];fs.mkdirSync(d,{recursive:true,mode:0o700});fs.chmodSync(d,0o700);const f=p.join(d,'secret');fs.writeFileSync(f,'x',{mode:0o600});fs.chmodSync(f,0o600);console.log('dir mode',(fs.statSync(d).mode&0o777).toString(8),'file mode',(fs.statSync(f).mode&0o777).toString(8),'uid',fs.statSync(f).uid);let link='ok';try{fs.symlinkSync(f,p.join(d,'link'))}catch(e){link=e.code};console.log('file symlink',link);let jl='ok';try{fs.symlinkSync(d,p.join(process.argv[1],'..','dirlink'),'junction')}catch(e){jl=e.code};console.log('junction',jl)" $dir
+          icacls (Join-Path $dir "secret")
+          icacls $env:USERPROFILE
+      # The launcher's tests import bot-kit, which needs the workspace install (as on Linux CI).
+      - run: npm install -g --force corepack@0.36.0 && corepack enable
+      # RUNNER-ONLY PATCH, never committed: the dev scripts spawn `corepack`, which on Windows is
+      # corepack.cmd, and Node starts a .cmd only through a shell (run 2: "spawn corepack ENOENT").
+      # Without it nothing in the workspace installs, so the probe patches scripts/lib/common.mjs
+      # here to learn what comes after. The report names this as a finding, not a fix.
+      - name: Runner-only patch so the dev scripts can start corepack.cmd
+        shell: bash
+        run: |
+          node -e "const fs=require('fs');const f='scripts/lib/common.mjs';let s=fs.readFileSync(f,'utf8');const n=s.length;s=s.replace('const result = spawnSync(command, args, {','const result = spawnSync(command, args, { shell: process.platform === \"win32\" && command === \"corepack\",').replace('const child = spawn(command, args, {','const child = spawn(command, args, { shell: process.platform === \"win32\" && command === \"corepack\",');if(s.length===n)throw new Error('patch did not apply');fs.writeFileSync(f,s)"
+          git diff --stat
+      - name: npm run setup (installs the workspace; stops at the chat server)
+        id: setup
+        continue-on-error: true
+        timeout-minutes: 20
+        run: npm run setup
+      - name: Launcher unit tests (apps/openbots, node --test)
+        id: launcher_tests
+        continue-on-error: true
+        working-directory: apps/openbots
+        timeout-minutes: 50
+        run: node --import ./test/standInPath.mjs --test --test-reporter=spec --test-timeout=120000 "test/*.test.mjs"
+      - name: Outcomes
+        if: always()
+        shell: bash
+        run: |
+          echo "modes=${{ steps.modes.outcome }} setup=${{ steps.setup.outcome }} launcher_tests=${{ steps.launcher_tests.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  workspace:
+    if: ${{ !contains(github.event.head_commit.message, '[packages-only]') }}
+    name: Setup, typecheck, package tests, server (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - run: git config --global core.autocrlf false && git config --global core.longpaths true
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      # The runner image ships a global yarn shim that corepack would overwrite (EEXIST): a runner quirk.
+      - run: npm install -g --force corepack@0.36.0 && corepack enable
+      # RUNNER-ONLY PATCH, never committed: the dev scripts spawn `corepack`, which on Windows is
+      # corepack.cmd, and Node starts a .cmd only through a shell (run 2: "spawn corepack ENOENT").
+      # Without it nothing in the workspace installs, so the probe patches scripts/lib/common.mjs
+      # here to learn what comes after. The report names this as a finding, not a fix.
+      - name: Runner-only patch so the dev scripts can start corepack.cmd
+        shell: bash
+        run: |
+          node -e "const fs=require('fs');const f='scripts/lib/common.mjs';let s=fs.readFileSync(f,'utf8');const n=s.length;s=s.replace('const result = spawnSync(command, args, {','const result = spawnSync(command, args, { shell: process.platform === \"win32\" && command === \"corepack\",').replace('const child = spawn(command, args, {','const child = spawn(command, args, { shell: process.platform === \"win32\" && command === \"corepack\",');if(s.length===n)throw new Error('patch did not apply');fs.writeFileSync(f,s)"
+          git diff --stat
+      # Expected to install the workspace, then stop at the chat server: the pin names no win32 archive.
+      - name: npm run setup, unchanged
+        id: setup
+        continue-on-error: true
+        timeout-minutes: 20
+        run: npm run setup
+      - name: Typecheck
+        id: typecheck
+        continue-on-error: true
+        timeout-minutes: 15
+        run: npm run typecheck
+      - name: Package tests (bot-kit, bot-ui, bot-web, t3-adapter, connectors-mcp, fake-agent)
+        id: package_tests
+        continue-on-error: true
+        timeout-minutes: 20
+        run: node scripts/ws.mjs test
+      - name: Repo guard scripts
+        id: guards
+        continue-on-error: true
+        shell: bash
+        run: |
+          for s in check-t3-imports check-status-words check-secret-patterns check-lockstep; do
+            if node "scripts/$s.mjs" > "$RUNNER_TEMP/$s.log" 2>&1; then echo "PASS $s"; else echo "FAIL $s"; tail -n 15 "$RUNNER_TEMP/$s.log"; fi
+          done
+      # The upstream release's SHA256SUMS is the file whose sha256 t3-pin.json already pins, so the
+      # win32 archive's sha256 is as trusted as the Linux one. Patched into the runner's copy only.
+      - name: The pinned server's Windows archive, checked against the pinned SHA256SUMS
+        id: server_fetch
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=$(node -p "require('./t3-pin.json').tag"); ver=${tag#v}; base="https://github.com/pingdotgg/t3code/releases/download/$tag"
+          d="$RUNNER_TEMP/server"; mkdir -p "$d"
+          curl -fsSL --proto '=https' -o "$d/SHA256SUMS" "$base/SHA256SUMS"
+          want=$(node -p "require('./t3-pin.json').server.sumsSha256"); got=$(sha256sum < "$d/SHA256SUMS" | cut -d' ' -f1)
+          echo "SHA256SUMS sha256 $got (pinned $want)"; test "$got" = "$want"
+          name="t3-$ver-win32-x64.zip"; sha=$(grep " $name\$" "$d/SHA256SUMS" | cut -d' ' -f1)
+          curl -fsSL --proto '=https' -o "$d/$name" "$base/$name"
+          test "$(sha256sum < "$d/$name" | cut -d' ' -f1)" = "$sha" && echo "archive sha256 ok: $sha"
+          size=$(stat -c %s "$d/$name")
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('t3-pin.json','utf8'));p.server.archives['win32-x64']={sha256:process.argv[1],size:Number(process.argv[2])};fs.writeFileSync('t3-pin.json',JSON.stringify(p,null,2)+'\n')" "$sha" "$size"
+          echo "archive=$d/$name" >> "$GITHUB_OUTPUT"
+          unzip -l "$d/$name" | head -n 25
+          mkdir -p "$d/x" && unzip -q "$d/$name" -d "$d/x" && ls -la "$d/x" | head -n 20
+          exe=$(find "$d/x" -maxdepth 2 -name t3.exe | head -n 1); echo "t3.exe at $exe"
+          "$exe" --version || echo "t3.exe --version exit $?"
+      # As a person would run it: PowerShell, the product's own install path, the archive given offline.
+      - name: npm run setup with the Windows archive (PowerShell)
+        id: setup_server
+        continue-on-error: true
+        shell: pwsh
+        timeout-minutes: 10
+        env:
+          OPEN_BOTS_SERVER_ARCHIVE: ${{ steps.server_fetch.outputs.archive }}
+        run: npm run setup
+      - name: Launcher start with the fake agent, status on loopback, one fake turn (PowerShell)
+        id: launcher_start
+        continue-on-error: true
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          npm run t3 -- start --no-web
+          $start = $LASTEXITCODE
+          npm run openbots -- status
+          npm run smoke:fake
+          $smoke = $LASTEXITCODE
+          npm run t3 -- logs 2>&1 | Select-Object -Last 40
+          npm run t3 -- stop
+          "start exit $start, smoke exit $smoke"
+          if ($start -ne 0 -or $smoke -ne 0) { exit 1 }
+      - name: Outcomes
+        if: always()
+        shell: bash
+        run: |
+          echo "setup=${{ steps.setup.outcome }} typecheck=${{ steps.typecheck.outcome }} package_tests=${{ steps.package_tests.outcome }} guards=${{ steps.guards.outcome }} server_fetch=${{ steps.server_fetch.outcome }} setup_server=${{ steps.setup_server.outcome }} launcher_start=${{ steps.launcher_start.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  desktop:
+    if: ${{ !contains(github.event.head_commit.message, '[packages-only]') }}
+    name: Desktop app tests (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - run: git config --global core.autocrlf false && git config --global core.longpaths true
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - name: Install the app's build tools
+        id: install
+        continue-on-error: true
+        working-directory: apps/desktop
+        run: npm ci --no-audit --no-fund
+      - name: Desktop unit tests
+        id: tests
+        continue-on-error: true
+        working-directory: apps/desktop
+        run: npm test
+      - name: Outcomes
+        if: always()
+        shell: bash
+        run: |
+          echo "install=${{ steps.install.outcome }} tests=${{ steps.tests.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Can the Linux build run in WSL2 here, and does a 127.0.0.1 listener inside WSL answer on the
+  # Windows side? Ubuntu from Microsoft's own store feed; nothing else is installed or started.
+  wsl:
+    if: ${{ !contains(github.event.head_commit.message, '[packages-only]') }}
+    name: WSL2 facts (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: WSL version and status
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          wsl --version
+          wsl --status
+          wsl --list --online | Select-Object -First 12
+      - name: Install Ubuntu 24.04 in WSL2 (no launch)
+        id: install
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          wsl --install -d Ubuntu-24.04 --no-launch --web-download
+          wsl --list --verbose
+      - name: Inside WSL2 - kernel, systemd, user namespaces, Node
+        id: inside
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          wsl -d Ubuntu-24.04 -u root -- bash -c "uname -a; cat /etc/os-release | head -n 2; echo pid1=`$(cat /proc/1/comm); cat /etc/wsl.conf 2>/dev/null; ls /proc/sys/fs/binfmt_misc/ | head; echo WSL_DISTRO_NAME=`$WSL_DISTRO_NAME; unshare -Urn true && echo userns=ok || echo userns=failed; command -v bwrap socat xdg-open wslview cron || true; systemctl is-system-running 2>&1 | head -n 1"
+      - name: A 127.0.0.1 listener inside WSL2, fetched from Windows
+        id: forward
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $job = Start-Job { wsl -d Ubuntu-24.04 -u root -- python3 -m http.server 18765 --bind 127.0.0.1 --directory /etc }
+          Start-Sleep -Seconds 8
+          try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 http://127.0.0.1:18765/os-release).Content.Split("`n")[0] } catch { "fetch from Windows failed: $($_.Exception.Message)" }
+          Stop-Job $job; Receive-Job $job | Select-Object -Last 5
+      - name: Outcomes
+        if: always()
+        shell: bash
+        run: |
+          echo "install=${{ steps.install.outcome }} inside=${{ steps.inside.outcome }} forward=${{ steps.forward.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # One package at a time, so one failing package does not hide the others (pnpm's recursive run
+  # stops at the first), and the pinned server's Windows binary run once by itself.
+  packages:
+    name: Each package's typecheck and tests, and t3.exe itself (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - run: git config --global core.autocrlf false && git config --global core.longpaths true
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - run: npm install -g --force corepack@0.36.0 && corepack enable
+      # RUNNER-ONLY PATCH, never committed: the dev scripts spawn `corepack`, which on Windows is
+      # corepack.cmd, and Node starts a .cmd only through a shell (run 2: "spawn corepack ENOENT").
+      # Without it nothing in the workspace installs, so the probe patches scripts/lib/common.mjs
+      # here to learn what comes after. The report names this as a finding, not a fix.
+      - name: Runner-only patch so the dev scripts can start corepack.cmd
+        shell: bash
+        run: |
+          node -e "const fs=require('fs');const f='scripts/lib/common.mjs';let s=fs.readFileSync(f,'utf8');const n=s.length;s=s.replace('const result = spawnSync(command, args, {','const result = spawnSync(command, args, { shell: process.platform === \"win32\" && command === \"corepack\",').replace('const child = spawn(command, args, {','const child = spawn(command, args, { shell: process.platform === \"win32\" && command === \"corepack\",');if(s.length===n)throw new Error('patch did not apply');fs.writeFileSync(f,s)"
+          git diff --stat
+      # RUNNER-ONLY PATCH 2, never committed: overlay.mjs makes packages/<x>/node_modules a link
+      # to a folder pnpm has not made yet, so Windows makes a FILE link, and every stat through it
+      # is EPERM (run 6: the supervisor died on "EPERM: operation not permitted, stat
+      # 'D:\a\...\packages\t3-adapter\node_modules'"). Here the link is made as a folder link.
+      - name: Runner-only patch so overlay links to folders are folder links
+        shell: bash
+        run: |
+          node -e "const fs=require('fs');const f='scripts/overlay.mjs';let s=fs.readFileSync(f,'utf8');const a='  fs.symlinkSync(desired, linkPath);';if(!s.includes(a))throw new Error('patch did not apply');s=s.replace(a,'  fs.symlinkSync(desired, linkPath, process.platform === \"win32\" && !fs.statSync(target, { throwIfNoEntry: false })?.isFile() ? \"dir\" : undefined);');fs.writeFileSync(f,s)"
+          git diff --stat
+      - name: npm run setup (the workspace install; the server step is expected to stop)
+        continue-on-error: true
+        timeout-minutes: 15
+        run: npm run setup
+      - name: Typecheck and tests, one package at a time
+        continue-on-error: true
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set +e +o pipefail
+          for pkg in bot-kit bot-ui bot-web t3-adapter fake-agent connectors-mcp; do
+            for task in typecheck test; do
+              if node scripts/ws.mjs "$task" "@open-bots/$pkg" > "$RUNNER_TEMP/$pkg-$task.raw" 2>&1; then r=PASS; else r=FAIL; fi
+              sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/$pkg-$task.raw" > "$RUNNER_TEMP/$pkg-$task.log"
+              counts=$(grep -aE "^ *(Test Files|Tests) +[0-9]|^ℹ (tests|pass|fail) [0-9]+" "$RUNNER_TEMP/$pkg-$task.log" | tr -s ' ' | tr '\n' ';')
+              echo "$r $pkg $task :: $counts"
+              if [ "$r" = FAIL ]; then grep -aE "^ *(FAIL|×|✖) |AssertionError|Error: " "$RUNNER_TEMP/$pkg-$task.log" | head -n 14 | cut -c1-220; fi
+            done
+          done
+      - name: The pinned server's Windows binary runs (checked against the pinned SHA256SUMS)
+        id: t3exe
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $tag = node -p "require('./t3-pin.json').tag"; $ver = $tag.TrimStart('v'); $base = "https://github.com/pingdotgg/t3code/releases/download/$tag"
+          $d = Join-Path $env:RUNNER_TEMP "srv"; New-Item -ItemType Directory -Force $d | Out-Null
+          Invoke-WebRequest -UseBasicParsing "$base/SHA256SUMS" -OutFile "$d\SHA256SUMS"
+          $sums = (Get-FileHash "$d\SHA256SUMS" -Algorithm SHA256).Hash.ToLower(); $pinned = node -p "require('./t3-pin.json').server.sumsSha256"
+          "SHA256SUMS $sums pinned $pinned"; if ($sums -ne $pinned) { throw "sums differ" }
+          $name = "t3-$ver-win32-x64.zip"; $want = ((Get-Content "$d\SHA256SUMS") | Where-Object { $_ -match " $name$" }).Split(" ")[0]
+          Invoke-WebRequest -UseBasicParsing "$base/$name" -OutFile "$d\$name"
+          $got = (Get-FileHash "$d\$name" -Algorithm SHA256).Hash.ToLower(); "archive $got want $want"; if ($got -ne $want) { throw "archive differs" }
+          New-Item -ItemType Directory -Force "$d\x" | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xzf "$d\$name" -C "$d\x"; "tar.exe exit $LASTEXITCODE (a .zip given -xzf)"
+          Get-ChildItem "$d\x" | Select-Object -First 10 | Format-Table -AutoSize Name, Length
+          $exe = Get-ChildItem "$d\x" -Recurse -Filter t3.exe | Select-Object -First 1
+          "t3.exe: $($exe.FullName)"; (Get-AuthenticodeSignature $exe.FullName) | Format-List Status, SignerCertificate
+          & $exe.FullName --version; "t3.exe --version exit $LASTEXITCODE"
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('t3-pin.json','utf8'));p.server.archives['win32-x64']={sha256:process.argv[1],size:Number(process.argv[2])};fs.writeFileSync('t3-pin.json',JSON.stringify(p,null,2)+'\n')" $want (Get-Item "$d\$name").Length
+          "archive=$d\$name" >> $env:GITHUB_OUTPUT
+      # EVIDENCE ONLY, never product: on NTFS every file reads mode 666, so the launcher's owner-only
+      # checks refuse before anything starts (runs 1 and 4). To see what comes after them, a preload
+      # on the runner reports 0600/0700 to the launcher's processes. The report says so; the real
+      # fix is an ACL check.
+      - name: Launcher start with the fake agent, with the owner-only checks fooled on the runner (PowerShell)
+        continue-on-error: true
+        timeout-minutes: 12
+        shell: pwsh
+        env:
+          OPEN_BOTS_SERVER_ARCHIVE: ${{ steps.t3exe.outputs.archive }}
+        run: |
+          $pre = Join-Path $env:RUNNER_TEMP "fake-modes.mjs"
+          @'
+          import fs from "node:fs";
+          import { syncBuiltinESMExports } from "node:module";
+          const fix = (st) => { if (st && typeof st.mode === "number") st.mode = (st.mode & ~0o777) | (st.isDirectory() ? 0o700 : 0o600); return st; };
+          for (const name of ["statSync", "lstatSync", "fstatSync"]) { const real = fs[name]; fs[name] = (...a) => fix(real(...a)); }
+          for (const name of ["stat", "lstat"]) { const real = fs.promises[name]; fs.promises[name] = async (...a) => fix(await real(...a)); }
+          syncBuiltinESMExports();
+          '@ | Set-Content -Encoding utf8 $pre
+          $env:NODE_OPTIONS = "--import=file:///" + ($pre -replace '\\','/')
+          npm run setup
+          "setup exit $LASTEXITCODE"
+          npm run t3 -- start --no-web
+          $start = $LASTEXITCODE; "start exit $start"
+          npm run openbots -- status
+          npm run smoke:fake
+          $smoke = $LASTEXITCODE; "smoke exit $smoke"
+          npm run t3 -- logs 2>&1 | Select-Object -Last 40
+          npm run t3 -- stop
+          "stop exit $LASTEXITCODE"
+          Start-Sleep -Seconds 5
+          "processes left after stop:"
+          Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(t3|node|executor)\.exe$' } | Select-Object ProcessId, ParentProcessId, Name, @{n='cmd';e={ if ($_.CommandLine) { $_.CommandLine.Substring(0, [Math]::Min(140, $_.CommandLine.Length)) } }} | Format-Table -AutoSize -Wrap
